@@ -6,18 +6,19 @@
 // the grid has no bounds: it covers every map, wherever they are. An actor is listed again
 // only when it leaves the cells it was in, which most moves never do.
 //
-// What a query finds comes in creation order, never in the grid's own order: the same game
-// gives the same answers on every display.
+// A query finds each item once, in no particular order: callers that hand items to the game
+// sort them in creation order first (see `actorsIn`), so the same game gives the same answers
+// on every display.
 
 /** A cell's side, in game pixels: a few tiles, about an actor's size or a bit more. */
 export const CELL = 64
 
-/** What the grid lists: an actor, by where it is and when it was created. */
+/** What the grid lists: an actor, by where it is. */
 export interface Listed {
-  /** Creation order: what queries sort by. */
-  readonly order: number
   /** The cells it is listed in, inclusive; null when it is not listed. */
   cells: { left: number; top: number; right: number; bottom: number } | null
+  /** The last query that found it (the grid's own mark: an item over several cells is found once). */
+  seen: number
 }
 
 /** A cell's key: its column and row, packed into one number (±2^20 cells each way). */
@@ -27,8 +28,7 @@ function key(cx: number, cy: number) {
 
 export class Grid<T extends Listed> {
   #cells = new Map<number, T[]>()
-  /** Marks the items already found by the query under way: one that covers several cells is found once. */
-  #seen = new WeakMap<T, number>()
+  /** Marks the items already found by the query under way (see `Listed.seen`). */
   #query = 0
 
   /**
@@ -62,11 +62,10 @@ export class Grid<T extends Listed> {
   }
 
   /**
-   * The items listed in the cells the rectangle touches (inclusive, in world pixels), in
-   * creation order: the ones that may be in it, for the caller to check exactly.
+   * The items listed in the cells the rectangle touches (inclusive, in world pixels), each
+   * once, added to `out`: the ones that may be in it, for the caller to check exactly.
    */
-  near(left: number, top: number, right: number, bottom: number): T[] {
-    const out: T[] = []
+  near(left: number, top: number, right: number, bottom: number, out: T[] = []): T[] {
     const q = ++this.#query
     const l = Math.floor(left / CELL)
     const t = Math.floor(top / CELL)
@@ -77,13 +76,12 @@ export class Grid<T extends Listed> {
         const c = this.#cells.get(key(cx, cy))
         if (!c) continue
         for (const item of c) {
-          if (this.#seen.get(item) === q) continue
-          this.#seen.set(item, q)
+          if (item.seen === q) continue
+          item.seen = q
           out.push(item)
         }
       }
     }
-    if (out.length > 1) out.sort((a, b) => a.order - b.order)
     return out
   }
 

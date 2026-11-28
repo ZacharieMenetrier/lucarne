@@ -119,8 +119,8 @@ export function findFreeSpot(w: number, h: number, near: Point, taken: Rect[], g
   const nx = Math.round(near.x)
   const ny = Math.round(near.y)
   const grid = new Grid<Wall>()
-  const walls = taken.map((r, order) => {
-    const wall: Wall = { order, cells: null, left: r.x - w - gap, top: r.y - h - gap, right: r.x + r.w + gap, bottom: r.y + r.h + gap }
+  const walls = taken.map((r) => {
+    const wall: Wall = { cells: null, seen: 0, left: r.x - w - gap, top: r.y - h - gap, right: r.x + r.w + gap, bottom: r.y + r.h + gap }
     grid.set(wall, wall.left, wall.top, wall.right, wall.bottom)
     return wall
   })

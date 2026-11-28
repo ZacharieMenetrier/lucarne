@@ -250,8 +250,57 @@ describe('camera', () => {
     }
     camera.follow(spawn(Teleporter, { x: 30, y: 30 }))
     updateWorld()
-    drawWorld(0.5, () => screen.rect(0, 0, 1, 1, 'ground'))
-    expect(calls[0].slice(1, 3)).toEqual([-450, -470])
+    // At once around (500, 500), not halfway from where it was (that would be off screen).
+    drawWorld(0.5, () => screen.rect(500, 500, 1, 1, 'ground'))
+    expect(calls[0].slice(1, 3)).toEqual([50, 30])
+  })
+})
+
+describe('drawing off screen', () => {
+  it('runs every draw, but hands the canvas only what it shows', () => {
+    const calls = screenAt(100, 60, 2)
+    let drawn = 0
+    class Far extends Actor {
+      draw() {
+        drawn++
+        screen.rect(-2, -2, 4, 4, '#fff')
+      }
+    }
+    for (const x of [-3, -1, 50, 101, 103]) spawn(Far, { x, y: 30 })
+    drawWorld(1)
+    expect(drawn).toBe(5)
+    // The one at -1 shows its right edge, the one at 101 its left; those at -3 and 103 nothing.
+    expect(calls.map((c) => c[1])).toEqual([-6, 96, 198])
+  })
+
+  it('draws the actors near the screen on every frame, and the far ones in turn', () => {
+    screenAt(100, 60, 1)
+    const counts = new Map<Actor, number>()
+    class Counted extends Actor {
+      draw() {
+        counts.set(this, (counts.get(this) ?? 0) + 1)
+        screen.rect(0, 0, 1, 1, '#fff')
+      }
+    }
+    const near = spawn(Counted, { x: 50, y: 30 })
+    const far = Array.from({ length: 60 }, (_, i) => spawn(Counted, { x: 5000 + i * 100, y: 30 }))
+    // The first frame draws every actor; then the far ones, three a frame, each in its turn.
+    for (let i = 0; i < 31; i++) drawWorld(1)
+    expect(counts.get(near)).toBe(31)
+    for (const t of far) expect(counts.get(t)).toBeGreaterThanOrEqual(2)
+    for (const t of far) expect(counts.get(t)).toBeLessThanOrEqual(3)
+  })
+
+  it('learns how far actors draw from their feet: a long beam from off screen shows', () => {
+    const calls = screenAt(100, 60, 1)
+    class Beam extends Actor {
+      draw() {
+        screen.rect(-400, 0, 400, 1, '#f00')
+      }
+    }
+    spawn(Beam, { x: 450, y: 30 })
+    for (let i = 0; i < 5; i++) drawWorld(1)
+    expect(calls.filter((c) => c[0] === 'rect').length).toBe(5)
   })
 })
 
@@ -268,7 +317,7 @@ describe('maps', () => {
   it('draws only the tiles on screen, under the actors, on whole display pixels', () => {
     const calls = screenAt(32, 32, 2)
     setMaps(16, [{ name: 'ground', sheet }], [map('a', 0, 0, 10, 10)])
-    spawn(Dot, { x: 0, y: 0 })
+    spawn(Dot, { x: 16, y: 8 })
     camera.x = 8
     camera.y = 0
     drawWorld(1)
@@ -536,7 +585,8 @@ describe('runner pacing', () => {
   /** Display pixels a moving actor goes on each frame, at ×100. */
   async function steps(hz: number, jitterMs: number) {
     resetWorld()
-    const fake = fakeCanvas(10, 10)
+    // Wide enough that it never leaves the screen.
+    const fake = fakeCanvas(1000, 10)
     class Mover extends Actor {
       update() {
         this.move(1.5, 0)
@@ -546,7 +596,7 @@ describe('runner pacing', () => {
       }
     }
     spawn(Mover)
-    await simulate(hz, 300, jitterMs, { width: 10, height: 10 }, fake.canvas)
+    await simulate(hz, 300, jitterMs, { width: 1000, height: 10 }, fake.canvas)
     const xs = fake.calls.map((c) => c[1] as number)
     return { xs, steps: xs.slice(30).map((v, i) => v - xs[29 + i]) }
   }
@@ -575,8 +625,8 @@ describe('runner pacing', () => {
       }
     }
     spawn(Mover)
-    const fake = fakeCanvas(10, 10)
-    await simulate(60, 120, 0.5, { width: 10, height: 10 }, fake.canvas)
+    const fake = fakeCanvas(1000, 10)
+    await simulate(60, 120, 0.5, { width: 1000, height: 10 }, fake.canvas)
     const last = fake.calls[fake.calls.length - 1][1] as number
     expect(last).toBe(Math.round(x * 100))
   })

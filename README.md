@@ -151,6 +151,11 @@ actor by it. A class in `code/` (a helper, a dialogue) is an actor that is never
   sees every change of `x`, `y` or `box`, however it is made (`move`, `place`, or setting
   them).
 
+A frame draws the actors near the screen, however many the world holds: the engine learns
+how far from its feet each actor draws, and draws the far ones only once in a while, in turn,
+to see whether they reach the screen (a long beam from off screen still shows). `draw` only
+draws, so how often it runs never changes the game.
+
 Displays refresh at other rates (120 Hz, 144 Hz…), so on each displayed frame the engine
 draws every actor between where it was before its last update and where it is now: motion
 is smooth on any display, with no `dt` in the game's code. An actor just created or placed

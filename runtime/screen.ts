@@ -18,6 +18,13 @@ import { time } from './time'
 let ctx: CanvasRenderingContext2D | null = null
 /** Display pixels per game pixel. */
 let pixelScale = 1
+/**
+ * The canvas's size, in display pixels: what falls outside it is not handed to the canvas.
+ * Every actor's `draw()` still runs on every frame (what it draws may come into view at
+ * any time), but a world much larger than the screen costs the canvas only what it shows.
+ */
+let canvasWidth = 0
+let canvasHeight = 0
 /** Where (0, 0) is, in display pixels: set by the world for each actor it draws. */
 let originX = 0
 let originY = 0
@@ -60,10 +67,13 @@ export const screen = {
   rect(x: number, y: number, width: number, height: number, color: string) {
     const c = check()
     if (!c) return
-    c.fillStyle = color
     const left = px(x, originX)
     const top = px(y, originY)
-    c.fillRect(left, top, px(x + width, originX) - left, px(y + height, originY) - top)
+    const w = px(x + width, originX) - left
+    const h = px(y + height, originY) - top
+    if (outside(left, top, w, h)) return
+    c.fillStyle = color
+    c.fillRect(left, top, w, h)
   },
 
   /**
@@ -81,6 +91,7 @@ export const screen = {
     frames?.push({ x: x - ox, y: y - s.origin.y, width: w, height: h })
     const left = px(x, originX) - ox * pixelScale
     const top = px(y, originY) - s.origin.y * pixelScale
+    if (outside(left, top, w * pixelScale, h * pixelScale)) return
     if (!flipX) {
       c.drawImage(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale)
       return
@@ -100,6 +111,7 @@ export const screen = {
   panel(s: Sprite, x: number, y: number, width: number, height: number) {
     const c = check()
     if (!c) return
+    if (outside(px(x, originX), px(y, originY), width * pixelScale, height * pixelScale)) return
     const frame = s.frameAt(clock())
     const sx = frame * s.width
     // The middle pixel stretches; what is before and after it stays.
@@ -140,7 +152,8 @@ export const screen = {
       for (const ch of content) {
         // A space is blank: nothing to stamp.
         const g = f.glyph(ch)
-        if (g) c.drawImage(f.tinted(color, g), g.x, g.y, g.width, h, px(cx, originX), top, g.width * pixelScale, h * pixelScale)
+        const left = px(cx, originX)
+        if (g && !outside(left, top, g.width * pixelScale, h * pixelScale)) c.drawImage(f.tinted(color, g), g.x, g.y, g.width, h, left, top, g.width * pixelScale, h * pixelScale)
         cx += f.advance(ch)
       }
       line++
@@ -162,6 +175,26 @@ function wrap(i: number, n: number) {
 /** The clock animations play on: the world's, or the UI's (which `game.paused` does not stop). */
 function clock() {
   return phase === 'ui' ? time.uiMs : time.ms
+}
+
+/** How far from (0, 0) what is drawn reached, in display pixels (see `reachOf`). */
+let reached = 0
+
+/** Is a rectangle of display pixels off the canvas? Notes how far from (0, 0) it reaches. */
+function outside(left: number, top: number, width: number, height: number) {
+  const far = Math.max(Math.abs(left - originX), Math.abs(left + width - originX), Math.abs(top - originY), Math.abs(top + height - originY))
+  if (far > reached) reached = far
+  return left >= canvasWidth || top >= canvasHeight || left + width <= 0 || top + height <= 0
+}
+
+/**
+ * Runs `draw` and returns how far from (0, 0) it drew, in game pixels, whether it was on the
+ * canvas or not: how far an actor reaches from its feet (see `drawWorld`).
+ */
+export function reachOf(draw: () => void): number {
+  reached = 0
+  draw()
+  return reached / pixelScale
 }
 
 /** A position in game pixels, in display pixels, from an origin in display pixels. */
@@ -240,4 +273,6 @@ export function attachScreen(canvas: HTMLCanvasElement | OffscreenCanvas | null,
   ctx = (canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined) ?? null
   if (ctx) ctx.imageSmoothingEnabled = false
   pixelScale = scale
+  canvasWidth = canvas?.width ?? 0
+  canvasHeight = canvas?.height ?? 0
 }

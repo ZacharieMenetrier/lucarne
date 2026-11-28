@@ -21,7 +21,7 @@ import { collide, type Box } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
 import { drawMaps, mapAt, placements, solidsIn, type Rect } from './maps'
-import { attachScreen, beginDraw, endDraw, setOrigin, screen, screenScale } from './screen'
+import { attachScreen, beginDraw, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
 import { checkValues, variablesOf, type Variable } from './values'
 
@@ -31,6 +31,8 @@ const track = Symbol('lucarne')
 interface Track extends Listed {
   /** The actor this is the state of (the grid lists tracks). */
   readonly actor: Actor
+  /** Creation order: updates follow it, it breaks ties in the depth order, and queries keep it. */
+  order: number
   /** Its position and box, behind `x`, `y` and `box`: setting one keeps the grid up to date. */
   x: number
   y: number
@@ -43,14 +45,40 @@ interface Track extends Listed {
   /** Drawn where it is, without in-between, until its next update (new, or placed). */
   jumped: boolean
   removed: boolean
-  /** Creation order: updates follow it, it breaks ties in the depth order, and queries keep it. */
-  order: number
   /** Where it is shown on the frame being drawn: its depth. */
   shownY: number
+  /** The last frame it was drawn on (see `drawWorld`). */
+  drawnAt: number
 }
 
 let actors: Actor[] = []
 let created = 0
+
+// --- What is drawn ----------------------------------------------------------
+//
+// A frame draws the actors near the screen, not every actor of the world: with thousands
+// spread over many maps, running every `draw()` took most of a frame. Near means within how
+// far any actor has drawn from its feet (`reach`, learned as they draw), plus how far an actor
+// moved in the last update (it is drawn between there and where it is). The grid finds them.
+//
+// An actor far away may start drawing something larger (a beam reaching across the screen):
+// so every actor is also drawn once in a while, in turn (RENEW_FRAMES), whatever its place,
+// and the first frame of a world draws them all. Drawn off the screen, nothing reaches the
+// canvas (screen.ts): it only teaches the engine how far that actor reaches.
+
+/** Every actor is drawn at least once in this many frames (half a second at 60 Hz). */
+const RENEW_FRAMES = 30
+/** How far from its feet any actor has drawn, or has its box, in game pixels. */
+let reach = 0
+/** How far an actor moved in the last update, at most, in game pixels. */
+let lastStep = 0
+/** Frames drawn since the world was emptied (0: none yet, every actor is drawn). */
+let frames = 0
+/** Where the turn of actors drawn wherever they are is. */
+let turn = 0
+/** The actors drawn on a frame, and those the grid found near the screen (kept, not to allocate). */
+const drawn: Actor[] = []
+const nearScreen: Track[] = []
 /** Where every actor of the world is: what moves and `actorsIn` look in. */
 const grid = new Grid<Track>()
 
@@ -120,12 +148,14 @@ export class Actor {
       box: null,
       inWorld: constructing === 'world',
       cells: null,
+      seen: 0,
       fromX: 0,
       fromY: 0,
       jumped: true,
       removed: false,
       order: 0,
       shownY: 0,
+      drawnAt: 0,
     }
     this[track] = k
     if (k.inWorld) {
@@ -219,6 +249,8 @@ Object.defineProperties(Actor.prototype, {
     set(this: Actor, v: Box | null) {
       const k = this[track]
       k.box = v ? Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height }) : null
+      // The grid lists an actor by its box: so far from its feet, it is still found to draw.
+      if (v) reach = Math.max(reach, Math.abs(v.x), Math.abs(v.y), Math.abs(v.x + v.width), Math.abs(v.y + v.height))
       relist(k)
     },
   },
@@ -437,6 +469,11 @@ export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenC
 export function resetWorld() {
   actors = []
   grid.clear()
+  reach = 0
+  lastStep = 0
+  frames = 0
+  turn = 0
+  drawn.length = 0
   created = 0
   anyRemoved = false
   target = null
@@ -503,6 +540,8 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
       : k.x >= l && k.x < r && k.y >= t && k.y < b
     if (inside) out.push(k.actor)
   }
+  // In creation order, whatever the grid's: the same answer on every display.
+  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
   return out
 }
 
@@ -537,6 +576,12 @@ export function updateWorld(): boolean {
       if (centerOn(target) || target[track].jumped) cameraJumped = true
     }
   }
+  // How far the actors moved: the frames drawn until the next update show them on the way.
+  lastStep = 0
+  for (const t of actors) {
+    const k = t[track]
+    if (!k.jumped) lastStep = Math.max(lastStep, Math.abs(k.x - k.fromX), Math.abs(k.y - k.fromY))
+  }
   if (anyRemoved) {
     actors = actors.filter((t) => !t[track].removed)
     if (target?.[track].removed) target = null
@@ -545,8 +590,6 @@ export function updateWorld(): boolean {
   return !paused
 }
 
-/** The actors in depth order, reused from frame to frame. */
-const sorted: Actor[] = []
 
 /**
  * Draws the world on the screen, `alpha` (0 to 1) of the way between the update before
@@ -567,17 +610,11 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
     background?.()
     drawMaps(camX, camY, screen.width, screen.height)
 
-    sorted.length = 0
-    for (const t of actors) {
-      if (t[track].removed) continue
-      t[track].shownY = shown(t, alpha).y
-      sorted.push(t)
-    }
-    sorted.sort(byDepth)
-    for (const t of sorted) {
+    for (const t of toDraw(camX, camY, alpha)) {
       const p = shown(t, alpha)
       setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
-      t.draw()
+      const r = reachOf(() => t.draw())
+      if (r > reach) reach = r
     }
 
     beginDraw('ui')
@@ -586,6 +623,36 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
   } finally {
     endDraw()
   }
+}
+
+/** The actors to draw on this frame (see "What is drawn"), from the back to the front. */
+function toDraw(camX: number, camY: number, alpha: number): Actor[] {
+  const frame = ++frames
+  drawn.length = 0
+  if (frame === 1) {
+    for (const t of actors) if (!t[track].removed) drawn.push(t)
+  } else {
+    const m = reach + lastStep + 1
+    nearScreen.length = 0
+    grid.near(camX - m, camY - m, camX + screen.width + m, camY + screen.height + m, nearScreen)
+    for (const k of nearScreen) {
+      k.drawnAt = frame
+      drawn.push(k.actor)
+    }
+    const n = actors.length
+    const count = Math.min(n, Math.ceil(n / RENEW_FRAMES))
+    for (let i = 0; i < count; i++) {
+      const t = actors[(turn + i) % n]
+      const k = t[track]
+      if (k.removed || k.drawnAt === frame) continue
+      k.drawnAt = frame
+      drawn.push(t)
+    }
+    turn = n ? (turn + count) % n : 0
+  }
+  for (const t of drawn) t[track].shownY = shown(t, alpha).y
+  drawn.sort(byDepth)
+  return drawn
 }
 
 function byDepth(a: Actor, b: Actor) {
