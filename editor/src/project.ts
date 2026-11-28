@@ -22,7 +22,6 @@ import { parseSound, serializeSound, type Sound } from '../../runtime/sfx'
 import { decodePng, encodePng } from './png'
 import {
   FONT_PREFIX,
-  NAME_RE,
   TILESET_COLUMNS,
   TILESET_PREFIX,
   composeSheet,
@@ -39,6 +38,7 @@ import {
   type Sprite,
 } from './sprite'
 import { readText, versionOf, type Storage } from './storage'
+import { NAME_RE } from '../../server/names.mjs'
 
 /** Default palette for a new project: Sweetie 16, by GrafxKid. */
 export const DEFAULT_PALETTE = [

@@ -10,7 +10,7 @@
 //   name (or on a sprite with the Move tool) zooms in on that sprite.
 
 import type { Point } from './bitmap'
-import type { Corner } from './board'
+import type { Corner } from './layout'
 import { colorToCss, type Color } from './color'
 import type { PointerInput } from './editor'
 import type { Viewport } from './viewport'

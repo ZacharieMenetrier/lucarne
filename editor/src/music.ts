@@ -11,6 +11,7 @@
 // and the song plays it in a loop. A section pasted or moved replaces what was there: the
 // bars it lands on are its own, in every instrument.
 
+import { Model } from './model'
 import { accompany, type Voice } from './accompany'
 import { History, textBytes } from './history'
 import { barSteps, HIGHEST, LOWEST, noteEnd, parseSong, songSteps, serializeSong, untangle, type Note, type Song, type Time } from '../../runtime/sound'
@@ -20,7 +21,7 @@ export type MusicTool = 'pencil' | 'eraser' | 'select'
 /** The pitch a note gets when a drum's hits go to an instrument with notes. */
 const MIDDLE = 72
 
-export class MusicEditor {
+export class MusicEditor extends Model {
   song: Song | null = null
   /** The song's name (songs/<name>.json). */
   name: string | null = null
@@ -60,16 +61,6 @@ export class MusicEditor {
   private readonly histories = new Map<string, History<{ before: string; after: string }>>()
   /** The song before the gesture in progress (a drag is one change). */
   private before: string | null = null
-  private listeners = new Set<() => void>()
-
-  subscribe(fn: () => void) {
-    this.listeners.add(fn)
-    return () => this.listeners.delete(fn)
-  }
-
-  emit() {
-    for (const fn of this.listeners) fn()
-  }
 
   open(name: string | null, song: Song | null) {
     this.name = name

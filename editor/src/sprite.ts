@@ -46,7 +46,6 @@ export interface Sprite {
   frames: Bitmap[]
 }
 
-export const NAME_RE = /^[a-z0-9][a-z0-9_-]*$/
 
 /**
  * Tilesets (tiles/<name>.png) sit on the board like sprites, under the name "tiles/<name>":

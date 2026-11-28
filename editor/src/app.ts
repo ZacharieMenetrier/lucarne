@@ -1,10 +1,11 @@
 // The interface: toolbars, palette, sprite list, shortcuts, autosave.
 
 import type { Bitmap } from './bitmap'
-import { BOARD_GAP, findFreeSpot, shelfLayout } from './board'
+import { BOARD_GAP, shelfLayout } from './board'
 import { colorToHex, hexToColor, isHex } from './color'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { Editor, MAX_FPS, MIN_FPS, type ToolId } from './editor'
+import { nameError, uniqueName } from '../../server/names.mjs'
 import { Autosave, type SaveStatus } from './autosave'
 import { icon } from './icons'
 import { isConfigured, loadSettings, syncWithGitHub, type Conflict, type Side } from './github'
@@ -13,9 +14,9 @@ import { createActionsMenu, createEditorSwitch, createMenu, currentPage } from '
 import { BUNDLED_PALETTES, bundledColors } from './palettes'
 import { attachInput } from './input'
 import { PALETTE_WARNING, normalizeHex, type Project } from './project'
-import { blankFont, fontFromFile, fontSample, nameFromFile, presetFonts, type PresetFont } from './font'
+import { blankFont, fontFromFile, fontSample, fontNameFromFile, presetFonts, type PresetFont } from './font'
 import { Player, isPlaying } from './play'
-import { MAX_SIZE, NAME_RE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isStill, isTileset, newSprite, shownName, tilesetKey, tilesetName, type Sprite } from './sprite'
+import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isStill, isTileset, newSprite, shownName, tilesetKey, tilesetName, type Sprite } from './sprite'
 import { toImageData } from './png'
 import { View } from './view'
 
@@ -284,8 +285,7 @@ export class App {
   /** Free space for a sprite of this size, near the middle of the screen. */
   private freeSpot(w: number, hh: number) {
     const c = this.view.center()
-    const taken = [...this.editor.sprites.keys()].map((n) => this.editor.rectOf(n)!)
-    return findFreeSpot(w, hh, { x: c.x - w / 2, y: c.y - hh / 2 }, taken)
+    return this.editor.layout.freeSpot(w, hh, { x: c.x - w / 2, y: c.y - hh / 2 }, BOARD_GAP)
   }
 
   // --- Sprites --------------------------------------------------------------
@@ -333,8 +333,7 @@ export class App {
   }
 
   private uniqueName(base: string) {
-    if (!this.nameTaken(base)) return base
-    for (let i = 2; ; i++) if (!this.nameTaken(`${base}${i}`)) return `${base}${i}`
+    return uniqueName(base, (n) => this.nameTaken(n))
   }
 
   private sizeFields(w: number, hgt: number) {
@@ -367,10 +366,8 @@ export class App {
   /** What is wrong with a name typed for a sprite, a tileset or a font (`prefix`: its
    * folder on the board, "tiles/" or "fonts/"; the name typed is without it, and `current` too). */
   private nameError(name: string, current?: string, prefix = '') {
-    if (!NAME_RE.test(name)) return 'Name: lowercase letters, digits, “-” and “_” (e.g. hero-walk).'
     const kind = prefix === 'tiles/' ? 'tileset' : prefix === 'fonts/' ? 'font' : 'sprite'
-    if (name !== current && this.nameTaken(prefix + name)) return `A ${kind} with this name already exists.`
-    return null
+    return nameError(name, kind, 'hero-walk', (n) => this.nameTaken(prefix + n), current)
   }
 
   /** The rows field of a tileset: its width is always TILESET_COLUMNS tiles. */
@@ -465,7 +462,7 @@ export class App {
     } catch (err) {
       return toast(`Could not read the font: ${(err as Error).message}`)
     }
-    const name = this.uniqueName(fontKey(nameFromFile(source.name)))
+    const name = this.uniqueName(fontKey(fontNameFromFile(source.name)))
     if (licenseFile) await this.project.saveFontLicense(fontName(name), await licenseFile.text())
     await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
   }
@@ -563,8 +560,7 @@ export class App {
       return toast(`Could not duplicate: ${(err as Error).message}`)
     }
     const r = this.editor.rectOf(from)!
-    const taken = [...this.editor.sprites.keys()].map((n) => this.editor.rectOf(n)!)
-    const spot = findFreeSpot(r.w, r.h, { x: r.x + r.w + BOARD_GAP, y: r.y }, taken)
+    const spot = this.editor.layout.freeSpot(r.w, r.h, { x: r.x + r.w + BOARD_GAP, y: r.y }, BOARD_GAP)
     this.editor.addSprite(copy, spot.x, spot.y)
     this.saver.edited(BOARD_KEY)
     this.refreshSprites()

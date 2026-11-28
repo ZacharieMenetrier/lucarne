@@ -25,7 +25,7 @@ import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, o
 import { isPlaying } from './play'
 import { singTake } from './singdialog'
 import type { Project } from './project'
-import { NAME_RE } from './sprite'
+import { nameError, uniqueName } from '../../server/names.mjs'
 import {
   HIGHEST,
   LOWEST,
@@ -323,14 +323,12 @@ export class MusicPage {
   }
 
   private uniqueSong(base: string) {
-    if (!this.songs.has(base)) return base
-    for (let i = 2; ; i++) if (!this.songs.has(`${base}${i}`)) return `${base}${i}`
+    return uniqueName(base, (n) => this.songs.has(n))
   }
 
+
   private songNameError(name: string, current?: string) {
-    if (!NAME_RE.test(name)) return 'Name: lowercase letters, digits, “-” and “_” (e.g. town).'
-    if (name !== current && this.songs.has(name)) return 'A song with this name already exists.'
-    return null
+    return nameError(name, 'song', 'town', (n) => this.songs.has(n), current)
   }
 
   private async askName(title: string, value: string, action: string, current?: string) {

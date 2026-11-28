@@ -21,8 +21,9 @@
 //
 // (runtime/world.ts is the game's world of actors: a different file in a different folder.)
 
+import { Model } from './model'
 import { rectContains, linePoints, type Point, type Rect } from './bitmap'
-import { boundsOf, findFreeSpot, overlaps, resizeRect, type Corner } from './board'
+import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
 import { cellAt, cloneMap, clonePlacement, insideMap, reframe, renameTileset, setCell, tilesetsOf, type GameMap, type Placement, type Tile } from './map'
@@ -84,7 +85,7 @@ type Drag =
   /** A box drawn to select the actors it touches, added to `base` (Shift held). */
   | { kind: 'box'; start: Point; end: Point; base: Set<Placement> }
 
-export class World {
+export class World extends Model {
   readonly maps = new Map<string, GameMap>()
   tool: WorldTool = 'tile'
   brush: Brush | null = null
@@ -125,16 +126,8 @@ export class World {
 
   private drag: Drag | null = null
   private history = new History<Change>(changeBytes)
-  private listeners = new Set<() => void>()
-
-  subscribe(fn: () => void) {
-    this.listeners.add(fn)
-    return () => this.listeners.delete(fn)
-  }
-
-  emit() {
-    for (const fn of this.listeners) fn()
-  }
+  /** Where the maps are in the world, in cells. */
+  readonly layout = new Layout(() => this.maps.keys(), (name) => this.cellRect(name))
 
   // -------------------------------------------------------------------------
   // Geometry
@@ -157,34 +150,26 @@ export class World {
     return r && { x: r.x * t, y: r.y * t, w: r.w * t, h: r.h * t }
   }
 
+  /** Everything, in world pixels. */
   bounds(): Rect | null {
-    return boundsOf([...this.maps.keys()].map((n) => this.rectOf(n)!))
+    const b = this.layout.bounds()
+    const t = this.tileSize
+    return b && { x: b.x * t, y: b.y * t, w: b.w * t, h: b.h * t }
   }
 
   /** Names in drawing order: alphabetical, the active map last. */
   drawOrder(): string[] {
-    const names = [...this.maps.keys()].sort()
-    if (this.active && this.maps.has(this.active)) {
-      names.splice(names.indexOf(this.active), 1)
-      names.push(this.active)
-    }
-    return names
+    return this.layout.drawOrder(this.active)
   }
 
   /** The map under a world point. */
   hitTest(p: Point): string | null {
-    const order = this.drawOrder()
-    for (let i = order.length - 1; i >= 0; i--) if (rectContains(this.rectOf(order[i])!, p)) return order[i]
-    return null
+    return this.layout.hitTest(this.cellOf(p), this.active)
   }
 
   /** The cell under a world point. */
   cellOf(p: Point): Point {
     return { x: Math.floor(p.x / this.tileSize), y: Math.floor(p.y / this.tileSize) }
-  }
-
-  private othersThan(name: string): Rect[] {
-    return [...this.maps.keys()].filter((n) => n !== name).map((n) => this.cellRect(n)!)
   }
 
   /** Corner being dragged to resize a map, if any. */
@@ -195,9 +180,7 @@ export class World {
   /** True while a map being moved sits on another one (it will be pushed aside). */
   get placeBlocked(): boolean {
     const d = this.drag
-    if (d?.kind !== 'place') return false
-    const r = this.cellRect(d.name)!
-    return this.othersThan(d.name).some((o) => overlaps(r, o))
+    return d?.kind === 'place' && this.layout.blocked(d.name)
   }
 
   get dragging() {
@@ -212,8 +195,7 @@ export class World {
   /** A free place for a new map of w × h cells, near a world point. */
   freeSpot(w: number, h: number, near: Point): Point {
     const c = this.cellOf(near)
-    const taken = [...this.maps.keys()].map((n) => this.cellRect(n)!)
-    return findFreeSpot(w, h, { x: c.x - Math.floor(w / 2), y: c.y - Math.floor(h / 2) }, taken, 0)
+    return this.layout.freeSpot(w, h, { x: c.x - Math.floor(w / 2), y: c.y - Math.floor(h / 2) })
   }
 
   // -------------------------------------------------------------------------
@@ -751,7 +733,7 @@ export class World {
       map.y = d.origin.y + Math.round((p.y - d.start.y) / t)
     } else if (d.kind === 'resize') {
       const min = this.minCells
-      const r = resizeRect(d.origin, d.corner, Math.round((p.x - d.start.x) / t), Math.round((p.y - d.start.y) / t), this.othersThan(d.name), {
+      const r = resizeRect(d.origin, d.corner, Math.round((p.x - d.start.x) / t), Math.round((p.y - d.start.y) / t), this.layout.others(d.name), {
         min,
         max: { w: MAX_MAP_CELLS, h: MAX_MAP_CELLS },
       })
@@ -780,12 +762,8 @@ export class World {
     if (d.kind === 'box') return this.emit()
     const map = this.maps.get(d.name)
     if (!map) return this.emit()
-    if (d.kind === 'place') {
-      const mine = this.cellRect(d.name)!
-      const others = this.othersThan(d.name)
-      // Maps never overlap (they may touch): closest free place.
-      if (others.some((o) => overlaps(mine, o))) Object.assign(map, findFreeSpot(mine.w, mine.h, mine, others, 0))
-    }
+    // Maps never overlap (they may touch): closest free place.
+    if (d.kind === 'place') Object.assign(map, this.layout.settle(d.name))
     this.record(new Map([[d.name, d.before]]))
     this.emit()
   }

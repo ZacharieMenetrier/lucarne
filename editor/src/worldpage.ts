@@ -18,7 +18,8 @@ import { attachInput } from './input'
 import { newMap } from './map'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import type { Project } from './project'
-import { NAME_RE, isTileset, tilesetKey, tilesetName } from './sprite'
+import { isTileset, tilesetKey, tilesetName } from './sprite'
+import { nameError, uniqueName } from '../../server/names.mjs'
 import { actorThumb, loadActorKinds, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
 import { MODE_TOOLS, World, modeOf, type WorldMode, type WorldTool } from './world'
 import { WorldView } from './worldview'
@@ -327,14 +328,11 @@ export class WorldPage {
   // --- Maps -----------------------------------------------------------------
 
   private nameError(name: string, current?: string) {
-    if (!NAME_RE.test(name)) return 'Name: lowercase letters, digits, “-” and “_” (e.g. town).'
-    if (name !== current && this.world.maps.has(name)) return 'A map with this name already exists.'
-    return null
+    return nameError(name, 'map', 'town', (n) => this.world.maps.has(n), current)
   }
 
   private uniqueName(base: string) {
-    if (!this.world.maps.has(base)) return base
-    for (let i = 2; ; i++) if (!this.world.maps.has(`${base}${i}`)) return `${base}${i}`
+    return uniqueName(base, (n) => this.world.maps.has(n))
   }
 
   /** A new map, one screen big, in free space near the middle of the view. */

@@ -3,7 +3,8 @@ import { Bitmap, constrainLine, floodFill, flipH, linePoints, resized } from '..
 import { colorToHex, hexToColor } from '../editor/src/color'
 import { Editor } from '../editor/src/editor'
 import { History, UNDO_BYTES } from '../editor/src/history'
-import { boundsOf, findFreeSpot, overlaps, parseBoard, resolveOverlaps, serializeBoard, shelfLayout } from '../editor/src/board'
+import { BOARD_GAP, parseBoard, serializeBoard, shelfLayout } from '../editor/src/board'
+import { boundsOf, findFreeSpot, overlaps, resolveOverlaps } from '../editor/src/layout'
 import { Project, parsePalette, widenTileset } from '../editor/src/project'
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
@@ -200,7 +201,7 @@ describe('board', () => {
 
   it('finds free space and lays out unplaced sprites', () => {
     const taken = [{ x: 0, y: 0, w: 16, h: 16 }]
-    const p = findFreeSpot(16, 16, { x: 0, y: 0 }, taken)
+    const p = findFreeSpot(16, 16, { x: 0, y: 0 }, taken, BOARD_GAP)
     expect(overlaps({ ...p, w: 16, h: 16 }, taken[0], 8)).toBe(false)
     const layout = shelfLayout([{ name: 'a', w: 16, h: 16 }, { name: 'b', w: 16, h: 16 }], { x: 0, y: 40 })
     expect(layout.get('a')).toEqual({ x: 0, y: 40 })
@@ -376,7 +377,7 @@ describe('board', () => {
     const taken = [...shelfLayout(items, { x: 0, y: 0 })].map(([name, p]) => ({ ...p, w: items[Number(name.slice(1))].w, h: items[Number(name.slice(1))].h }))
     const b = boundsOf(taken)!
     const start = performance.now()
-    const p = findFreeSpot(16, 16, { x: b.x + b.w / 2, y: b.y + b.h / 2 }, taken)
+    const p = findFreeSpot(16, 16, { x: b.x + b.w / 2, y: b.y + b.h / 2 }, taken, BOARD_GAP)
     expect(performance.now() - start).toBeLessThan(250)
     expect(taken.some((r) => overlaps({ ...p, w: 16, h: 16 }, r, 8))).toBe(false)
   })

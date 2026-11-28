@@ -4,6 +4,7 @@
 // coordinates, in sprite pixels; a press acts on the sprite under it, which
 // becomes the active one. Undo covers the whole board.
 
+import { Model } from './model'
 import {
   Bitmap,
   blit,
@@ -23,7 +24,8 @@ import {
   type Point,
   type Rect,
 } from './bitmap'
-import { boundsOf, findFreeSpot, overlaps, resizeRect, resolveOverlaps, type BoardFile, type Corner, type Placements } from './board'
+import type { BoardFile, Placements } from './board'
+import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from './layout'
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from './color'
 import { History } from './history'
 import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type SpriteMeta, type TileBox } from './sprite'
@@ -96,7 +98,7 @@ type Drag =
   | { kind: 'place'; name: string; start: Point; origin: Point }
   | { kind: 'resize'; name: string; corner: Corner; start: Point; origin: Rect; frames: Bitmap[]; rect: Rect }
 
-export class Editor {
+export class Editor extends Model {
   readonly sprites = new Map<string, Placed>()
   active: string | null = null
   tool: ToolId = 'pencil'
@@ -133,22 +135,12 @@ export class Editor {
   private drag: Drag | null = null
   private playTimer: ReturnType<typeof setTimeout> | undefined
   private history = new History<Change>(changeBytes)
-  private listeners = new Set<() => void>()
+  /** Where the sprites sit on the board, in sprite pixels. */
+  readonly layout = new Layout(() => this.sprites.keys(), (name) => this.rectOf(name))
 
   constructor(public palette: string[]) {
+    super()
     this.color = hexToColor(palette[0] ?? '#000000')
-  }
-
-  // -------------------------------------------------------------------------
-  // Subscriptions
-
-  subscribe(fn: () => void) {
-    this.listeners.add(fn)
-    return () => this.listeners.delete(fn)
-  }
-
-  emit() {
-    for (const fn of this.listeners) fn()
   }
 
   // -------------------------------------------------------------------------
@@ -200,31 +192,17 @@ export class Editor {
   }
 
   bounds(): Rect | null {
-    return boundsOf([...this.sprites.keys()].map((n) => this.rectOf(n)!))
+    return this.layout.bounds()
   }
 
   /** Names in drawing order: alphabetical, active sprite last (on top). */
   drawOrder(): string[] {
-    const names = [...this.sprites.keys()].sort()
-    if (this.active) {
-      names.splice(names.indexOf(this.active), 1)
-      names.push(this.active)
-    }
-    return names
+    return this.layout.drawOrder(this.active)
   }
 
   /** Sprite under a board point (the topmost one). */
   hitTest(p: Point): string | null {
-    const order = this.drawOrder()
-    for (let i = order.length - 1; i >= 0; i--) {
-      if (rectContains(this.rectOf(order[i])!, p)) return order[i]
-    }
-    return null
-  }
-
-  /** Footprints of every sprite but one. */
-  private othersThan(name: string): Rect[] {
-    return [...this.sprites.keys()].filter((n) => n !== name).map((n) => this.rectOf(n)!)
+    return this.layout.hitTest(p, this.active)
   }
 
   /** Corner being dragged to resize a sprite, if any. */
@@ -235,9 +213,7 @@ export class Editor {
   /** True while a sprite being moved sits on another one (it will be pushed aside). */
   get placeBlocked(): boolean {
     const d = this.drag
-    if (d?.kind !== 'place') return false
-    const r = this.rectOf(d.name)!
-    return this.othersThan(d.name).some((o) => overlaps(r, o))
+    return d?.kind === 'place' && this.layout.blocked(d.name)
   }
 
   /** Separates sprites that overlap (board.json edited by hand, older boards).
@@ -538,13 +514,13 @@ export class Editor {
     if (isFont(d.name)) {
       const step = { w: FONT_COLUMNS, h: FONT_ROWS }
       const max = { w: Math.floor(MAX_SIZE / FONT_COLUMNS) * FONT_COLUMNS, h: Math.floor(MAX_SIZE / FONT_ROWS) * FONT_ROWS }
-      return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.othersThan(d.name), { step, min: step, max })
+      return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), { step, min: step, max })
     }
     // A tileset is whole tiles: its edges move a tile at a time.
     const tileset = isTileset(d.name)
     const step = tileset ? this.tileSize : 1
     const most = Math.floor(MAX_SIZE / step) * step
-    return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.othersThan(d.name), {
+    return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), {
       step,
       min: { w: tileset ? d.origin.w : step, h: step },
       max: { w: tileset ? d.origin.w : most, h: most },
@@ -647,12 +623,8 @@ export class Editor {
     if (!d) return
     if (d.kind === 'place') {
       const pl = this.sprites.get(d.name)
-      const others = this.othersThan(d.name)
-      const mine = this.rectOf(d.name)
-      if (pl && mine && others.some((o) => overlaps(mine, o))) {
-        // Sprites never overlap (they may touch): closest free spot.
-        Object.assign(pl, findFreeSpot(mine.w, mine.h, mine, others, 0))
-      }
+      // Sprites never overlap (they may touch): closest free spot.
+      if (pl) Object.assign(pl, this.layout.settle(d.name))
       if (pl && (pl.x !== d.origin.x || pl.y !== d.origin.y)) {
         this.history.push({ kind: 'place', name: d.name, from: d.origin, to: { x: pl.x, y: pl.y } })
         this.onMoved()

@@ -9,6 +9,7 @@
 // is. Any other font gives what it gives, to be fixed by hand. Done once, at import, so
 // every device then shows exactly the same pixels.
 
+import { nameFromFile } from '../../server/names.mjs'
 import { Bitmap } from './bitmap'
 import { hexToColor, TRANSPARENT } from './color'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font } from '../../runtime/fonts'
@@ -267,8 +268,7 @@ export async function fontFromFile(bytes: ArrayBuffer): Promise<Bitmap> {
 
 /** A file name turned into a font name: "BoldPixels.ttf" → "boldpixels",
  * "PixelifySans-VariableFont_wght.ttf" → "pixelifysans". */
-export function nameFromFile(fileName: string) {
+export function fontNameFromFile(fileName: string) {
   const base = fileName.replace(/\.[^.]+$/, '').replace(/\[[^\]]*\]/g, '').replace(/[-_ ]?variable-?font.*$/i, '')
-  const name = base.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '')
-  return /^[a-z0-9][a-z0-9_-]*$/.test(name) ? name : 'font'
+  return nameFromFile(base, 'font')
 }

@@ -8,7 +8,7 @@
 
 import { h, openDialog, toast } from './dialog'
 import type { Project } from './project'
-import { NAME_RE } from './sprite'
+import { nameError, nameFromFile } from '../../server/names.mjs'
 import type { Voice } from './accompany'
 import { HIGHEST, LOWEST, RATE, decodeWav, instrument, noteName, parseInstrumentFile, prepareRecording, tuneRecording, type Instrument } from '../../runtime/sound'
 
@@ -175,7 +175,7 @@ export class Instruments {
       return null
     }
 
-    const nameInput = h('input', { type: 'text', value: slug(file.name), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const nameInput = h('input', { type: 'text', value: nameFromFile(file.name, 'instrument'), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
     const noteSelect = h('select', {}, h('option', { value: '' }, 'None: a drum, it plays as recorded'))
     for (let n = HIGHEST; n >= LOWEST; n--) noteSelect.append(h('option', { value: String(n), selected: n === note }, noteName(n)))
     if (note === null) noteSelect.value = ''
@@ -206,7 +206,7 @@ export class Instruments {
     const res = await openDialog('Import an instrument', body, [
       { label: 'Cancel', value: 'cancel' },
       { label: 'Import', value: 'ok', kind: 'primary' },
-    ], () => (NAME_RE.test(nameInput.value.trim()) ? null : 'Name: lowercase letters, digits, “-” and “_” (e.g. lute).'))
+    ], () => nameError(nameInput.value.trim(), 'instrument', 'lute'))
     if (res !== 'ok') return null
     const name = nameInput.value.trim()
     try {
@@ -222,12 +222,6 @@ export class Instruments {
     toast(`Instrument “${name}” imported`)
     return name
   }
-}
-
-/** A name for an instrument from a file name: "Flute C5.wav" → "flute-c5". */
-function slug(file: string) {
-  const s = baseName(file).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
-  return NAME_RE.test(s) ? s : 'instrument'
 }
 
 function pickFile(accept: string): Promise<File | null> {

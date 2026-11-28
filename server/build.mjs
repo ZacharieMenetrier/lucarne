@@ -18,12 +18,12 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
+import { NAME_RE, NAME_RULE } from './names.mjs'
 
 export const MAIN = 'code/main.ts'
 export const ACTORS = 'actors'
 export const OUTPUT = 'game.js'
 /** An actor's name: its file's, as maps place it (the same rule as sprites and maps). */
-const NAME_RE = /^[a-z0-9][a-z0-9_-]*$/
 
 const HEADER = `// Built by \`lucarne dev\` from actors/ and code/. Do not edit: changes are overwritten.\n`
 
@@ -47,7 +47,7 @@ function actorNames(gameDir) {
   if (!fs.existsSync(dir)) return []
   const names = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts')).map((f) => f.slice(0, -3)).sort()
   for (const n of names) {
-    if (!NAME_RE.test(n)) throw new Error(`${ACTORS}/${n}.ts: an actor's file name is lowercase letters, digits, - and _ (it is the name maps place it by).`)
+    if (!NAME_RE.test(n)) throw new Error(`${ACTORS}/${n}.ts: an actor's file name is ${NAME_RULE} (it is the name maps place it by).`)
   }
   return names
 }

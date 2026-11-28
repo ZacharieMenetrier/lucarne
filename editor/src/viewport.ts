@@ -3,7 +3,7 @@
 // Zoom is a whole number of screen pixels per pixel, so every pixel stays crisp.
 
 import type { Point, Rect } from './bitmap'
-import type { Corner } from './board'
+import type { Corner } from './layout'
 
 export const MIN_ZOOM = 1
 export const MAX_ZOOM = 128
@@ -14,8 +14,8 @@ export const HANDLE_SIZE = 6
 const HANDLE_REACH = 9
 export const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se']
 
-/** What a viewport shows: named rectangles, in pixels, drawn in an order. */
-export interface Layout {
+/** What a viewport shows: named rectangles, in pixels, drawn in an order (the board, the world). */
+export interface Scene {
   drawOrder(): string[]
   rectOf(name: string): Rect | null
   bounds(): Rect | null
@@ -35,11 +35,11 @@ export abstract class Viewport {
 
   constructor(
     readonly canvas: HTMLCanvasElement,
-    private readonly layout: Layout,
+    private readonly scene: Scene,
   ) {
     this.ctx = canvas.getContext('2d')!
     new ResizeObserver(() => this.resize()).observe(canvas)
-    layout.subscribe(() => this.requestRender())
+    scene.subscribe(() => this.requestRender())
   }
 
   /** The background behind everything, as CSS. */
@@ -75,7 +75,7 @@ export abstract class Viewport {
 
   /** Shows everything. */
   fit() {
-    const b = this.layout.bounds()
+    const b = this.scene.bounds()
     if (b) this.fitRect(b, 0.85)
   }
 
@@ -95,7 +95,7 @@ export abstract class Viewport {
 
   /** Brings a sprite (or a map) into view; `zoomIn` frames it closely (double tap). */
   focus(name: string, zoomIn = false) {
-    const r = this.layout.rectOf(name)
+    const r = this.scene.rectOf(name)
     if (!r) return
     const z = this.zoom
     const tooBig = r.w * z > this.canvas.width * 0.9 || r.h * z > this.canvas.height * 0.9
@@ -105,7 +105,7 @@ export abstract class Viewport {
 
   /** Centers a sprite (or a map) only if it is entirely off screen. */
   reveal(name: string) {
-    const r = this.layout.rectOf(name)
+    const r = this.scene.rectOf(name)
     if (!r) return
     const z = this.zoom
     const x = this.ox + r.x * z
@@ -160,7 +160,7 @@ export abstract class Viewport {
 
   /** Canvas position of a corner, in physical pixels. */
   protected cornerAt(name: string, corner: Corner) {
-    const r = this.layout.rectOf(name)!
+    const r = this.scene.rectOf(name)!
     const z = this.zoom
     return {
       x: this.ox + (r.x + (corner[1] === 'e' ? r.w : 0)) * z,
@@ -174,7 +174,7 @@ export abstract class Viewport {
     const reach = HANDLE_REACH * this.dpr
     let best: { name: string; corner: Corner } | null = null
     let bestDist = Infinity
-    for (const name of this.layout.drawOrder()) {
+    for (const name of this.scene.drawOrder()) {
       for (const corner of CORNERS) {
         const c = this.cornerAt(name, corner)
         const dist = Math.max(Math.abs(c.x - d.x), Math.abs(c.y - d.y))

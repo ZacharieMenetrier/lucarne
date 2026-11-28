@@ -16,7 +16,7 @@ import { audioContext } from './musicplayer'
 import { isPlaying } from './play'
 import type { Project } from './project'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
-import { NAME_RE } from './sprite'
+import { nameError } from '../../server/names.mjs'
 import { RATE } from '../../runtime/sound'
 import {
   COLUMNS,
@@ -296,9 +296,7 @@ export class SoundsPage {
   }
 
   private nameError(name: string, current?: string) {
-    if (!NAME_RE.test(name)) return 'Name: lowercase letters, digits, “-” and “_” (e.g. jump).'
-    if (name !== current && this.own.has(name)) return 'A sound with this name already exists.'
-    return null
+    return nameError(name, 'sound', 'jump', (n) => this.own.has(n), current)
   }
 
   private async askName(title: string, value: string, action: string, current?: string) {

@@ -5,6 +5,7 @@
 // A game has only its own sounds (sounds/<name>.json). The presets (editor/sounds/) are
 // starting points: a new sound is a copy of one, or empty.
 
+import { Model } from './model'
 import { History, textBytes } from './history'
 import {
   COLUMNS,
@@ -52,7 +53,7 @@ export function randomSound(random = Math.random): Sound {
   return s
 }
 
-export class SoundEditor {
+export class SoundEditor extends Model {
   /** The sound open, and its name (sounds/<name>.json). */
   sound: Sound | null = null
   name: string | null = null
@@ -66,16 +67,6 @@ export class SoundEditor {
   private before: string | null = null
   /** The stroke in progress: erasing or not, and the last cell it went through. */
   private stroke: { erase: boolean; volume: boolean; col: number; row: number } | null = null
-  private listeners = new Set<() => void>()
-
-  subscribe(fn: () => void) {
-    this.listeners.add(fn)
-    return () => this.listeners.delete(fn)
-  }
-
-  emit() {
-    for (const fn of this.listeners) fn()
-  }
 
   open(name: string | null, sound: Sound | null) {
     this.name = name

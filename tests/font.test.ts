@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Bitmap } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
-import { blankFont, buildFont, fontCell, nameFromFile, pixelSize, relayoutFont, whiteInk } from '../editor/src/font'
+import { blankFont, buildFont, fontCell, fontNameFromFile, pixelSize, relayoutFont, whiteInk } from '../editor/src/font'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, measureGlyphs } from '../runtime/fonts'
 import { readFontFile } from '../editor/src/ttf'
 import pixel10Ttf from './fonts/pixel10.ttf?inline'
@@ -100,11 +100,11 @@ describe('fonts', () => {
   })
 
   it('names a font after its file', () => {
-    expect(nameFromFile('BoldPixels.ttf')).toBe('boldpixels')
-    expect(nameFromFile('m5x7.ttf')).toBe('m5x7')
-    expect(nameFromFile('My Font!.otf')).toBe('my-font')
-    expect(nameFromFile('PixelifySans-VariableFont_wght.ttf')).toBe('pixelifysans')
-    expect(nameFromFile('PixelifySans[wght].ttf')).toBe('pixelifysans')
+    expect(fontNameFromFile('BoldPixels.ttf')).toBe('boldpixels')
+    expect(fontNameFromFile('m5x7.ttf')).toBe('m5x7')
+    expect(fontNameFromFile('My Font!.otf')).toBe('my-font')
+    expect(fontNameFromFile('PixelifySans-VariableFont_wght.ttf')).toBe('pixelifysans')
+    expect(fontNameFromFile('PixelifySans[wght].ttf')).toBe('pixelifysans')
   })
 })
 

@@ -766,7 +766,10 @@ Editor code lives in `editor/src/`:
 - `storage.ts`, `project.ts`: reading and writing the game folder (local server or OPFS),
   each save replacing only the version of a file the editor read (`server/version.mjs`)
 - `autosave.ts`: saving, the same on every page, and reading again what changed on disk
-- `board.ts`: sprite positions (`board.json`), automatic placement, resizing by a corner
+- `board.ts`: sprite positions (`board.json`), and where new ones go
+- `layout.ts`: named rectangles that never overlap, the sprites on the board as the maps in the world: what is on top, where a dropped one settles, resizing by a corner
+- `model.ts`: what each page's state is to its views (the board, the world, a song, a sound): something to listen to
+- `server/names.mjs`: the one rule for names (of sprites, maps, songs, sounds, actors…), shared with the server
 - `editor.ts`: the board, tools, selection, history — no DOM, tested in `tests/`
 - `history.ts`: undo and redo, the same on every page, each keeping its newest 64 MB of changes
 - `viewport.ts`, `view.ts`, `input.ts`: zoom and panning, rendering the board, mouse, pen and gestures
