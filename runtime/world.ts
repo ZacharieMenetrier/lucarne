@@ -53,6 +53,11 @@ interface Track extends Listed {
 
 let actors: Actor[] = []
 let created = 0
+/** The actors of each class (of that class itself, not of the ones extending it), in creation
+ * order: `find` looks in these, not through every actor. */
+let byClass = new Map<Function, Actor[]>()
+/** For each class `find` was asked for, the classes in the world that are it or extend it. */
+let kindsOf = new Map<Function, Function[]>()
 
 // --- What is drawn ----------------------------------------------------------
 //
@@ -161,6 +166,13 @@ export class Actor {
     if (k.inWorld) {
       k.order = created++
       actors.push(this)
+      const list = byClass.get(new.target)
+      if (list) list.push(this)
+      else {
+        byClass.set(new.target, [this])
+        // A class new to the world: the classes found for `find` may have one more.
+        kindsOf = new Map()
+      }
       relist(k)
     }
   }
@@ -468,6 +480,8 @@ export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenC
 /** Empties the world: called by `loadGame`, before a game's code runs. */
 export function resetWorld() {
   actors = []
+  byClass = new Map()
+  kindsOf = new Map()
   grid.clear()
   reach = 0
   lastStep = 0
@@ -502,8 +516,20 @@ export function worldActors(): readonly Actor[] {
  *   const hero = find(Hero)
  */
 export function find<T extends Actor>(Type: abstract new () => T): T | null {
-  for (const t of actors) if (t instanceof Type && !t[track].removed) return t
-  return null
+  let kinds = kindsOf.get(Type)
+  if (!kinds) {
+    kinds = [...byClass.keys()].filter((c) => c === Type || c.prototype instanceof Type)
+    kindsOf.set(Type, kinds)
+  }
+  let first: Actor | null = null
+  for (const c of kinds) {
+    for (const t of byClass.get(c)!) {
+      if (t[track].removed) continue
+      if (!first || t[track].order < first[track].order) first = t
+      break
+    }
+  }
+  return first as T | null
 }
 
 /** A rectangle of the world, in game pixels: (x, y) its top left. */
@@ -584,6 +610,7 @@ export function updateWorld(): boolean {
   }
   if (anyRemoved) {
     actors = actors.filter((t) => !t[track].removed)
+    for (const [c, list] of byClass) byClass.set(c, list.filter((t) => !t[track].removed))
     if (target?.[track].removed) target = null
     anyRemoved = false
   }

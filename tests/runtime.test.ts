@@ -885,8 +885,25 @@ describe('find', () => {
     spawn(Hero)
     expect(find(Hero)).toBe(k)
     k.remove()
+    expect(find(Hero)).not.toBe(k)
     updateWorld()
     expect(find(Knight)).toBe(null)
+  })
+
+  it('finds the first in creation order among a class and those extending it, as they come', () => {
+    class Hero extends Actor {}
+    class Knight extends Hero {}
+    class Mage extends Hero {}
+    const h = spawn(Hero)
+    expect(find(Hero)).toBe(h)
+    // A class new to the world after a find: found too.
+    const m = spawn(Mage)
+    spawn(Knight)
+    expect(find(Mage)).toBe(m)
+    h.remove()
+    updateWorld()
+    expect(find(Hero)).toBe(m)
+    expect(find(Actor)).toBe(m)
   })
 })
 
