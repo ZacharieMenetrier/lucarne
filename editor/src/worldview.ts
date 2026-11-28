@@ -3,6 +3,7 @@
 // on the maps (drawn by the game's own code, see actortypes.ts), the block of tiles or the
 // actor about to be placed, and the frame of one screen of the game.
 
+import { TILESET_COLUMNS, codeIndex, codeTileset } from '../../runtime/maps'
 import type { Bitmap } from './bitmap'
 import { toImageData } from './png'
 import type { ActorPicture } from './actortypes'
@@ -106,14 +107,16 @@ export class WorldView extends Viewport {
       const r0 = Math.max(0, Math.floor(-y / tz))
       const c1 = Math.min(map.width - 1, Math.floor((canvas.width - x) / tz))
       const r1 = Math.min(map.height - 1, Math.floor((canvas.height - y) / tz))
+      const sheets = map.tilesets.map((name) => this.sheet(name))
       for (let row = r0; row <= r1; row++) {
         for (let col = c0; col <= c1; col++) {
-          const tile = map.cells[row * map.width + col]
-          const sheet = tile && this.sheet(tile.tileset)
+          const code = map.cells[row * map.width + col]
+          const sheet = code ? sheets[codeTileset(code)] : null
           if (!sheet) continue
+          const i = codeIndex(code)
           ctx.fillStyle = bg
           ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
-          ctx.drawImage(sheet, tile.col * t, tile.row * t, t, t, x + col * tz, y + row * tz, tz, tz)
+          ctx.drawImage(sheet, (i % TILESET_COLUMNS) * t, Math.floor(i / TILESET_COLUMNS) * t, t, t, x + col * tz, y + row * tz, tz, tz)
         }
       }
 

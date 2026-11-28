@@ -13,7 +13,7 @@
 // moves. The runtime makes it relative to the origin (runtime/sprites.ts).
 
 import { Bitmap, blit, extract } from './bitmap'
-import type { TileBox } from '../../runtime/maps'
+import { TILESET_COLUMNS, type TileBox } from '../../runtime/maps'
 
 export type { TileBox }
 
@@ -56,11 +56,11 @@ export interface Sprite {
 export const TILESET_PREFIX = 'tiles/'
 
 /**
- * A tileset is always this many tiles wide; it grows only in rows. One width for every
+ * A tileset is always TILESET_COLUMNS tiles wide; it grows only in rows. One width for every
  * tileset keeps the panel that picks tiles one picture wide at a readable scale, and a tile
  * keeps its column when rows are added.
  */
-export const TILESET_COLUMNS = 8
+export { TILESET_COLUMNS }
 
 export function isTileset(name: string) {
   return name.startsWith(TILESET_PREFIX)

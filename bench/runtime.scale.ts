@@ -6,7 +6,7 @@ import { describe } from 'vitest'
 import { measure } from './measure'
 import { fakeCanvas } from '../tests/browser'
 import { loadGame } from '../runtime/engine'
-import { mapAt, solidsIn, type MapData, type Rect } from '../runtime/maps'
+import { mapAt, solidsIn, tileCode, type MapData, type Rect } from '../runtime/maps'
 import { attachScreen } from '../runtime/screen'
 import { sprite } from '../runtime/sprites'
 import { wait, wakeScripts } from '../runtime/scripts'
@@ -23,13 +23,13 @@ function maps(count: number): MapData[] {
   for (let m = 0; m < count; m++) {
     const w = 80
     const h = 64
-    const cells = Array.from({ length: w * h }, (_, i) => {
+    const cells = Uint32Array.from({ length: w * h }, (_, i) => {
       const x = i % w
       const y = Math.floor(i / w)
       const wall = x === 0 || y === 0 || x === w - 1 || y === h - 1
-      return { tileset: 'ground', col: i % 8, row: wall ? 3 : 0 }
+      return tileCode(0, i % 8, wall ? 3 : 0)
     })
-    out.push({ name: `map-${m}`, x: (m % 15) * w, y: Math.floor(m / 15) * h, width: w, height: h, cells, actors: [] })
+    out.push({ name: `map-${m}`, x: (m % 15) * w, y: Math.floor(m / 15) * h, width: w, height: h, tilesets: ['ground'], cells, actors: [] })
   }
   return out
 }

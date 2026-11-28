@@ -14,11 +14,33 @@
 
 import { drawTile } from './screen'
 
+/** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
+export const TILESET_COLUMNS = 8
+
 /** A tile: a cell of a tileset, by its column and row (they stay put when a tileset grows). */
 export interface Tile {
   tileset: string
   col: number
   row: number
+}
+
+/**
+ * A tile as a map's cells hold it: a number, 0 for an empty cell. It says the tileset (by its
+ * place in the map's `tilesets`), then the tile's row and column in it. A cell is 4 bytes
+ * this way, where an object each took about 50: a large game's maps hold a million cells.
+ */
+export function tileCode(tileset: number, col: number, row: number): number {
+  return tileset * 0x10000 + row * TILESET_COLUMNS + col + 1
+}
+
+/** The place of a tile's tileset in its map's `tilesets` (code not 0). */
+export function codeTileset(code: number): number {
+  return (code - 1) >>> 16
+}
+
+/** A tile's place in its tileset, row by row (`row * TILESET_COLUMNS + col`; code not 0). */
+export function codeIndex(code: number): number {
+  return (code - 1) & 0xffff
 }
 
 /**
@@ -40,8 +62,11 @@ export interface MapData {
   y: number
   width: number
   height: number
-  /** Row by row from the top left; null for an empty cell (the background shows). */
-  cells: (Tile | null)[]
+  /** The tilesets its cells take their tiles from, by their place (see `tileCode`). */
+  tilesets: string[]
+  /** Its cells, row by row from the top left: a tile's code (`tileCode`), 0 for an empty
+   * cell (the background shows). */
+  cells: Uint32Array
   /** The actors that start in it, in the order they are created. */
   actors: Placement[]
 }
@@ -84,23 +109,73 @@ export interface MapRect {
   readonly height: number
 }
 
+/** A map as the engine keeps it: with its tiles' pictures and solid parts by tileset. */
+interface LoadedMap {
+  data: MapData
+  /** By the place of each tileset in the map's `tilesets`. */
+  sheets: (CanvasImageSource | undefined)[]
+  /** By tileset, then by tile (`codeIndex`): its solid part, if it has one. */
+  solids: ((TileBox | undefined)[] | undefined)[]
+}
+
+/**
+ * Maps are found by the cell they hold through square chunks of CHUNK cells: each chunk lists
+ * the few maps that overlap it. A lookup reads one chunk, however many maps there are.
+ */
+const CHUNK = 32
+
 let size = 16
-let maps: MapData[] = []
-let sheets = new Map<string, CanvasImageSource>()
-/** Solid tiles by tileset, then by "column,row". */
-let solids = new Map<string, Map<string, TileBox>>()
+let maps: LoadedMap[] = []
+let byName = new Map<string, LoadedMap>()
+let chunks = new Map<number, LoadedMap[]>()
+/** The map found last: the next lookup is usually in it (an actor moves a little). */
+let last: LoadedMap | null = null
+
+function chunkKey(cx: number, cy: number) {
+  return (cx + 0x100000) * 0x200000 + (cy + 0x100000)
+}
 
 /** Called by `loadGame`, before the game's code runs. */
 export function setMaps(tileSize: number, tilesets: TilesetData[], list: MapData[]) {
   size = tileSize
-  sheets = new Map(tilesets.map((t) => [t.name, t.sheet]))
-  solids = new Map(tilesets.map((t) => [t.name, new Map((t.solid ?? []).map((b) => [`${b.column},${b.row}`, b]))]))
-  maps = list
+  const sheets = new Map(tilesets.map((t) => [t.name, t.sheet]))
+  const solids = new Map(
+    tilesets.map((t) => {
+      const byTile: (TileBox | undefined)[] = []
+      for (const b of t.solid ?? []) byTile[b.row * TILESET_COLUMNS + b.column] = b
+      return [t.name, byTile]
+    }),
+  )
+  maps = list.map((data) => ({ data, sheets: data.tilesets.map((t) => sheets.get(t)), solids: data.tilesets.map((t) => solids.get(t)) }))
+  byName = new Map(maps.map((m) => [m.data.name, m]))
+  chunks = new Map()
+  last = null
+  for (const m of maps) {
+    const d = m.data
+    for (let cy = Math.floor(d.y / CHUNK); cy <= Math.floor((d.y + d.height - 1) / CHUNK); cy++) {
+      for (let cx = Math.floor(d.x / CHUNK); cx <= Math.floor((d.x + d.width - 1) / CHUNK); cx++) {
+        const k = chunkKey(cx, cy)
+        const list = chunks.get(k)
+        if (list) list.push(m)
+        else chunks.set(k, [m])
+      }
+    }
+  }
+}
+
+function holds(d: MapData, cx: number, cy: number) {
+  return cx >= d.x && cy >= d.y && cx < d.x + d.width && cy < d.y + d.height
 }
 
 /** The map holding a cell, if any. */
-function mapOfCell(cx: number, cy: number): MapData | undefined {
-  return maps.find((m) => cx >= m.x && cy >= m.y && cx < m.x + m.width && cy < m.y + m.height)
+function mapOfCell(cx: number, cy: number): LoadedMap | null {
+  if (last && holds(last.data, cx, cy)) return last
+  const list = chunks.get(chunkKey(Math.floor(cx / CHUNK), Math.floor(cy / CHUNK)))
+  if (!list) return null
+  for (const m of list) {
+    if (holds(m.data, cx, cy)) return (last = m)
+  }
+  return null
 }
 
 /**
@@ -122,8 +197,9 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
         out.push({ x: cx * size, y: cy * size, width: size, height: size })
         continue
       }
-      const t = m.cells[(cy - m.y) * m.width + (cx - m.x)]
-      const b = t && solids.get(t.tileset)?.get(`${t.col},${t.row}`)
+      const d = m.data
+      const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
+      const b = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
       if (b) out.push({ x: cx * size + b.x, y: cy * size + b.y, width: b.width, height: b.height })
     }
   }
@@ -132,7 +208,7 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
 /** The map under a world point (game pixels), or null between maps. Maps never overlap. */
 export function mapAt(x: number, y: number): MapRect | null {
   const m = mapOfCell(Math.floor(x / size), Math.floor(y / size))
-  return m ? rectOf(m) : null
+  return m ? rectOf(m.data) : null
 }
 
 /**
@@ -140,9 +216,9 @@ export function mapAt(x: number, y: number): MapRect | null {
  * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
  */
 export function map(name: string): MapRect {
-  const m = maps.find((m) => m.name === name)
+  const m = byName.get(name)
   if (!m) throw new Error(`No map named "${name}" in maps/`)
-  return rectOf(m)
+  return rectOf(m.data)
 }
 
 /**
@@ -150,7 +226,8 @@ export function map(name: string): MapRect {
  * each map's order. The same order every time, so updates run in the same order too.
  */
 export function placements(): (Placement & { map: string })[] {
-  return [...maps]
+  return maps
+    .map((m) => m.data)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, x: m.x * size + t.x, y: m.y * size + t.y })))
 }
@@ -170,15 +247,18 @@ export function drawMaps(camX: number, camY: number, width: number, height: numb
   const right = Math.floor((camX + width) / size)
   const bottom = Math.floor((camY + height) / size)
   for (const m of maps) {
-    const x0 = Math.max(left, m.x)
-    const y0 = Math.max(top, m.y)
-    const x1 = Math.min(right, m.x + m.width - 1)
-    const y1 = Math.min(bottom, m.y + m.height - 1)
+    const d = m.data
+    const x0 = Math.max(left, d.x)
+    const y0 = Math.max(top, d.y)
+    const x1 = Math.min(right, d.x + d.width - 1)
+    const y1 = Math.min(bottom, d.y + d.height - 1)
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
-        const t = m.cells[(cy - m.y) * m.width + (cx - m.x)]
-        const sheet = t && sheets.get(t.tileset)
-        if (sheet) drawTile(sheet, t.col * size, t.row * size, size, cx * size, cy * size)
+        const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
+        if (!code) continue
+        const sheet = m.sheets[codeTileset(code)]
+        const i = codeIndex(code)
+        if (sheet) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size)
       }
     }
   }

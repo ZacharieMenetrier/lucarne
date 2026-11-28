@@ -4,7 +4,7 @@ import { loadGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
 import { game, parseSettings, screenSize, serializeSettings, settingsError, type GameConfig } from '../runtime/game'
 import { input } from '../runtime/input'
-import { map as mapRect, mapAt, setMaps, type MapData } from '../runtime/maps'
+import { map as mapRect, mapAt, setMaps, tileCode, type MapData } from '../runtime/maps'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
 import { Sprite, setSprites, sprite } from '../runtime/sprites'
@@ -260,7 +260,8 @@ describe('maps', () => {
   /** A map of w × h cells at cell (x, y), every cell the tile at (1, 2) of "ground". */
   const map = (name: string, x: number, y: number, w: number, h: number): MapData => ({
     name, x, y, width: w, height: h,
-    cells: new Array(w * h).fill(null).map(() => ({ tileset: 'ground', col: 1, row: 2 })),
+    tilesets: ['ground'],
+    cells: new Uint32Array(w * h).fill(tileCode(0, 1, 2)),
     actors: [],
   })
 
@@ -282,8 +283,9 @@ describe('maps', () => {
   it('leaves empty cells and unknown tilesets undrawn', () => {
     const calls = screenAt(32, 32, 1)
     const m = map('a', 0, 0, 2, 2)
-    m.cells[0] = null
-    m.cells[1] = { tileset: 'gone', col: 0, row: 0 }
+    m.tilesets.push('gone')
+    m.cells[0] = 0
+    m.cells[1] = tileCode(1, 0, 0)
     setMaps(16, [{ name: 'ground', sheet }], [m])
     drawWorld(1)
     expect(calls.filter((c) => c[0] === 'image').length).toBe(2)
@@ -338,6 +340,26 @@ describe('maps', () => {
     expect(mapAt(250, 0)?.name).toBe('b')
     expect(mapAt(-81, 0)).toBe(null)
     expect(() => mapRect('nowhere')).toThrow('No map named "nowhere"')
+  })
+
+  it('find the map under any point among many, as a search of every map would', () => {
+    // Maps of every size across chunk edges, on both sides of 0, touching each other.
+    const list: MapData[] = []
+    let x = -70
+    for (let i = 0; i < 40; i++) {
+      const w = 3 + ((i * 7) % 41)
+      list.push(map(`m${i}`, x, ((i * 13) % 50) - 25, w, 2 + ((i * 5) % 37)))
+      x += w
+    }
+    setMaps(4, [], list)
+    for (let k = 0; k < 2000; k++) {
+      const px = ((k * 7919) % 3000) - 400
+      const py = ((k * 104729) % 600) - 300
+      const cx = Math.floor(px / 4)
+      const cy = Math.floor(py / 4)
+      const found = list.find((m) => cx >= m.x && cy >= m.y && cx < m.x + m.width && cy < m.y + m.height)
+      expect(mapAt(px, py)?.name ?? null).toBe(found?.name ?? null)
+    }
   })
 
   it('let the camera follow freely between maps', () => {
@@ -826,8 +848,8 @@ describe('walls', () => {
     { column: 1, row: 0, x: 0, y: 8, width: 16, height: 8 },
   ]
   function walls(rows: string[], x = 0, y = 0, name = 'a'): MapData {
-    const cells = rows.join('').split('').map((c) => ({ tileset: 'ground', col: '#v.'.indexOf(c), row: 0 }))
-    return { name, x, y, width: rows[0].length, height: rows.length, cells, actors: [] }
+    const cells = Uint32Array.from(rows.join('').split(''), (c) => tileCode(0, '#v.'.indexOf(c), 0))
+    return { name, x, y, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [] }
   }
   const world = (...maps: MapData[]) => setMaps(16, [{ name: 'ground', sheet, solid }], maps)
 
@@ -957,7 +979,7 @@ describe('boxes', () => {
   class Coin extends Actor {}
 
   it('are offset from the feet as drawn', () => {
-    setMaps(16, [], [{ name: 'a', x: 0, y: 0, width: 4, height: 4, cells: new Array(16).fill(null), actors: [] }])
+    setMaps(16, [], [{ name: 'a', x: 0, y: 0, width: 4, height: 4, tilesets: [], cells: new Uint32Array(16), actors: [] }])
     // The box from x - 4 to x + 4: stopped 4 pixels before the right edge of the map.
     const h = spawn(Hero, { x: 32, y: 32 })
     expect(h.move(100, 0)).toBe(false)
@@ -1153,7 +1175,7 @@ describe('placed actors', () => {
   }
   class Chest extends Actor {}
   const empty = (name: string, x: number, y: number, actors: MapData['actors']): MapData => ({
-    name, x, y, width: 2, height: 2, cells: new Array(4).fill(null), actors,
+    name, x, y, width: 2, height: 2, tilesets: [], cells: new Uint32Array(4), actors,
   })
   beforeEach(() => registerActors({ villager: Villager, chest: Chest }))
 

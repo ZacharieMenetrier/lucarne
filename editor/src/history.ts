@@ -1,9 +1,9 @@
 /**
  * The memory one history keeps its changes in, in bytes: past it, the oldest changes are
  * forgotten. A limit in bytes, not in steps: a step costs a few bytes on a small sprite, and
- * 100 MB on the largest map (two copies of it), so no number of steps would hold on an iPad,
+ * 8 MB on the largest map (two copies of its million cells), so no number of steps would hold on an iPad,
  * where Safari closes a tab that takes too much. 64 MB keeps a long session of drawing on a
- * game's usual sprites and maps, and still about ten strokes on a 256×256 map. Each history
+ * game's usual sprites and maps, and still about eight strokes on the largest map. Each history
  * has its own (the board, the world, each song, each sound): the work on one page never
  * forgets another page's undo.
  */

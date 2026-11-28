@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cellAt, newMap, parseMap, reframe, serializeMap } from '../editor/src/map'
+import { cellAt, newMap, parseMap, reframe, serializeMap, setCell, tileOf, type GameMap, type Tile } from '../editor/src/map'
+import { tileCode } from '../runtime/maps'
 import { UNDO_BYTES } from '../editor/src/history'
 import { World } from '../editor/src/world'
 
@@ -11,14 +12,22 @@ function world() {
   return w
 }
 
+/** Puts a tile in a map's cell, by its place in the cells (row by row). */
+function put(m: GameMap, i: number, tile: Tile | null) {
+  setCell(m, m.x + (i % m.width), m.y + Math.floor(i / m.width), tile)
+}
+
+/** A map's cells, as tiles. */
+const tiles = (m: GameMap) => [...m.cells].map((code) => tileOf(m, code))
+
 /** The world pixel in the middle of a cell. */
 const at = (cx: number, cy: number) => ({ x: cx * 16 + 8, y: cy * 16 + 8 })
 
 describe('map files', () => {
   it('keep tiles by tileset, column and row, one line per row', () => {
     const m = newMap('town', 2, 3, 2, 2)
-    m.cells[0] = { tileset: 'outdoor', col: 3, row: 1 }
-    m.cells[3] = { tileset: 'house', col: 0, row: 0 }
+    put(m, 0, { tileset: 'outdoor', col: 3, row: 1 })
+    put(m, 3, { tileset: 'house', col: 0, row: 0 })
     const text = serializeMap(m)
     expect(text).toBe(
       [
@@ -34,17 +43,18 @@ describe('map files', () => {
         '',
       ].join('\n'),
     )
-    expect(parseMap('town', text)).toEqual(m)
+    expect(serializeMap(parseMap('town', text))).toBe(text)
+    expect(tiles(parseMap('town', text))).toEqual(tiles(m))
   })
 
   it('read broken cells as empty ones', () => {
     const m = parseMap('a', '{ "width": 2, "height": 1, "tilesets": ["t"], "cells": [[5, 0, 0], [0, -1, 0]] }')
-    expect(m.cells).toEqual([null, null])
+    expect(tiles(m)).toEqual([null, null])
   })
 
   it('keep their tiles in place in the world when reframed', () => {
     const m = newMap('a', 0, 0, 2, 2)
-    m.cells[3] = { tileset: 't', col: 0, row: 0 }
+    put(m, 3, { tileset: 't', col: 0, row: 0 })
     const r = reframe(m, 1, 1, 3, 3, 16)
     expect(cellAt(r, 1, 1)).toEqual({ tileset: 't', col: 0, row: 0 })
     expect(r.cells.filter(Boolean).length).toBe(1)
@@ -61,10 +71,10 @@ describe('world editor', () => {
     w.down(at(1, 0))
     w.up(at(1, 0))
     const m = () => w.maps.get('a')!
-    expect(m().cells.slice(0, 4)).toEqual([null, { tileset: 't', col: 2, row: 5 }, { tileset: 't', col: 3, row: 5 }, null])
+    expect(tiles(m()).slice(0, 4)).toEqual([null, { tileset: 't', col: 2, row: 5 }, { tileset: 't', col: 3, row: 5 }, null])
     expect(edited).toEqual(['a'])
     w.undo()
-    expect(m().cells.every((c) => c === null)).toBe(true)
+    expect(m().cells.every((c) => c === 0)).toBe(true)
     w.redo()
     expect(cellAt(m(), 2, 0)).toEqual({ tileset: 't', col: 3, row: 5 })
   })
@@ -90,13 +100,13 @@ describe('world editor', () => {
     w.down(at(0, 0))
     w.move(at(4, 0))
     w.up(at(4, 0))
-    expect(w.maps.get('a')!.cells.slice(0, 6).map((c) => c?.col ?? null)).toEqual([1, 2, 1, 2, 1, 2])
+    expect(tiles(w.maps.get('a')!).slice(0, 6).map((c) => c?.col ?? null)).toEqual([1, 2, 1, 2, 1, 2])
   })
 
   it('picks the tile under the pointer with the eyedropper', () => {
     const w = world()
     const m = newMap('a', 0, 0, 4, 2)
-    m.cells[5] = { tileset: 't', col: 7, row: 1 }
+    put(m, 5, { tileset: 't', col: 7, row: 1 })
     w.addMap(m)
     w.setTool('picker')
     w.down(at(1, 1))
@@ -126,7 +136,7 @@ describe('world editor', () => {
   it('resizes maps from any corner, never below one screen, the tiles staying in place', () => {
     const w = world()
     const m = newMap('a', 0, 0, 6, 3)
-    m.cells[0] = { tileset: 't', col: 0, row: 0 }
+    put(m, 0, { tileset: 't', col: 0, row: 0 })
     w.addMap(m)
     w.setTool('move')
     // The north-west corner, 2 cells up and left: the map grows that way.
@@ -147,7 +157,7 @@ describe('world editor', () => {
   it('renames a tileset in every map, and knows which maps use one', () => {
     const w = world()
     const m = newMap('a', 0, 0, 4, 2)
-    m.cells[0] = { tileset: 'old', col: 0, row: 0 }
+    put(m, 0, { tileset: 'old', col: 0, row: 0 })
     w.addMap(m)
     w.addMap(newMap('b', 10, 0, 4, 2))
     expect(w.mapsUsing('old')).toEqual(['a'])
@@ -158,12 +168,13 @@ describe('world editor', () => {
 
   it('forgets the oldest strokes on a big map past the undo memory, the newest undone right', () => {
     const w = world()
-    const m = newMap('big', 0, 0, 256, 256)
-    m.cells = m.cells.map(() => ({ tileset: 't', col: 0, row: 0 }))
+    const m = newMap('big', 0, 0, 1024, 1024)
+    m.tilesets = ['t']
+    m.cells.fill(tileCode(0, 0, 0))
     w.addMap(m)
     const strokes = 20
     for (let i = 0; i < strokes; i++) {
-      w.setBrush({ tileset: 't', col: i + 1, row: 0, w: 1, h: 1 })
+      w.setBrush({ tileset: 't', col: 0, row: i + 1, w: 1, h: 1 })
       w.down(at(i, 0))
       w.up(at(i, 0))
     }
@@ -172,12 +183,12 @@ describe('world editor', () => {
       w.undo()
       kept++
     }
-    // Each stroke keeps two copies of 65,536 tiles, about 7 MB: a few fit, not all.
+    // Each stroke keeps two copies of a million cells, 8 MB: a few fit, not all.
     expect(kept).toBeGreaterThan(1)
     expect(kept).toBeLessThan(strokes)
-    expect(kept * 7e6).toBeLessThan(UNDO_BYTES * 1.1)
+    expect(kept * 8e6).toBeLessThan(UNDO_BYTES * 1.1)
     // The strokes forgotten stay; those kept are undone.
-    const cell = (i: number) => cellAt(w.maps.get('big')!, i, 0)!.col
+    const cell = (i: number) => cellAt(w.maps.get('big')!, i, 0)!.row
     expect(cell(strokes - kept - 1)).toBe(strokes - kept)
     expect(cell(strokes - kept)).toBe(0)
     expect(cell(strokes - 1)).toBe(0)
@@ -197,7 +208,8 @@ describe('actors on maps', () => {
         '    { "actor": "villager", "x": 8, "y": 16, "lines": ["Nice weather.", "Bye."], "shy": true },',
         '    { "actor": "chest", "x": 24, "y": 8 }', '  ]', '}'].join('\n'),
     )
-    expect(parseMap('town', text)).toEqual(m)
+    expect(serializeMap(parseMap('town', text))).toBe(text)
+    expect(tiles(parseMap('town', text))).toEqual(tiles(m))
     // A map without actors has no "actors".
     expect(serializeMap(newMap('a', 0, 0, 1, 1))).not.toContain('actors')
   })

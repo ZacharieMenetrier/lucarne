@@ -26,7 +26,7 @@ import { rectContains, linePoints, type Point, type Rect } from './bitmap'
 import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
-import { cellAt, cloneMap, clonePlacement, insideMap, reframe, renameTileset, setCell, tilesetsOf, type GameMap, type Placement, type Tile } from './map'
+import { cellAt, cloneMap, clonePlacement, insideMap, reframe, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type Tile } from './map'
 
 export type WorldMode = 'tiles' | 'maps'
 export type WorldTool = 'tile' | 'eraser' | 'picker' | 'select' | 'place' | 'remove' | 'move'
@@ -840,15 +840,11 @@ export class World extends Model {
 }
 
 /**
- * What a change takes in memory, for History: each copy of a map, measured in V8, is 8 bytes
- * a cell, 48 more for each tile (an object), and about 150 for each actor and its values.
+ * What a change takes in memory, for History: each copy of a map is 4 bytes a cell, and
+ * about 150 for each actor and its values.
  */
 function changeBytes(c: Change): number {
-  const bytes = (m: GameMap) => {
-    let tiles = 0
-    for (const t of m.cells) if (t) tiles++
-    return 100 + m.cells.length * 8 + tiles * 48 + m.actors.length * 150
-  }
+  const bytes = (m: GameMap) => 100 + m.cells.length * 4 + m.actors.length * 150
   return c.maps.reduce((sum, m) => sum + bytes(m.before) + bytes(m.after), 0)
 }
 
@@ -856,8 +852,5 @@ function sameMap(a: GameMap, b: GameMap) {
   if (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) return false
   if (a.actors.length !== b.actors.length) return false
   if (a.actors.some((t, i) => t.actor !== b.actors[i].actor || t.x !== b.actors[i].x || t.y !== b.actors[i].y || !sameValue(t.values, b.actors[i].values))) return false
-  return a.cells.every((c, i) => {
-    const o = b.cells[i]
-    return c === o || (!!c && !!o && c.tileset === o.tileset && c.col === o.col && c.row === o.row)
-  })
+  return sameCells(a, b)
 }

@@ -17,7 +17,8 @@
 //
 // A cell is [tileset, column, row]: the tileset by its place in "tilesets", then the tile
 // by its column and row in that tileset. null is an empty cell. "tilesets" lists only the
-// tilesets the map uses.
+// tilesets the map uses. In memory, a cell is a number (see `tileCode` in runtime/maps.ts),
+// and a map's `tilesets` may list more than it uses: the file is written with only those.
 //
 // An actor is its name (actors/<name>.ts), where its feet are, in game pixels from the
 // map's top left corner (actors move with their map), and the values set for this one
@@ -25,31 +26,35 @@
 // checked against the actor's code when the game starts, not here: the editor reads maps
 // even when the code does not build. A map without actors has no "actors".
 
-import type { MapData, Placement, Tile } from '../../runtime/maps'
+import { TILESET_COLUMNS, codeIndex, codeTileset, tileCode, type MapData, type Placement, type Tile } from '../../runtime/maps'
 import { inlineJson } from './actors'
 
 export type { Placement, Tile }
 export type GameMap = MapData
 
 export function newMap(name: string, x: number, y: number, width: number, height: number): GameMap {
-  return { name, x, y, width, height, cells: new Array<Tile | null>(width * height).fill(null), actors: [] }
+  return { name, x, y, width, height, tilesets: [], cells: new Uint32Array(width * height), actors: [] }
 }
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+
+/** The most rows a tileset's tiles can be found on (see `tileCode`). */
+const MAX_ROWS = 0x10000 / TILESET_COLUMNS
 
 /** Reads a map file, tolerating what it can: a broken cell is an empty one. */
 export function parseMap(name: string, text: string): GameMap {
   const raw = JSON.parse(text) as Record<string, unknown>
   const size = (v: unknown) => (isInt(v) && v > 0 ? v : 1)
   const map = newMap(name, isInt(raw.x) ? raw.x : 0, isInt(raw.y) ? raw.y : 0, size(raw.width), size(raw.height))
-  const tilesets = Array.isArray(raw.tilesets) ? raw.tilesets.map(String) : []
+  map.tilesets = Array.isArray(raw.tilesets) ? raw.tilesets.map(String) : []
   const cells = Array.isArray(raw.cells) ? raw.cells : []
-  for (let i = 0; i < map.cells.length; i++) {
+  const n = Math.min(cells.length, map.cells.length)
+  for (let i = 0; i < n; i++) {
     const c = cells[i] as unknown
-    if (!Array.isArray(c) || c.length !== 3 || !c.every(isInt)) continue
-    const [t, col, row] = c as number[]
-    if (tilesets[t] === undefined || col < 0 || row < 0) continue
-    map.cells[i] = { tileset: tilesets[t], col, row }
+    if (!Array.isArray(c) || c.length !== 3) continue
+    const [t, col, row] = c as unknown[]
+    if (!isInt(t) || !isInt(col) || !isInt(row) || t < 0 || t >= map.tilesets.length || col < 0 || col >= TILESET_COLUMNS || row < 0 || row >= MAX_ROWS) continue
+    map.cells[i] = tileCode(t, col, row)
   }
   // A broken actor is left out; one outside the map too (it could never be selected).
   const actors = Array.isArray(raw.actors) ? raw.actors : []
@@ -75,11 +80,18 @@ export function insideMap(map: GameMap, x: number, y: number, tileSize = 0) {
 /** Readable JSON, one line per row, for clean Git diffs. */
 export function serializeMap(map: GameMap): string {
   const tilesets = tilesetsOf(map)
-  const index = new Map(tilesets.map((t, i) => [t, i]))
-  const cell = (t: Tile | null) => (t ? `[${index.get(t.tileset)}, ${t.col}, ${t.row}]` : 'null')
+  // The place of each of the map's tilesets in the file's list.
+  const index = map.tilesets.map((t) => tilesets.indexOf(t))
+  const cell = (code: number) => {
+    if (!code) return 'null'
+    const i = codeIndex(code)
+    return `[${index[codeTileset(code)]}, ${i % TILESET_COLUMNS}, ${Math.floor(i / TILESET_COLUMNS)}]`
+  }
   const rows: string[] = []
   for (let y = 0; y < map.height; y++) {
-    rows.push(`    ${map.cells.slice(y * map.width, (y + 1) * map.width).map(cell).join(', ')}`)
+    const row: string[] = []
+    for (let x = 0; x < map.width; x++) row.push(cell(map.cells[y * map.width + x]))
+    rows.push(`    ${row.join(', ')}`)
   }
   return [
     '{',
@@ -110,13 +122,20 @@ export function clonePlacement(t: Placement): Placement {
 
 /** The tilesets a map uses, sorted. */
 export function tilesetsOf(map: GameMap): string[] {
-  const names = new Set<string>()
-  for (const c of map.cells) if (c) names.add(c.tileset)
-  return [...names].sort()
+  const used = new Set<number>()
+  for (const code of map.cells) if (code) used.add(codeTileset(code))
+  return [...new Set([...used].map((t) => map.tilesets[t]))].sort()
 }
 
 export function cloneMap(map: GameMap): GameMap {
-  return { ...map, cells: map.cells.map((c) => (c ? { ...c } : null)), actors: map.actors.map(clonePlacement) }
+  return { ...map, tilesets: [...map.tilesets], cells: map.cells.slice(), actors: map.actors.map(clonePlacement) }
+}
+
+/** The tile of a cell's code, or null for an empty one. */
+export function tileOf(map: GameMap, code: number): Tile | null {
+  if (!code) return null
+  const i = codeIndex(code)
+  return { tileset: map.tilesets[codeTileset(code)], col: i % TILESET_COLUMNS, row: Math.floor(i / TILESET_COLUMNS) }
 }
 
 /** The cell at a world cell, or undefined outside the map. */
@@ -124,20 +143,40 @@ export function cellAt(map: GameMap, cx: number, cy: number): Tile | null | unde
   const x = cx - map.x
   const y = cy - map.y
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return undefined
-  return map.cells[y * map.width + x]
+  return tileOf(map, map.cells[y * map.width + x])
+}
+
+/** A tile's code in this map, its tileset added to the map's list if it is not there yet. */
+export function codeOf(map: GameMap, tile: Tile | null): number {
+  if (!tile) return 0
+  let t = map.tilesets.indexOf(tile.tileset)
+  if (t < 0) t = map.tilesets.push(tile.tileset) - 1
+  return tileCode(t, tile.col, tile.row)
 }
 
 /** Sets the cell at a world cell; false if it is outside the map or unchanged. */
 export function setCell(map: GameMap, cx: number, cy: number, tile: Tile | null): boolean {
-  const before = cellAt(map, cx, cy)
-  if (before === undefined) return false
-  if (before === tile || (before && tile && sameTile(before, tile))) return false
-  map.cells[(cy - map.y) * map.width + (cx - map.x)] = tile && { ...tile }
+  const x = cx - map.x
+  const y = cy - map.y
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false
+  const code = codeOf(map, tile)
+  const i = y * map.width + x
+  if (map.cells[i] === code) return false
+  map.cells[i] = code
   return true
 }
 
-export function sameTile(a: Tile | null, b: Tile | null) {
-  return a === b || (!!a && !!b && a.tileset === b.tileset && a.col === b.col && a.row === b.row)
+/** Do two maps hold the same tiles, even with their tilesets listed in another order? */
+export function sameCells(a: GameMap, b: GameMap): boolean {
+  if (a.cells.length !== b.cells.length) return false
+  const sameList = a.tilesets.length === b.tilesets.length && a.tilesets.every((t, i) => t === b.tilesets[i])
+  for (let i = 0; i < a.cells.length; i++) {
+    const p = a.cells[i]
+    const q = b.cells[i]
+    if (p === q && (sameList || !p)) continue
+    if (!p || !q || codeIndex(p) !== codeIndex(q) || a.tilesets[codeTileset(p)] !== b.tilesets[codeTileset(q)]) return false
+  }
+  return true
 }
 
 /**
@@ -147,10 +186,10 @@ export function sameTile(a: Tile | null, b: Tile | null) {
  */
 export function reframe(map: GameMap, x: number, y: number, width: number, height: number, tileSize: number): GameMap {
   const out = newMap(map.name, x, y, width, height)
-  for (let cy = y; cy < y + height; cy++) {
-    for (let cx = x; cx < x + width; cx++) {
-      const t = cellAt(map, cx, cy)
-      if (t) out.cells[(cy - y) * width + (cx - x)] = { ...t }
+  out.tilesets = [...map.tilesets]
+  for (let cy = Math.max(y, map.y); cy < Math.min(y + height, map.y + map.height); cy++) {
+    for (let cx = Math.max(x, map.x); cx < Math.min(x + width, map.x + map.width); cx++) {
+      out.cells[(cy - y) * width + (cx - x)] = map.cells[(cy - map.y) * map.width + (cx - map.x)]
     }
   }
   const dx = (map.x - x) * tileSize
@@ -162,14 +201,11 @@ export function reframe(map: GameMap, x: number, y: number, width: number, heigh
   return out
 }
 
-/** Renames a tileset in a map's cells. Returns whether the map changed. */
+/** Renames a tileset in a map's cells. Returns whether the map changed (a cell uses it). */
 export function renameTileset(map: GameMap, from: string, to: string): boolean {
-  let changed = false
-  for (const c of map.cells) {
-    if (c?.tileset === from) {
-      c.tileset = to
-      changed = true
-    }
-  }
-  return changed
+  const t = map.tilesets.indexOf(from)
+  if (t < 0) return false
+  map.tilesets[t] = to
+  for (const code of map.cells) if (code && codeTileset(code) === t) return true
+  return false
 }
