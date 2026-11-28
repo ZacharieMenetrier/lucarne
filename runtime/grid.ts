@@ -10,8 +10,12 @@
 // sort them in creation order first (see `actorsIn`), so the same game gives the same answers
 // on every display.
 
-/** A cell's side, in game pixels: a few tiles, about an actor's size or a bit more. */
-export const CELL = 64
+/**
+ * A cell's side, in game pixels: two tiles, an actor's size or a bit more. Larger cells list
+ * more actors each (a crowd's moves look at more of them); smaller ones list a box in more
+ * cells. 32 was the quickest for 5,000 actors walking in a crowd.
+ */
+export const CELL = 32
 
 /** What the grid lists: an actor, by where it is. */
 export interface Listed {

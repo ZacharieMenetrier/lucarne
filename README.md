@@ -146,7 +146,7 @@ actor by it. A class in `code/` (a helper, a dialogue) is an actor that is never
   order: the ones whose box overlaps it, and the ones without a box whose feet are in it
   (edges that only touch do not count). `actorsIn(area, Cat)` keeps only cats. It is what
   "who is in front of me", "what did the explosion reach" or "is the door's way clear" ask.
-- The engine keeps every actor on a grid of 64-pixel cells, and looks only near what it is
+- The engine keeps every actor on a grid of 32-pixel cells, and looks only near what it is
   asked about: walls and `actorsIn` cost the same however many actors are elsewhere. It
   sees every change of `x`, `y` or `box`, however it is made (`move`, `place`, or setting
   them).

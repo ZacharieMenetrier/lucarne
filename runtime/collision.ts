@@ -15,7 +15,42 @@
 // axis, the other keeps, so an actor slides along walls. The way is swept, not stepped, so
 // no speed goes through a wall, however thin.
 
-import type { Rect } from './maps'
+/** A rectangle in the world, in game pixels. */
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * The walls found for one step of a move: a list whose rectangles are reused from step to
+ * step. Thousands of actors moving make tens of thousands of walls each update: made anew,
+ * they kept the garbage collector busy.
+ */
+export class Rects {
+  private readonly items: Rect[] = []
+  length = 0
+
+  clear() {
+    this.length = 0
+  }
+
+  add(x: number, y: number, width: number, height: number) {
+    const r = this.items[this.length]
+    if (r) {
+      r.x = x
+      r.y = y
+      r.width = width
+      r.height = height
+    } else this.items.push({ x, y, width, height })
+    this.length++
+  }
+
+  at(i: number): Rect {
+    return this.items[i]
+  }
+}
 
 /** An actor's box: a rectangle in game pixels, (x, y) its top left relative to the feet. */
 export interface Box {
@@ -26,7 +61,7 @@ export interface Box {
 }
 
 /** Pushes into `out` the walls that touch a rectangle of the world (left, top, right, bottom). */
-export type Walls = (left: number, top: number, right: number, bottom: number, out: Rect[]) => void
+export type Walls = (left: number, top: number, right: number, bottom: number, out: Rects) => void
 
 /** The walls of the move under way (set by `collide`). */
 let solidsIn: Walls = () => {}
@@ -45,7 +80,7 @@ const EPS = 1e-6
  */
 const CORNER = 1 / 2
 
-const found: Rect[] = []
+const found = new Rects()
 
 /** A box at (x, y): its edges. */
 function edges(x: number, y: number, box: Box) {
@@ -66,10 +101,11 @@ function reach(x: number, y: number, box: Box, axis: 'x' | 'y', d: number): numb
   const { l, t, r, b } = edges(x, y, box)
   const dx = axis === 'x' ? d : 0
   const dy = axis === 'y' ? d : 0
-  found.length = 0
+  found.clear()
   solidsIn(Math.min(l, l + dx), Math.min(t, t + dy), Math.max(r, r + dx), Math.max(b, b + dy), found)
   let go = d
-  for (const s of found) {
+  for (let i = 0; i < found.length; i++) {
+    const s = found.at(i)
     if (overlaps(s, l, t, r, b)) continue
     if (axis === 'x') {
       if (s.y >= b - EPS || s.y + s.height <= t + EPS) continue
@@ -92,12 +128,13 @@ function aroundCorner(x: number, y: number, box: Box, axis: 'x' | 'y', left: num
   const { l, t, r, b } = edges(x, y, box)
   const ahead = Math.sign(left)
   // The walls touching the box on the side it was going to.
-  found.length = 0
+  found.clear()
   if (axis === 'x') solidsIn(ahead > 0 ? r : l - 1, t, ahead > 0 ? r + 1 : l, b, found)
   else solidsIn(l, ahead > 0 ? b : t - 1, r, ahead > 0 ? b + 1 : t, found)
   let lo = Infinity
   let hi = -Infinity
-  for (const s of found) {
+  for (let i = 0; i < found.length; i++) {
+    const s = found.at(i)
     if (overlaps(s, l, t, r, b)) continue
     const touching =
       axis === 'x'

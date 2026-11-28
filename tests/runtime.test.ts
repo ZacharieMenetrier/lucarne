@@ -1148,7 +1148,7 @@ describe('actorsIn', () => {
   })
 
   it('stops movers against actors far from where the world starts, on any side of a cell', () => {
-    // A wall of rocks across cell edges (cells are 64 pixels).
+    // A wall of rocks across cell edges (cells are 32 pixels).
     for (let y = -64; y <= 64; y += 8) spawn(Cat, { x: 1028, y })
     const h = spawn(Hero, { x: 1000, y: 63 })
     expect(h.move(100, 0)).toBe(false)

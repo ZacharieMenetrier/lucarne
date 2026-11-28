@@ -17,10 +17,10 @@
 // game's code never sees it. An actor that `place`s itself, or was just created, is drawn
 // where it is, with no in-between.
 
-import { collide, type Box } from './collision'
+import { collide, type Box, type Rects } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
-import { drawMaps, mapAt, placements, solidsIn, type Rect } from './maps'
+import { drawMaps, mapAt, placements, solidsIn } from './maps'
 import { attachScreen, beginDraw, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
 import { checkValues, variablesOf, type Variable } from './values'
@@ -202,8 +202,11 @@ export class Actor {
     mover = this
     const to = collide(this.x, this.y, box, dx, dy, walls)
     mover = null
-    this.x = to.x
-    this.y = to.y
+    // Both at once: listed in the grid once.
+    const k = this[track]
+    k.x = to.x
+    k.y = to.y
+    relist(k)
     return to.whole
   }
 
@@ -399,17 +402,21 @@ let mover: Actor | null = null
  * be walked through (a coin, a trigger) has no box. Only the actors near the move are
  * looked at (see grid.ts).
  */
-function walls(left: number, top: number, right: number, bottom: number, out: Rect[]) {
+function walls(left: number, top: number, right: number, bottom: number, out: Rects) {
   solidsIn(left, top, right, bottom, out)
-  for (const k of grid.near(left, top, right, bottom)) {
+  nearMove.length = 0
+  for (const k of grid.near(left, top, right, bottom, nearMove)) {
     const b = k.box
     if (!b || k.actor === mover) continue
     const x = k.x + b.x
     const y = k.y + b.y
     if (x > right || x + b.width < left || y > bottom || y + b.height < top) continue
-    out.push({ x, y, width: b.width, height: b.height })
+    out.add(x, y, b.width, b.height)
   }
 }
+
+/** The actors the grid found near a move (kept, not to allocate). */
+const nearMove: Track[] = []
 
 let target: Actor | null = null
 let cameraFromX = 0

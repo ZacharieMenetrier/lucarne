@@ -12,6 +12,7 @@
 //
 // The editor loads every tileset and map before the game's code runs.
 
+import type { Rect, Rects } from './collision'
 import { drawTile } from './screen'
 
 /** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
@@ -92,13 +93,7 @@ export interface TilesetData {
   solid?: TileBox[]
 }
 
-/** A rectangle in the world, in game pixels. */
-export interface Rect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+export type { Rect }
 
 /** A map's place in the world, in game pixels. */
 export interface MapRect {
@@ -184,7 +179,7 @@ function mapOfCell(cx: number, cy: number): LoadedMap | null {
  * whole. The camera never leaves the maps, so neither does anything that collides: the
  * space between them is a wall. A game with no maps has no walls at all.
  */
-export function solidsIn(left: number, top: number, right: number, bottom: number, out: Rect[]) {
+export function solidsIn(left: number, top: number, right: number, bottom: number, out: Rects) {
   if (!maps.length) return
   const x0 = Math.floor(left / size)
   const y0 = Math.floor(top / size)
@@ -194,13 +189,13 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
     for (let cx = x0; cx <= x1; cx++) {
       const m = mapOfCell(cx, cy)
       if (!m) {
-        out.push({ x: cx * size, y: cy * size, width: size, height: size })
+        out.add(cx * size, cy * size, size, size)
         continue
       }
       const d = m.data
       const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
       const b = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
-      if (b) out.push({ x: cx * size + b.x, y: cy * size + b.y, width: b.width, height: b.height })
+      if (b) out.add(cx * size + b.x, cy * size + b.y, b.width, b.height)
     }
   }
 }

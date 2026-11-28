@@ -6,7 +6,8 @@ import { describe } from 'vitest'
 import { measure } from './measure'
 import { fakeCanvas } from '../tests/browser'
 import { loadGame } from '../runtime/engine'
-import { mapAt, solidsIn, tileCode, type MapData, type Rect } from '../runtime/maps'
+import { Rects } from '../runtime/collision'
+import { mapAt, solidsIn, tileCode, type MapData } from '../runtime/maps'
 import { attachScreen } from '../runtime/screen'
 import { sprite } from '../runtime/sprites'
 import { wait, wakeScripts } from '../runtime/scripts'
@@ -128,12 +129,12 @@ describe('#16 5,000 scripts waiting on the next update', () => {
 })
 
 describe('#9 10,000 wall checks among 1,000 maps', () => {
-  const out: Rect[] = []
+  const out = new Rects()
   measure('10,000 checks', () => {
     for (let i = 0; i < 10000; i++) {
       const x = (i * 131) % (15 * 80 * T)
       const y = (i * 71) % (67 * 64 * T)
-      out.length = 0
+      out.clear()
       solidsIn(x, y, x + 8, y + 4, out)
       mapAt(x, y)
     }
