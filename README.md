@@ -780,10 +780,11 @@ Editor code lives in `editor/src/`:
 - `inspector.ts`: the variables of the actors selected on the world page, to set
 - `music.ts`: the Music page's song, instruments, tools and history — no DOM, tested in `tests/music.test.ts`
 - `accompany.ts`: Accompany, the key and chords found under a song and the notes played on them — no DOM, tested in `tests/accompany.test.ts`
-- `musicpage.ts`, `musicplayer.ts`, `instruments.ts`: the Music page, playing a song in a loop, the instruments and their import
+- `musicpage.ts`, `songgrid.ts`, `musicplayer.ts`, `instruments.ts`: the Music page (its lists, transport, keys), its grid (drawing the song, what the pointer does on it), playing a song in a loop, the instruments and their import
 - `sing.ts`: a voice made notes (pitch tracking, notes) — no DOM, tested in `tests/sing.test.ts` and scored on recorded takes in `tests/sing-takes.test.mjs`; `singdialog.ts` the popup it is sung in, `microphone.ts` hears it
 - `sfx.ts`: the Sounds page's sound, strokes, settings, sound code and history — no DOM, tested in `tests/sfx.test.ts`; `sfxpage.ts` the page
-- `app.ts`: the Pixels page: interface, shortcuts
+- `app.ts`: the Pixels page (the board, its tools and shortcuts, saving it); its panels: `palettepanel.ts`, `spritelist.ts` (the sprites, tilesets and fonts, and what is done from the list), `frames.ts` (the animation)
+- `session.ts`: what the pages share: playing, syncing with GitHub, and saving every page first
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, `?play` and `window.lucarne`)
 - `github.ts`: GitHub sync (REST API, three-way comparison), tested in `tests/sync.test.ts`

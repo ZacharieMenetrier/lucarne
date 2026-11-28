@@ -9,6 +9,8 @@
 // that map or actor whatever the tool: the tool only says what a click on the maps does.
 
 import type { App } from './app'
+import type { Session } from './session'
+import { renderOnChange } from './model'
 import { sameValue, staleNames } from './actors'
 import { Autosave, type SaveStatus } from './autosave'
 import { Inspector, type Row } from './inspector'
@@ -80,6 +82,7 @@ export class WorldPage {
   constructor(
     private readonly project: Project,
     private readonly app: App,
+    session: Session,
   ) {
     const canvas = h('canvas', { className: 'world-canvas' })
     this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
@@ -143,8 +146,7 @@ export class WorldPage {
         createEditorSwitch(),
         h('span', { className: 'spacer' }),
         this.status,
-        this.app.createSyncButton(),
-        h('button', { type: 'button', className: 'run-game', title: 'Play the game (⌘↵)', html: `${icon('play')}<span>Play</span>`, onclick: () => this.app.play() })),
+        ...session.barEnd()),
       h('div', { className: 'world-body' },
         tools,
         h('main', { className: 'world-stage' }, canvas,
@@ -187,7 +189,7 @@ export class WorldPage {
     })
     this.world.onEdit = (name) => this.autosave.edited(name)
     this.world.onMessage = toast
-    this.world.subscribe(() => this.render())
+    renderOnChange(this.world, () => this.render())
     this.bindKeys(attachInput(canvas, this.view, this.world))
     this.world.snap = readSnap()
     this.world.setMode(readMode())
@@ -197,11 +199,7 @@ export class WorldPage {
       for (const name of this.world.renameTileset(from, to)) this.autosave.edited(name)
       await this.flush()
     }
-    const before = app.savePages
-    app.savePages = async () => {
-      await before()
-      await this.flush()
-    }
+    session.onSave(() => this.flush())
     // Another app changed the game folder (an AI, git): its maps are read again, and the
     // actors when the code is built again or their sprites change.
     project.onChange((path) => {
@@ -505,8 +503,9 @@ export class WorldPage {
     for (const el of this.actorList.querySelectorAll<HTMLElement>('.sprite-item')) {
       el.classList.toggle('active', mode === 'maps' && this.world.tool === 'place' && el.dataset.name === this.world.placing)
     }
+    const counts = this.world.counts()
     for (const el of this.actorList.querySelectorAll<HTMLElement>('[data-count]')) {
-      const n = this.world.countOf(el.dataset.count!)
+      const n = counts.get(el.dataset.count!) ?? 0
       el.textContent = n ? String(n) : ''
       el.hidden = n === 0
     }

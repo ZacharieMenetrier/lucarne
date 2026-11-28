@@ -512,7 +512,7 @@ describe('actors on maps', () => {
     w.addMap(newMap('b', 4, 0, 4, 2))
     w.maps.get('a')!.actors.push({ actor: 'Chest', x: 8, y: 16, values: {} }, { actor: 'A', x: 24, y: 16, values: {} })
     w.maps.get('b')!.actors.push({ actor: 'Chest', x: 8, y: 16, values: {} })
-    expect(w.countOf('Chest')).toBe(2)
+    expect(w.counts().get('Chest')).toBe(2)
     w.selectAllOf('Chest')
     expect(w.mode).toBe('maps')
     expect([...w.selection].map((t) => t.actor)).toEqual(['Chest', 'Chest'])

@@ -238,11 +238,11 @@ export class World extends Model {
     return null
   }
 
-  /** How many of an actor are placed, in every map. */
-  countOf(actor: string): number {
-    let n = 0
-    for (const m of this.maps.values()) for (const t of m.actors) if (t.actor === actor) n++
-    return n
+  /** How many of each actor are placed, in every map. */
+  counts(): Map<string, number> {
+    const out = new Map<string, number>()
+    for (const m of this.maps.values()) for (const t of m.actors) out.set(t.actor, (out.get(t.actor) ?? 0) + 1)
+    return out
   }
 
   /** Selects every placed one of an actor (to find them, or move them all). */
@@ -699,7 +699,7 @@ export class World extends Model {
   move(p: Point) {
     this.hover = { x: p.x, y: p.y }
     const d = this.drag
-    if (!d) return this.emit()
+    if (!d) return this.emitPointer()
     if (d.kind === 'actors') {
       // The actor held snaps (see `snapActor`); the others keep their places relative to it.
       const from = d.from.get(d.held)!
@@ -770,7 +770,7 @@ export class World extends Model {
 
   leave() {
     this.hover = null
-    this.emit()
+    this.emitPointer()
   }
 
   /** Paints at a cell, in a stroke started at `start`: a block of tiles is stamped on a

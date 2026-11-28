@@ -2,6 +2,7 @@ import { App } from './app'
 import { keepIOSEdge } from './iosedge'
 import { MusicPage } from './musicpage'
 import { Project } from './project'
+import { Session } from './session'
 import { isTileset } from './sprite'
 import { buildSettingsPage } from './settings'
 import { SoundsPage } from './sfxpage'
@@ -13,13 +14,14 @@ async function main() {
   const storage = await openStorage()
   const project = new Project(storage)
   await project.load()
-  const app = new App(project)
+  const session = new Session(project)
+  const app = new App(project, session)
   await app.start()
-  const world = new WorldPage(project, app)
+  const world = new WorldPage(project, app, session)
   await world.load()
-  await new MusicPage(project, app).load()
-  await new SoundsPage(project, app).load()
-  buildSettingsPage(storage, () => app.refreshSync(), {
+  await new MusicPage(project, session).load()
+  await new SoundsPage(project, session).load()
+  buildSettingsPage(storage, () => session.refreshSync(), {
     settings: () => project.settings,
     maps: () => world.mapSizes,
     tilesets: () => [...app.editor.sprites.keys()].filter(isTileset),
@@ -29,7 +31,7 @@ async function main() {
     },
   })
   // ?play opens straight into the game (what an AI uses to test it).
-  if (new URLSearchParams(location.search).has('play')) app.play()
+  if (new URLSearchParams(location.search).has('play')) session.play()
 }
 
 main().catch((err: Error) => {

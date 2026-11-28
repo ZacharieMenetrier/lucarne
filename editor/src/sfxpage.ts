@@ -7,7 +7,8 @@
 // pixel is heard as it is placed; a setting changed plays the sound. Each texture has its own
 // color, so a sound's look tells its texture.
 
-import type { App } from './app'
+import type { Session } from './session'
+import { renderOnChange } from './model'
 import { Autosave, type SaveStatus } from './autosave'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
@@ -117,7 +118,7 @@ export class SoundsPage {
 
   constructor(
     private readonly project: Project,
-    private readonly app: App,
+    private readonly session: Session,
   ) {
     this.autosave = new Autosave({
       save: (name) => {
@@ -133,7 +134,7 @@ export class SoundsPage {
       if (file?.kind === 'sound') this.autosave.changed(file.name)
     })
     this.editor.onPlace = (row, volume) => this.blip(row, volume)
-    this.editor.subscribe(() => this.render())
+    renderOnChange(this.editor, () => this.render())
 
     this.grid = h('div', { className: 'sound-grid', role: 'img', 'aria-label': 'The sound: time from left to right, pitch from bottom to top' })
     for (let i = 0; i < COLUMNS * ROWS; i++) {
@@ -198,8 +199,7 @@ export class SoundsPage {
         createEditorSwitch(),
         h('span', { className: 'spacer' }),
         this.status,
-        this.app.createSyncButton(),
-        h('button', { type: 'button', className: 'run-game', title: 'Play the game (⌘↵)', html: `${icon('play')}<span>Play</span>`, onclick: () => this.app.play() })),
+        ...this.session.barEnd()),
       h('div', { className: 'music-body' },
         h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
           ...TOOLS.map((t) => h('button', {
@@ -228,12 +228,10 @@ export class SoundsPage {
 
     this.bindPointer()
     this.bindKeys()
-    const before = app.savePages
-    app.savePages = async () => {
+    session.onSave(async () => {
       this.stop()
-      await before()
       await this.flush()
-    }
+    })
   }
 
   /** Reads the game's sounds, then follows the page. */

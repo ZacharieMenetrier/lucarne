@@ -565,7 +565,7 @@ export class Editor extends Model {
   move(p: PointerInput) {
     this.hover = { x: p.x, y: p.y }
     const d = this.drag
-    if (!d) return this.emit()
+    if (!d) return this.emitPointer()
     if (d.kind === 'place') {
       const pl = this.sprites.get(d.name)
       if (pl) {
@@ -702,7 +702,7 @@ export class Editor extends Model {
 
   leave() {
     this.hover = null
-    this.emit()
+    this.emitPointer()
   }
 
   private plot(p: Point, from?: Point) {
