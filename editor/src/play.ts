@@ -23,8 +23,8 @@ import { icon } from './icons'
 import { currentPage } from './menu'
 import { NO_GAME_SIZE, noGame } from './nogame'
 import { toImageData } from './png'
-import type { Project } from './project'
-import { composeSheet, fontKey, isTileset, tilesetName, type Sprite } from './sprite'
+import type { Project, SpriteFiles } from './project'
+import { composeSheet, defaultMeta, fontName, isFont, isTileset, parseMeta, tilesetName, type SpriteMeta } from './sprite'
 import { readText, type Storage } from './storage'
 
 const GAME_FILE = 'game.js'
@@ -300,59 +300,99 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string } 
 /** Hands the engine every sprite, font, sound, tileset and map of the game, as saved,
  * before its code runs. Returns the game's settings. */
 export async function loadGameData(project: Project) {
-  const settings = await project.loadSettings()
-  setSprites(await loadSprites(project))
-  setFonts(await loadFonts(project))
-  setSounds(await loadSounds(project))
-  setMaps(settings.tileSize, await loadTilesets(project), await loadMaps(project))
+  // Read as the files are now, and held by no page: the game shows none of them to edit.
+  const [{ value: settings }, board, sounds, maps] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadMaps()])
+  const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
+  const [sprites, fonts, tilesets] = await Promise.all([
+    loadSprites(project, items((name) => !isTileset(name) && !isFont(name))),
+    loadFonts(project, items(isFont)),
+    loadTilesets(project, items(isTileset)),
+  ])
+  setSprites(sprites)
+  setFonts(fonts)
+  setSounds([...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })))
+  setMaps(settings.tileSize, tilesets, [...maps.values()].map((map) => readOrThrow(map.value)))
   resetActorClasses()
   return settings
 }
 
+/** What was read, or the error that stops the game from starting. */
+function readOrThrow<T>(value: T | Error): T {
+  if (value instanceof Error) throw value
+  return value
+}
+
 /** Every tileset of the game (tiles/), for the maps. */
-async function loadTilesets(project: Project): Promise<TilesetData[]> {
-  const names = (await project.listBoard()).filter(isTileset)
+function loadTilesets(project: Project, items: [string, SpriteFiles][]): Promise<TilesetData[]> {
   return Promise.all(
-    names.map(async (name) => {
-      const sprite = await project.loadSprite(name)
+    items.map(async ([name, files]) => {
+      const sprite = await project.spriteFrom(name, files)
       return { name: tilesetName(name), sheet: toCanvas(sprite.frames[0]), solid: sprite.meta.solid }
     }),
   )
 }
 
-/** Every map of the game (maps/): the whole world. */
-async function loadMaps(project: Project) {
-  return Promise.all((await project.listMaps()).map((name) => project.loadMap(name)))
-}
+/**
+ * Each sprite as made for the engine, with the files it was made from. A sprite whose files
+ * are the same at the next game is not made again, so playing again is quick. The files
+ * themselves are compared, not dates: whoever changed them (the editor, an AI, Git).
+ */
+const madeSprites = new Map<string, { png: Uint8Array | null; json: string | null; data: SpriteData }>()
 
 /** Every sprite of the game, as saved, for the engine's `sprite()`. */
-async function loadSprites(project: Project): Promise<SpriteData[]> {
-  const names = await project.listSprites()
-  return Promise.all(
-    names.map(async (name) => {
+async function loadSprites(project: Project, items: [string, SpriteFiles][]): Promise<SpriteData[]> {
+  const sprites = await Promise.all(
+    items.map(async ([name, files]) => {
+      const made = madeSprites.get(name)
+      if (made && made.json === files.json && sameBytes(made.png, files.png)) return made.data
       try {
-        return toSpriteData(await project.loadSprite(name))
+        const data = await spriteData(project, name, files)
+        // A copy: the file is a view into the whole folder, read at once, which it would keep.
+        madeSprites.set(name, { png: files.png?.slice() ?? null, json: files.json, data })
+        return data
       } catch (err) {
         throw new Error(`The sprite "${name}" could not be read: ${describe(err)}`)
       }
     }),
   )
+  const names = new Set(items.map(([name]) => name))
+  for (const name of madeSprites.keys()) if (!names.has(name)) madeSprites.delete(name)
+  return sprites
 }
 
-/** Every sound of the game (sounds/), for the engine's `sound()`. */
-async function loadSounds(project: Project) {
-  return Promise.all((await project.listSounds()).map(async (name) => ({ name, sound: await project.loadSound(name) })))
+/**
+ * A sprite for the engine. When its PNG holds exactly its frames (the usual case), the
+ * image the browser decodes is its sheet, as is. Otherwise (no PNG, frames added or removed
+ * by hand) the sheet comes from the editor's sprite, which pads or cuts the PNG to its frames.
+ */
+async function spriteData(project: Project, name: string, files: SpriteFiles): Promise<SpriteData> {
+  if (files.png) {
+    const meta = files.json !== null ? parseMeta(files.json) : null
+    // The colors as written in the file, as the editor reads them (see decodePng).
+    const image = await createImageBitmap(new Blob([files.png as BlobPart], { type: 'image/png' }), { colorSpaceConversion: 'none' })
+    const m = meta ?? defaultMeta(image.width, image.height)
+    if (image.width === m.frameWidth * m.frames.length && image.height === m.frameHeight) return toSpriteData(name, m, image)
+    image.close()
+  }
+  const sprite = await project.spriteFrom(name, files)
+  return toSpriteData(name, sprite.meta, toCanvas(composeSheet(sprite)))
+}
+
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null) {
+  if (a === null || b === null) return a === b
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
 }
 
 /** Every font of the game (fonts/), for the engine's `font()`. */
-async function loadFonts(project: Project): Promise<FontData[]> {
-  const names = await project.listFonts()
+function loadFonts(project: Project, items: [string, SpriteFiles][]): Promise<FontData[]> {
   return Promise.all(
-    names.map(async (name) => {
+    items.map(async ([name, files]) => {
       try {
-        return toFontData(name, (await project.loadSprite(fontKey(name))).frames[0])
+        return toFontData(fontName(name), (await project.spriteFrom(name, files)).frames[0])
       } catch (err) {
-        throw new Error(`The font "${name}" could not be read: ${describe(err)}`)
+        throw new Error(`The font "${fontName(name)}" could not be read: ${describe(err)}`)
       }
     }),
   )
@@ -364,17 +404,15 @@ function toCanvas(bmp: Bitmap) {
   return canvas
 }
 
-function toSpriteData(sprite: Sprite): SpriteData {
-  const canvas = toCanvas(composeSheet(sprite))
-  const { meta } = sprite
+function toSpriteData(name: string, meta: SpriteMeta, sheet: CanvasImageSource): SpriteData {
   return {
-    name: sprite.name,
+    name,
     frameWidth: meta.frameWidth,
     frameHeight: meta.frameHeight,
     durations: meta.frames.map((f) => f.duration),
     origin: meta.origin,
     box: meta.box,
-    sheet: canvas,
+    sheet,
   }
 }
 

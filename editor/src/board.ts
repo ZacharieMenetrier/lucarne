@@ -15,6 +15,7 @@
 // for this game (absent: the editor's default). "paletteRows" is how many rows
 // the palette is laid out in (absent: 3). Only the editor reads this file.
 
+import { Grid, type Listed } from '../../runtime/grid'
 import type { Point, Rect } from './bitmap'
 import { isHex } from './color'
 
@@ -73,28 +74,102 @@ export function boundsOf(rects: Rect[]): Rect | null {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
+/** Where a sprite's top-left corner cannot go because of one taken rectangle: the open
+ * rectangle (left, top) – (right, bottom). Its edges are allowed (touching at the gap). */
+interface Wall extends Listed {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** A wall's edge: x = `at` from y = `from` to `to` (vertical), or y = `at` from x = `from` to `to`. */
+interface Edge {
+  vertical: boolean
+  at: number
+  from: number
+  to: number
+  /** Squared distance from the desired spot to the closest point of the edge. */
+  d: number
+}
+
 /**
  * Closest spot to `near` (desired top-left) where a w×h sprite overlaps
- * nothing, keeping `gap` pixels from the others. The closest spot is either
- * `near` itself or flush against an edge of another sprite, so only those
- * positions are tried.
+ * nothing, keeping `gap` pixels from the others.
+ *
+ * Each taken rectangle, grown by the sprite's size and the gap, is a wall the
+ * sprite's top-left corner cannot enter. The closest spot is `near` itself, or
+ * on the edge of a wall where no other wall covers it. Edges are tried from the
+ * closest one, and the search stops at the first edge farther than the best
+ * spot found: a drop only looks at the sprites around it, even on a board of
+ * thousands.
  */
 export function findFreeSpot(w: number, h: number, near: Point, taken: Rect[], gap = BOARD_GAP): Point {
   const nx = Math.round(near.x)
   const ny = Math.round(near.y)
-  const xs = new Set([nx])
-  const ys = new Set([ny])
-  for (const r of taken) {
-    xs.add(r.x - w - gap).add(r.x + r.w + gap)
-    ys.add(r.y - h - gap).add(r.y + r.h + gap)
+  const grid = new Grid<Wall>()
+  const walls = taken.map((r, order) => {
+    const wall: Wall = { order, cells: null, left: r.x - w - gap, top: r.y - h - gap, right: r.x + r.w + gap, bottom: r.y + r.h + gap }
+    grid.set(wall, wall.left, wall.top, wall.right, wall.bottom)
+    return wall
+  })
+  const blocked = grid.near(nx, ny, nx, ny).some((v) => v.left < nx && nx < v.right && v.top < ny && ny < v.bottom)
+  if (!blocked) return { x: nx, y: ny }
+
+  const edge = (vertical: boolean, at: number, from: number, to: number): Edge => {
+    const [along, across] = vertical ? [ny, nx] : [nx, ny]
+    const closest = Math.min(Math.max(along, from), to)
+    return { vertical, at, from, to, d: (at - across) ** 2 + (closest - along) ** 2 }
   }
-  const candidates: { x: number; y: number; d: number }[] = []
-  for (const x of xs) for (const y of ys) candidates.push({ x, y, d: Math.hypot(x - nx, y - ny) })
-  candidates.sort((a, b) => a.d - b.d)
-  for (const { x, y } of candidates) {
-    if (!taken.some((r) => overlaps({ x, y, w, h }, r, gap))) return { x, y }
+  const edges = walls.flatMap((v) => [
+    edge(false, v.top, v.left, v.right),
+    edge(false, v.bottom, v.left, v.right),
+    edge(true, v.left, v.top, v.bottom),
+    edge(true, v.right, v.top, v.bottom),
+  ])
+  edges.sort((a, b) => a.d - b.d)
+
+  let best = { x: nx, y: ny }
+  let bestD = Infinity
+  for (const e of edges) {
+    if (e.d >= bestD) break
+    // The other walls the edge crosses, as the open spans of it they cover.
+    const crossing = e.vertical ? grid.near(e.at, e.from, e.at, e.to) : grid.near(e.from, e.at, e.to, e.at)
+    const covered: [number, number][] = []
+    for (const v of crossing) {
+      if (e.vertical && v.left < e.at && e.at < v.right) covered.push([v.top, v.bottom])
+      if (!e.vertical && v.top < e.at && e.at < v.bottom) covered.push([v.left, v.right])
+    }
+    const s = closestUncovered(e.from, e.to, e.vertical ? ny : nx, covered)
+    if (s === null) continue
+    const p = e.vertical ? { x: e.at, y: s } : { x: s, y: e.at }
+    const d = (p.x - nx) ** 2 + (p.y - ny) ** 2
+    if (d < bestD) {
+      best = p
+      bestD = d
+    }
   }
-  return { x: nx, y: ny }
+  return best
+}
+
+/** The point of [from, to] closest to `t` that no open span (lo, hi) covers, or null when
+ * they cover it all. */
+function closestUncovered(from: number, to: number, t: number, spans: [number, number][]): number | null {
+  const c = Math.min(Math.max(t, from), to)
+  // Overlapping spans are merged into runs; a run's ends are uncovered (spans are open).
+  spans.sort((a, b) => a[0] - b[0])
+  let lo = 0
+  let hi = -Infinity
+  for (const [a, b] of spans) {
+    if (a < hi) hi = Math.max(hi, b)
+    else if (lo < c && c < hi) break
+    else [lo, hi] = [a, b]
+  }
+  if (!(lo < c && c < hi)) return c
+  const below = lo >= from ? lo : null
+  const above = hi <= to ? hi : null
+  if (below === null || above === null) return below ?? above
+  return t - below <= above - t ? below : above
 }
 
 /**

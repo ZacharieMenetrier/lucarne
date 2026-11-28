@@ -1,6 +1,15 @@
 // The game folder as the editor sees it: the settings, the palette, the sprites, the
 // tilesets, the maps, the fonts, the instruments, the songs and the
 // sounds.
+//
+// Other apps change the folder while the editor is open (an AI, git, the editor in another
+// window). A page shows what it read, and its saves must not undo a change it has not seen:
+// - What a page reads comes as `Loaded`, with the files it was read from. The page `hold`s
+//   it once it shows it: the project then knows the version of those files the pages hold.
+//   Reading alone holds nothing (playing reads the files too, and shows none of them).
+// - A save replaces only the version held (storage.ts): when the file is another one by now,
+//   it throws `ChangedOnDisk`, and the page reads it again (autosave.ts).
+// - `onChange` hears of each file another app changes, for the page to read it again.
 
 import { Bitmap, resized } from './bitmap'
 import { parseBoard, serializeBoard, type BoardFile } from './board'
@@ -29,7 +38,7 @@ import {
   splitSheet,
   type Sprite,
 } from './sprite'
-import { readText, writeText, type Storage } from './storage'
+import { readText, versionOf, type Storage } from './storage'
 
 /** Default palette for a new project: Sweetie 16, by GrafxKid. */
 export const DEFAULT_PALETTE = [
@@ -50,6 +59,8 @@ const MAPS_DIR = 'maps'
 const INSTRUMENTS_DIR = 'instruments'
 const SONGS_DIR = 'songs'
 const SOUNDS_DIR = 'sounds'
+/** The game's code, built (server/build.mjs): the world page runs it for the actors. */
+const GAME_CODE_FILE = 'game.js'
 
 export function parsePalette(text: string): string[] {
   const raw = JSON.parse(text) as unknown
@@ -63,9 +74,94 @@ export function normalizeHex(hex: string) {
   return h.startsWith('#') ? h : `#${h}`
 }
 
+/** A sprite's, tileset's or font's files: its PNG and its JSON, null when missing (a font has
+ * no JSON). */
+export interface SpriteFiles {
+  png: Uint8Array | null
+  json: string | null
+}
+
+const decoder = new TextDecoder()
+const encoder = new TextEncoder()
+
+/**
+ * Something read from the game folder for a page, with the files it was read from. Once the
+ * page shows it, it calls `hold`: its saves then replace that version of the files, and
+ * only that one.
+ */
+export interface Loaded<T> {
+  readonly value: T
+  /** Its files are the very version the pages hold: there is nothing new in it. */
+  readonly same: boolean
+  hold(): void
+}
+
+/** What a file of the game folder is to the editor (see `Project.kindOf`). */
+export type FileKind =
+  | { kind: 'item'; name: string }
+  | { kind: 'map' | 'sound' | 'song' | 'instrument'; name: string }
+  | { kind: 'board' | 'palette' | 'settings' | 'code' }
+
+/** Where the files of a board item are: sprites/<name>, tiles/<name> or fonts/<name>. */
+function filesOf(name: string): { png: string; json: string | null } {
+  if (isFont(name)) return { png: `${FONTS_DIR}/${fontName(name)}.png`, json: null }
+  const base = isTileset(name) ? `${TILES_DIR}/${tilesetName(name)}` : `${SPRITES_DIR}/${name}`
+  return { png: `${base}.png`, json: `${base}.json` }
+}
+
+function mapFrom(name: string, text: string): GameMap {
+  try {
+    return parseMap(name, text)
+  } catch (err) {
+    throw new Error(`The map "${name}" could not be read: ${(err as Error).message}`)
+  }
+}
+
+function soundFrom(name: string, text: string): Sound {
+  try {
+    return parseSound(text)
+  } catch (err) {
+    throw new Error(`The sound "${name}" could not be read: ${(err as Error).message}`)
+  }
+}
+
+function songFrom(name: string, text: string): Song {
+  try {
+    return parseSong(text)
+  } catch (err) {
+    throw new Error(`The song "${name}" could not be read: ${(err as Error).message}`)
+  }
+}
+
+/** What a file is made into, or the error that stopped it. */
+function attempt<T>(make: () => T): T | Error {
+  try {
+    return make()
+  } catch (err) {
+    return err as Error
+  }
+}
+
+/** The <name>.json files of a folder, by name (sorted), read in one go. */
+async function readJsonFiles(storage: Storage, dir: string): Promise<[string, Uint8Array][]> {
+  const files = await storage.readAll(dir)
+  return [...files.keys()]
+    .map((f) => /^(.+)\.json$/.exec(f)?.[1])
+    .filter((n): n is string => n !== undefined && NAME_RE.test(n))
+    .sort()
+    .map((name) => [name, files.get(`${name}.json`)!])
+}
+
 export class Project {
   palette: string[] = []
   settings: GameSettings = parseSettings(null)
+  /**
+   * The version of each file as the pages hold it, from what they read or saved (null: no
+   * file). A save replaces that version only. A file they never read (a new sprite) is
+   * written whatever is there.
+   */
+  private readonly versions = new Map<string, string | null>()
+  private readonly listeners = new Set<(path: string) => void>()
 
   constructor(readonly storage: Storage) {}
 
@@ -73,46 +169,122 @@ export class Project {
     return this.storage.label
   }
 
+  /**
+   * Calls `fn` with each file of the game folder another app changes, or the editor in
+   * another window: its version is not the one the pages hold.
+   */
+  onChange(fn: (path: string) => void) {
+    if (!this.listeners.size) {
+      this.storage.watch((path, version) => {
+        // The pages' own saves come back: they hold that version already.
+        if (this.versions.get(path) === version) return
+        for (const listener of this.listeners) listener(path)
+      })
+    }
+    this.listeners.add(fn)
+  }
+
+  /** What a file of the game folder is to the editor, by the name the pages know it by; null
+   * for what no page shows. */
+  kindOf(path: string): FileKind | null {
+    if (path === BOARD_FILE) return { kind: 'board' }
+    if (path === PALETTE_FILE) return { kind: 'palette' }
+    if (path === SETTINGS_FILE) return { kind: 'settings' }
+    if (path === GAME_CODE_FILE) return { kind: 'code' }
+    const m = /^([a-z]+)\/(.+)\.(png|json|wav)$/.exec(path)
+    if (!m || !NAME_RE.test(m[2])) return null
+    const [, dir, name, ext] = m
+    if (dir === SPRITES_DIR && ext !== 'wav') return { kind: 'item', name }
+    if (dir === TILES_DIR && ext !== 'wav') return { kind: 'item', name: TILESET_PREFIX + name }
+    if (dir === FONTS_DIR && ext === 'png') return { kind: 'item', name: FONT_PREFIX + name }
+    if (dir === MAPS_DIR && ext === 'json') return { kind: 'map', name }
+    if (dir === SOUNDS_DIR && ext === 'json') return { kind: 'sound', name }
+    if (dir === SONGS_DIR && ext === 'json') return { kind: 'song', name }
+    if (dir === INSTRUMENTS_DIR && ext !== 'png') return { kind: 'instrument', name }
+    return null
+  }
+
+  /** What was read from these files (bytes, null: missing), to hold once shown. */
+  private loaded<T>(value: T, files: [path: string, data: Uint8Array | null][]): Loaded<T> {
+    const held = this.versions
+    let versions: [string, string | null][] | null = null
+    const read = () => (versions ??= files.map(([path, data]) => [path, data ? versionOf(data) : null]))
+    return {
+      value,
+      get same() {
+        return read().every(([path, version]) => held.get(path) === version)
+      },
+      hold() {
+        for (const [path, version] of read()) held.set(path, version)
+      },
+    }
+  }
+
+  /** Writes a file over the version the pages hold (see `versions`). */
+  private async put(path: string, data: Uint8Array) {
+    await this.storage.write(path, data, this.versions.get(path))
+    this.versions.set(path, versionOf(data))
+  }
+
+  private putText(path: string, text: string) {
+    return this.put(path, encoder.encode(text))
+  }
+
+  /** Removes a file, if it is still the version the pages hold. */
+  private async drop(path: string) {
+    await this.storage.remove(path, this.versions.get(path))
+    this.versions.set(path, null)
+  }
+
+  private async readFile(path: string): Promise<[string, Uint8Array | null]> {
+    return [path, await this.storage.read(path)]
+  }
+
   async load() {
-    await this.loadSettings()
-    const text = await readText(this.storage, PALETTE_FILE)
-    if (text === null) {
+    const settings = await this.loadSettings()
+    this.settings = settings.value
+    settings.hold()
+    const palette = await this.loadPalette()
+    if (palette.value instanceof Error) throw palette.value
+    if (palette.value === null) {
       this.palette = [...DEFAULT_PALETTE]
       await this.savePalette()
     } else {
-      this.palette = parsePalette(text)
+      this.palette = palette.value
+      palette.hold()
     }
   }
 
-  /** Reads game.json again (it may have been changed by hand, or synced). */
-  async loadSettings(): Promise<GameSettings> {
-    this.settings = parseSettings(await readText(this.storage, SETTINGS_FILE))
-    return this.settings
+  /** game.json, as it is now (each page takes `settings`, which `load` reads). */
+  async loadSettings(): Promise<Loaded<GameSettings>> {
+    const file = await this.readFile(SETTINGS_FILE)
+    return this.loaded(parseSettings(file[1] && decoder.decode(file[1])), [file])
   }
 
   async saveSettings(settings: GameSettings) {
-    await writeText(this.storage, SETTINGS_FILE, serializeSettings(settings))
+    await this.putText(SETTINGS_FILE, serializeSettings(settings))
     this.settings = settings
   }
 
+  /** palette.json; null when there is none, its error when it cannot be read. */
+  async loadPalette(): Promise<Loaded<string[] | Error | null>> {
+    return this.loadJson(PALETTE_FILE, parsePalette)
+  }
+
   async savePalette() {
-    await writeText(this.storage, PALETTE_FILE, JSON.stringify(this.palette, null, 2) + '\n')
+    await this.putText(PALETTE_FILE, JSON.stringify(this.palette, null, 2) + '\n')
   }
 
   /** Sprite positions and board color (empty if the file is missing or unreadable). */
-  async loadBoard(): Promise<BoardFile> {
+  async loadBoard(): Promise<Loaded<BoardFile>> {
+    const file = await this.readFile(BOARD_FILE)
+    const board = file[1] && attempt(() => parseBoard(decoder.decode(file[1]!)))
     const empty: BoardFile = { placements: new Map(), background: null, paletteRows: null }
-    const text = await readText(this.storage, BOARD_FILE)
-    if (text === null) return empty
-    try {
-      return parseBoard(text)
-    } catch {
-      return empty
-    }
+    return this.loaded(board && !(board instanceof Error) ? board : empty, [file])
   }
 
   async saveBoard(board: BoardFile) {
-    await writeText(this.storage, BOARD_FILE, serializeBoard(board))
+    await this.putText(BOARD_FILE, serializeBoard(board))
   }
 
   /** Sprite names (a PNG alone, without JSON, counts too). */
@@ -142,18 +314,58 @@ export class Project {
     return (await this.listBoard()).filter(isFont).map(fontName)
   }
 
+  /** A sprite's, a tileset's or a font's files, by its board name: null for none (see
+   * `spriteFrom`). */
+  async loadSprite(name: string): Promise<Loaded<SpriteFiles | null>> {
+    const { png, json } = filesOf(name)
+    const files = await Promise.all([this.readFile(png), ...(json === null ? [] : [this.readFile(json)])])
+    return this.spriteLoaded(name, files[0][1], files[1]?.[1] ?? null)
+  }
+
+  /** A board item's files, as `spriteFrom` takes them: none when it is not one any more (a
+   * sprite with neither file, a tileset or a font without its PNG). */
+  private spriteLoaded(name: string, png: Uint8Array | null, json: Uint8Array | null): Loaded<SpriteFiles | null> {
+    const paths = filesOf(name)
+    const files: [string, Uint8Array | null][] = [[paths.png, png]]
+    if (paths.json !== null) files.push([paths.json, json])
+    const exists = isTileset(name) || isFont(name) ? png !== null : png !== null || json !== null
+    return this.loaded(exists ? { png, json: json && decoder.decode(json) } : null, files)
+  }
+
+  /**
+   * The files of every sprite, tileset and font, by board name, in the order of `listBoard`:
+   * each folder is read in one go, which is what opening the board and playing need.
+   */
+  async readBoard(): Promise<Map<string, Loaded<SpriteFiles>>> {
+    const [sprites, tiles, fonts] = await Promise.all([SPRITES_DIR, TILES_DIR, FONTS_DIR].map((dir) => this.storage.readAll(dir)))
+    const board = new Map<string, Loaded<SpriteFiles>>()
+    // A sprite can be a JSON alone (its frames are blank); a tileset or a font is its PNG.
+    const add = (files: Map<string, Uint8Array>, prefix: string, jsonAlone: boolean, withJson: boolean) => {
+      const names = new Set<string>()
+      for (const file of files.keys()) {
+        const m = /^(.+)\.(png|json)$/.exec(file)
+        if (m && NAME_RE.test(m[1]) && (m[2] === 'png' || jsonAlone)) names.add(m[1])
+      }
+      for (const n of [...names].sort()) {
+        const json = withJson ? (files.get(`${n}.json`) ?? null) : null
+        board.set(prefix + n, this.spriteLoaded(prefix + n, files.get(`${n}.png`) ?? null, json) as Loaded<SpriteFiles>)
+      }
+    }
+    add(sprites, '', true, true)
+    add(tiles, TILESET_PREFIX, false, true)
+    add(fonts, FONT_PREFIX, false, false)
+    return board
+  }
+
   /** A sprite, a tileset ("tiles/<name>": one frame, cut in tiles by the game) or a font
-   * ("fonts/<name>": one frame, cut in characters). */
-  async loadSprite(name: string): Promise<Sprite> {
+   * ("fonts/<name>": one frame, cut in characters), made from its files. */
+  async spriteFrom(name: string, { png, json }: SpriteFiles): Promise<Sprite> {
     if (isFont(name)) {
-      const png = await this.storage.read(`${FONTS_DIR}/${fontName(name)}.png`)
       if (!png) throw new Error(`Font not found: ${fontName(name)}`)
       const sheet = await decodePng(png)
       return { name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] }
     }
     if (isTileset(name)) {
-      const base = `${TILES_DIR}/${tilesetName(name)}`
-      const [png, json] = await Promise.all([this.storage.read(`${base}.png`), readText(this.storage, `${base}.json`)])
       if (!png) throw new Error(`Tileset not found: ${tilesetName(name)}`)
       const sheet = widenTileset(await decodePng(png), this.settings.tileSize)
       const meta = defaultMeta(sheet.width, sheet.height)
@@ -161,10 +373,6 @@ export class Project {
       if (solid.length) meta.solid = solid
       return { name, meta, frames: [sheet] }
     }
-    const [png, json] = await Promise.all([
-      this.storage.read(`${SPRITES_DIR}/${name}.png`),
-      readText(this.storage, `${SPRITES_DIR}/${name}.json`),
-    ])
     if (!png && json === null) throw new Error(`Sprite not found: ${name}`)
     const sheet = png ? await decodePng(png) : null
     const meta = json !== null ? parseMeta(json) : defaultMeta(sheet!.width, sheet!.height)
@@ -174,21 +382,21 @@ export class Project {
 
   async saveSprite(sprite: Sprite) {
     if (isFont(sprite.name)) {
-      await this.storage.write(`${FONTS_DIR}/${fontName(sprite.name)}.png`, await encodePng(whiteInk(sprite.frames[0])))
+      await this.put(`${FONTS_DIR}/${fontName(sprite.name)}.png`, await encodePng(whiteInk(sprite.frames[0])))
       return
     }
     if (isTileset(sprite.name)) {
       const base = `${TILES_DIR}/${tilesetName(sprite.name)}`
-      await this.storage.write(`${base}.png`, await encodePng(sprite.frames[0]))
+      await this.put(`${base}.png`, await encodePng(sprite.frames[0]))
       // The JSON only says which tiles are solid: none, no file.
       const solid = sprite.meta.solid ?? []
-      if (solid.length) await writeText(this.storage, `${base}.json`, serializeTileBoxes(solid))
-      else await this.storage.remove(`${base}.json`)
+      if (solid.length) await this.putText(`${base}.json`, serializeTileBoxes(solid))
+      else await this.drop(`${base}.json`)
       return
     }
     const png = await encodePng(composeSheet(sprite))
-    await this.storage.write(`${SPRITES_DIR}/${sprite.name}.png`, png)
-    await writeText(this.storage, `${SPRITES_DIR}/${sprite.name}.json`, serializeMeta(sprite.meta))
+    await this.put(`${SPRITES_DIR}/${sprite.name}.png`, png)
+    await this.putText(`${SPRITES_DIR}/${sprite.name}.json`, serializeMeta(sprite.meta))
   }
 
   /** A font's license (fonts/<name>.license.txt), null for none. */
@@ -198,22 +406,22 @@ export class Project {
 
   /** Saves a font's license: it travels with the font. */
   async saveFontLicense(name: string, license: string) {
-    await writeText(this.storage, `${FONTS_DIR}/${name}.license.txt`, license)
+    await this.putText(`${FONTS_DIR}/${name}.license.txt`, license)
   }
 
   async deleteSprite(name: string) {
     if (isFont(name)) {
-      await this.storage.remove(`${FONTS_DIR}/${fontName(name)}.png`)
-      await this.storage.remove(`${FONTS_DIR}/${fontName(name)}.license.txt`)
+      await this.drop(`${FONTS_DIR}/${fontName(name)}.png`)
+      await this.drop(`${FONTS_DIR}/${fontName(name)}.license.txt`)
       return
     }
     if (isTileset(name)) {
-      await this.storage.remove(`${TILES_DIR}/${tilesetName(name)}.png`)
-      await this.storage.remove(`${TILES_DIR}/${tilesetName(name)}.json`)
+      await this.drop(`${TILES_DIR}/${tilesetName(name)}.png`)
+      await this.drop(`${TILES_DIR}/${tilesetName(name)}.json`)
       return
     }
-    await this.storage.remove(`${SPRITES_DIR}/${name}.png`)
-    await this.storage.remove(`${SPRITES_DIR}/${name}.json`)
+    await this.drop(`${SPRITES_DIR}/${name}.png`)
+    await this.drop(`${SPRITES_DIR}/${name}.json`)
   }
 
   /** Map names: maps/<name>.json. */
@@ -224,22 +432,38 @@ export class Project {
       .sort()
   }
 
-  async loadMap(name: string): Promise<GameMap> {
-    const text = await readText(this.storage, `${MAPS_DIR}/${name}.json`)
-    if (text === null) throw new Error(`Map not found: ${name}`)
-    try {
-      return parseMap(name, text)
-    } catch (err) {
-      throw new Error(`The map "${name}" could not be read: ${(err as Error).message}`)
-    }
+  /** A map; null when there is none, its error when it cannot be read. */
+  async loadMap(name: string): Promise<Loaded<GameMap | Error | null>> {
+    return this.loadJson(`${MAPS_DIR}/${name}.json`, (text) => mapFrom(name, text))
+  }
+
+  /** Every map, by name, reading the folder in one go; a map that cannot be read is its error. */
+  async loadMaps(): Promise<Map<string, Loaded<GameMap | Error>>> {
+    return this.loadJsons(MAPS_DIR, mapFrom)
   }
 
   async saveMap(map: GameMap) {
-    await writeText(this.storage, `${MAPS_DIR}/${map.name}.json`, serializeMap(map))
+    await this.putText(`${MAPS_DIR}/${map.name}.json`, serializeMap(map))
   }
 
   async deleteMap(name: string) {
-    await this.storage.remove(`${MAPS_DIR}/${name}.json`)
+    await this.drop(`${MAPS_DIR}/${name}.json`)
+  }
+
+  /** One JSON file made into something: null when there is none, its error when it cannot be read. */
+  private async loadJson<T>(path: string, make: (text: string) => T): Promise<Loaded<T | Error | null>> {
+    const file = await this.readFile(path)
+    return this.loaded(file[1] && attempt(() => make(decoder.decode(file[1]!))), [file])
+  }
+
+  /** Each <name>.json of a folder made into something, by name (sorted), or the error that
+   * stopped it; the folder is read in one go. */
+  private async loadJsons<T>(dir: string, make: (name: string, text: string) => T): Promise<Map<string, Loaded<T | Error>>> {
+    const out = new Map<string, Loaded<T | Error>>()
+    for (const [name, data] of await readJsonFiles(this.storage, dir)) {
+      out.set(name, this.loaded(attempt(() => make(name, decoder.decode(data))), [[`${dir}/${name}.json`, data]]))
+    }
+    return out
   }
 
   /** The game's own instruments: instruments/<name>.wav (its .json, when it has a note or a volume). */
@@ -262,36 +486,42 @@ export class Project {
       .sort()
   }
 
+  // Only the music page reads the instruments, and it shows what it reads: they are held as
+  // they are read (see `Loaded`).
+
   /** A game's instrument: its recording, its note (none: a drum) and its volume. */
   async loadInstrument(name: string): Promise<{ data: Float32Array } & InstrumentFile> {
-    const [wav, file] = await Promise.all([this.storage.read(`${INSTRUMENTS_DIR}/${name}.wav`), this.loadInstrumentFile(name)])
+    const path = `${INSTRUMENTS_DIR}/${name}.wav`
+    const [wav, file] = await Promise.all([this.storage.read(path), this.loadInstrumentFile(name)])
+    this.loaded(null, [[path, wav]]).hold()
     if (!wav) throw new Error(`Instrument not found: ${name}`)
     return { data: decodeWav(wav).data, note: file?.note ?? null, volume: file?.volume }
   }
 
   /** An instrument's .json; null if it has none. */
   async loadInstrumentFile(name: string): Promise<InstrumentFile | null> {
-    const json = await readText(this.storage, `${INSTRUMENTS_DIR}/${name}.json`)
-    return json === null ? null : parseInstrumentFile(json)
+    const file = await this.readFile(`${INSTRUMENTS_DIR}/${name}.json`)
+    this.loaded(null, [file]).hold()
+    return file[1] && parseInstrumentFile(decoder.decode(file[1]))
   }
 
   /** Saves an instrument as it plays, at volume 0 (a new recording, a new level). */
   async saveInstrument(name: string, data: Float32Array, note: number | null, license: string | null = null) {
-    await this.storage.write(`${INSTRUMENTS_DIR}/${name}.wav`, encodeWav(data))
+    await this.put(`${INSTRUMENTS_DIR}/${name}.wav`, encodeWav(data))
     await this.saveInstrumentFile(name, { note })
-    if (license !== null) await writeText(this.storage, `${INSTRUMENTS_DIR}/${name}.license.txt`, license)
+    if (license !== null) await this.putText(`${INSTRUMENTS_DIR}/${name}.license.txt`, license)
   }
 
   /** Writes an instrument's .json, or removes it when it would hold nothing. */
   async saveInstrumentFile(name: string, file: InstrumentFile) {
     const path = `${INSTRUMENTS_DIR}/${name}.json`
     const text = serializeInstrumentFile(file)
-    if (text === null) await this.storage.remove(path)
-    else await writeText(this.storage, path, text)
+    if (text === null) await this.drop(path)
+    else await this.putText(path, text)
   }
 
   async deleteInstrument(name: string) {
-    for (const ext of ['wav', 'json', 'license.txt']) await this.storage.remove(`${INSTRUMENTS_DIR}/${name}.${ext}`)
+    for (const ext of ['wav', 'json', 'license.txt']) await this.drop(`${INSTRUMENTS_DIR}/${name}.${ext}`)
   }
 
   /** Song names: songs/<name>.json. */
@@ -302,22 +532,22 @@ export class Project {
       .sort()
   }
 
-  async loadSong(name: string): Promise<Song> {
-    const text = await readText(this.storage, `${SONGS_DIR}/${name}.json`)
-    if (text === null) throw new Error(`Song not found: ${name}`)
-    try {
-      return parseSong(text)
-    } catch (err) {
-      throw new Error(`The song "${name}" could not be read: ${(err as Error).message}`)
-    }
+  /** A song; null when there is none, its error when it cannot be read. */
+  async loadSong(name: string): Promise<Loaded<Song | Error | null>> {
+    return this.loadJson(`${SONGS_DIR}/${name}.json`, (text) => songFrom(name, text))
+  }
+
+  /** Every song, by name, reading the folder in one go; a song that cannot be read is its error. */
+  async loadSongs(): Promise<Map<string, Loaded<Song | Error>>> {
+    return this.loadJsons(SONGS_DIR, songFrom)
   }
 
   async saveSong(name: string, song: Song) {
-    await writeText(this.storage, `${SONGS_DIR}/${name}.json`, serializeSong(song))
+    await this.putText(`${SONGS_DIR}/${name}.json`, serializeSong(song))
   }
 
   async deleteSong(name: string) {
-    await this.storage.remove(`${SONGS_DIR}/${name}.json`)
+    await this.drop(`${SONGS_DIR}/${name}.json`)
   }
 
   /** Sound names: sounds/<name>.json (the game's own). */
@@ -328,22 +558,22 @@ export class Project {
       .sort()
   }
 
-  async loadSound(name: string): Promise<Sound> {
-    const text = await readText(this.storage, `${SOUNDS_DIR}/${name}.json`)
-    if (text === null) throw new Error(`Sound not found: ${name}`)
-    try {
-      return parseSound(text)
-    } catch (err) {
-      throw new Error(`The sound "${name}" could not be read: ${(err as Error).message}`)
-    }
+  /** A sound; null when there is none, its error when it cannot be read. */
+  async loadSound(name: string): Promise<Loaded<Sound | Error | null>> {
+    return this.loadJson(`${SOUNDS_DIR}/${name}.json`, (text) => soundFrom(name, text))
+  }
+
+  /** Every sound, by name, reading the folder in one go; a sound that cannot be read is its error. */
+  async loadSounds(): Promise<Map<string, Loaded<Sound | Error>>> {
+    return this.loadJsons(SOUNDS_DIR, soundFrom)
   }
 
   async saveSound(name: string, sound: Sound) {
-    await writeText(this.storage, `${SOUNDS_DIR}/${name}.json`, serializeSound(sound))
+    await this.putText(`${SOUNDS_DIR}/${name}.json`, serializeSound(sound))
   }
 
   async deleteSound(name: string) {
-    await this.storage.remove(`${SOUNDS_DIR}/${name}.json`)
+    await this.drop(`${SOUNDS_DIR}/${name}.json`)
   }
 }
 

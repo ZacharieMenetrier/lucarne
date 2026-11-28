@@ -10,6 +10,7 @@
 
 import type { App } from './app'
 import { sameValue, staleNames } from './actors'
+import { Autosave, type SaveStatus } from './autosave'
 import { Inspector, type Row } from './inspector'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
@@ -71,9 +72,8 @@ export class WorldPage {
   private readonly tilesetLabel: HTMLSpanElement
   /** The tileset shown in the panel: one at a time, so that it gets the panel's whole width. */
   private shown: string | null = null
-  private pending = new Set<string>()
-  private timer = 0
-  private chain: Promise<void> = Promise.resolve()
+  /** Saves the maps, by name. */
+  private readonly autosave: Autosave
   private framed = false
 
   constructor(
@@ -176,7 +176,15 @@ export class WorldPage {
     }
     this.world.actorFrame = (actor) => this.pictures.get(actor)?.frame ?? null
     this.inspector.onSet = (name, value) => this.world.setValue(name, value)
-    this.world.onEdit = (name) => this.schedule(name)
+    this.autosave = new Autosave({
+      save: (name) => () => {
+        const map = this.world.maps.get(name)
+        return map ? this.project.saveMap(map) : Promise.resolve()
+      },
+      reload: (name, refused) => this.reloadMap(name, refused),
+      status: (s) => this.setStatus(s),
+    })
+    this.world.onEdit = (name) => this.autosave.edited(name)
     this.world.onMessage = toast
     this.world.subscribe(() => this.render())
     this.bindKeys(attachInput(canvas, this.view, this.world))
@@ -185,7 +193,7 @@ export class WorldPage {
 
     app.mapsUsing = (tileset) => this.world.mapsUsing(tileset)
     app.onTilesetRenamed = async (from, to) => {
-      for (const name of this.world.renameTileset(from, to)) this.pending.add(name)
+      for (const name of this.world.renameTileset(from, to)) this.autosave.edited(name)
       await this.flush()
     }
     const before = app.savePages
@@ -193,16 +201,44 @@ export class WorldPage {
       await before()
       await this.flush()
     }
-    window.addEventListener('beforeunload', (e) => {
-      if (this.pending.size) e.preventDefault()
-    })
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.flush()
+    // Another app changed the game folder (an AI, git): its maps are read again, and the
+    // actors when the code is built again or their sprites change.
+    project.onChange((path) => {
+      const file = project.kindOf(path)
+      if (file?.kind === 'map') this.autosave.changed(file.name)
+      else if ((file?.kind === 'code' || file?.kind === 'item') && currentPage() === 'world') void this.readActors()
     })
     // The code is written in another app: coming back may bring new actors or pictures.
     window.addEventListener('focus', () => {
       if (currentPage() === 'world') void this.readActors()
     })
+  }
+
+  /** Saves the maps changed, right away. */
+  flush() {
+    return this.autosave.flush()
+  }
+
+  /** Reads a map again (see `Saving.reload`): it may have come, gone, or changed. */
+  private async reloadMap(name: string, refused: boolean) {
+    const loaded = await this.project.loadMap(name)
+    if (this.world.dragging || (!refused && this.autosave.waiting(name))) return false
+    if (loaded.same) return true
+    const map = loaded.value
+    const shown = this.world.maps.has(name)
+    // A file that cannot be read keeps the editor's version, which its next save writes.
+    if (map instanceof Error) toast(`${map.message} The editor keeps its version.`)
+    else if (map === null) {
+      if (shown) this.world.removeMap(name)
+    } else if (shown) this.world.reloadMap(map)
+    else {
+      this.world.maps.set(name, map)
+      this.world.emit()
+    }
+    loaded.hold()
+    if (refused && !(map instanceof Error)) toast(`The map “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
+    this.renderMaps()
+    return true
   }
 
   /** An actor's picture: undefined when the game has no such actor (or its code does not run). */
@@ -213,10 +249,15 @@ export class WorldPage {
   }
 
   private reading = false
+  /** The code or sprites changed while they were being read: read once more after. */
+  private readAgain = false
 
   /** Runs the game's code to know its actors and draw them. */
   private async readActors() {
-    if (this.reading) return
+    if (this.reading) {
+      this.readAgain = true
+      return
+    }
     this.reading = true
     try {
       await this.app.saveSprites()
@@ -235,18 +276,23 @@ export class WorldPage {
       this.renderActors()
     } finally {
       this.reading = false
+      if (this.readAgain) {
+        this.readAgain = false
+        void this.readActors()
+      }
     }
   }
 
   /** Loads every map of the game, then follows the page. */
   async load() {
-    for (const name of await this.project.listMaps()) {
-      try {
-        this.world.maps.set(name, await this.project.loadMap(name))
-      } catch (err) {
-        toast((err as Error).message)
+    for (const [name, map] of await this.project.loadMaps()) {
+      if (map.value instanceof Error) toast(map.value.message)
+      else {
+        this.world.maps.set(name, map.value)
+        map.hold()
       }
     }
+    this.autosave.start()
     this.renderMaps()
     onPage((page) => {
       if (page !== 'world') return
@@ -273,39 +319,7 @@ export class WorldPage {
 
   // --- Saving ---------------------------------------------------------------
 
-  private schedule(name: string) {
-    this.pending.add(name)
-    this.setStatus('pending')
-    clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => void this.flush(), 400)
-  }
-
-  /** Saves the maps changed, right away. */
-  flush(): Promise<void> {
-    clearTimeout(this.timer)
-    if (!this.pending.size) return this.chain
-    const names = [...this.pending]
-    this.pending.clear()
-    this.setStatus('saving')
-    this.chain = this.chain
-      .then(async () => {
-        for (const n of names) {
-          const m = this.world.maps.get(n)
-          if (m) await this.project.saveMap(m)
-        }
-      })
-      .then(
-        () => this.setStatus(this.pending.size ? 'pending' : 'saved'),
-        (err: Error) => {
-          for (const n of names) this.pending.add(n)
-          this.setStatus('error')
-          toast(`Could not save: ${err.message}`)
-        },
-      )
-    return this.chain
-  }
-
-  private setStatus(s: 'saved' | 'pending' | 'saving' | 'error') {
+  private setStatus(s: SaveStatus) {
     this.status.dataset.status = s
     this.status.textContent = { saved: 'Saved', pending: 'Edited', saving: 'Saving…', error: 'Error' }[s]
   }
@@ -378,7 +392,7 @@ export class WorldPage {
   private async deleteMap(name: string) {
     const ok = await confirmDialog('Delete map', `“${name}” (maps/${name}.json) will be deleted from the game folder. Git keeps the history of versions already committed.`, 'Delete', true)
     if (!ok || !this.world.maps.has(name)) return
-    this.pending.delete(name)
+    this.autosave.drop(name)
     try {
       await this.project.deleteMap(name)
     } catch (err) {

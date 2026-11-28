@@ -23,6 +23,11 @@ On macOS, Safari > File > Add to Dock on `localhost:5173` installs the editor as
 start `lucarne dev`, then open that app. The port stays 5173 (it never drifts to
 another one), so the app always finds the server.
 
+Other apps can change the game folder while the editor is open: an AI, git, the editor in
+another window. The editor shows their changes as they come, and never writes over a change
+it has not seen. When one comes in while you edit that same file, the file on disk wins: the
+editor shows it, says so, and Undo (⌘Z) brings your change back.
+
 Without the local server (iPad, installed version), the editor saves to the browser's
 private file system (OPFS). On Mac, add `?storage=opfs` to the URL to force that mode.
 OPFS requires HTTPS or localhost: on iPad, use the built version (`npm run build`,
@@ -758,9 +763,12 @@ Editor code lives in `editor/src/`:
 - `sprite.ts`, `png.ts`: sprite format, and tilesets (`tiles/<name>` on the board)
 - `map.ts`: map format (tested in `tests/world.test.ts`)
 - `font.ts`, `ttf.ts`: fonts on the board (`fonts/<name>`), the presets (`editor/fonts/`), and importing a pixel font, its numbers read from the file (tested in `tests/font.test.ts`)
-- `storage.ts`, `project.ts`: reading and writing the game folder (local server or OPFS)
+- `storage.ts`, `project.ts`: reading and writing the game folder (local server or OPFS),
+  each save replacing only the version of a file the editor read (`server/version.mjs`)
+- `autosave.ts`: saving, the same on every page, and reading again what changed on disk
 - `board.ts`: sprite positions (`board.json`), automatic placement, resizing by a corner
 - `editor.ts`: the board, tools, selection, history — no DOM, tested in `tests/`
+- `history.ts`: undo and redo, the same on every page, each keeping its newest 64 MB of changes
 - `viewport.ts`, `view.ts`, `input.ts`: zoom and panning, rendering the board, mouse, pen and gestures
 - `world.ts`: the world editor's maps, tools, history — no DOM, tested in `tests/world.test.ts`
 - `worldview.ts`, `worldpage.ts`: rendering the world, and its page
@@ -772,12 +780,14 @@ Editor code lives in `editor/src/`:
 - `musicpage.ts`, `musicplayer.ts`, `instruments.ts`: the Music page, playing a song in a loop, the instruments and their import
 - `sing.ts`: a voice made notes (pitch tracking, notes) — no DOM, tested in `tests/sing.test.ts` and scored on recorded takes in `tests/sing-takes.test.mjs`; `singdialog.ts` the popup it is sung in, `microphone.ts` hears it
 - `sfx.ts`: the Sounds page's sound, strokes, settings, sound code and history — no DOM, tested in `tests/sfx.test.ts`; `sfxpage.ts` the page
-- `app.ts`: interface, shortcuts, autosave
+- `app.ts`: the Pixels page: interface, shortcuts
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, `?play` and `window.lucarne`)
 - `github.ts`: GitHub sync (REST API, three-way comparison), tested in `tests/sync.test.ts`
 
 The local server (`server/fs-plugin.mjs`) only accepts paths inside the game folder,
-excluding hidden files (`.git`…), and rejects requests coming from another site.
+excluding hidden files (`.git`…), and rejects requests coming from another site. It refuses
+a write over a version of a file the editor has not seen, and tells the editor of every
+change in the folder, over Vite's websocket.
 
 MIT license. Icons come from [Material Symbols](https://fonts.google.com/icons) (Google, Apache 2.0 license).

@@ -5,6 +5,7 @@ import { BOARD_GAP, findFreeSpot, shelfLayout } from './board'
 import { colorToHex, hexToColor, isHex } from './color'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { Editor, MAX_FPS, MIN_FPS, type ToolId } from './editor'
+import { Autosave, type SaveStatus } from './autosave'
 import { icon } from './icons'
 import { isConfigured, loadSettings, syncWithGitHub, type Conflict, type Side } from './github'
 import { fetchLospecPalette, lospecSlug, type LospecPalette } from './lospec'
@@ -39,95 +40,19 @@ const PALETTE_COLS = 8
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
-// ---------------------------------------------------------------------------
-// Autosave
-
-type SaveStatus = 'saved' | 'pending' | 'saving' | 'error'
-
-class Saver {
-  status: SaveStatus = 'saved'
-  private sprites = new Set<string>()
-  private board = false
-  private timer = 0
-  private chain: Promise<void> = Promise.resolve()
-
-  constructor(
-    private readonly project: Project,
-    private readonly editor: Editor,
-    private readonly onStatus: (s: SaveStatus) => void,
-  ) {}
-
-  private get dirty() {
-    return this.sprites.size > 0 || this.board
-  }
-
-  get busy() {
-    return this.dirty || this.status === 'saving'
-  }
-
-  sprite(name: string) {
-    this.sprites.add(name)
-    this.schedule()
-  }
-
-  boardMoved() {
-    this.board = true
-    this.schedule()
-  }
-
-  private schedule() {
-    this.set('pending')
-    clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => void this.flush(), 400)
-  }
-
-  /** Saves pending changes right away. */
-  flush(): Promise<void> {
-    clearTimeout(this.timer)
-    if (!this.dirty) return this.chain
-    const snapshots = [...this.sprites].map((n) => this.editor.snapshot(n)).filter((s): s is Sprite => s !== null)
-    const board = this.board ? this.editor.boardFile() : null
-    this.sprites.clear()
-    this.board = false
-    this.set('saving')
-    this.chain = this.chain
-      .then(async () => {
-        for (const s of snapshots) await this.project.saveSprite(s)
-        if (board) await this.project.saveBoard(board)
-      })
-      .then(
-        () => this.set(this.dirty ? 'pending' : 'saved'),
-        (err: Error) => {
-          for (const s of snapshots) this.sprites.add(s.name)
-          if (board) this.board = true
-          this.set('error')
-          toast(`Could not save: ${err.message}`)
-        },
-      )
-    return this.chain
-  }
-
-  /** Drops pending changes to a sprite (deleted). */
-  discard(name: string) {
-    this.sprites.delete(name)
-    if (!this.dirty) {
-      clearTimeout(this.timer)
-      this.set('saved')
-    }
-  }
-
-  private set(s: SaveStatus) {
-    this.status = s
-    this.onStatus(s)
-  }
-}
+/** The autosave's keys besides the board's items (by board name): those names cannot be one. */
+const BOARD_KEY = 'board.json'
+const PALETTE_KEY = 'palette.json'
+const SETTINGS_KEY = 'game.json'
 
 // ---------------------------------------------------------------------------
 
 export class App {
   readonly editor: Editor
   readonly view: View
-  private readonly saver: Saver
+  /** Saves the board's items (by board name) and board.json; reads them again, and the
+   * palette and the settings, when they change on disk. */
+  private readonly saver: Autosave
   private spriteNames: string[] = []
   private thumbs = new Map<string, HTMLCanvasElement>()
   private thumbTimer = 0
@@ -155,12 +80,36 @@ export class App {
     try {
       this.view.showChecker = localStorage.getItem('lucarne.checker') === '1'
     } catch {}
-    this.saver = new Saver(project, this.editor, (s) => this.renderStatus(s))
+    this.saver = new Autosave({
+      save: (key) => {
+        // Taken now: the editor's frames go on changing while it is written.
+        if (key === BOARD_KEY) {
+          const board = this.editor.boardFile()
+          return () => this.project.saveBoard(board)
+        }
+        const sprite = this.editor.snapshot(key)
+        return sprite ? () => this.project.saveSprite(sprite) : null
+      },
+      reload: (key, refused) => {
+        if (key === BOARD_KEY) return this.reloadBoard(refused)
+        if (key === PALETTE_KEY) return this.reloadPalette()
+        if (key === SETTINGS_KEY) return this.reloadSettings()
+        return this.reloadSprite(key, refused)
+      },
+      status: (s) => this.renderStatus(s),
+    })
     this.editor.onEdit = (name) => {
-      this.saver.sprite(name)
+      this.saver.edited(name)
       this.scheduleThumb(name)
     }
-    this.editor.onMoved = () => this.saver.boardMoved()
+    this.editor.onMoved = () => this.saver.edited(BOARD_KEY)
+    project.onChange((path) => {
+      const file = project.kindOf(path)
+      if (file?.kind === 'item') this.saver.changed(file.name)
+      else if (file?.kind === 'board') this.saver.changed(BOARD_KEY)
+      else if (file?.kind === 'palette') this.saver.changed(PALETTE_KEY)
+      else if (file?.kind === 'settings') this.saver.changed(SETTINGS_KEY)
+    })
     this.editor.onReveal = (name) => this.view.reveal(name)
     this.editor.onMessage = toast
   }
@@ -178,13 +127,6 @@ export class App {
     $('palette-edit').addEventListener('click', () => void this.editPalette())
     this.editor.subscribe(() => this.render())
 
-    window.addEventListener('beforeunload', (e) => {
-      if (this.saver.busy) e.preventDefault()
-    })
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.saver.flush()
-    })
-
     // Message left by a sync that reloaded the page.
     try {
       const note = sessionStorage.getItem(SYNC_NOTE)
@@ -200,22 +142,40 @@ export class App {
     this.editor.activate(last && this.spriteNames.includes(last) ? last : (this.spriteNames[0] ?? null))
     this.view.fit()
     this.render()
+    this.saver.start()
   }
 
   /** Loads every sprite and places it on the board. */
   private async loadBoard() {
-    const [names, { placements, background, paletteRows }] = await Promise.all([this.project.listBoard(), this.project.loadBoard()])
+    const [files, board] = await Promise.all([this.project.readBoard(), this.project.loadBoard()])
+    const { placements, background, paletteRows } = board.value
+    board.hold()
     this.editor.background = background
     this.editor.paletteRows = paletteRows
     this.renderPalette()
+    const names = [...files.keys()]
+    const failed: { name: string; err: Error }[] = []
     const sprites = await Promise.all(
-      names.map((name) =>
-        this.project.loadSprite(name).catch((err: Error) => {
-          toast(err.message)
+      names.map(async (name) => {
+        const loaded = files.get(name)!
+        try {
+          const sprite = await this.project.spriteFrom(name, loaded.value)
+          loaded.hold()
+          return sprite
+        } catch (err) {
+          failed.push({ name, err: err as Error })
           return null
-        }),
-      ),
+        }
+      }),
     )
+    if (failed.length === 1) toast(failed[0].err.message)
+    else if (failed.length) toast(`${failed.length} sprites could not be read (${failed[0].err.message}). Reload to try again.`)
+    // board.json is never written from a partial read: a sprite that failed keeps its place.
+    this.editor.unread = new Map()
+    for (const { name } of failed) {
+      const p = placements.get(name)
+      if (p) this.editor.unread.set(name, p)
+    }
     const unplaced: { name: string; w: number; h: number }[] = []
     for (const s of sprites) {
       if (!s) continue
@@ -232,10 +192,100 @@ export class App {
       const p = s && layout.get(s.name)
       if (p) this.editor.addSprite(s, p.x, p.y)
     }
-    const stale = [...placements.keys()].some((n) => !this.editor.sprites.has(n))
+    // Only sprites whose files are gone are dropped from board.json.
+    const listed = new Set(names)
+    const stale = [...placements.keys()].some((n) => !listed.has(n))
     const untangled = this.editor.untangle()
-    if (unplaced.length || stale || untangled) this.saver.boardMoved()
+    if (unplaced.length || stale || untangled) this.saver.edited(BOARD_KEY)
     this.refreshSprites()
+  }
+
+  /** Reads a sprite, a tileset or a font again (see `Saving.reload`): it may have come, gone,
+   * or changed. */
+  private async reloadSprite(name: string, refused: boolean) {
+    const loaded = await this.project.loadSprite(name)
+    if (loaded.same) return true
+    const sprite = loaded.value && (await this.project.spriteFrom(name, loaded.value).catch((err: Error) => err))
+    if (this.editor.editing(name) || (!refused && this.saver.waiting(name))) return false
+    const shown = this.editor.sprites.has(name)
+    // A file that cannot be read keeps the editor's version, which its next save writes.
+    if (sprite instanceof Error) toast(`“${shownName(name)}” changed on disk but cannot be read (${sprite.message}). The editor keeps its version.`)
+    else if (sprite === null) {
+      if (shown) {
+        this.editor.removeSprite(name)
+        this.saver.drop(name)
+        this.thumbs.delete(name)
+        this.saver.edited(BOARD_KEY)
+      }
+    } else if (shown) {
+      const before = this.editor.rectOf(name)!
+      this.editor.reloadSprite(sprite)
+      const after = this.editor.rectOf(name)!
+      if ((after.w !== before.w || after.h !== before.h) && this.editor.untangle()) this.saver.edited(BOARD_KEY)
+      this.scheduleThumb(name)
+    } else {
+      // Where board.json places it (git brings both), or where a new sprite goes.
+      const placed = this.editor.unread.get(name)
+      this.editor.unread.delete(name)
+      const { width: w, height: hh } = sprite.frames[0]
+      const spot = placed ?? this.freeSpot(w, hh)
+      this.editor.addSprite(sprite, spot.x, spot.y)
+      if (!placed || this.editor.untangle()) this.saver.edited(BOARD_KEY)
+    }
+    loaded.hold()
+    if (refused && sprite && !(sprite instanceof Error)) toast(`“${shownName(name)}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
+    if (!shown || sprite === null) this.refreshSprites()
+    return true
+  }
+
+  /** Reads board.json again (see `Saving.reload`): where the sprites are, the board's color. */
+  private async reloadBoard(refused: boolean) {
+    const loaded = await this.project.loadBoard()
+    if (loaded.same) return true
+    if (this.editor.dragging || (!refused && this.saver.waiting(BOARD_KEY))) return false
+    const { placements, background, paletteRows } = loaded.value
+    this.editor.placeAll(placements)
+    this.editor.background = background
+    this.editor.paletteRows = paletteRows
+    loaded.hold()
+    if (this.editor.untangle()) this.saver.edited(BOARD_KEY)
+    if (refused) toast('The board changed on disk while you moved sprites: they are where it says now.')
+    this.renderPalette()
+    this.render()
+    return true
+  }
+
+  /** Reads palette.json again: its colors replace the palette's. */
+  private async reloadPalette() {
+    const loaded = await this.project.loadPalette()
+    if (loaded.same) return true
+    const palette = loaded.value
+    // Unreadable or gone, the editor keeps its colors (its next change writes them).
+    if (palette instanceof Error) toast(`palette.json changed on disk but cannot be read (${palette.message}). The editor keeps its colors.`)
+    else if (palette) {
+      this.project.palette = palette
+      this.editor.setPalette(palette)
+      this.renderPalette()
+    }
+    loaded.hold()
+    return true
+  }
+
+  /** Reads game.json again. */
+  private async reloadSettings() {
+    const loaded = await this.project.loadSettings()
+    if (loaded.same) return true
+    this.project.settings = loaded.value
+    this.setTileSize(loaded.value.tileSize)
+    loaded.hold()
+    return true
+  }
+
+  /** Free space for a sprite of this size, near the middle of the screen. */
+  private freeSpot(w: number, hh: number) {
+    const c = this.view.center()
+    const taken = [...this.editor.sprites.keys()].map((n) => this.editor.rectOf(n)!)
+    return findFreeSpot(w, hh, { x: c.x - w / 2, y: c.y - hh / 2 }, taken)
   }
 
   // --- Sprites --------------------------------------------------------------
@@ -277,9 +327,14 @@ export class App {
     this.renderSprites()
   }
 
+  /** A sprite that could not be read keeps its name: a new one must not overwrite its files. */
+  private nameTaken(name: string) {
+    return this.spriteNames.includes(name) || this.editor.unread.has(name)
+  }
+
   private uniqueName(base: string) {
-    if (!this.spriteNames.includes(base)) return base
-    for (let i = 2; ; i++) if (!this.spriteNames.includes(`${base}${i}`)) return `${base}${i}`
+    if (!this.nameTaken(base)) return base
+    for (let i = 2; ; i++) if (!this.nameTaken(`${base}${i}`)) return `${base}${i}`
   }
 
   private sizeFields(w: number, hgt: number) {
@@ -314,7 +369,7 @@ export class App {
   private nameError(name: string, current?: string, prefix = '') {
     if (!NAME_RE.test(name)) return 'Name: lowercase letters, digits, “-” and “_” (e.g. hero-walk).'
     const kind = prefix === 'tiles/' ? 'tileset' : prefix === 'fonts/' ? 'font' : 'sprite'
-    if (name !== current && this.spriteNames.includes(prefix + name)) return `A ${kind} with this name already exists.`
+    if (name !== current && this.nameTaken(prefix + name)) return `A ${kind} with this name already exists.`
     return null
   }
 
@@ -437,11 +492,9 @@ export class App {
       return toast(`Could not create: ${(err as Error).message}`)
     }
     const { width: w, height: hh } = sprite.frames[0]
-    const c = this.view.center()
-    const taken = [...this.editor.sprites.keys()].map((n) => this.editor.rectOf(n)!)
-    const spot = findFreeSpot(w, hh, { x: c.x - w / 2, y: c.y - hh / 2 }, taken)
+    const spot = this.freeSpot(w, hh)
     this.editor.addSprite(sprite, spot.x, spot.y)
-    this.saver.boardMoved()
+    this.saver.edited(BOARD_KEY)
     this.refreshSprites()
     this.focusSprite(sprite.name)
   }
@@ -513,7 +566,7 @@ export class App {
     const taken = [...this.editor.sprites.keys()].map((n) => this.editor.rectOf(n)!)
     const spot = findFreeSpot(r.w, r.h, { x: r.x + r.w + BOARD_GAP, y: r.y }, taken)
     this.editor.addSprite(copy, spot.x, spot.y)
-    this.saver.boardMoved()
+    this.saver.edited(BOARD_KEY)
     this.refreshSprites()
     this.focusSprite(copy.name)
   }
@@ -538,7 +591,7 @@ export class App {
       return toast(`Could not rename: ${(err as Error).message}`)
     }
     this.editor.renameSprite(from, to)
-    this.saver.boardMoved()
+    this.saver.edited(BOARD_KEY)
     if (isTileset(from)) await this.onTilesetRenamed(shownName(from), shownName(to))
     const thumb = this.thumbs.get(from)
     this.thumbs.delete(from)
@@ -567,14 +620,14 @@ export class App {
       true,
     )
     if (!ok || !this.editor.sprites.has(name)) return
-    this.saver.discard(name)
+    this.saver.drop(name)
     try {
       await this.project.deleteSprite(name)
     } catch (err) {
       return toast(`Could not delete: ${(err as Error).message}`)
     }
     this.editor.removeSprite(name)
-    this.saver.boardMoved()
+    this.saver.edited(BOARD_KEY)
     this.refreshSprites()
   }
 
@@ -619,7 +672,7 @@ export class App {
     }
     const setRows = (rows: number) => {
       this.editor.paletteRows = rows
-      this.saver.boardMoved()
+      this.saver.edited(BOARD_KEY)
       this.renderPalette()
       fill()
     }
@@ -722,7 +775,7 @@ export class App {
     this.project.palette = found.colors
     this.editor.setPalette(found.colors)
     this.editor.paletteRows = null
-    this.saver.boardMoved()
+    this.saver.edited(BOARD_KEY)
     try {
       await this.project.savePalette()
     } catch (err) {

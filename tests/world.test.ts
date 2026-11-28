@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cellAt, newMap, parseMap, reframe, serializeMap } from '../editor/src/map'
+import { UNDO_BYTES } from '../editor/src/history'
 import { World } from '../editor/src/world'
 
 /** A world of 16 px tiles for a 4 × 2 tiles screen: maps are at least 4 × 2 cells. */
@@ -153,6 +154,33 @@ describe('world editor', () => {
     expect(w.renameTileset('old', 'new')).toEqual(['a'])
     expect(w.mapsUsing('new')).toEqual(['a'])
     expect(w.mapsUsing('old')).toEqual([])
+  })
+
+  it('forgets the oldest strokes on a big map past the undo memory, the newest undone right', () => {
+    const w = world()
+    const m = newMap('big', 0, 0, 256, 256)
+    m.cells = m.cells.map(() => ({ tileset: 't', col: 0, row: 0 }))
+    w.addMap(m)
+    const strokes = 20
+    for (let i = 0; i < strokes; i++) {
+      w.setBrush({ tileset: 't', col: i + 1, row: 0, w: 1, h: 1 })
+      w.down(at(i, 0))
+      w.up(at(i, 0))
+    }
+    let kept = 0
+    while (w.canUndo) {
+      w.undo()
+      kept++
+    }
+    // Each stroke keeps two copies of 65,536 tiles, about 7 MB: a few fit, not all.
+    expect(kept).toBeGreaterThan(1)
+    expect(kept).toBeLessThan(strokes)
+    expect(kept * 7e6).toBeLessThan(UNDO_BYTES * 1.1)
+    // The strokes forgotten stay; those kept are undone.
+    const cell = (i: number) => cellAt(w.maps.get('big')!, i, 0)!.col
+    expect(cell(strokes - kept - 1)).toBe(strokes - kept)
+    expect(cell(strokes - kept)).toBe(0)
+    expect(cell(strokes - 1)).toBe(0)
   })
 })
 

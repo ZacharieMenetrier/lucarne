@@ -15,6 +15,7 @@
 // beginning, nothing selected, to hear the song from its start. A note plays as it is placed.
 
 import type { App } from './app'
+import { Autosave, type SaveStatus } from './autosave'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
 import { Instruments } from './instruments'
@@ -122,9 +123,8 @@ export class MusicPage {
   private singing = false
   private readonly length: HTMLElement
   private readonly songs = new Map<string, Song>()
-  private readonly pending = new Set<string>()
-  private timer = 0
-  private chain: Promise<void> = Promise.resolve()
+  /** Saves the songs, by name. */
+  private readonly autosave: Autosave
   /** Horizontal and vertical scroll of the grid, and its zoom (CSS pixels per step). */
   private sx = 0
   private sy = 0
@@ -153,7 +153,28 @@ export class MusicPage {
       this.refreshSound()
     }
     this.editor.isDrum = (name) => this.instruments.isDrum(name)
-    this.editor.onEdit = (name) => this.schedule(name)
+    this.autosave = new Autosave({
+      save: (name) => {
+        const song = this.songs.get(name)
+        return song ? () => this.project.saveSong(name, song) : null
+      },
+      reload: (name, refused) => this.reloadSong(name, refused),
+      status: (s) => this.setStatus(s),
+    })
+    this.editor.onEdit = (name) => {
+      this.autosave.edited(name)
+      this.refreshSound()
+    }
+    let instrumentsTimer = 0
+    project.onChange((path) => {
+      const file = project.kindOf(path)
+      if (file?.kind === 'song') this.autosave.changed(file.name)
+      // The recordings are read once the page has shown (see `load`): then again, in one go.
+      else if (file?.kind === 'instrument' && this.instrumentsRead) {
+        clearTimeout(instrumentsTimer)
+        instrumentsTimer = window.setTimeout(() => void this.instruments.loadOwn(), 100)
+      }
+    })
     this.editor.subscribe(() => this.render())
 
     this.canvas = h('canvas', { className: 'music-canvas' })
@@ -243,31 +264,27 @@ export class MusicPage {
       await before()
       await this.flush()
     }
-    window.addEventListener('beforeunload', (e) => {
-      if (this.pending.size) e.preventDefault()
-    })
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.flush()
-    })
   }
+
+  private instrumentsRead = false
 
   /** Reads the songs and the instruments, then follows the page. */
   async load() {
-    for (const name of await this.project.listSongs()) {
-      try {
-        this.songs.set(name, await this.project.loadSong(name))
-      } catch (err) {
-        toast((err as Error).message)
+    for (const [name, song] of await this.project.loadSongs()) {
+      if (song.value instanceof Error) toast(song.value.message)
+      else {
+        this.songs.set(name, song.value)
+        song.hold()
       }
     }
-    let started = false
+    this.autosave.start()
     onPage((page) => {
       if (page !== 'music') {
         this.stop()
         return void this.flush()
       }
-      if (!started) {
-        started = true
+      if (!this.instrumentsRead) {
+        this.instrumentsRead = true
         // The recordings are read the first time the page shows.
         void this.instruments.load()
       }
@@ -373,7 +390,7 @@ export class MusicPage {
   private async deleteSong(name: string) {
     const ok = await confirmDialog('Delete song', `“${name}” (songs/${name}.json) will be deleted from the game folder. Git keeps the history of versions already committed.`, 'Delete', true)
     if (!ok) return
-    this.pending.delete(name)
+    this.autosave.drop(name)
     try {
       await this.project.deleteSong(name)
     } catch (err) {
@@ -387,37 +404,37 @@ export class MusicPage {
 
   // --- Saving -----------------------------------------------------------------
 
-  private schedule(name: string) {
-    this.pending.add(name)
-    this.setStatus('pending')
-    clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => void this.flush(), 400)
-    this.refreshSound()
-  }
-
   /** Saves the songs changed, right away. */
-  flush(): Promise<void> {
-    clearTimeout(this.timer)
-    if (!this.pending.size) return this.chain
-    const names = [...this.pending].filter((n) => this.songs.has(n))
-    this.pending.clear()
-    this.setStatus('saving')
-    this.chain = this.chain
-      .then(async () => {
-        for (const name of names) await this.project.saveSong(name, this.songs.get(name)!)
-      })
-      .then(
-        () => this.setStatus(this.pending.size ? 'pending' : 'saved'),
-        (err: Error) => {
-          for (const name of names) this.pending.add(name)
-          this.setStatus('error')
-          toast(`Could not save: ${err.message}`)
-        },
-      )
-    return this.chain
+  flush() {
+    return this.autosave.flush()
   }
 
-  private setStatus(s: 'saved' | 'pending' | 'saving' | 'error') {
+  /** Reads a song again (see `Saving.reload`): it may have come, gone, or changed. */
+  private async reloadSong(name: string, refused: boolean) {
+    const loaded = await this.project.loadSong(name)
+    if (this.editor.busy || (!refused && this.autosave.waiting(name))) return false
+    if (loaded.same) return true
+    const song = loaded.value
+    const own = this.songs.get(name)
+    // A file that cannot be read keeps the editor's version, which its next save writes.
+    if (song instanceof Error) toast(`${song.message} The editor keeps its version.`)
+    else if (song === null) {
+      if (own) {
+        this.songs.delete(name)
+        this.editor.forget(name)
+        if (this.editor.name === name) this.openSong([...this.songs.keys()][0] ?? null)
+      }
+    } else if (own) {
+      this.editor.reloaded(name, own, song)
+      if (this.editor.name === name) this.refreshSound()
+    } else this.songs.set(name, song)
+    loaded.hold()
+    if (refused && !(song instanceof Error)) toast(`The song “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
+    this.renderLists()
+    return true
+  }
+
+  private setStatus(s: SaveStatus) {
     this.status.dataset.status = s
     this.status.textContent = { saved: 'Saved', pending: 'Edited', saving: 'Saving…', error: 'Error' }[s]
   }

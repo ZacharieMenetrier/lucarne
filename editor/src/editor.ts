@@ -26,7 +26,7 @@ import {
 import { boundsOf, findFreeSpot, overlaps, resizeRect, resolveOverlaps, type BoardFile, type Corner, type Placements } from './board'
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from './color'
 import { History } from './history'
-import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type TileBox } from './sprite'
+import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type SpriteMeta, type TileBox } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
 import { relayoutFont } from './font'
 
@@ -66,6 +66,12 @@ interface Floating {
   before: Bitmap
 }
 
+/** A whole sprite, for undoing its change on disk. */
+interface SpriteState {
+  frames: Bitmap[]
+  meta: SpriteMeta
+}
+
 /** One undoable change. Pixel changes are for frame f of a sprite. */
 type Change =
   | { kind: 'pixels'; name: string; f: number; before: Bitmap; after: Bitmap }
@@ -74,6 +80,7 @@ type Change =
   | { kind: 'origin'; name: string; before: Point | null; after: Point | null }
   | { kind: 'solid'; name: string; before: TileBox[]; after: TileBox[] }
   | { kind: 'spriteBox'; name: string; before: SpriteBox | null; after: SpriteBox | null }
+  | { kind: 'sprite'; name: string; before: SpriteState; after: SpriteState }
   | { kind: 'group'; items: Change[] }
 
 // Drag points are local to the active sprite, except 'place' (board).
@@ -105,6 +112,10 @@ export class Editor {
   background: string | null = null
   /** Rows the palette is laid out in (saved in board.json), null: default. */
   paletteRows: number | null = null
+  /** Where board.json places sprites the board does not show: they could not be read, or
+   * their files have not come yet (git brings both). They stay in board.json as they were:
+   * a failed read never moves or drops a sprite. */
+  unread: Placements = new Map()
   /** The game's tile size: tilesets are whole tiles of it. */
   tileSize = 16
   /** The active sprite is playing its animation on the board. */
@@ -121,7 +132,7 @@ export class Editor {
 
   private drag: Drag | null = null
   private playTimer: ReturnType<typeof setTimeout> | undefined
-  private history = new History<Change>()
+  private history = new History<Change>(changeBytes)
   private listeners = new Set<() => void>()
 
   constructor(public palette: string[]) {
@@ -239,6 +250,19 @@ export class Editor {
     return moved.size > 0
   }
 
+  /** Puts the sprites where board.json says, now that it changed on disk (not undoable,
+   * like `untangle`). The places of sprites the board does not show are kept. */
+  placeAll(placements: Placements) {
+    for (const [name, p] of placements) {
+      const pl = this.sprites.get(name)
+      if (pl) {
+        pl.x = p.x
+        pl.y = p.y
+      } else this.unread.set(name, p)
+    }
+    this.emit()
+  }
+
   /** Changes the board color (not undoable: it is a display setting). */
   setBackground(hex: string | null) {
     if (hex === this.background) return
@@ -249,7 +273,9 @@ export class Editor {
 
   /** What board.json should contain. */
   boardFile(): BoardFile {
-    return { placements: this.placements(), background: this.background, paletteRows: this.paletteRows }
+    const placements = this.placements()
+    for (const [name, p] of this.unread) if (!placements.has(name)) placements.set(name, p)
+    return { placements, background: this.background, paletteRows: this.paletteRows }
   }
 
   placements(): Placements {
@@ -284,6 +310,37 @@ export class Editor {
     if (this.active === from) this.active = to
     this.history.rewrite((c) => renameChange(c, (n) => (n === from ? to : n)))
     this.emit()
+  }
+
+  /** A gesture is going on, or a selection floats over the sprite: it must not change
+   * under them. */
+  editing(name: string): boolean {
+    return this.drag !== null || (name === this.active && this.floating !== null)
+  }
+
+  /** A sprite changed on disk becomes the version read, as one step of undo (undoing brings
+   * the editor's version back, and saves it). It stays where it is on the board. */
+  reloadSprite(sprite: Sprite) {
+    const pl = this.sprites.get(sprite.name)
+    if (!pl) return
+    const before = spriteState(pl.sprite)
+    const after = spriteState(sprite)
+    if (sameState(before, after)) return
+    this.history.push({ kind: 'sprite', name: sprite.name, before, after })
+    this.setState(pl, after)
+    this.emit()
+  }
+
+  /** The sprite becomes a copy of `s`. */
+  private setState(pl: Placed, s: SpriteState) {
+    const copy = spriteState(s)
+    pl.sprite.frames = copy.frames
+    pl.sprite.meta = copy.meta
+    pl.frame = Math.min(pl.frame, copy.frames.length - 1)
+    if (pl.sprite.name === this.active) {
+      this.overlay = null
+      this.selection = null
+    }
   }
 
   /** Makes a sprite the one being edited (drops any floating selection first). */
@@ -1130,6 +1187,9 @@ export class Editor {
     } else if (c.kind === 'frames') {
       this.restore(pl, undo ? c.before : c.after)
       this.onEdit(c.name)
+    } else if (c.kind === 'sprite') {
+      this.setState(pl, undo ? c.before : c.after)
+      this.onEdit(c.name)
     } else {
       const to = undo ? c.from : c.to
       pl.x = to.x
@@ -1247,6 +1307,20 @@ export class Editor {
   }
 }
 
+/** A copy of a sprite's frames and meta. */
+function spriteState(s: SpriteState): SpriteState {
+  return { frames: s.frames.map((b) => b.clone()), meta: structuredClone(s.meta) }
+}
+
+function sameState(a: SpriteState, b: SpriteState) {
+  return JSON.stringify(a.meta) === JSON.stringify(b.meta) &&
+    a.frames.length === b.frames.length &&
+    a.frames.every((f, i) => {
+      const o = b.frames[i]
+      return f.width === o.width && f.height === o.height && f.data.every((v, j) => v === o.data[j])
+    })
+}
+
 function renameChange(c: Change, rename: (name: string) => string | null): Change | null {
   if (c.kind === 'group') {
     const items = c.items.map((i) => renameChange(i, rename)).filter((i): i is Change => i !== null)
@@ -1254,4 +1328,23 @@ function renameChange(c: Change, rename: (name: string) => string | null): Chang
   }
   const name = rename(c.name)
   return name === null ? null : { ...c, name }
+}
+
+/** What a change takes in memory, for History: its copies of pixels, and about 100 bytes
+ * for the rest of it (a few numbers, a name), or for each box of a tileset. */
+function changeBytes(c: Change): number {
+  const pixels = (frames: Bitmap[]) => frames.reduce((sum, b) => sum + b.data.byteLength, 0)
+  switch (c.kind) {
+    case 'group':
+      return c.items.reduce((sum, item) => sum + changeBytes(item), 0)
+    case 'pixels':
+      return 100 + c.before.data.byteLength + c.after.data.byteLength
+    case 'frames':
+    case 'sprite':
+      return 100 + pixels(c.before.frames) + pixels(c.after.frames)
+    case 'solid':
+      return 100 * (1 + c.before.length + c.after.length)
+    default:
+      return 100
+  }
 }

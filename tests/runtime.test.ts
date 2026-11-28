@@ -466,6 +466,16 @@ describe('sounds', () => {
     expect(() => sound('jmup')).toThrow('No sound named "jmup" in sounds/ (there are: jump, coin).')
   })
 
+  it('are made again at the next game only when their drawing changed', () => {
+    setSounds([{ name: 'jump', sound: drawn() }, { name: 'coin', sound: drawn() }])
+    const [jump, coin] = [sound('jump'), sound('coin')]
+    const louder = drawn()
+    louder.pitch[1] = 20
+    setSounds([{ name: 'jump', sound: drawn() }, { name: 'coin', sound: louder }])
+    expect(sound('jump')).toBe(jump)
+    expect(sound('coin')).not.toBe(coin)
+  })
+
   it('are listed, not heard, while a script steps the game', async () => {
     resetWorld()
     setSounds([{ name: 'jump', sound: drawn() }, { name: 'empty', sound: emptySound() }])

@@ -13,6 +13,7 @@ import {
   type Side,
 } from '../editor/src/github'
 import type { Storage } from '../editor/src/storage'
+import { MemoryStorage } from './memory'
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -65,7 +66,7 @@ describe('sync helpers', () => {
 })
 
 // ---------------------------------------------------------------------------
-// A fake GitHub (git data API only) and a storage in memory.
+// A fake GitHub (git data API only); the device is a storage in memory.
 
 class FakeGitHub {
   blobs = new Map<string, string>()
@@ -143,31 +144,6 @@ class FakeGitHub {
       return json({})
     }
     return json({ message: `Unexpected ${method} ${path}` }, 500)
-  }
-}
-
-class MemoryStorage implements Storage {
-  readonly kind = 'opfs'
-  readonly label = 'memory'
-  files = new Map<string, Uint8Array>()
-  constructor(files: Record<string, string> = {}) {
-    for (const [p, t] of Object.entries(files)) this.files.set(p, enc.encode(t))
-  }
-  async read(path: string) {
-    return this.files.get(path) ?? null
-  }
-  async write(path: string, data: Uint8Array) {
-    this.files.set(path, data)
-  }
-  async list(dir: string) {
-    const prefix = dir ? `${dir}/` : ''
-    return [...this.files.keys()].filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/')).map((p) => p.slice(prefix.length))
-  }
-  async remove(path: string) {
-    this.files.delete(path)
-  }
-  text() {
-    return Object.fromEntries([...this.files].map(([p, d]) => [p, dec.decode(d)]))
   }
 }
 

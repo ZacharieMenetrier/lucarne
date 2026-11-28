@@ -8,6 +8,7 @@
 // color, so a sound's look tells its texture.
 
 import type { App } from './app'
+import { Autosave, type SaveStatus } from './autosave'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
@@ -105,9 +106,8 @@ export class SoundsPage {
   private readonly levelLabel: HTMLElement
   private readonly segments = new Map<'texture' | 'speed' | 'grit', HTMLButtonElement[]>()
   private readonly glide: HTMLButtonElement
-  private readonly pending = new Set<string>()
-  private timer = 0
-  private chain: Promise<void> = Promise.resolve()
+  /** Saves the sounds, by name. */
+  private readonly autosave: Autosave
   private source: AudioBufferSourceNode | null = null
   private frame = 0
   private lastBlip = 0
@@ -119,7 +119,19 @@ export class SoundsPage {
     private readonly project: Project,
     private readonly app: App,
   ) {
-    this.editor.onEdit = (name) => this.schedule(name)
+    this.autosave = new Autosave({
+      save: (name) => {
+        const sound = this.own.get(name)
+        return sound ? () => this.project.saveSound(name, sound) : null
+      },
+      reload: (name, refused) => this.reloadSound(name, refused),
+      status: (s) => this.setStatus(s),
+    })
+    this.editor.onEdit = (name) => this.autosave.edited(name)
+    project.onChange((path) => {
+      const file = project.kindOf(path)
+      if (file?.kind === 'sound') this.autosave.changed(file.name)
+    })
     this.editor.onPlace = (row, volume) => this.blip(row, volume)
     this.editor.subscribe(() => this.render())
 
@@ -222,23 +234,18 @@ export class SoundsPage {
       await before()
       await this.flush()
     }
-    window.addEventListener('beforeunload', (e) => {
-      if (this.pending.size) e.preventDefault()
-    })
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.flush()
-    })
   }
 
   /** Reads the game's sounds, then follows the page. */
   async load() {
-    for (const name of await this.project.listSounds()) {
-      try {
-        this.own.set(name, await this.project.loadSound(name))
-      } catch (err) {
-        toast((err as Error).message)
+    for (const [name, sound] of await this.project.loadSounds()) {
+      if (sound.value instanceof Error) toast(sound.value.message)
+      else {
+        this.own.set(name, sound.value)
+        sound.hold()
       }
     }
+    this.autosave.start()
     onPage((page) => {
       if (page !== 'sounds') {
         this.stop()
@@ -389,7 +396,7 @@ export class SoundsPage {
 
   private async remove(name: string) {
     if (!(await confirmDialog('Delete sound', `“${name}” (sounds/${name}.json) will be deleted from the game folder. Git keeps the history of versions already committed.`, 'Delete', true))) return
-    this.pending.delete(name)
+    this.autosave.drop(name)
     try {
       await this.project.deleteSound(name)
     } catch (err) {
@@ -403,36 +410,35 @@ export class SoundsPage {
 
   // --- Saving -----------------------------------------------------------------
 
-  private schedule(name: string) {
-    this.pending.add(name)
-    this.setStatus('pending')
-    clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => void this.flush(), 400)
-  }
-
   /** Saves the sounds changed, right away. */
-  flush(): Promise<void> {
-    clearTimeout(this.timer)
-    if (!this.pending.size) return this.chain
-    const names = [...this.pending].filter((n) => this.own.has(n))
-    this.pending.clear()
-    this.setStatus('saving')
-    this.chain = this.chain
-      .then(async () => {
-        for (const name of names) await this.project.saveSound(name, this.own.get(name)!)
-      })
-      .then(
-        () => this.setStatus(this.pending.size ? 'pending' : 'saved'),
-        (err: Error) => {
-          for (const name of names) this.pending.add(name)
-          this.setStatus('error')
-          toast(`Could not save: ${err.message}`)
-        },
-      )
-    return this.chain
+  flush() {
+    return this.autosave.flush()
   }
 
-  private setStatus(s: 'saved' | 'pending' | 'saving' | 'error') {
+  /** Reads a sound again (see `Saving.reload`): it may have come, gone, or changed. */
+  private async reloadSound(name: string, refused: boolean) {
+    const loaded = await this.project.loadSound(name)
+    if (this.editor.busy || (!refused && this.autosave.waiting(name))) return false
+    if (loaded.same) return true
+    const sound = loaded.value
+    const own = this.own.get(name)
+    // A file that cannot be read keeps the editor's version, which its next save writes.
+    if (sound instanceof Error) toast(`${sound.message} The editor keeps its version.`)
+    else if (sound === null) {
+      if (own) {
+        this.own.delete(name)
+        this.editor.forget(name)
+        if (this.editor.name === name) this.openSound(this.names()[0] ?? null)
+      }
+    } else if (own) this.editor.reloaded(name, own, sound)
+    else this.own.set(name, sound)
+    loaded.hold()
+    if (refused && !(sound instanceof Error)) toast(`The sound “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
+    this.render()
+    return true
+  }
+
+  private setStatus(s: SaveStatus) {
     this.status.dataset.status = s
     this.status.textContent = { saved: 'Saved', pending: 'Edited', saving: 'Saving…', error: 'Error' }[s]
   }

@@ -5,7 +5,7 @@
 // A game has only its own sounds (sounds/<name>.json). The presets (editor/sounds/) are
 // starting points: a new sound is a copy of one, or empty.
 
-import { History } from './history'
+import { History, textBytes } from './history'
 import {
   COLUMNS,
   ECHOES,
@@ -103,7 +103,7 @@ export class SoundEditor {
     if (!this.sound || !this.name || before === null) return this.emit()
     const after = serializeSound(this.sound)
     if (after !== before) {
-      if (!this.histories.has(this.name)) this.histories.set(this.name, new History())
+      if (!this.histories.has(this.name)) this.histories.set(this.name, new History(textBytes))
       this.histories.get(this.name)!.push({ before, after })
       this.onEdit(this.name)
     }
@@ -134,6 +134,23 @@ export class SoundEditor {
 
   forget(name: string) {
     this.histories.delete(name)
+  }
+
+  /** A stroke is going on: the sound must not change under it. */
+  get busy() {
+    return this.before !== null
+  }
+
+  /** A sound changed on disk: `sound` (the very one the page keeps for `name`) becomes
+   * `next`, as one step of undo (undoing brings the editor's version back, and saves it). */
+  reloaded(name: string, sound: Sound, next: Sound) {
+    const before = serializeSound(sound)
+    const after = serializeSound(next)
+    if (before === after) return
+    if (!this.histories.has(name)) this.histories.set(name, new History(textBytes))
+    this.histories.get(name)!.push({ before, after })
+    Object.assign(sound, next)
+    this.emit()
   }
 
   renamed(from: string, to: string) {

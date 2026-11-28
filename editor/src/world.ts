@@ -124,7 +124,7 @@ export class World {
   onMessage: (text: string) => void = () => {}
 
   private drag: Drag | null = null
-  private history = new History<Change>()
+  private history = new History<Change>(changeBytes)
   private listeners = new Set<() => void>()
 
   subscribe(fn: () => void) {
@@ -484,6 +484,18 @@ export class World {
   addMap(map: GameMap) {
     this.maps.set(map.name, map)
     this.active = map.name
+    this.emit()
+  }
+
+  /** A map changed on disk becomes the version read, as one step of undo (undoing brings
+   * the editor's version back, and saves it). Its actors selected stay selected. */
+  reloadMap(map: GameMap) {
+    const current = this.maps.get(map.name)
+    if (!current || sameMap(current, map)) return
+    this.history.push({ maps: [{ name: map.name, before: cloneMap(current), after: cloneMap(map) }] })
+    const selected = current.actors.flatMap((t, i) => (this.selection.delete(t) ? [i] : []))
+    this.maps.set(map.name, map)
+    for (const i of selected) if (map.actors[i]) this.selection.add(map.actors[i])
     this.emit()
   }
 
@@ -847,6 +859,19 @@ export class World {
     this.selection = new Set(selected.map(([name, i]) => this.maps.get(name)!.actors[i]).filter((t) => t !== undefined))
     this.emit()
   }
+}
+
+/**
+ * What a change takes in memory, for History: each copy of a map, measured in V8, is 8 bytes
+ * a cell, 48 more for each tile (an object), and about 150 for each actor and its values.
+ */
+function changeBytes(c: Change): number {
+  const bytes = (m: GameMap) => {
+    let tiles = 0
+    for (const t of m.cells) if (t) tiles++
+    return 100 + m.cells.length * 8 + tiles * 48 + m.actors.length * 150
+  }
+  return c.maps.reduce((sum, m) => sum + bytes(m.before) + bytes(m.after), 0)
 }
 
 function sameMap(a: GameMap, b: GameMap) {

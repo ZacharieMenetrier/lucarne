@@ -147,29 +147,17 @@ export function gameBuilder(gameDir, logger) {
     return running
   }
 
-  /** Rebuilds when a code file changes (or comes, or goes). Returns a function that stops watching. */
-  function watch() {
-    let timer = null
-    let watcher
-    try {
-      watcher = fs.watch(gameDir, { recursive: true }, (_event, file) => {
-        if (!file) return
-        const rel = String(file).split(path.sep).join('/')
-        if (!isCodeFile(rel)) return
-        clearTimeout(timer)
-        timer = setTimeout(() => void build(), 80)
-      })
-    } catch (err) {
-      logger.error(`[lucarne] cannot watch the game's code: ${err.message}`)
-      return () => {}
-    }
-    return () => {
-      clearTimeout(timer)
-      watcher.close()
-    }
+  let timer = null
+
+  /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
+   * when it is code. */
+  function changed(rel) {
+    if (!isCodeFile(rel)) return
+    clearTimeout(timer)
+    timer = setTimeout(() => void build(), 80)
   }
 
-  return { build, watch }
+  return { build, changed }
 }
 
 function cleanError(err, gameDir) {

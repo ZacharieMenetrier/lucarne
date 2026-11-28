@@ -115,20 +115,38 @@ export function sound(name: string): Sound {
   return s
 }
 
+/** The drawing each loaded sound was made from, as JSON. */
+let drawings = new Map<Sound, string>()
+
 /** Called by the editor before the game's code runs: makes each sound's first take, and the
- *  others in the background. */
+ *  others in the background. A sound drawn the same as in the last game keeps its takes:
+ *  making a sound takes milliseconds, a game's hundred sounds would delay every start. */
 export function setSounds(list: { name: string; sound: Drawing }[]) {
   stopSounds()
   worker?.terminate()
   worker = null
-  loaded = new Map(list.map(({ name, sound }) => [name, new Sound(name, renderSound(sound))]))
-  const more = list.filter(({ name }) => loaded.get(name)!.takes.length)
+  const was = loaded
+  const madeFrom = new Map<Sound, string>()
+  loaded = new Map(list.map(({ name, sound }) => {
+    const drawing = JSON.stringify(sound)
+    const old = was.get(name)
+    const s = old && drawings.get(old) === drawing ? old : new Sound(name, renderSound(sound))
+    madeFrom.set(s, drawing)
+    return [name, s]
+  }))
+  drawings = madeFrom
+  // The takes still to make: all but the first of a new sound, the rest of one cut short.
+  const missing = (name: string) => {
+    const n = loaded.get(name)!.takes.length
+    return n > 0 ? TAKES - n : 0
+  }
+  const more = list.filter(({ name }) => missing(name) > 0)
   if (!more.length || typeof Worker === 'undefined') return
   const w = (worker = new Worker(new URL('./soundworker.ts', import.meta.url), { type: 'module' }))
   w.onmessage = (e: MessageEvent<{ name: string; data: Float32Array }>) => {
     if (worker === w) loaded.get(e.data.name)?.takes.push(e.data.data)
   }
-  for (const { name, sound } of more) w.postMessage({ name, sound, count: TAKES - 1 })
+  for (const { name, sound } of more) w.postMessage({ name, sound, count: missing(name) })
 }
 
 /** Stops every sound playing (the game paused or stopped). */

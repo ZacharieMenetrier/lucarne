@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Bitmap, constrainLine, floodFill, flipH, linePoints, resized } from '../editor/src/bitmap'
 import { colorToHex, hexToColor } from '../editor/src/color'
 import { Editor } from '../editor/src/editor'
-import { findFreeSpot, overlaps, parseBoard, resolveOverlaps, serializeBoard, shelfLayout } from '../editor/src/board'
-import { parsePalette, widenTileset } from '../editor/src/project'
+import { History, UNDO_BYTES } from '../editor/src/history'
+import { boundsOf, findFreeSpot, overlaps, parseBoard, resolveOverlaps, serializeBoard, shelfLayout } from '../editor/src/board'
+import { Project, parsePalette, widenTileset } from '../editor/src/project'
+import { openStorage } from '../editor/src/storage'
+import { MemoryStorage } from './memory'
 import { lospecSlug } from '../editor/src/lospec'
 import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTileBoxes, serializeMeta, serializeTileBoxes, splitSheet } from '../editor/src/sprite'
 
@@ -161,6 +164,23 @@ describe('editor', () => {
     ed.up(at(4, 3))
     expect(ed.bmp!.get(4, 3)).toBe(BLUE)
     expect(ed.bmp!.get(2, 2)).toBe(0)
+  })
+})
+
+describe('undo history', () => {
+  it('forgets the oldest changes past its memory, never the newest', () => {
+    const h = new History<{ id: number; bytes: number }>((c) => c.bytes)
+    for (let id = 0; id < 10; id++) h.push({ id, bytes: UNDO_BYTES / 4 })
+    const undone: number[] = []
+    for (let c; (c = h.undo()); ) undone.push(c.id)
+    expect(undone).toEqual([9, 8, 7, 6])
+    // Undone, they still count: redo brings them all back.
+    for (let i = 0; i < 4; i++) h.redo()
+    expect(h.canRedo).toBe(false)
+    // One change bigger than the memory is kept, alone.
+    h.push({ id: 10, bytes: UNDO_BYTES * 2 })
+    expect(h.undo()?.id).toBe(10)
+    expect(h.canUndo).toBe(false)
   })
 })
 
@@ -326,6 +346,109 @@ describe('board', () => {
     expect(ed.untangle()).toBe(true)
     expect(overlaps(ed.rectOf('a')!, ed.rectOf('b')!)).toBe(false)
     expect(ed.rectOf('a')).toEqual({ x: 0, y: 0, w: 8, h: 8 })
+  })
+
+  it('finds a spot as close as trying every position flush against a sprite', () => {
+    type R = { x: number; y: number; w: number; h: number }
+    // Every such position, closest first: slow, but plainly right.
+    const everySpot = (w: number, h: number, near: { x: number; y: number }, taken: R[], gap: number) => {
+      const xs = new Set([near.x, ...taken.flatMap((r) => [r.x - w - gap, r.x + r.w + gap])])
+      const ys = new Set([near.y, ...taken.flatMap((r) => [r.y - h - gap, r.y + r.h + gap])])
+      const spots = [...xs].flatMap((x) => [...ys].map((y) => ({ x, y })))
+      const free = spots.filter((p) => !taken.some((r) => overlaps({ ...p, w, h }, r, gap)))
+      return Math.min(...free.map((p) => (p.x - near.x) ** 2 + (p.y - near.y) ** 2))
+    }
+    let seed = 7
+    const rand = (n: number) => (seed = (seed * 16807) % 2147483647) % n
+    for (let round = 0; round < 300; round++) {
+      const taken = Array.from({ length: 1 + rand(40) }, () => ({ x: rand(120), y: rand(120), w: 1 + rand(30), h: 1 + rand(30) }))
+      const [w, h, gap] = [1 + rand(20), 1 + rand(20), rand(3) * 4]
+      const near = { x: rand(150) - 15, y: rand(150) - 15 }
+      const p = findFreeSpot(w, h, near, taken, gap)
+      expect(taken.some((r) => overlaps({ ...p, w, h }, r, gap))).toBe(false)
+      expect((p.x - near.x) ** 2 + (p.y - near.y) ** 2).toBe(everySpot(w, h, near, taken, gap))
+    }
+  })
+
+  it('finds a free spot at once on a board of thousands of sprites', () => {
+    // Packed rows of sprites of every size: no room in between, the spot is at the edge.
+    const items = Array.from({ length: 3000 }, (_, i) => ({ name: `s${i}`, w: 8 + ((i * 7) % 41), h: 8 + ((i * 13) % 37) }))
+    const taken = [...shelfLayout(items, { x: 0, y: 0 })].map(([name, p]) => ({ ...p, w: items[Number(name.slice(1))].w, h: items[Number(name.slice(1))].h }))
+    const b = boundsOf(taken)!
+    const start = performance.now()
+    const p = findFreeSpot(16, 16, { x: b.x + b.w / 2, y: b.y + b.h / 2 }, taken)
+    expect(performance.now() - start).toBeLessThan(250)
+    expect(taken.some((r) => overlaps({ ...p, w: 16, h: 16 }, r, 8))).toBe(false)
+  })
+
+  it('keeps the place of a sprite that could not be read', () => {
+    const ed = board()
+    ed.unread = new Map([['lost', { x: 40, y: 0 }], ['hero', { x: 99, y: 99 }]])
+    const { placements } = ed.boardFile()
+    expect(placements.get('lost')).toEqual({ x: 40, y: 0 })
+    expect(placements.get('hero')).toEqual({ x: 0, y: 0 })
+    expect(placements.size).toBe(3)
+  })
+})
+
+describe('reading a whole folder', () => {
+  const folder = (files: Record<string, string>) => new MemoryStorage(files)
+
+  it('lists the board as one read per folder: sprites, then tilesets, then fonts', async () => {
+    const project = new Project(folder({
+      'sprites/slime.json': '{"version":1,"frameWidth":8,"frameHeight":8,"frames":[{"duration":100}]}',
+      'sprites/hero.png': 'png',
+      'sprites/hero.json': 'meta',
+      'sprites/Bad Name.png': 'png',
+      'tiles/grass.png': 'png',
+      'tiles/water.json': '[]',
+      'fonts/tiny.png': 'png',
+    }))
+    const board = await project.readBoard()
+    expect([...board.keys()]).toEqual(['hero', 'slime', 'tiles/grass', 'fonts/tiny'])
+    expect(board.get('hero')!.value.json).toBe('meta')
+    expect(board.get('slime')!.value.png).toBeNull()
+    // A sprite drawn nowhere yet: its JSON alone, blank frames.
+    const slime = await project.spriteFrom('slime', board.get('slime')!.value)
+    expect(slime.frames[0].width).toBe(8)
+  })
+
+  it('reads every map and sound, each one that cannot be read as its error', async () => {
+    const project = new Project(folder({
+      'maps/town.json': '{"version":1,"x":0,"y":0,"width":2,"height":1,"tilesets":[],"cells":[],"actors":[]}',
+      'maps/broken.json': '{',
+      'sounds/jump.json': '{"texture":"square","pitch":[40],"volume":[8]}',
+    }))
+    const maps = await project.loadMaps()
+    expect([...maps.keys()]).toEqual(['broken', 'town'])
+    expect(maps.get('broken')!.value).toBeInstanceOf(Error)
+    expect((maps.get('broken')!.value as Error).message).toContain('The map "broken" could not be read')
+    expect(maps.get('town')!.value).not.toBeInstanceOf(Error)
+    expect([...(await project.loadSounds()).keys()]).toEqual(['jump'])
+  })
+})
+
+describe('storage', () => {
+  it('asks the server for a few files at a time, however many are read at once', async () => {
+    let running = 0
+    let most = 0
+    vi.stubGlobal('location', { search: '' })
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/__lucarne/info') return Response.json({ name: 'game' })
+      most = Math.max(most, ++running)
+      await new Promise((r) => setTimeout(r, 1))
+      running--
+      return new Response(new Uint8Array([1]))
+    })
+    try {
+      const storage = await openStorage()
+      const files = await Promise.all(Array.from({ length: 2000 }, (_, i) => storage.read(`sprites/s${i}.png`)))
+      expect(files.every((f) => f?.[0] === 1)).toBe(true)
+      expect(most).toBeGreaterThan(1)
+      expect(most).toBeLessThanOrEqual(16)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

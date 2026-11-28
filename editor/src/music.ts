@@ -12,7 +12,7 @@
 // bars it lands on are its own, in every instrument.
 
 import { accompany, type Voice } from './accompany'
-import { History } from './history'
+import { History, textBytes } from './history'
 import { barSteps, HIGHEST, LOWEST, noteEnd, parseSong, songSteps, serializeSong, untangle, type Note, type Song, type Time } from '../../runtime/sound'
 
 export type MusicTool = 'pencil' | 'eraser' | 'select'
@@ -125,7 +125,7 @@ export class MusicEditor {
     for (const n of [...this.selection]) if (!this.current?.notes.includes(n)) this.selection.delete(n)
     const after = serializeSong(this.song)
     if (after !== before) {
-      if (!this.histories.has(this.name)) this.histories.set(this.name, new History())
+      if (!this.histories.has(this.name)) this.histories.set(this.name, new History(textBytes))
       this.histories.get(this.name)!.push({ before, after })
       this.onEdit(this.name)
     }
@@ -152,13 +152,35 @@ export class MusicEditor {
 
   private travel(change: { before: string; after: string } | null, side: 'before' | 'after') {
     if (!change || !this.song || !this.name) return
-    const restored = parseSong(change[side])
-    this.song.tempo = restored.tempo
-    this.song.time = restored.time
-    this.song.instruments = restored.instruments
-    this.selected = Math.min(this.selected, Math.max(0, this.song.instruments.length - 1))
-    this.selection.clear()
+    this.become(this.song, parseSong(change[side]))
     this.onEdit(this.name)
+    this.emit()
+  }
+
+  /** `song` is now `next`, in place (the page keeps that very object). */
+  private become(song: Song, next: Song) {
+    song.tempo = next.tempo
+    song.time = next.time
+    song.instruments = next.instruments
+    if (song !== this.song) return
+    this.selected = Math.min(this.selected, Math.max(0, song.instruments.length - 1))
+    this.selection.clear()
+  }
+
+  /** A gesture is going on: the song must not change under it. */
+  get busy() {
+    return this.before !== null
+  }
+
+  /** A song changed on disk: `song` (the very one the page keeps for `name`) becomes `next`,
+   * as one step of undo (undoing brings the editor's version back, and saves it). */
+  reloaded(name: string, song: Song, next: Song) {
+    const before = serializeSong(song)
+    const after = serializeSong(next)
+    if (before === after) return
+    if (!this.histories.has(name)) this.histories.set(name, new History(textBytes))
+    this.histories.get(name)!.push({ before, after })
+    this.become(song, next)
     this.emit()
   }
 
