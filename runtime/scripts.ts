@@ -27,6 +27,8 @@ interface Waiter {
 }
 
 let waiters: Waiter[] = []
+/** Waits started since the game started: a woken script that waits again adds one. */
+let started = 0
 /** Updates since the game started, as scripts count them. */
 let updates = 0
 /** Who is running now: new waits are theirs (see `Waiter.by`). */
@@ -52,6 +54,7 @@ export function press(button: Button): Promise<void> {
 }
 
 function waitFor(until: number | Button) {
+  started++
   return new Promise<void>((resolve) => waiters.push({ until, resolve, by: running }))
 }
 
@@ -80,10 +83,11 @@ export async function wakeScripts() {
   waiters = waiters.filter((w) => !due.includes(w))
   for (const w of due) {
     running = w.by
+    const before = started
     w.resolve()
     // The script runs in promise steps (microtasks): let it take them until it waits on
-    // the engine again, or is done.
-    await settle()
+    // the engine again (most do within a few steps), or is done.
+    for (let i = 0; i < SETTLE_STEPS && started === before; i++) await null
   }
   running = 'game'
 }
@@ -99,25 +103,22 @@ export function waitingScripts(): { by: string; waiting: string }[] {
 /** Forgets every script: called when a game starts (they never wake). */
 export function resetScripts() {
   waiters = []
+  started = 0
   updates = 0
   running = 'game'
 }
 
 /**
- * Promise steps a woken script may take before the update goes on. Each `await` takes one
- * to three, so this lets a script go through scores of nested async functions (a
- * conversation calling `say` calling `showPage`…) to its next wait. Steps cost next to
- * nothing: 256 take about 10 µs.
+ * Promise steps a woken script may take to reach its next wait. Each `await` takes one to
+ * three, so this lets a script go through hundreds of nested async functions (a
+ * conversation calling `say` calling `showPage`…). A script that waits again stops the
+ * count at once: only one that ends (the engine cannot see it end) takes them all, about
+ * 40 µs.
+ *
+ * Only promise steps: never the browser's next task. The browser may run a task late
+ * (Safari passes the messages of a MessageChannel through another process), and an update
+ * that waited on one for every script it woke made the game fall behind, then drop frames.
+ * Promise steps run in an order the language fixes, the same on every browser: scripts stay
+ * exact.
  */
-const SETTLE_STEPS = 256
-
-/**
- * Lets the promises a script is waiting on settle, in promise steps only. It never waits
- * for the browser's next task: the browser may run a task late (Safari passes the messages
- * of a MessageChannel through another process), and an update that waited on one for every
- * script it woke made the game fall behind, then drop frames. Promise steps run in an
- * order the language fixes, the same on every browser: scripts stay exact.
- */
-async function settle() {
-  for (let i = 0; i < SETTLE_STEPS; i++) await null
-}
+const SETTLE_STEPS = 1024

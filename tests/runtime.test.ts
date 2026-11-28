@@ -749,6 +749,29 @@ describe('scripts', () => {
     r.stop()
   })
 
+  it('wake one at a time: each runs to its next wait, through hundreds of levels, before the next wakes', async () => {
+    const r = play()
+    const log: string[] = []
+    async function deep(depth: number): Promise<void> {
+      if (depth === 0) return
+      await deep(depth - 1)
+    }
+    // Both wait on the same update; the first goes through 300 levels before writing.
+    void (async () => {
+      await wait()
+      await deep(300)
+      log.push('first')
+      await wait()
+    })()
+    void (async () => {
+      await wait()
+      log.push('second')
+    })()
+    await r.step(1)
+    expect(log).toEqual(['first', 'second'])
+    r.stop()
+  })
+
   it('never wait for the browser: an update that wakes a script asks for no task', async () => {
     const r = play()
     void (async () => {
