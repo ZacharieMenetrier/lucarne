@@ -23,6 +23,7 @@
 
 import { Model } from './model'
 import { rectContains, linePoints, type Point, type Rect } from './bitmap'
+import { Grid, type Listed } from '../../runtime/grid'
 import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
@@ -47,6 +48,28 @@ export interface PlacedActor {
   map: string
   x: number
   y: number
+}
+
+/** A placed actor in the index: where it is, its rectangle on the grid, its place in depth. */
+interface Entry extends Listed {
+  placed: PlacedActor
+  /** Its place in `PlacedIndex.list`: the higher, the more in front. */
+  depth: number
+}
+
+/**
+ * Every placed actor, indexed: in depth order, by placement, and on a grid of the world, so
+ * that what is under the pointer, in a box or on screen is found without going through every
+ * actor of every map. Built when first needed after a change; actors moved by a drag or the
+ * arrows are moved in it (see `moveActors`).
+ */
+interface PlacedIndex {
+  /** From the back to the front, as the game draws them. */
+  list: PlacedActor[]
+  /** `list` is in depth order (moving actors can unsort it: sorted again when read). */
+  sorted: boolean
+  entries: Map<Placement, Entry>
+  grid: Grid<Entry>
 }
 
 /** Tiles picked in a tileset, stamped as a block: its top left corner and size, in tiles. */
@@ -126,6 +149,7 @@ export class World extends Model {
 
   private drag: Drag | null = null
   private history = new History<Change>(changeBytes)
+  private placedIndex: PlacedIndex | null = null
   /** Where the maps are in the world, in cells. */
   readonly layout = new Layout(() => this.maps.keys(), (name) => this.cellRect(name))
 
@@ -207,22 +231,66 @@ export class World extends Model {
     return this.actorBounds(actor) ?? { x: -t / 2, y: -t, w: t, h: t }
   }
 
-  /** Every placed actor, from the back to the front (by y, as the game draws them). */
-  actorsInDepthOrder(): PlacedActor[] {
-    const out: PlacedActor[] = []
+  /** The index of the placed actors, built again if they changed since. */
+  private get index(): PlacedIndex {
+    const index = (this.placedIndex ??= this.buildIndex())
+    if (!index.sorted) {
+      index.list.sort((a, b) => a.y - b.y)
+      index.list.forEach((p, i) => (index.entries.get(p.placement)!.depth = i))
+      index.sorted = true
+    }
+    return index
+  }
+
+  private buildIndex(): PlacedIndex {
+    const list: PlacedActor[] = []
     for (const name of [...this.maps.keys()].sort()) {
       const m = this.maps.get(name)!
-      for (const t of m.actors) out.push({ placement: t, map: name, x: m.x * this.tileSize + t.x, y: m.y * this.tileSize + t.y })
+      for (const t of m.actors) list.push({ placement: t, map: name, x: m.x * this.tileSize + t.x, y: m.y * this.tileSize + t.y })
     }
-    return out.sort((a, b) => a.y - b.y)
+    // Stable: actors at the same height keep their maps' order, as the game creates them.
+    list.sort((a, b) => a.y - b.y)
+    const index: PlacedIndex = { list, sorted: true, entries: new Map(), grid: new Grid<Entry>() }
+    list.forEach((placed, depth) => {
+      const e: Entry = { placed, depth, cells: null, seen: 0 }
+      index.entries.set(placed.placement, e)
+      this.list(index, e)
+    })
+    return index
+  }
+
+  /** Lists an actor on the index's grid, over its rectangle. */
+  private list(index: PlacedIndex, e: Entry) {
+    const r = this.actorRect(e.placed)
+    index.grid.set(e, r.x, r.y, r.x + r.w, r.y + r.h)
+  }
+
+  /**
+   * The actors placed changed (came, went, or moved with their map), or what they cover (their
+   * pictures were read): the index is built again when next needed.
+   */
+  actorsChanged() {
+    this.placedIndex = null
+  }
+
+  /** Every placed actor, from the back to the front (by y, as the game draws them). Read only. */
+  actorsInDepthOrder(): readonly PlacedActor[] {
+    return this.index.list
+  }
+
+  /** The placed actors whose rectangle overlaps a rectangle of the world, from the back to the front. */
+  actorsIn(r: Rect): PlacedActor[] {
+    const index = this.index
+    const found = index.grid.near(r.x, r.y, r.x + r.w, r.y + r.h).filter((e) => {
+      const a = this.actorRect(e.placed)
+      return a.x < r.x + r.w && r.x < a.x + a.w && a.y < r.y + r.h && r.y < a.y + a.h
+    })
+    return found.sort((a, b) => a.depth - b.depth).map((e) => e.placed)
   }
 
   /** A placed actor, found in the maps (null if it is no longer in any). */
   placed(t: Placement): PlacedActor | null {
-    for (const [name, m] of this.maps) {
-      if (m.actors.includes(t)) return { placement: t, map: name, x: m.x * this.tileSize + t.x, y: m.y * this.tileSize + t.y }
-    }
-    return null
+    return this.index.entries.get(t)?.placed ?? null
   }
 
   /** The rectangle a placed actor covers, in world pixels. */
@@ -233,9 +301,11 @@ export class World extends Model {
 
   /** The actor in front under a world point. */
   actorAt(p: Point): Placement | null {
-    const all = this.actorsInDepthOrder()
-    for (let i = all.length - 1; i >= 0; i--) if (rectContains(this.actorRect(all[i]), p)) return all[i].placement
-    return null
+    let front: Entry | null = null
+    for (const e of this.index.grid.near(p.x, p.y, p.x, p.y)) {
+      if (rectContains(this.actorRect(e.placed), p) && (!front || e.depth > front.depth)) front = e
+    }
+    return front?.placed.placement ?? null
   }
 
   /** How many of each actor are placed, in every map. */
@@ -248,12 +318,12 @@ export class World extends Model {
   /** Selects every placed one of an actor (to find them, or move them all). */
   selectAllOf(actor: string) {
     this.setTool('select')
-    this.select(this.actorsInDepthOrder().filter((p) => p.placement.actor === actor).map((p) => p.placement))
+    this.select(this.index.list.filter((p) => p.placement.actor === actor).map((p) => p.placement))
   }
 
   /** Selects every placed actor. */
   selectAll() {
-    this.select(this.actorsInDepthOrder().map((p) => p.placement))
+    this.select(this.index.list.map((p) => p.placement))
   }
 
   /** The step actors snap to: half a tile (a whole one when the tile size is odd). */
@@ -335,6 +405,7 @@ export class World extends Model {
       if (!m.actors.some((t) => this.selection.has(t))) continue
       befores.set(name, cloneMap(m))
       m.actors = m.actors.filter((t) => !this.selection.has(t))
+      this.actorsChanged()
     }
     this.selection = new Set()
     this.record(befores)
@@ -410,6 +481,7 @@ export class World extends Model {
       const t = { ...c, x: c.x - m.x * this.tileSize, y: c.y - m.y * this.tileSize }
       m.actors.push(t)
       added.add(t)
+      this.actorsChanged()
     }
     if (!added.size) {
       this.onMessage('Actors go inside a map')
@@ -445,8 +517,10 @@ export class World extends Model {
       if (!name) return false
       targets.push([actor, name, to])
     }
+    const index = this.index
     for (const [actor, name, to] of targets) {
-      const owner = this.placed(actor)!.map
+      const e = index.entries.get(actor)!
+      const owner = e.placed.map
       const m = this.maps.get(name)!
       for (const n of [owner, name]) if (!befores.has(n)) befores.set(n, cloneMap(this.maps.get(n)!))
       actor.x = to.x - m.x * this.tileSize
@@ -456,6 +530,10 @@ export class World extends Model {
         old.actors.splice(old.actors.indexOf(actor), 1)
         m.actors.push(actor)
       }
+      // Moved in the index too, rather than building it again for every step of a drag.
+      Object.assign(e.placed, { map: name, x: to.x, y: to.y })
+      this.list(index, e)
+      index.sorted = false
     }
     return true
   }
@@ -465,6 +543,7 @@ export class World extends Model {
 
   addMap(map: GameMap) {
     this.maps.set(map.name, map)
+    this.actorsChanged()
     this.active = map.name
     this.emit()
   }
@@ -477,6 +556,7 @@ export class World extends Model {
     this.history.push({ maps: [{ name: map.name, before: cloneMap(current), after: cloneMap(map) }] })
     const selected = current.actors.flatMap((t, i) => (this.selection.delete(t) ? [i] : []))
     this.maps.set(map.name, map)
+    this.actorsChanged()
     for (const i of selected) if (map.actors[i]) this.selection.add(map.actors[i])
     this.emit()
   }
@@ -485,6 +565,7 @@ export class World extends Model {
     if (this.drag) this.drag = null
     this.selection = new Set([...this.selection].filter((t) => !this.maps.get(name)?.actors.includes(t)))
     this.maps.delete(name)
+    this.actorsChanged()
     if (this.active === name) this.active = null
     if (this.selectedMap === name) this.selectedMap = null
     this.history.rewrite((c) => {
@@ -500,6 +581,7 @@ export class World extends Model {
     this.maps.delete(from)
     m.name = to
     this.maps.set(to, m)
+    this.actorsChanged()
     if (this.active === from) this.active = to
     if (this.selectedMap === from) this.selectedMap = to
     const rename = (g: GameMap) => ({ ...g, name: to })
@@ -671,6 +753,7 @@ export class World extends Model {
     const m = this.maps.get(name)!
     if (!befores.has(name)) befores.set(name, cloneMap(m))
     m.actors = m.actors.filter((t) => t !== hit)
+    this.actorsChanged()
     this.selection.delete(hit)
   }
 
@@ -719,10 +802,7 @@ export class World extends Model {
       d.end = { x: p.x, y: p.y }
       const box = this.selectBox!
       this.selection = new Set(d.base)
-      for (const t of this.actorsInDepthOrder()) {
-        const r = this.actorRect(t)
-        if (r.x < box.x + box.w && box.x < r.x + r.w && r.y < box.y + box.h && box.y < r.y + r.h) this.selection.add(t.placement)
-      }
+      for (const t of this.actorsIn(box)) this.selection.add(t.placement)
       return this.emit()
     }
     const map = this.maps.get(d.name)
@@ -731,6 +811,7 @@ export class World extends Model {
     if (d.kind === 'place') {
       map.x = d.origin.x + Math.round((p.x - d.start.x) / t)
       map.y = d.origin.y + Math.round((p.y - d.start.y) / t)
+      this.actorsChanged()
     } else if (d.kind === 'resize') {
       const min = this.minCells
       const r = resizeRect(d.origin, d.corner, Math.round((p.x - d.start.x) / t), Math.round((p.y - d.start.y) / t), this.layout.others(d.name), {
@@ -741,6 +822,7 @@ export class World extends Model {
       if (r.w >= min.w && r.h >= min.h && (r.x !== d.rect.x || r.y !== d.rect.y || r.w !== d.rect.w || r.h !== d.rect.h)) {
         d.rect = r
         this.maps.set(d.name, reframe(d.before, r.x, r.y, r.w, r.h, this.tileSize))
+        this.actorsChanged()
       }
     } else {
       const c = this.cellOf(p)
@@ -764,6 +846,7 @@ export class World extends Model {
     if (!map) return this.emit()
     // Maps never overlap (they may touch): closest free place.
     if (d.kind === 'place') Object.assign(map, this.layout.settle(d.name))
+    this.actorsChanged()
     this.record(new Map([[d.name, d.before]]))
     this.emit()
   }
@@ -831,6 +914,7 @@ export class World extends Model {
     for (const [name, map] of states) {
       if (!this.maps.has(name)) continue
       this.maps.set(name, cloneMap(map))
+      this.actorsChanged()
       this.active = name
       this.onEdit(name)
     }

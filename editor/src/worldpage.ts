@@ -232,6 +232,7 @@ export class WorldPage {
     } else if (shown) this.world.reloadMap(map)
     else {
       this.world.maps.set(name, map)
+      this.world.actorsChanged()
       this.world.emit()
     }
     loaded.hold()
@@ -268,6 +269,7 @@ export class WorldPage {
       // The list of maps shows their pictures: built again with them.
       this.treeKey = ''
       this.renderActors()
+      this.world.actorsChanged()
       this.world.emit()
     } catch (err) {
       this.kinds = { error: (err as Error).message }
@@ -288,6 +290,7 @@ export class WorldPage {
       if (map.value instanceof Error) toast(map.value.message)
       else {
         this.world.maps.set(name, map.value)
+        this.world.actorsChanged()
         map.hold()
       }
     }

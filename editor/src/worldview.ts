@@ -136,7 +136,9 @@ export class WorldView extends Viewport {
     // they fade a little: they are there, but out of the way.
     const mode = world.mode
     if (mode === 'tiles') ctx.globalAlpha = 0.45
-    for (const t of world.actorsInDepthOrder()) this.drawActor(t.placement.actor, t.x, t.y, ink)
+    // Only those on screen: the index finds them without going through every actor.
+    const seen = { x: -this.ox / z, y: -this.oy / z, w: canvas.width / z, h: canvas.height / z }
+    for (const t of world.actorsIn(seen)) this.drawActor(t.placement.actor, t.x, t.y, ink)
     ctx.globalAlpha = 1
     if (mode === 'maps') {
       for (const t of world.selection) {
