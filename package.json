@@ -20,7 +20,8 @@
     "dev": "node bin/lucarne.mjs dev",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --config vitest.config.mjs"
+    "test": "vitest run --config vitest.config.mjs",
+    "bench": "LUCARNE_BENCH=1 vitest run --config vitest.config.mjs"
   },
   "engines": {
     "node": ">=20"

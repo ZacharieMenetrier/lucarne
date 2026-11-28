@@ -1,0 +1,144 @@
+// The engine at the size of a large game: what one update or one frame costs.
+// `npm run bench`. Drawing is measured on a canvas that draws nothing (node has none): what
+// it counts is the engine's own work, and how many images it hands the canvas.
+
+import { describe } from 'vitest'
+import { measure } from './measure'
+import { fakeCanvas } from '../tests/browser'
+import { setMaps, mapAt, solidsIn, type MapData, type Rect } from '../runtime/maps'
+import { attachScreen } from '../runtime/screen'
+import { setSprites, sprite } from '../runtime/sprites'
+import { wait } from '../runtime/scripts'
+import { wakeScripts } from '../runtime/scripts'
+import { Actor, drawWorld, find, resetWorld, spawn, updateWorld, camera } from '../runtime/world'
+import { screen } from '../runtime/screen'
+
+const T = 16
+const sheet = {} as CanvasImageSource
+const spriteData = { name: 'body', frameWidth: 16, frameHeight: 16, durations: [100, 100], origin: { x: 8, y: 15 }, box: { x: 4, y: 12, width: 8, height: 4 }, sheet }
+
+/** `count` maps of 80 × 64 tiles side by side, rows of 15, ground with walls around. */
+function maps(count: number): MapData[] {
+  const out: MapData[] = []
+  for (let m = 0; m < count; m++) {
+    const w = 80
+    const h = 64
+    const cells = Array.from({ length: w * h }, (_, i) => {
+      const x = i % w
+      const y = Math.floor(i / w)
+      const wall = x === 0 || y === 0 || x === w - 1 || y === h - 1
+      return { tileset: 'ground', col: i % 8, row: wall ? 3 : 0 }
+    })
+    out.push({ name: `map-${m}`, x: (m % 15) * w, y: Math.floor(m / 15) * h, width: w, height: h, cells, actors: [] })
+  }
+  return out
+}
+
+function world(mapCount: number) {
+  resetWorld()
+  setSprites([spriteData])
+  const solid = Array.from({ length: 8 }, (_, c) => ({ column: c, row: 3, x: 0, y: 0, width: T, height: T }))
+  setMaps(T, [{ name: 'ground', sheet, solid }], maps(mapCount))
+  const { canvas } = fakeCanvas(320 * 6, 176 * 6)
+  attachScreen(canvas, 320, 176)
+}
+
+class Thing extends Actor {
+  draw() {
+    screen.sprite(sprite('body'), 0, 0)
+  }
+}
+
+class Walker extends Actor {
+  box = sprite('body').box
+  #a = 0
+  update() {
+    if (!this.move(Math.cos(this.#a) * 0.5, Math.sin(this.#a) * 0.5)) this.#a += 1.3
+  }
+  draw() {
+    screen.sprite(sprite('body'), 0, 0)
+  }
+}
+
+class Hero extends Actor {}
+class Seeker extends Actor {
+  update() {
+    find(Hero)
+  }
+}
+
+describe('#4 drawing 15,000 actors over 150 maps, the camera on one', () => {
+  measure('one frame', () => drawWorld(0.5), {
+    prepare() {
+      world(150)
+      for (let i = 0; i < 15000; i++) spawn(Thing, { x: (i * 37) % (15 * 80 * T), y: ((i * 91) % (10 * 64 * T)) + 8 })
+      camera.x = 200
+      camera.y = 200
+    },
+    budget: 16.7,
+  })
+})
+
+describe('#5 find() in every update, 20,000 actors', () => {
+  measure(
+    'one update',
+    () => {
+      updateWorld()
+    },
+    {
+      prepare() {
+        world(1)
+        for (let i = 0; i < 20000; i++) spawn(Seeker, { x: i % 1000, y: 100 })
+        spawn(Hero, { x: 0, y: 0 })
+      },
+      runs: 3,
+    },
+  )
+})
+
+describe('#10 collisions, 5,000 walkers on one map', () => {
+  measure(
+    'one update',
+    () => {
+      updateWorld()
+    },
+    {
+      prepare() {
+        world(1)
+        for (let i = 0; i < 5000; i++) spawn(Walker, { x: 32 + (i % 70) * 17, y: 40 + Math.floor(i / 70) * 13 })
+      },
+    },
+  )
+})
+
+describe('#16 5,000 scripts waiting on the next update', () => {
+  measure(
+    'one update',
+    async () => {
+      await wakeScripts()
+    },
+    {
+      prepare() {
+        world(1)
+        for (let i = 0; i < 5000; i++) {
+          void (async () => {
+            for (;;) await wait()
+          })()
+        }
+      },
+    },
+  )
+})
+
+describe('#9 10,000 wall checks among 1,000 maps', () => {
+  const out: Rect[] = []
+  measure('10,000 checks', () => {
+    for (let i = 0; i < 10000; i++) {
+      const x = (i * 131) % (15 * 80 * T)
+      const y = (i * 71) % (67 * 64 * T)
+      out.length = 0
+      solidsIn(x, y, x + 8, y + 4, out)
+      mapAt(x, y)
+    }
+  }, { prepare: () => world(1000) })
+})

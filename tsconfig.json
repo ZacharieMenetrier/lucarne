@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["editor/src", "runtime", "tests"]
+  "include": ["editor/src", "runtime", "tests", "bench"]
 }
