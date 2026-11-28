@@ -5,23 +5,24 @@
 // It gets the engine through globalThis.__lucarne (see server/build.mjs).
 
 import * as engine from '../../runtime/index'
-import { screenSize, type GameConfig } from '../../runtime/game'
-import { setMaps, type TilesetData } from '../../runtime/maps'
-import { setFonts, type FontData } from '../../runtime/fonts'
+import { loadGame } from '../../runtime/engine'
+import type { GameConfig } from '../../runtime/game'
+import type { TilesetData } from '../../runtime/maps'
+import type { FontData } from '../../runtime/fonts'
 import type { Button } from '../../runtime/input'
 import { Runner } from '../../runtime/runner'
 import { waitingScripts } from '../../runtime/scripts'
 import { attachScreen, writtenText } from '../../runtime/screen'
-import { setSprites, type SpriteData } from '../../runtime/sprites'
-import { heardSounds, setSounds } from '../../runtime/sounds'
+import type { SpriteData } from '../../runtime/sprites'
+import { heardSounds } from '../../runtime/sounds'
 import { time } from '../../runtime/time'
-import { actorName, camera, cameraMapName, drawWorld, placeActors, resetActorClasses, resetWorld, worldActors } from '../../runtime/world'
+import { actorName, camera, cameraMapName, drawWorld, placeActors, worldActors } from '../../runtime/world'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
 import { h } from './dialog'
 import { icon } from './icons'
 import { currentPage } from './menu'
-import { NO_GAME_SIZE, noGame } from './nogame'
+import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
 import { composeSheet, defaultMeta, fontName, isFont, isTileset, parseMeta, tilesetName, type SpriteMeta } from './sprite'
@@ -120,13 +121,12 @@ export class Player {
       await useEngine(async () => {
         const code = await this.loadCode()
         if (code === null) return
-        const settings = await loadGameData(this.project)
-        // The game's code spawns its actors as it runs: in an empty world. Then come the
+        // The game's code spawns its actors as it runs, in an empty world. Then come the
         // actors placed on the maps, whose classes exist once the code has run.
-        resetWorld()
+        await loadGameFrom(this.project)
         const config = await importGame(code)
         placeActors()
-        this.run(config, screenSize(settings))
+        this.run(config)
       })
     } catch (err) {
       this.say(`The game could not start:\n\n${describe(err)}`, true)
@@ -136,12 +136,12 @@ export class Player {
     }
   }
 
-  private run(config: GameConfig, size: { width: number; height: number }, caption?: HTMLElement) {
+  private run(config: GameConfig, caption?: HTMLElement) {
     this.runner = new Runner(config, this.canvas, (err) => {
       this.runner = null
       this.renderBar()
       this.say(`The game stopped on an error:\n\n${describe(err)}`, true)
-    }, size)
+    })
     this.say(null)
     this.caption.hidden = !caption
     this.caption.replaceChildren(...(caption ? [caption] : []))
@@ -155,11 +155,8 @@ export class Player {
       this.storage.kind === 'server'
         ? h('p', {}, 'Write an actor in ', h('code', {}, 'actors/'), ' in the game folder, then press ▶ again.')
         : h('p', {}, 'Write an actor in ', h('code', {}, 'actors/'), ' on the Mac, push it, then sync here.')
-    resetWorld()
-    setMaps(16, [], [])
-    setSounds([])
-    resetActorClasses()
-    this.run(noGame, NO_GAME_SIZE, h('div', {}, h('p', { className: 'play-caption-title' }, 'No game in Lucarne yet.'), hint))
+    loadGame({ settings: NO_GAME_SETTINGS })
+    this.run(noGame, h('div', {}, h('p', { className: 'play-caption-title' }, 'No game in Lucarne yet.'), hint))
   }
 
   togglePause() {
@@ -297,9 +294,9 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string } 
   return code === null ? { missing: true, built } : { code }
 }
 
-/** Hands the engine every sprite, font, sound, tileset and map of the game, as saved,
- * before its code runs. Returns the game's settings. */
-export async function loadGameData(project: Project) {
+/** Loads the game into the engine (see `loadGame`): its settings and every sprite, font, sound,
+ * tileset and map, as saved, before its code runs. */
+export async function loadGameFrom(project: Project) {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
   const [{ value: settings }, board, sounds, maps] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadMaps()])
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
@@ -308,12 +305,14 @@ export async function loadGameData(project: Project) {
     loadFonts(project, items(isFont)),
     loadTilesets(project, items(isTileset)),
   ])
-  setSprites(sprites)
-  setFonts(fonts)
-  setSounds([...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })))
-  setMaps(settings.tileSize, tilesets, [...maps.values()].map((map) => readOrThrow(map.value)))
-  resetActorClasses()
-  return settings
+  loadGame({
+    settings,
+    sprites,
+    fonts,
+    sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),
+    tilesets,
+    maps: [...maps.values()].map((map) => readOrThrow(map.value)),
+  })
 }
 
 /** What was read, or the error that stops the game from starting. */
@@ -460,11 +459,11 @@ function installHandle(player: Player) {
     async picture() {
       const r = runner()
       const canvas = new OffscreenCanvas(r.width, r.height)
-      attachScreen(canvas, r.width, r.height)
+      attachScreen(canvas)
       try {
         drawWorld(1, r.draw, r.ui)
       } finally {
-        attachScreen(r.canvas, r.width, r.height)
+        attachScreen(r.canvas, r.scale)
       }
       const blob = await canvas.convertToBlob({ type: 'image/png' })
       return await new Promise<string>((resolve) => {

@@ -11,8 +11,9 @@
 //   fade, not a click), as a string struck again does in the music. Repeats never pile up into
 //   something louder or muddier. Different sounds play together.
 // - Repeats are not identical: a sound is made a few times (TAKES), and each play picks one
-//   that was not the last. The first take is made when the game loads, the others right after,
-//   off the game's thread (soundworker.ts).
+//   that was not the last. The first take is made when the game starts (or on its first play),
+//   the others right after, off the game's thread (soundworker.ts). Loading a game makes
+//   none: the World page runs the game's code to draw its actors, and never plays a sound.
 // - Sounds stop when the game is paused or stopped, and are silent while a script drives the
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
 //   listed instead (`heardSounds`), so a script still knows what was played.
@@ -31,17 +32,36 @@ interface Playing {
   gain: GainNode
 }
 
+/** A sound as the editor hands it to the engine: its name and its drawing (sounds/<name>.json). */
+export interface SoundData {
+  name: string
+  sound: Drawing
+}
+
 export class Sound {
   readonly name: string
-  /** @internal The sound as it plays (mono, at RATE), one per take; empty when nothing is drawn. */
+  /** @internal The sound as it plays (mono, at RATE), one per take; empty until it is made,
+   *  and for good when nothing is drawn. */
   readonly takes: Float32Array[] = []
+  /** @internal What it is made from. */
+  readonly drawing: Drawing
+  /** @internal Its first take was made (when nothing is drawn, there is none). */
+  made = false
   private buffers: AudioBuffer[] = []
   private last = -1
   private playing: Playing | null = null
 
   /** @internal */
-  constructor(name: string, first: Float32Array | null) {
+  constructor(name: string, drawing: Drawing) {
     this.name = name
+    this.drawing = drawing
+  }
+
+  /** @internal Makes its first take, if it has none yet. */
+  make() {
+    if (this.made) return
+    this.made = true
+    const first = renderSound(this.drawing)
     if (first) this.takes.push(first)
   }
 
@@ -51,6 +71,7 @@ export class Sound {
       heard.push(this.name)
       return
     }
+    this.make()
     if (!this.takes.length) return
     const ctx = audioContext()
     this.stop()
@@ -118,35 +139,41 @@ export function sound(name: string): Sound {
 /** The drawing each loaded sound was made from, as JSON. */
 let drawings = new Map<Sound, string>()
 
-/** Called by the editor before the game's code runs: makes each sound's first take, and the
- *  others in the background. A sound drawn the same as in the last game keeps its takes:
- *  making a sound takes milliseconds, a game's hundred sounds would delay every start. */
-export function setSounds(list: { name: string; sound: Drawing }[]) {
+/**
+ * Called by `loadGame`: the game's sounds, made later (see `makeSounds`). A sound drawn the
+ * same as in the last game keeps its takes: making a sound takes milliseconds, and a game's
+ * hundred sounds would delay every start.
+ */
+export function setSounds(list: SoundData[]) {
   stopSounds()
   worker?.terminate()
   worker = null
   const was = loaded
   const madeFrom = new Map<Sound, string>()
-  loaded = new Map(list.map(({ name, sound }) => {
-    const drawing = JSON.stringify(sound)
-    const old = was.get(name)
-    const s = old && drawings.get(old) === drawing ? old : new Sound(name, renderSound(sound))
-    madeFrom.set(s, drawing)
-    return [name, s]
-  }))
+  loaded = new Map(
+    list.map(({ name, sound }) => {
+      const drawing = JSON.stringify(sound)
+      const old = was.get(name)
+      const s = old && drawings.get(old) === drawing ? old : new Sound(name, sound)
+      madeFrom.set(s, drawing)
+      return [name, s]
+    }),
+  )
   drawings = madeFrom
+}
+
+/** Called when the game starts: makes each sound's first take, and the others in the background. */
+export function makeSounds() {
+  for (const s of loaded.values()) s.make()
   // The takes still to make: all but the first of a new sound, the rest of one cut short.
-  const missing = (name: string) => {
-    const n = loaded.get(name)!.takes.length
-    return n > 0 ? TAKES - n : 0
-  }
-  const more = list.filter(({ name }) => missing(name) > 0)
-  if (!more.length || typeof Worker === 'undefined') return
+  const missing = (s: Sound) => (s.takes.length > 0 ? TAKES - s.takes.length : 0)
+  const more = [...loaded.values()].filter((s) => missing(s) > 0)
+  if (worker || !more.length || typeof Worker === 'undefined') return
   const w = (worker = new Worker(new URL('./soundworker.ts', import.meta.url), { type: 'module' }))
   w.onmessage = (e: MessageEvent<{ name: string; data: Float32Array }>) => {
     if (worker === w) loaded.get(e.data.name)?.takes.push(e.data.data)
   }
-  for (const { name, sound } of more) w.postMessage({ name, sound, count: missing(name) })
+  for (const s of more) w.postMessage({ name: s.name, sound: s.drawing, count: missing(s) })
 }
 
 /** Stops every sound playing (the game paused or stopped). */

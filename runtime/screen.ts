@@ -17,7 +17,7 @@ import { time } from './time'
 
 let ctx: CanvasRenderingContext2D | null = null
 /** Display pixels per game pixel. */
-let scale = 1
+let pixelScale = 1
 /** Where (0, 0) is, in display pixels: set by the world for each actor it draws. */
 let originX = 0
 let originY = 0
@@ -53,7 +53,7 @@ export const screen = {
     const c = check()
     if (!c) return
     c.fillStyle = color
-    c.fillRect(0, 0, screen.width * scale, screen.height * scale)
+    c.fillRect(0, 0, screen.width * pixelScale, screen.height * pixelScale)
   },
 
   /** Fills a rectangle. */
@@ -79,16 +79,16 @@ export const screen = {
     // Mirrored, the origin pixel stays under (x, y): it moves to the other side of the frame.
     const ox = flipX ? w - 1 - s.origin.x : s.origin.x
     frames?.push({ x: x - ox, y: y - s.origin.y, width: w, height: h })
-    const left = px(x, originX) - ox * scale
-    const top = px(y, originY) - s.origin.y * scale
+    const left = px(x, originX) - ox * pixelScale
+    const top = px(y, originY) - s.origin.y * pixelScale
     if (!flipX) {
-      c.drawImage(s.sheet, frame * w, 0, w, h, left, top, w * scale, h * scale)
+      c.drawImage(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale)
       return
     }
     c.save()
-    c.translate(left + w * scale, top)
+    c.translate(left + w * pixelScale, top)
     c.scale(-1, 1)
-    c.drawImage(s.sheet, frame * w, 0, w, h, 0, 0, w * scale, h * scale)
+    c.drawImage(s.sheet, frame * w, 0, w, h, 0, 0, w * pixelScale, h * pixelScale)
     c.restore()
   },
 
@@ -140,7 +140,7 @@ export const screen = {
       for (const ch of content) {
         // A space is blank: nothing to stamp.
         const g = f.glyph(ch)
-        if (g) c.drawImage(f.tinted(color, g), g.x, g.y, g.width, h, px(cx, originX), top, g.width * scale, h * scale)
+        if (g) c.drawImage(f.tinted(color, g), g.x, g.y, g.width, h, px(cx, originX), top, g.width * pixelScale, h * pixelScale)
         cx += f.advance(ch)
       }
       line++
@@ -166,7 +166,7 @@ function clock() {
 
 /** A position in game pixels, in display pixels, from an origin in display pixels. */
 function px(v: number, origin: number) {
-  return origin + Math.round(v * scale)
+  return origin + Math.round(v * pixelScale)
 }
 
 /**
@@ -176,14 +176,14 @@ function px(v: number, origin: number) {
  */
 export function drawTile(sheet: CanvasImageSource, sx: number, sy: number, size: number, x: number, y: number) {
   if (!ctx) return
-  ctx.drawImage(sheet, sx, sy, size, size, px(x, originX), px(y, originY), size * scale, size * scale)
+  ctx.drawImage(sheet, sx, sy, size, size, px(x, originX), px(y, originY), size * pixelScale, size * pixelScale)
 }
 
 /** Called by the world: drawing starts, of the world or of the UI. Clears the frame first. */
 export function beginDraw(what: 'world' | 'ui') {
   if (what === 'world') {
     written = []
-    if (ctx) ctx.clearRect(0, 0, screen.width * scale, screen.height * scale)
+    if (ctx) ctx.clearRect(0, 0, screen.width * pixelScale, screen.height * pixelScale)
   }
   phase = what
 }
@@ -217,7 +217,7 @@ export function spriteFramesOf(draw: () => void): SpriteFrame[] {
 
 /** Display pixels per game pixel. */
 export function screenScale() {
-  return scale
+  return pixelScale
 }
 
 /** The text written on the last frame, in screen order. */
@@ -225,15 +225,19 @@ export function writtenText(): readonly { text: string; x: number; y: number }[]
   return lastWritten
 }
 
+/** Called by `loadGame`: the game's resolution, in game pixels, before its code runs. */
+export function setScreenSize({ width, height }: { width: number; height: number }) {
+  screen.width = width
+  screen.height = height
+}
+
 /**
- * Points the screen at the canvas of a game that starts (or at nothing when it stops).
- * The game is `width` × `height` game pixels; the canvas, a whole multiple of that.
+ * Points the screen at a canvas to draw on (or at nothing), `scale` display pixels per game
+ * pixel: the runner's canvas, a whole multiple of the game, or a picture at 1 (the editor's).
  * Called again whenever the canvas is resized: resizing resets its drawing settings.
  */
-export function attachScreen(canvas: HTMLCanvasElement | OffscreenCanvas | null, width = 0, height = 0) {
+export function attachScreen(canvas: HTMLCanvasElement | OffscreenCanvas | null, scale = 1) {
   ctx = (canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined) ?? null
   if (ctx) ctx.imageSmoothingEnabled = false
-  screen.width = canvas ? width : 0
-  screen.height = canvas ? height : 0
-  scale = canvas && width > 0 ? canvas.width / width : 1
+  pixelScale = scale
 }

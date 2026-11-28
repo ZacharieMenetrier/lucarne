@@ -127,7 +127,8 @@ class Night extends Actor {
 }
 
 /** The scene's own resolution, whatever the game's settings. */
-export const NO_GAME_SIZE = { width: W, height: H }
+/** Its screen, W × H: whole tiles of 4 pixels. */
+export const NO_GAME_SETTINGS = { columns: W / 4, rows: H / 4, tileSize: 4 }
 
 export const noGame = game({
   start() {

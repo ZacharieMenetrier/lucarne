@@ -2,21 +2,21 @@
 // each displayed frame, the world drawn between its last two updates (see world.ts). Used
 // by the editor, not by games. Only one game runs at a time.
 //
-// The game shows the same world everywhere: its width × height in game pixels. The
-// runner scales it up by the largest whole number that fits the space it is given (see
+// The game shows the same world everywhere: its width × height in game pixels (the screen's,
+// set by `loadGame`). The runner scales it up by the largest whole number that fits the space it is given (see
 // `fit`), and the canvas gets the display's own pixels. What is left around is the
 // editor's black bars.
 //
 // An update waits for the scripts it wakes (see scripts.ts), so updates are async: they run
 // one after the other, never two at once, whoever asks for them (the loop, `step`).
 
-import { DEFAULT_SETTINGS, TICK_RATE, screenSize, type GameConfig } from './game'
+import { TICK_RATE, type GameConfig } from './game'
 import { forceInput, listenInput, sampleInput, type Button } from './input'
-import { attachScreen } from './screen'
-import { quietSounds, stopSounds } from './sounds'
+import { attachScreen, screen } from './screen'
+import { makeSounds, quietSounds, stopSounds } from './sounds'
 import { wakeScripts } from './scripts'
-import { resetTime, tickTime } from './time'
-import { drawWorld, settleCamera, updateWorld } from './world'
+import { tickTime } from './time'
+import { drawWorld, updateWorld } from './world'
 
 const STEP = 1000 / TICK_RATE
 /** After a long stall (hidden tab, breakpoint), catch up at most this many updates. */
@@ -63,11 +63,9 @@ export class Runner {
     readonly canvas: HTMLCanvasElement,
     /** Called when the game's code throws; the game is stopped. */
     private readonly onError: (err: unknown) => void,
-    /** The game's resolution, in game pixels (`screenSize` of game.json's settings). */
-    size: { width: number; height: number } = screenSize(DEFAULT_SETTINGS),
   ) {
-    this.width = size.width
-    this.height = size.height
+    this.width = screen.width
+    this.height = screen.height
     canvas.width = this.width
     canvas.height = this.height
   }
@@ -103,18 +101,17 @@ export class Runner {
     this.canvas.width = this.width * scale
     this.canvas.height = this.height * scale
     if (!this.started || this.stopped) return
-    attachScreen(this.canvas, this.width, this.height)
+    attachScreen(this.canvas, scale)
     this.present()
   }
 
   start() {
     this.started = true
-    attachScreen(this.canvas, this.width, this.height)
+    attachScreen(this.canvas, this._scale)
     listenInput(true)
     if (typeof window !== 'undefined') window.addEventListener('unhandledrejection', this.onRejection)
-    resetTime()
+    makeSounds()
     if (!this.guard(() => this.config.start?.())) return
-    settleCamera()
     // A first frame right away, so the screen is never blank (even if paused at once).
     if (!this.present()) return
     this.last = performance.now()

@@ -117,8 +117,7 @@ always holds whole tiles, so the smallest map is exactly one screen. Every displ
 exactly that much of the world: the engine scales it up by the largest whole number that
 fits (×6 for 320 × 176 on a 1080p screen, ×12 on 4K) and fills the rest with black bars.
 The game never chooses the scale, and never needs to know it (`screen.width` and
-`screen.height` give the resolution in game pixels). An older `game.json` with `width` and
-`height` in pixels still works: the screen becomes the whole tiles that fit in it.
+`screen.height` give the resolution in game pixels, from the top of the game's code on).
 
 ### Actors
 
@@ -660,7 +659,7 @@ decides the rest:
   a click), as a string struck again does in the music: picking up coins in a row never piles
   up into something louder. Different sounds play together.
 - **Repeats are not identical**: each sound is made four times (the first when the game
-  loads, the others right after, in the background), and a play picks one that was not the
+  starts, the others right after, in the background), and a play picks one that was not the
   last.
 - **Sounds stop when the game is paused**, and wait for the first key or touch when the game
   was opened without one (`?play`): a browser plays nothing before.
@@ -745,8 +744,9 @@ npm run typecheck
 npm run build        # installable static version, in dist/
 ```
 
-The engine that games import (`import … from 'lucarne'`) lives in `runtime/`: the loop
-(`runner.ts`), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
+The engine that games import (`import … from 'lucarne'`) lives in `runtime/`: its one way
+in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),
+the loop (`runner.ts`), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
 smooth motion between updates), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`,
 `fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the

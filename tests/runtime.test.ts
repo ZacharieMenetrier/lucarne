@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { fakeCanvas as makeCanvas } from './browser'
+import { loadGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
-import { game, parseSettings, screenSize, serializeSettings, settingsError } from '../runtime/game'
+import { game, parseSettings, screenSize, serializeSettings, settingsError, type GameConfig } from '../runtime/game'
 import { input } from '../runtime/input'
 import { map as mapRect, mapAt, setMaps, type MapData } from '../runtime/maps'
 import { Runner } from '../runtime/runner'
-import { attachScreen, screen, writtenText } from '../runtime/screen'
+import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
 import { Sprite, setSprites, sprite } from '../runtime/sprites'
 import { heardSounds, setSounds, sound } from '../runtime/sounds'
 import { emptySound } from '../runtime/sfx'
@@ -21,60 +23,26 @@ const data = {
   sheet: {} as CanvasImageSource,
 }
 
-// The browser APIs the runtime touches, enough for node.
-const g = globalThis as Record<string, unknown>
-g.window ??= { addEventListener() {}, removeEventListener() {} }
-g.navigator ??= {}
-g.requestAnimationFrame = () => 0
-g.cancelAnimationFrame = () => {}
-
-/** A 2D context that records fills and images, in display pixels. */
-function fakeContext(calls: unknown[][]) {
-  return {
-    imageSmoothingEnabled: true,
-    fillStyle: '',
-    globalCompositeOperation: '',
-    fillRect: (...a: number[]) => calls.push(['rect', ...a]),
-    clearRect() {},
-    drawImage: (...a: unknown[]) => calls.push(['image', ...a.slice(1)]),
-    save() {},
-    restore() {},
-    translate: (...a: number[]) => calls.push(['translate', ...a]),
-    scale() {},
-  }
+/** A screen of `w` × `h` game pixels at ×`scale`, recording what is drawn. */
+function screenAt(w: number, h: number, scale: number) {
+  const fake = fakeCanvas(w * scale, h * scale)
+  setScreenSize({ width: w, height: h })
+  attachScreen(fake.canvas, scale)
+  return fake.calls
 }
 
 function fakeCanvas(width: number, height: number) {
   const calls: unknown[][] = []
-  const ctx = fakeContext(calls)
-  const canvas = { width, height, getContext: () => ctx } as unknown as HTMLCanvasElement
-  return { canvas, ctx, calls }
+  return { ...makeCanvas(width, height, calls), calls }
 }
 
-// Fonts tint their sheet on small canvases of their own: those draw nothing here.
-g.OffscreenCanvas = class {
-  constructor(
-    public width: number,
-    public height: number,
-  ) {}
-  getContext() {
-    return fakeContext([])
-  }
+/** A runner for a game of `size` game pixels. */
+function runner(config: GameConfig, canvas: HTMLCanvasElement, onError: (err: unknown) => void, size = { width: 320, height: 176 }) {
+  setScreenSize(size)
+  return new Runner(config, canvas, onError)
 }
 
-/** A screen of `w` × `h` game pixels at ×`scale`, recording what is drawn. */
-function screenAt(w: number, h: number, scale: number) {
-  const fake = fakeCanvas(w * scale, h * scale)
-  attachScreen(fake.canvas, w, h)
-  return fake.calls
-}
-
-beforeEach(() => {
-  resetWorld()
-  setSprites([data])
-  setMaps(16, [], [])
-  resetActorClasses()
-})
+beforeEach(() => loadGame({ sprites: [data] }))
 
 describe('settings', () => {
   it('count the screen in tiles: 20 × 11 of 16 pixels unless set', () => {
@@ -82,11 +50,6 @@ describe('settings', () => {
     expect(s).toEqual({ columns: 20, rows: 11, tileSize: 16 })
     expect(screenSize(s)).toEqual({ width: 320, height: 176 })
     expect(parseSettings(serializeSettings({ columns: 24, rows: 13, tileSize: 8 }))).toEqual({ columns: 24, rows: 13, tileSize: 8 })
-  })
-
-  it('read an older game.json in pixels as the whole tiles that fit', () => {
-    expect(parseSettings('{ "width": 384, "height": 216, "tileSize": 16 }')).toEqual({ columns: 24, rows: 13, tileSize: 16 })
-    expect(parseSettings('{ "width": 8, "height": 400 }')).toEqual({ columns: 1, rows: 25, tileSize: 16 })
   })
 
   it('keep wrong values to their default, and the screen within 4096 pixels', () => {
@@ -361,14 +324,12 @@ describe('maps', () => {
     expect(calls.at(-1)!.slice(1, 3)).toEqual([0, 30])
   })
 
-  it('settle the camera in its map when the game starts, even if it followed before', () => {
-    attachScreen(null)
-    setMaps(10, [], [map('a', 0, 0, 30, 20)])
+  it('follow from the top level of the game\'s code: the screen has its size from the start', () => {
+    loadGame({ settings: { columns: 10, rows: 6, tileSize: 10 }, maps: [map('a', 0, 0, 30, 20)] })
     camera.follow(spawn(Dot, { x: 20, y: 20 }))
-    const r = new Runner({}, fakeCanvas(100, 60).canvas, (err) => { throw err }, { width: 100, height: 60 })
-    r.start()
     expect([camera.x, camera.y]).toEqual([0, 0])
-    r.stop()
+    camera.follow(spawn(Dot, { x: 150, y: 100 }))
+    expect([camera.x, camera.y]).toEqual([100, 70])
   })
 
   it('tell the game where a map is, in game pixels', () => {
@@ -400,7 +361,7 @@ describe('game.paused', () => {
     expect(updateWorld()).toBe(true)
     expect(log).toEqual(['world'])
 
-    const r = new Runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
+    const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
     r.start()
     await r.step(6)
     game.paused = true
@@ -421,7 +382,7 @@ describe('game.paused', () => {
 describe('runner', () => {
   it('picks the largest whole scale that fits, at least 1', () => {
     const canvas = { width: 0, height: 0 } as HTMLCanvasElement
-    const r = new Runner({}, canvas, () => {}, { width: 384, height: 216 })
+    const r = runner({}, canvas, () => {}, { width: 384, height: 216 })
     r.fit(3024, 1800)
     expect([r.scale, canvas.width, canvas.height]).toEqual([7, 2688, 1512])
     r.fit(1920, 1080)
@@ -439,7 +400,7 @@ describe('runner', () => {
         }
       }
       const w = spawn(Walker, { x: 10, y: 10 })
-      const r = new Runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
+      const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
       r.start()
       await r.step(60, ['right'])
       await r.step(10, ['down', 'left'])
@@ -462,8 +423,17 @@ describe('sounds', () => {
   it('are found by name, with the names there are when one is missing', () => {
     setSounds([{ name: 'jump', sound: drawn() }, { name: 'coin', sound: drawn() }])
     expect(sound('jump').name).toBe('jump')
-    expect(sound('jump').takes.length).toBe(1)
     expect(() => sound('jmup')).toThrow('No sound named "jmup" in sounds/ (there are: jump, coin).')
+  })
+
+  it('are made when the game starts, not when it loads (the World page runs the code too)', () => {
+    setSounds([{ name: 'jump', sound: drawn() }, { name: 'empty', sound: emptySound() }])
+    expect(sound('jump').takes.length).toBe(0)
+    const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err })
+    r.start()
+    expect(sound('jump').takes.length).toBe(1)
+    expect(sound('empty').takes.length).toBe(0)
+    r.stop()
   })
 
   it('are made again at the next game only when their drawing changed', () => {
@@ -486,7 +456,7 @@ describe('sounds', () => {
       }
     }
     spawn(Jumper)
-    const r = new Runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
+    const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
     r.start()
     heardSounds()
     await r.step(1, ['action'])
@@ -508,7 +478,7 @@ describe('runner pacing', () => {
     }
     spawn(Counter)
     canvas ??= fakeCanvas(10, 10).canvas
-    const r = new Runner({}, canvas, (err) => { throw err }, size)
+    const r = runner({}, canvas, (err) => { throw err }, size)
     r.fit(canvas.width * 100, canvas.height * 100)
     r.start()
     const inside = r as unknown as { loop: (t: number, generation: number) => Promise<void>; generation: number }
@@ -656,7 +626,7 @@ describe('scripts', () => {
   beforeEach(testFont)
 
   function play(ui?: () => void) {
-    const r = new Runner({ ui }, fakeCanvas(200, 100).canvas, (err) => { throw err }, { width: 200, height: 100 })
+    const r = runner({ ui }, fakeCanvas(200, 100).canvas, (err) => { throw err }, { width: 200, height: 100 })
     r.start()
     return r
   }

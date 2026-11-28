@@ -95,11 +95,7 @@ export function settingsError(s: GameSettings): string | null {
   return null
 }
 
-/**
- * Reads game.json (null: no file), tolerating missing or wrong fields: they get their default.
- * An older game.json gives the screen in pixels (`width`, `height`): it becomes the whole
- * tiles that fit in it.
- */
+/** Reads game.json (null: no file), tolerating missing or wrong fields: they get their default. */
 export function parseSettings(text: string | null): GameSettings {
   let raw: Record<string, unknown> = {}
   if (text !== null) {
@@ -117,14 +113,10 @@ export function parseSettings(text: string | null): GameSettings {
     return whole(raw[key], min, max)
   }
   const tileSize = read('tileSize') ?? DEFAULT_TILE_SIZE
-  const inTiles = (pixels: unknown) => {
-    const v = whole(pixels, 1, MAX_SCREEN_PIXELS)
-    return v === null ? null : Math.max(1, Math.floor(v / tileSize))
-  }
   const fit = (n: number) => Math.min(n, Math.floor(MAX_SCREEN_PIXELS / tileSize))
   return {
-    columns: fit(read('columns') ?? inTiles(raw.width) ?? DEFAULT_COLUMNS),
-    rows: fit(read('rows') ?? inTiles(raw.height) ?? DEFAULT_ROWS),
+    columns: fit(read('columns') ?? DEFAULT_COLUMNS),
+    rows: fit(read('rows') ?? DEFAULT_ROWS),
     tileSize,
   }
 }

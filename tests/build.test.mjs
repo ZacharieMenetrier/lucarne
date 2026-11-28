@@ -10,7 +10,8 @@ import { changeFeed, lucarneFs } from '../server/fs-plugin.mjs'
 import { versionOf } from '../server/version.mjs'
 import { unpackFiles } from '../editor/src/storage.ts'
 import * as engine from '../runtime/index.ts'
-import { actorClasses, actorName, resetActorClasses, resetWorld, worldActors } from '../runtime/world.ts'
+import { loadGame } from '../runtime/engine.ts'
+import { actorClasses, actorName, worldActors } from '../runtime/world.ts'
 
 const quiet = { info() {}, error() {} }
 let dir = ''
@@ -28,8 +29,7 @@ async function build(files) {
 /** Runs game.js as the editor does, with the engine as `lucarne`. */
 async function run() {
   globalThis.__lucarne = engine
-  resetWorld()
-  resetActorClasses()
+  loadGame()
   const mod = await import(pathToFileURL(path.join(dir, 'game.js')).href)
   return mod.default
 }

@@ -90,7 +90,7 @@ let sheets = new Map<string, CanvasImageSource>()
 /** Solid tiles by tileset, then by "column,row". */
 let solids = new Map<string, Map<string, TileBox>>()
 
-/** Called by the editor before the game's code runs. */
+/** Called by `loadGame`, before the game's code runs. */
 export function setMaps(tileSize: number, tilesets: TilesetData[], list: MapData[]) {
   size = tileSize
   sheets = new Map(tilesets.map((t) => [t.name, t.sheet]))

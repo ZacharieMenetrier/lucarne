@@ -279,7 +279,7 @@ let names = new WeakMap<Function, string>()
 /** Worked out on first use: a class's variables. */
 let variablesCache = new WeakMap<Function, Variable[]>()
 
-/** Called by the editor before the game's code runs: no class of an earlier run stays. */
+/** Called by `loadGame`, before the game's code runs: no class of an earlier run stays. */
 export function resetActorClasses() {
   classes = new Map()
   names = new WeakMap()
@@ -417,22 +417,12 @@ function within(v: number, lo: number, hi: number) {
 }
 
 /**
- * Puts the camera on the actor it follows, now that the screen has its size: the game's
- * code may call `camera.follow` before the game starts, when the screen has none yet.
+ * Draws one actor by itself on a canvas, one canvas pixel per game pixel, its position at
+ * (x, y): the editor's picture of an actor. Draws nothing else, and leaves the screen
+ * detached.
  */
-export function settleCamera() {
-  if (!target) return
-  centerOn(target)
-  cameraJumped = true
-}
-
-/**
- * Draws one actor by itself on a canvas of `width` × `height` game pixels (one canvas
- * pixel each), its position at (x, y): the editor's picture of an actor. Draws
- * nothing else, and leaves the screen detached.
- */
-export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, width: number, height: number, x: number, y: number) {
-  attachScreen(canvas, width, height)
+export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
+  attachScreen(canvas)
   beginDraw('world')
   try {
     setOrigin(x, y)
@@ -443,7 +433,7 @@ export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenC
   }
 }
 
-/** Empties the world: called before a game's code runs. */
+/** Empties the world: called by `loadGame`, before a game's code runs. */
 export function resetWorld() {
   actors = []
   grid.clear()

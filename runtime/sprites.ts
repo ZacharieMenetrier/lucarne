@@ -90,7 +90,7 @@ export function findSprite(name: string): Sprite | null {
   return loaded.get(name) ?? null
 }
 
-/** Called by the editor before the game's code runs. */
+/** Called by `loadGame`, before the game's code runs. */
 export function setSprites(list: SpriteData[]) {
   loaded = new Map(list.map((d) => [d.name, new Sprite(d)]))
 }

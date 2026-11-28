@@ -7,12 +7,11 @@
 // `draw()`: the editor shows exactly what the game's first frame shows, with no picture to
 // choose for the editor.
 
-import { resetTime } from '../../runtime/time'
 import { spriteFramesOf, type SpriteFrame } from '../../runtime/screen'
 import type { Variable } from '../../runtime/values'
 import { actorClasses, actorVariables, drawActorOn, probe, resetWorld, type Actor } from '../../runtime/world'
 import type { Rect } from './bitmap'
-import { fetchGameCode, importGame, isPlaying, loadGameData, useEngine } from './play'
+import { fetchGameCode, importGame, isPlaying, loadGameFrom, useEngine } from './play'
 import type { Project } from './project'
 
 /** A class's picture: `x`, `y` place its top left relative to the actor's feet. */
@@ -62,9 +61,7 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
     if ('missing' in got) return { missing: true }
     if ('error' in got) return { error: got.error }
     try {
-      await loadGameData(project)
-      resetWorld()
-      resetTime()
+      await loadGameFrom(project)
       await importGame(got.code)
       const kinds: ActorKind[] = []
       for (const [name, Type] of actorClasses()) {
@@ -92,7 +89,7 @@ function pictureOf(actor: Actor): ActorPicture | null {
   const feetX = CANVAS / 2
   const feetY = (CANVAS * 3) / 4
   const canvas = new OffscreenCanvas(CANVAS, CANVAS)
-  const frames = spriteFramesOf(() => drawActorOn(actor, canvas, CANVAS, CANVAS, feetX, feetY))
+  const frames = spriteFramesOf(() => drawActorOn(actor, canvas, feetX, feetY))
   const { data } = canvas.getContext('2d')!.getImageData(0, 0, CANVAS, CANVAS)
   let x0 = CANVAS, y0 = CANVAS, x1 = -1, y1 = -1
   for (let y = 0; y < CANVAS; y++) {

@@ -5,12 +5,12 @@
 import { describe } from 'vitest'
 import { measure } from './measure'
 import { fakeCanvas } from '../tests/browser'
-import { setMaps, mapAt, solidsIn, type MapData, type Rect } from '../runtime/maps'
+import { loadGame } from '../runtime/engine'
+import { mapAt, solidsIn, type MapData, type Rect } from '../runtime/maps'
 import { attachScreen } from '../runtime/screen'
-import { setSprites, sprite } from '../runtime/sprites'
-import { wait } from '../runtime/scripts'
-import { wakeScripts } from '../runtime/scripts'
-import { Actor, drawWorld, find, resetWorld, spawn, updateWorld, camera } from '../runtime/world'
+import { sprite } from '../runtime/sprites'
+import { wait, wakeScripts } from '../runtime/scripts'
+import { Actor, camera, drawWorld, find, spawn, updateWorld } from '../runtime/world'
 import { screen } from '../runtime/screen'
 
 const T = 16
@@ -35,12 +35,9 @@ function maps(count: number): MapData[] {
 }
 
 function world(mapCount: number) {
-  resetWorld()
-  setSprites([spriteData])
   const solid = Array.from({ length: 8 }, (_, c) => ({ column: c, row: 3, x: 0, y: 0, width: T, height: T }))
-  setMaps(T, [{ name: 'ground', sheet, solid }], maps(mapCount))
-  const { canvas } = fakeCanvas(320 * 6, 176 * 6)
-  attachScreen(canvas, 320, 176)
+  loadGame({ sprites: [spriteData], tilesets: [{ name: 'ground', sheet, solid }], maps: maps(mapCount) })
+  attachScreen(fakeCanvas(320 * 6, 176 * 6).canvas, 6)
 }
 
 class Thing extends Actor {

@@ -237,7 +237,7 @@ export function font(name?: string): Font {
   throw new Error(`There are several fonts in fonts/ (${[...loaded.keys()].join(', ')}): name the one to use, with font("…").`)
 }
 
-/** Called by the editor before the game's code runs. */
+/** Called by `loadGame`, before the game's code runs. */
 export function setFonts(list: FontData[]) {
   loaded = new Map(list.map((d) => [d.name, new Font(d)]))
 }
