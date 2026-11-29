@@ -10,6 +10,7 @@
 // - A save replaces only the version held (storage.ts): when the file is another one by now,
 //   it throws `ChangedOnDisk`, and the page reads it again (autosave.ts).
 // - `onChange` hears of each file another app changes, for the page to read it again.
+// - `codeRevision` counts the changes to what the game's code runs with, by anyone.
 
 import { Bitmap, resized } from './bitmap'
 import { parseBoard, serializeBoard, type BoardFile } from './board'
@@ -142,6 +143,16 @@ function attempt<T>(make: () => T): T | Error {
   }
 }
 
+/**
+ * Does the game's code run with that file (see `codeRevision`)? Its sources too: one that
+ * does not build changes no game.js, and the build's error is what to show.
+ */
+function runsWith(path: string, file: FileKind | null) {
+  if (path.startsWith('actors/') || path.startsWith('code/')) return true
+  const kind = file?.kind
+  return kind === 'code' || kind === 'item' || kind === 'sound' || kind === 'settings'
+}
+
 /** The <name>.json files of a folder, by name (sorted), read in one go. */
 async function readJsonFiles(storage: Storage, dir: string): Promise<[string, Uint8Array][]> {
   const files = await storage.readAll(dir)
@@ -162,6 +173,14 @@ export class Project {
    */
   private readonly versions = new Map<string, string | null>()
   private readonly listeners = new Set<(path: string) => void>()
+  /**
+   * Counts the changes to what the game's code runs with, its maps aside: the code, the
+   * sprites, tilesets and fonts, the sounds and the settings (what `loadGameFrom` loads), whether a
+   * page saved them or another app changed them. Running the code takes a second in a large
+   * game (the World page runs it to draw the actors): it runs again only when this moved.
+   */
+  codeRevision = 0
+  private readonly codeListeners = new Set<() => void>()
 
   constructor(readonly storage: Storage) {}
 
@@ -174,14 +193,33 @@ export class Project {
    * another window: its version is not the one the pages hold.
    */
   onChange(fn: (path: string) => void) {
-    if (!this.listeners.size) {
-      this.storage.watch((path, version) => {
-        // The pages' own saves come back: they hold that version already.
-        if (this.versions.get(path) === version) return
-        for (const listener of this.listeners) listener(path)
-      })
-    }
+    this.watch()
     this.listeners.add(fn)
+  }
+
+  /** Calls `fn` whenever `codeRevision` moves. */
+  onCodeChange(fn: () => void) {
+    this.watch()
+    this.codeListeners.add(fn)
+  }
+
+  private watching = false
+  private watch() {
+    if (this.watching) return
+    this.watching = true
+    this.storage.watch((path, version) => {
+      // The pages' own saves come back: they hold that version already.
+      if (this.versions.get(path) === version) return
+      this.wrote(path)
+      for (const listener of this.listeners) listener(path)
+    })
+  }
+
+  /** A file of the game folder changed (`path`): the code may run differently. */
+  private wrote(path: string) {
+    if (!runsWith(path, this.kindOf(path))) return
+    this.codeRevision++
+    for (const fn of this.codeListeners) fn()
   }
 
   /** What a file of the game folder is to the editor, by the name the pages know it by; null
@@ -224,6 +262,7 @@ export class Project {
   private async put(path: string, data: Uint8Array) {
     await this.storage.write(path, data, this.versions.get(path))
     this.versions.set(path, versionOf(data))
+    this.wrote(path)
   }
 
   private putText(path: string, text: string) {
@@ -234,6 +273,7 @@ export class Project {
   private async drop(path: string) {
     await this.storage.remove(path, this.versions.get(path))
     this.versions.set(path, null)
+    this.wrote(path)
   }
 
   private async readFile(path: string): Promise<[string, Uint8Array | null]> {

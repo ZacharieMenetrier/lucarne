@@ -360,8 +360,14 @@ export class World extends Model {
     return { x: Math.round(p.x / step) * step, y: Math.ceil(p.y / step) * step }
   }
 
-  /** The map an actor standing at a world point is in (see `insideMap`). */
-  mapForActor(p: Point): string | null {
+  /**
+   * The map an actor standing at a world point is in (see `insideMap`). `near` is a map to
+   * look in first: the one it was in (an actor moved a little is still in it, and a large
+   * game has hundreds of maps to look through).
+   */
+  mapForActor(p: Point, near?: string): string | null {
+    const first = near === undefined ? undefined : this.maps.get(near)
+    if (first && insideMap(first, p.x - first.x * this.tileSize, p.y - first.y * this.tileSize, this.tileSize)) return near!
     for (const [name, m] of this.maps) {
       if (insideMap(m, p.x - m.x * this.tileSize, p.y - m.y * this.tileSize, this.tileSize)) return name
     }
@@ -511,13 +517,13 @@ export class World extends Model {
    */
   private moveActors(from: Map<Placement, Point>, delta: Point, befores: Map<string, GameMap>): boolean {
     const targets: [Placement, string, Point][] = []
+    const index = this.index
     for (const [actor, p] of from) {
       const to = { x: p.x + delta.x, y: p.y + delta.y }
-      const name = this.mapForActor(to)
+      const name = this.mapForActor(to, index.entries.get(actor)!.placed.map)
       if (!name) return false
       targets.push([actor, name, to])
     }
-    const index = this.index
     for (const [actor, name, to] of targets) {
       const e = index.entries.get(actor)!
       const owner = e.placed.map

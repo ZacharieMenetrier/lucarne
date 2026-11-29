@@ -60,8 +60,11 @@ export class WorldPage {
   private readonly selectedPanel: HTMLElement
   private readonly selectedTitle: HTMLElement
   private readonly selectedInfo: HTMLElement
-  /** The maps folded in the list: their actors are not listed. */
-  private readonly folded = new Set<string>()
+  /**
+   * The maps opened in the list, their actors listed under them. Maps start folded, showing
+   * how many actors they hold: a large game places thousands, one row each was slow to build.
+   */
+  private readonly opened = new Set<string>()
   /** What the list of maps shows, to build it again only when that changes. */
   private treeKey = ''
   private readonly inspector = new Inspector()
@@ -200,15 +203,14 @@ export class WorldPage {
       await this.flush()
     }
     session.onSave(() => this.flush())
-    // Another app changed the game folder (an AI, git): its maps are read again, and the
-    // actors when the code is built again or their sprites change.
+    // Another app changed the game folder (an AI, git): its maps are read again.
     project.onChange((path) => {
       const file = project.kindOf(path)
       if (file?.kind === 'map') this.autosave.changed(file.name)
-      else if ((file?.kind === 'code' || file?.kind === 'item') && currentPage() === 'world') void this.readActors()
     })
-    // The code is written in another app: coming back may bring new actors or pictures.
-    window.addEventListener('focus', () => {
+    // The actors are drawn again when what the code runs with changed (its code, a sprite,
+    // a sound…), by this editor or another app: shown at once, or when the page opens.
+    project.onCodeChange(() => {
       if (currentPage() === 'world') void this.readActors()
     })
   }
@@ -251,8 +253,14 @@ export class WorldPage {
   private reading = false
   /** The code or sprites changed while they were being read: read once more after. */
   private readAgain = false
+  /** The `codeRevision` the actors were read at: they are read again only once it moves. */
+  private readAt = -1
 
-  /** Runs the game's code to know its actors and draw them. */
+  /**
+   * Runs the game's code to know its actors and draw them, if what it runs with changed
+   * since the last time. It takes a second in a large game (every sprite, map and sound
+   * loaded, the code run): opening the page, or coming back to the window, must not.
+   */
   private async readActors() {
     if (this.reading) {
       this.readAgain = true
@@ -260,9 +268,14 @@ export class WorldPage {
     }
     this.reading = true
     try {
+      // The sprites edited on the Pixels page are saved first: saving moves the revision.
       await this.app.saveSprites()
+      const revision = this.project.codeRevision
+      if (revision === this.readAt) return
       const kinds = await loadActorKinds(this.project)
+      // A game is playing: read when the page shows again.
       if (!kinds) return
+      this.readAt = revision
       this.kinds = kinds
       this.byName = new Map('kinds' in kinds ? kinds.kinds.map((k) => [k.name, k]) : [])
       this.pictures = new Map([...this.byName].map(([name, k]) => [name, k.picture]))
@@ -272,6 +285,8 @@ export class WorldPage {
       this.world.actorsChanged()
       this.world.emit()
     } catch (err) {
+      // An error stays the answer until something changes (the sprites could not be saved).
+      this.readAt = this.project.codeRevision
       this.kinds = { error: (err as Error).message }
       this.byName = new Map()
       this.renderActors()
@@ -530,20 +545,24 @@ export class WorldPage {
   }
 
   /**
-   * The list of maps, each with its actors under it (unless folded), in the order the game
+   * The list of maps, each with its actors under it when it is opened, in the order the game
    * draws them. Built again only when what it lists changes; the selection is marked on
    * every render.
    */
   private renderTree() {
     const w = this.world
     const names = [...w.maps.keys()].sort()
-    const key = names.map((n) => `${n}${this.folded.has(n) ? '-' : '+'}:${w.maps.get(n)!.actors.map((t) => t.actor).join(',')}`).join('|')
+    // A folded map lists only its count: the key looks at the actors of the opened ones.
+    const key = names.map((n) => {
+      const actors = w.maps.get(n)!.actors
+      return this.opened.has(n) ? `${n}+:${actors.map((t) => t.actor).join(',')}` : `${n}-:${actors.length}`
+    }).join('|')
     if (key !== this.treeKey) {
       this.treeKey = key
       this.mapList.replaceChildren()
       for (const name of names) {
         const map = w.maps.get(name)!
-        const folded = this.folded.has(name)
+        const folded = !this.opened.has(name)
         const menu = createActionsMenu(`Options for ${name}`, [
           { label: 'Rename', run: () => void this.renameMap(name) },
           { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
@@ -559,8 +578,8 @@ export class WorldPage {
               hidden: !map.actors.length,
               html: icon('expand'),
               onclick: () => {
-                if (folded) this.folded.delete(name)
-                else this.folded.add(name)
+                if (folded) this.opened.add(name)
+                else this.opened.delete(name)
                 this.render()
               },
             }),

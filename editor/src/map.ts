@@ -117,7 +117,14 @@ function serializePlacement(t: Placement) {
 
 /** A placed actor's copy, sharing nothing with it. */
 export function clonePlacement(t: Placement): Placement {
-  return { actor: t.actor, x: t.x, y: t.y, values: structuredClone(t.values) }
+  // Most placed actors set no value of their own: undo copies every actor of a map changed,
+  // and structuredClone of an empty object was most of a nudge of 15,000 actors.
+  return { actor: t.actor, x: t.x, y: t.y, values: hasKeys(t.values) ? structuredClone(t.values) : {} }
+}
+
+function hasKeys(o: object) {
+  for (const _ in o) return true
+  return false
 }
 
 /** The tilesets a map uses, sorted. */

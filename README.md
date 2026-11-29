@@ -278,8 +278,8 @@ on the left and the panel on the right, and only what it is about reacts to the 
 painting under a villager never grabs it. The page remembers the mode it was in.
 
 - **Maps** arranges the world: the maps and the actors on them. Its panel reads from the
-  top down: the game's actors, to place; the maps, each with its actors listed under it
-  (▾ folds them), to create, rename, delete or select one; and what is selected. Each tool
+  top down: the game's actors, to place; the maps, to create, rename, delete or select one,
+  each with how many actors it holds (▸ lists them under it); and what is selected. Each tool
   does one thing on the maps: Select (V) takes actors, Place (P) drops them, the Eraser
   (E) removes them, and **Move map** (M) moves a map and resizes it by its corners, so a
   map is never dragged by accident. A click on a row of the list selects that map or actor
@@ -296,8 +296,9 @@ the world page.
 
 - The Actors panel lists the actors, each drawn by its own `draw()`: the editor runs the
   game's code, creates one of each outside the world, with its code's defaults, and draws it,
-  without ever updating it. What it shows is the game's first frame. It reads the code
-  again when the page opens and when the window comes back to the front. An actor that
+  without ever updating it. What it shows is the game's first frame. It runs the code again
+  when what it runs with changed (the code, a sprite, a tileset, a font, a sound, the
+  settings), here or in another app: on the page, or once it opens. An actor that
   draws nothing (a spawner) shows as a dashed frame; one with no `actors/<name>.ts`, as a
   red one.
 - The panel has one row per actor, with a search field to filter them by name. The number

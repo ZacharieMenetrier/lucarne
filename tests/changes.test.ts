@@ -97,6 +97,27 @@ describe('the project', () => {
     expect(heard).toEqual(['maps/town.json', 'sprites/hero.png', 'maps/town.json'])
   })
 
+  it('counts the changes to what the code of the game runs with, by its pages or another app, its maps aside', async () => {
+    const storage = new MemoryStorage({ 'maps/town.json': townText })
+    const project = new Project(storage)
+    let heard = 0
+    project.onCodeChange(() => heard++)
+    const loaded = await project.loadMap('town')
+    loaded.hold()
+    await project.saveMap({ ...(loaded.value as GameMap), x: 8 })
+    expect(project.codeRevision).toBe(0)
+    await project.saveSound('jump', emptySound())
+    expect(project.codeRevision).toBe(1)
+    storage.outside('actors/hero.ts', 'export default 1')
+    storage.outside('game.js', '')
+    storage.outside('sprites/hero.png', 'png')
+    storage.outside('maps/town.json', townByHand)
+    storage.outside('songs/town.json', '{}')
+    await new Promise((r) => setTimeout(r, 5))
+    expect(project.codeRevision).toBe(4)
+    expect(heard).toBe(4)
+  })
+
   it('knows what each file is to the pages', () => {
     const project = new Project(new MemoryStorage())
     expect(project.kindOf('sprites/hero.png')).toEqual({ kind: 'item', name: 'hero' })
