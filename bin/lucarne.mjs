@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// lucarne dev [folder] [--port 5173] [--host]
+// lucarne dev [folder] [--port 5173]
 //
-// Opens the editor on the game folder (the current folder by default).
-// --host makes the editor reachable on the local network (to test on iPad).
+// Opens the editor on the game folder (the current folder by default), on this computer
+// only. --port is for a second editor next to the one on 5173 (testing the editor itself).
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -16,7 +16,7 @@ const editorRoot = path.resolve(here, '../editor')
 const args = process.argv.slice(2)
 const command = args[0] && !args[0].startsWith('-') ? args.shift() : 'dev'
 
-const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173] [--host]'
+const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173]'
 if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
   console.log(USAGE)
   process.exit(command === 'dev' || command === 'help' || command === '--help' ? 0 : 1)
@@ -24,11 +24,9 @@ if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
 
 let dir = '.'
 let port = 5173
-let host = false
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
-  if (a === '--host') host = true
-  else if (a === '--port') port = Number(args[++i])
+  if (a === '--port') port = Number(args[++i])
   else if (a.startsWith('-')) {
     console.error(`Unknown option: ${a}\n${USAGE}`)
     process.exit(1)
@@ -48,7 +46,9 @@ const server = await createServer({
   root: editorRoot,
   plugins: [lucarneFs(gameDir)],
   // The installed web app is tied to this exact origin, so never drift to another port.
-  server: { port, host, strictPort: true },
+  // Only this computer reaches it: the server reads and writes the game folder, and the iPad
+  // has its own storage, synced through GitHub.
+  server: { port, host: 'localhost', strictPort: true },
 })
 try {
   await server.listen()

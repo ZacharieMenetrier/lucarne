@@ -17,7 +17,8 @@ npm run dev -- ../my-game   # opens the editor on a game folder (created if miss
 
 Games live in their own folders (and their own repos), never inside this one.
 In a game folder: `npx lucarne dev` (or `node path/to/lucarne/bin/lucarne.mjs dev .`).
-`--host` makes the editor reachable on the local network.
+The editor is reachable from this computer only: the iPad has its own storage, synced
+through GitHub (below).
 
 On macOS, Safari > File > Add to Dock on `localhost:5173` installs the editor as an app:
 start `lucarne dev`, then open that app. The port stays 5173 (it never drifts to
