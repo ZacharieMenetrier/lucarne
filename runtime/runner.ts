@@ -9,14 +9,15 @@
 //
 // An update waits for the scripts it wakes (see scripts.ts), so updates are async: they run
 // one after the other, never two at once, whoever asks for them (the loop, `step`).
+//
+//   startUpdate(); await wakeScripts(); updateWorld()   // one update (see world.ts)
 
 import { TICK_RATE, type GameConfig } from './game'
 import { forceInput, listenInput, sampleInput, type Button } from './input'
 import { attachScreen, screen } from './screen'
 import { makeSounds, quietSounds, stopSounds } from './sounds'
 import { wakeScripts } from './scripts'
-import { tickTime } from './time'
-import { drawWorld, updateWorld } from './world'
+import { drawWorld, startUpdate, updateWorld } from './world'
 
 const STEP = 1000 / TICK_RATE
 /** After a long stall (hidden tab, breakpoint), catch up at most this many updates. */
@@ -58,8 +59,11 @@ export class Runner {
   private started = false
   private stopped = false
   private _scale = 1
-  /** Durations of the last displayed frames, in milliseconds. */
+  /** Durations of the last displayed frames, in milliseconds, and the same sorted (see `pace`). */
   private readonly frameTimes: number[] = []
+  private readonly sortedTimes: number[] = []
+  /** What stopped the game, once it failed (see `step`). */
+  private failure: { error: unknown } | null = null
   /** How far the displayed frame is between the last two updates (0 to 1). */
   private alpha = 0
   /** The display's period, when updates fall on it evenly (see `pace`). */
@@ -161,23 +165,35 @@ export class Runner {
    * Runs `count` updates at once, with these buttons held instead of the player's, then
    * shows the result. The game stays paused: a script drives it, update by update, the
    * same way every time (the AI handle, tests). Its sounds are not heard, only listed
-   * (`heardSounds`): played all at once, they would be noise.
+   * (`heardSounds`): played all at once, they would be noise. Rejects with the game's error
+   * when it fails, and runs no update after that one.
+   *
+   * A script that throws rejects a promise nobody awaits, which the browser reports only in
+   * a task of its own (`onRejection`), never between two promise steps: run one after the
+   * other, every update of a step would run before it. So each update waits for the
+   * browser's next task, which also lets the browser report the error.
    */
   step(count: number, buttons: Iterable<Button> = []): Promise<void> {
-    if (this.stopped) return Promise.resolve()
+    if (this.stopped) return this.failure ? Promise.reject(this.failure.error) : Promise.resolve()
     this.pause()
     return this.queue(async () => {
-      if (this.stopped) return
-      forceInput(buttons)
-      quietSounds(true)
-      try {
-        for (let i = 0; i < count; i++) if (!(await this.update())) return
-      } finally {
-        forceInput(null)
-        quietSounds(false)
+      if (!this.stopped) {
+        forceInput(buttons)
+        quietSounds(true)
+        try {
+          for (let i = 0; i < count && !this.stopped; i++) {
+            if (await this.update()) await nextTask()
+          }
+        } finally {
+          forceInput(null)
+          quietSounds(false)
+        }
+        if (!this.stopped) {
+          this.alpha = 1
+          this.present()
+        }
       }
-      this.alpha = 1
-      this.present()
+      if (this.failure) throw this.failure.error
     })
   }
 
@@ -223,17 +239,14 @@ export class Runner {
   private async update() {
     const start = performance.now()
     sampleInput()
+    startUpdate()
     try {
       await wakeScripts()
     } catch (err) {
       this.fail(err)
       return false
     }
-    // A script that failed stopped the game (see `onRejection`).
-    if (this.stopped) return false
-    let ran = true
-    if (!this.guard(() => (ran = updateWorld()))) return false
-    tickTime(ran)
+    if (!this.guard(updateWorld)) return false
     average(this.timings, 'update', performance.now() - start)
     return true
   }
@@ -261,10 +274,21 @@ export class Runner {
     times.push(delta)
     if (times.length > PERIOD_FRAMES) times.shift()
     // The average cancels the jitter out (a frame that ends late makes the next one short).
-    // Dropped frames, far from the median, are left out of it.
-    const median = [...times].sort((a, b) => a - b)[times.length >> 1]
-    const usual = times.filter((t) => Math.abs(t - median) < median / 2)
-    const measured = usual.reduce((a, b) => a + b, 0) / usual.length
+    // Dropped frames, far from the median, are left out of it. (No list is made anew: this
+    // runs on every frame.)
+    const sorted = this.sortedTimes
+    sorted.length = 0
+    for (const t of times) sorted.push(t)
+    sorted.sort(byValue)
+    const median = sorted[sorted.length >> 1]
+    let sum = 0
+    let usual = 0
+    for (const t of times) {
+      if (Math.abs(t - median) >= median / 2) continue
+      sum += t
+      usual++
+    }
+    const measured = sum / usual
     const period = EVEN_PERIODS.find((p) => Math.abs(measured - p) < p * PERIOD_TOLERANCE)
     this.period = period
     if (period === undefined) return lag + delta
@@ -285,6 +309,7 @@ export class Runner {
 
   private fail(err: unknown) {
     if (this.stopped) return
+    this.failure = { error: err }
     this.stop()
     this.onError(err)
   }
@@ -292,11 +317,44 @@ export class Runner {
   /**
    * A script that throws rejects its promise, which nobody awaits (an actor starts a script
    * and goes on): the browser reports it here, and the game stops on it like any error.
+   * The page is the editor's too: a rejection of its own is left to the browser.
    */
   private onRejection = (e: PromiseRejectionEvent) => {
+    if (!isGameError(e.reason)) return
     e.preventDefault()
     this.fail(e.reason)
   }
+}
+
+/**
+ * Is it an error of the game's code? That code runs as a module of its own, at a blob: URL
+ * (the editor imports game.js so, see editor/src/play.ts) or a data: one (the benchmarks), and
+ * an error thrown in it has it in its stack, even when the engine threw it for the game (a
+ * sprite with no such name). A value thrown that is no Error has no stack: only a game throws
+ * those.
+ */
+function isGameError(reason: unknown) {
+  if (!(reason instanceof Error) || !reason.stack) return true
+  return /\b(blob|data):/.test(reason.stack)
+}
+
+/**
+ * Resolves in the browser's next task, also with the page hidden, where timers slow down to
+ * one a second and a message does not (see `step`).
+ */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => {
+      port1.close()
+      resolve()
+    }
+    port2.postMessage(null)
+  })
+}
+
+function byValue(a: number, b: number) {
+  return a - b
 }
 
 /** Keeps a running average of the last second or so (at 60 to 144 frames per second). */

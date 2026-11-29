@@ -19,15 +19,20 @@ const command = args[0] && !args[0].startsWith('-') ? args.shift() : 'dev'
 const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173]'
 if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
   console.log(USAGE)
-  process.exit(command === 'dev' || command === 'help' || command === '--help' ? 0 : 1)
+  process.exit(command === 'dev' || command === 'help' ? 0 : 1)
 }
 
 let dir = '.'
 let port = 5173
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
-  if (a === '--port') port = Number(args[++i])
-  else if (a.startsWith('-')) {
+  if (a === '--port') {
+    port = Number(args[++i])
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      console.error(`--port takes a port number, e.g. --port 5174.\n${USAGE}`)
+      process.exit(1)
+    }
+  } else if (a.startsWith('-')) {
     console.error(`Unknown option: ${a}\n${USAGE}`)
     process.exit(1)
   } else dir = a

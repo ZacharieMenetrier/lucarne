@@ -114,6 +114,42 @@ describe('wav files', () => {
     expect(rate).toBe(RATE)
     data.forEach((v, i) => expect(v).toBeCloseTo(d[i], 4))
   })
+
+  /** A WAV of 32-bit floating point numbers, as audio programs write them: "extensible". */
+  function floatWav(values: number[], format = 0xfffe, subformat = 3) {
+    const out = new Uint8Array(12 + 8 + 40 + 8 + values.length * 4)
+    const v = new DataView(out.buffer)
+    const ascii = (at: number, s: string) => [...s].forEach((c, i) => (out[at + i] = c.charCodeAt(0)))
+    ascii(0, 'RIFF')
+    v.setUint32(4, out.length - 8, true)
+    ascii(8, 'WAVE')
+    ascii(12, 'fmt ')
+    v.setUint32(16, 40, true)
+    v.setUint16(20, format, true)
+    v.setUint16(22, 1, true)
+    v.setUint32(24, 44100, true)
+    v.setUint32(28, 44100 * 4, true)
+    v.setUint16(32, 4, true)
+    v.setUint16(34, 32, true)
+    v.setUint16(36, 22, true)
+    v.setUint16(38, 32, true)
+    v.setUint16(44, subformat, true)
+    ascii(60, 'data')
+    v.setUint32(64, values.length * 4, true)
+    values.forEach((x, i) => v.setFloat32(68 + i * 4, x, true))
+    return out
+  }
+
+  it('reads floating point numbers, "extensible" ones too', () => {
+    const { data, rate } = decodeWav(floatWav([0, 0.25, -0.5]))
+    expect(rate).toBe(44100)
+    expect([...data]).toEqual([0, 0.25, -0.5])
+  })
+
+  it('refuses a compressed file rather than reading noise', () => {
+    expect(() => decodeWav(floatWav([0], 2))).toThrow(/compressed/)
+    expect(() => decodeWav(floatWav([0], 0xfffe, 2))).toThrow(/compressed/)
+  })
 })
 
 describe('instruments', () => {

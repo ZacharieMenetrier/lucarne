@@ -20,8 +20,9 @@ let ctx: CanvasRenderingContext2D | null = null
 let pixelScale = 1
 /**
  * The canvas's size, in display pixels: what falls outside it is not handed to the canvas.
- * Every actor's `draw()` still runs on every frame (what it draws may come into view at
- * any time), but a world much larger than the screen costs the canvas only what it shows.
+ * The world draws the actors near the screen, and every other one now and then (see "What is
+ * drawn" in world.ts): drawn off the screen, an actor costs the canvas nothing, and teaches
+ * the world how far from its feet it draws (`reachOf`).
  */
 let canvasWidth = 0
 let canvasHeight = 0

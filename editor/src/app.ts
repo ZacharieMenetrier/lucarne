@@ -3,6 +3,7 @@
 // fonts (spritelist.ts), the animation (frames.ts).
 
 import { BOARD_GAP, shelfLayout } from './board'
+import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../server/layout.mjs'
 import { hexToColor, isHex } from './color'
 import { h, openDialog, toast } from './dialog'
 import { Editor, type ToolId } from './editor'
@@ -39,9 +40,10 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 /** The autosave's keys besides the board's items (by board name): those names cannot be one. */
-const BOARD_KEY = 'board.json'
-const PALETTE_KEY = 'palette.json'
-const SETTINGS_KEY = 'game.json'
+/** What the page saves, by file (see autosave.ts). */
+const BOARD_KEY = BOARD_FILE
+const PALETTE_KEY = PALETTE_FILE
+const SETTINGS_KEY = SETTINGS_FILE
 
 // ---------------------------------------------------------------------------
 

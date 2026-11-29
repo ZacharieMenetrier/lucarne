@@ -15,6 +15,7 @@ import { waitingScripts } from '../../runtime/scripts'
 import { attachScreen, writtenText } from '../../runtime/screen'
 import type { SpriteData } from '../../runtime/sprites'
 import { heardSounds } from '../../runtime/sounds'
+import { isValue, kindOf } from '../../runtime/values'
 import { time } from '../../runtime/time'
 import { actorName, camera, cameraMapName, drawWorld, placeActors, worldActors } from '../../runtime/world'
 import type { Bitmap } from './bitmap'
@@ -27,9 +28,8 @@ import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
 import { composeSheet, defaultMeta, fontName, isFont, isTileset, parseMeta, tilesetName, type SpriteMeta } from './sprite'
 import { readText, type Storage } from './storage'
+import { ACTORS_DIR, GAME_CODE_FILE, MAIN_FILE } from '../../server/layout.mjs'
 
-const GAME_FILE = 'game.js'
-const MAIN = 'code/main.ts'
 /** Space between the screen and its caption (see .play-screen in style.css). */
 const CAPTION_GAP = 20
 
@@ -63,6 +63,8 @@ export class Player {
   private timingsTimer = 0
   private readonly resize = new ResizeObserver(() => this.fit())
   private loading = false
+  /** Set by `stop`: a game still loading then never starts (it would run hidden). */
+  private cancelled = false
 
   constructor(
     private readonly project: Project,
@@ -111,6 +113,7 @@ export class Player {
   async play() {
     if (this.loading) return
     this.loading = true
+    this.cancelled = false
     ;(document.activeElement as HTMLElement | null)?.blur()
     this.runner?.stop()
     this.runner = null
@@ -137,6 +140,7 @@ export class Player {
   }
 
   private run(config: GameConfig, caption?: HTMLElement) {
+    if (this.cancelled) return
     this.runner = new Runner(config, this.canvas, (err) => {
       this.runner = null
       this.renderBar()
@@ -153,8 +157,8 @@ export class Player {
   private showNoGame() {
     const hint =
       this.storage.kind === 'server'
-        ? h('p', {}, 'Write an actor in ', h('code', {}, 'actors/'), ' in the game folder, then press ▶ again.')
-        : h('p', {}, 'Write an actor in ', h('code', {}, 'actors/'), ' on the Mac, push it, then sync here.')
+        ? h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ' in the game folder, then press ▶ again.')
+        : h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ' on the Mac, push it, then sync here.')
     loadGame({ settings: NO_GAME_SETTINGS })
     this.run(noGame, h('div', {}, h('p', { className: 'play-caption-title' }, 'No game in Lucarne yet.'), hint))
   }
@@ -168,6 +172,7 @@ export class Player {
   }
 
   stop() {
+    this.cancelled = true
     this.runner?.stop()
     this.runner = null
     this.show(false)
@@ -249,7 +254,8 @@ export class Player {
     if (text !== null) this.caption.hidden = true
   }
 
-  private renderBar() {
+  /** Shows whether the game runs or is paused (the AI handle pauses it too). */
+  renderBar() {
     const paused = this.runner?.paused ?? false
     this.pauseButton.disabled = !this.runner
     this.pauseButton.innerHTML = icon(paused ? 'play' : 'pause')
@@ -290,7 +296,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string } 
     if (!result.ok) return { error: result.error ?? '' }
     built = true
   }
-  const code = await readText(storage, GAME_FILE)
+  const code = await readText(storage, GAME_CODE_FILE)
   return code === null ? { missing: true, built } : { code }
 }
 
@@ -441,14 +447,19 @@ function installHandle(player: Player) {
   ;(window as unknown as { lucarne: unknown }).lucarne = {
     async step(count = 1, buttons: Button[] = []) {
       heardSounds()
-      await runner().step(count, buttons)
+      const r = runner()
+      const done = r.step(count, buttons)
+      player.renderBar()
+      await done
       return { ticks: time.ticks, actors: describeActors(), sounds: heardSounds() }
     },
     pause() {
       runner().pause()
+      player.renderBar()
     },
     resume() {
       runner().resume()
+      player.renderBar()
     },
     actors: describeActors,
     camera: () => ({ x: camera.x, y: camera.y, map: cameraMapName() }),
@@ -484,9 +495,9 @@ function describeActors() {
     .filter((t) => !t.removed)
     .map((t) => {
       const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, x: round(t.x), y: round(t.y) }
+      // The fields of the kinds a variable has (see values.ts), an empty list of lines too.
       for (const [k, v] of Object.entries(t)) {
-        if (['number', 'string', 'boolean'].includes(typeof v)) out[k] = typeof v === 'number' ? round(v) : v
-        else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) out[k] = v
+        if (kindOf(v) || isValue('lines', v)) out[k] = typeof v === 'number' ? round(v) : v
       }
       if (t.box) {
         const { x, y, width, height } = t.box
@@ -511,7 +522,7 @@ export async function importGame(code: string): Promise<GameConfig> {
   }
   const config = mod.default
   if (!config || typeof config !== 'object') {
-    throw new Error(`${MAIN} must end with \`export default game({ … })\`.`)
+    throw new Error(`${MAIN_FILE} must end with \`export default game({ … })\`.`)
   }
   return config as GameConfig
 }

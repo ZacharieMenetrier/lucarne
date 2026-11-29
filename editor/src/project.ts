@@ -40,6 +40,20 @@ import {
 } from './sprite'
 import { readText, versionOf, type Storage } from './storage'
 import { NAME_RE } from '../../server/names.mjs'
+import {
+  BOARD_FILE,
+  FONTS_DIR,
+  GAME_CODE_FILE,
+  INSTRUMENTS_DIR,
+  MAPS_DIR,
+  PALETTE_FILE,
+  SETTINGS_FILE,
+  SONGS_DIR,
+  SOUNDS_DIR,
+  SPRITES_DIR,
+  TILES_DIR,
+  isCodeSource,
+} from '../../server/layout.mjs'
 
 /** Default palette for a new project: Sweetie 16, by GrafxKid. */
 export const DEFAULT_PALETTE = [
@@ -50,18 +64,6 @@ export const DEFAULT_PALETTE = [
 /** Beyond this, the editor shows a warning (without blocking anything). */
 export const PALETTE_WARNING = 32
 
-const PALETTE_FILE = 'palette.json'
-const BOARD_FILE = 'board.json'
-const SPRITES_DIR = 'sprites'
-const FONTS_DIR = 'fonts'
-const SETTINGS_FILE = 'game.json'
-const TILES_DIR = 'tiles'
-const MAPS_DIR = 'maps'
-const INSTRUMENTS_DIR = 'instruments'
-const SONGS_DIR = 'songs'
-const SOUNDS_DIR = 'sounds'
-/** The game's code, built (server/build.mjs): the world page runs it for the actors. */
-const GAME_CODE_FILE = 'game.js'
 
 export function parsePalette(text: string): string[] {
   const raw = JSON.parse(text) as unknown
@@ -148,7 +150,7 @@ function attempt<T>(make: () => T): T | Error {
  * does not build changes no game.js, and the build's error is what to show.
  */
 function runsWith(path: string, file: FileKind | null) {
-  if (path.startsWith('actors/') || path.startsWith('code/')) return true
+  if (isCodeSource(path)) return true
   const kind = file?.kind
   return kind === 'code' || kind === 'item' || kind === 'sound' || kind === 'settings'
 }

@@ -119,6 +119,19 @@ export function forceInput(buttons: Iterable<Button> | null) {
   forced = buttons ? new Set(buttons) : null
 }
 
+/** Nothing held or pressed, no script holding buttons: called by `loadGame`, and whenever the
+ * keyboard is listened to or not any more. */
+export function resetInput() {
+  held.clear()
+  tapped.clear()
+  taken.clear()
+  forced = null
+  now = new Set()
+  before = new Set()
+  input.x = 0
+  input.y = 0
+}
+
 /** Starts or stops listening to the keyboard (only while a game runs). */
 export function listenInput(on: boolean) {
   if (on) {
@@ -130,11 +143,8 @@ export function listenInput(on: boolean) {
     window.removeEventListener('keyup', onKeyUp)
     window.removeEventListener('blur', onBlur)
   }
-  held.clear()
-  tapped.clear()
-  taken.clear()
-  now = new Set()
-  before = new Set()
-  input.x = 0
-  input.y = 0
+  // The buttons a script holds stay held: only `forceInput` changes them.
+  const wasForced = forced
+  resetInput()
+  forced = wasForced
 }

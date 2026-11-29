@@ -146,6 +146,8 @@ let drawings = new Map<Sound, string>()
  */
 export function setSounds(list: SoundData[]) {
   stopSounds()
+  quiet = false
+  heard = []
   worker?.terminate()
   worker = null
   const was = loaded

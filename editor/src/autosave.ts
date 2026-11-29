@@ -35,6 +35,14 @@ export interface Saving {
 }
 
 export class Autosave {
+  /** Every page's: what syncing asks before it reads the files (see `anyFailed`). */
+  private static readonly all = new Set<Autosave>()
+
+  /** Did a page's last save fail (what is on this device is not what it shows)? */
+  static anyFailed() {
+    return [...Autosave.all].some((a) => a.status === 'error')
+  }
+
   status: SaveStatus = 'saved'
   private readonly pending = new Set<string>()
   private readonly saving = new Set<string>()
@@ -47,6 +55,7 @@ export class Autosave {
   private started = false
 
   constructor(private readonly page: Saving) {
+    Autosave.all.add(this)
     window.addEventListener('beforeunload', (e) => {
       if (this.busy) e.preventDefault()
     })

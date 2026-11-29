@@ -8,9 +8,14 @@
 //   const config = await import(game.js)                             // the game's code runs
 //   placeActors()                                                    // the maps' actors
 //   new Runner(config, canvas, onError).start()
+//
+// `emptyWorld` takes the actors out and keeps the rest: the World page runs the game's code to
+// draw its actors, then lets them go (a large game's thousands), and the sounds already made
+// stay for the next game (see `setSounds`).
 
 import { DEFAULT_SETTINGS, screenSize, type GameSettings } from './game'
 import { setFonts, type FontData } from './fonts'
+import { resetInput } from './input'
 import { setMaps, type MapData, type TilesetData } from './maps'
 import { setScreenSize } from './screen'
 import { setSounds, type SoundData } from './sounds'
@@ -38,9 +43,16 @@ export function loadGame(data: GameData = {}) {
   resetWorld()
   resetActorClasses()
   resetTime()
+  resetInput()
   setScreenSize(screenSize(settings))
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])
+}
+
+/** Takes every actor out of the world (and every script, the camera back at (0, 0)), and keeps
+ * the game's data and classes. */
+export function emptyWorld() {
+  resetWorld()
 }

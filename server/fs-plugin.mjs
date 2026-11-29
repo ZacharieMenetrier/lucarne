@@ -37,6 +37,24 @@ const SETTLE_MS = 30
 export function lucarneFs(gameDir) {
   const root = path.resolve(gameDir)
   let builder = null
+  /** The write or delete under way on each file: the next one waits for it (see `alone`). */
+  const busy = new Map()
+  let writes = 0
+
+  /**
+   * Runs a write or a delete of `abs` once the one before it is done: checking the version it
+   * replaces, then writing, is one step that no other write of that file comes between (two
+   * windows saving at once would both pass the check otherwise).
+   */
+  function alone(abs, fn) {
+    const run = (busy.get(abs) ?? Promise.resolve()).then(fn, fn)
+    const settled = run.catch(() => {})
+    busy.set(abs, settled)
+    void settled.then(() => {
+      if (busy.get(abs) === settled) busy.delete(abs)
+    })
+    return run
+  }
 
   function resolveSafe(rel) {
     if (typeof rel !== 'string' || rel === '') throw httpError(400, 'Missing path')
@@ -103,18 +121,22 @@ export function lucarneFs(gameDir) {
       }
       if (req.method === 'PUT') {
         const body = await readBody(req)
-        await checkBase(req, abs)
-        await fs.mkdir(path.dirname(abs), { recursive: true })
-        // Atomic write: hidden temporary file, then rename.
-        const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.tmp`)
-        await fs.writeFile(tmp, body)
-        await fs.rename(tmp, abs)
+        await alone(abs, async () => {
+          await checkBase(req, abs)
+          await fs.mkdir(path.dirname(abs), { recursive: true })
+          // Atomic write: a hidden temporary file of its own, then rename.
+          const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${++writes}.tmp`)
+          await fs.writeFile(tmp, body)
+          await fs.rename(tmp, abs)
+        })
         res.statusCode = 204
         return res.end()
       }
       if (req.method === 'DELETE') {
-        await checkBase(req, abs)
-        await fs.rm(abs, { force: true })
+        await alone(abs, async () => {
+          await checkBase(req, abs)
+          await fs.rm(abs, { force: true })
+        })
         res.statusCode = 204
         return res.end()
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { inlineJson, sameValue, staleNames } from '../editor/src/actors'
-import { isEditorFile } from '../editor/src/github'
+import { isSyncedFile } from '../editor/src/github'
 
 describe('placed actor values', () => {
   it('write values on one line, spaced like the other files', () => {
@@ -14,7 +14,7 @@ describe('placed actor values', () => {
   })
 
   it('live in the maps: actors/ holds only code, which does not sync from the editor', () => {
-    expect(isEditorFile('actors/hero.json')).toBe(false)
-    expect(isEditorFile('actors/hero.ts')).toBe(false)
+    expect(isSyncedFile('actors/hero.json')).toBe(false)
+    expect(isSyncedFile('actors/hero.ts')).toBe(false)
   })
 })

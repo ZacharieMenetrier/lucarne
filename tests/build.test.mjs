@@ -150,6 +150,23 @@ describe('the server', () => {
     }
   })
 
+  it('takes two saves of one file at once one after the other: the second, over the same version, is refused', async () => {
+    const town = '{"a":1}'
+    const server = serve({ 'maps/town.json': town })
+    try {
+      const base = { 'x-lucarne-base': versionOf(Buffer.from(town)) }
+      const [a, b] = await Promise.all([
+        server.request('PUT', '/fs?path=maps/town.json', base, 'first'),
+        server.request('PUT', '/fs?path=maps/town.json', base, 'second'),
+      ])
+      expect([a.status, b.status]).toEqual([204, 409])
+      expect(fs.readFileSync(path.join(dir, 'maps/town.json'), 'utf8')).toBe('first')
+      expect(fs.readdirSync(path.join(dir, 'maps'))).toEqual(['town.json'])
+    } finally {
+      server.close()
+    }
+  })
+
   it("sends each change to the editor's files once it settles, with its version", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-server-'))
     const sent = []

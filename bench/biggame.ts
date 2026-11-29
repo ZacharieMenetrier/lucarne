@@ -16,8 +16,7 @@ import type { SpriteData } from '../runtime/sprites'
 import { attachScreen } from '../runtime/screen'
 import { sampleInput } from '../runtime/input'
 import { wakeScripts } from '../runtime/scripts'
-import { tickTime } from '../runtime/time'
-import { drawWorld, placeActors, updateWorld } from '../runtime/world'
+import { drawWorld, placeActors, startUpdate, updateWorld } from '../runtime/world'
 
 const sheet = {} as CanvasImageSource
 
@@ -59,8 +58,9 @@ export async function loadBigGame(options: Record<string, number> = {}): Promise
 /** One update, as the runner makes it. */
 export async function update() {
   sampleInput()
+  startUpdate()
   await wakeScripts()
-  tickTime(updateWorld())
+  updateWorld()
 }
 
 /** One frame, as the runner draws it. */

@@ -2,8 +2,9 @@
 // before either (the game plays the files, and sync reads them). Each page registers its
 // save with `onSave`, and puts `barEnd()` at the end of its bar.
 
+import { Autosave } from './autosave'
 import { h, openDialog, toast } from './dialog'
-import { isConfigured, loadSettings, syncWithGitHub, type Conflict, type Side } from './github'
+import { describeGroup, isConfigured, loadSettings, syncWithGitHub, type Conflict, type Side } from './github'
 import { icon } from './icons'
 import { Player } from './play'
 import type { Project } from './project'
@@ -73,7 +74,7 @@ export class Session {
     let result: Awaited<ReturnType<typeof syncWithGitHub>> = null
     try {
       await this.saveAll()
-      if (document.querySelector('.save-status[data-status="error"]')) throw new Error('Some changes could not be saved on this device.')
+      if (Autosave.anyFailed()) throw new Error('Some changes could not be saved on this device.')
       result = await syncWithGitHub(
         this.project.storage,
         settings,
@@ -136,9 +137,10 @@ async function resolveConflicts(conflicts: Conflict[]): Promise<Map<string, Side
           onchange: () => choices.set(c.group, side),
         }),
         label)
+    const { name, kind } = describeGroup(c.group)
     list.append(
       h('div', { className: 'conflict' },
-        h('div', { className: 'conflict-name' }, c.group.replace(/^(sprites|instruments)\//, ''), h('small', {}, `${c.group.startsWith('sprites/') ? 'Sprite · ' : c.group.startsWith('instruments/') ? 'Instrument · ' : ''}${what}`)),
+        h('div', { className: 'conflict-name' }, name, h('small', {}, `${kind ? `${kind} · ` : ''}${what}`)),
         h('div', { className: 'segmented' }, option('local', 'This device'), option('remote', 'GitHub'))),
     )
   }

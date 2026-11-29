@@ -67,6 +67,12 @@ interface Glyph {
   advance: number
 }
 
+/**
+ * Colors a font keeps its sheet tinted in: the ones used last. A game that fades its text
+ * writes it in a new color on every frame; kept for good, each would hold a sheet.
+ */
+const MAX_TINTS = 16
+
 /** A sheet tinted in one color, filled in character by character as they get used. */
 interface Tint {
   canvas: OffscreenCanvas | HTMLCanvasElement
@@ -109,7 +115,9 @@ export class Font {
   private readonly sheet: CanvasImageSource
   private readonly sheetWidth: number
   private readonly sheetHeight: number
+  /** By color, the one used last at the end (see MAX_TINTS). */
   private readonly tints = new Map<string, Tint>()
+  private lastColor: string | null = null
   private readonly index = new Map<Glyph, number>()
 
   constructor(data: FontData) {
@@ -180,15 +188,30 @@ export class Font {
   tinted(color: string, g: Glyph): CanvasImageSource {
     let tint = this.tints.get(color)
     if (!tint) {
-      tint = { canvas: makeCanvas(this.sheetWidth, this.sheetHeight), ready: new Uint8Array(this.index.size) }
+      tint = this.tints.size < MAX_TINTS ? { canvas: makeCanvas(this.sheetWidth, this.sheetHeight), ready: new Uint8Array(this.index.size) } : this.reuseOldest()
+      this.tints.set(color, tint)
+    } else if (color !== this.lastColor) {
+      // Used now: it goes to the end, the oldest being first.
+      this.tints.delete(color)
       this.tints.set(color, tint)
     }
+    this.lastColor = color
     const i = this.index.get(g)!
     if (!tint.ready[i]) {
       paintGlyph(this.sheet, tint.canvas, g, this.cellHeight, color)
       tint.ready[i] = 1
     }
     return tint.canvas
+  }
+
+  /** Takes the tint used the longest ago out, emptied, for another color. */
+  private reuseOldest(): Tint {
+    const [oldest, tint] = this.tints.entries().next().value!
+    this.tints.delete(oldest)
+    const c = tint.canvas.getContext('2d') as CanvasRenderingContext2D
+    c.clearRect(0, 0, tint.canvas.width, tint.canvas.height)
+    tint.ready.fill(0)
+    return tint
   }
 }
 

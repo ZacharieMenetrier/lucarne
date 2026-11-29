@@ -562,7 +562,16 @@ export function encodeWav(data: Float32Array, rate = RATE): Uint8Array {
   return out
 }
 
-/** Reads a PCM WAV (8, 16, 24 or 32-bit, any channels: mixed to one). */
+/** WAV format codes: whole numbers, floating point numbers, and "extensible" (the real code then
+ * comes in the first two bytes of its subformat, see `decodeWav`). */
+const WAV_PCM = 1
+const WAV_FLOAT = 3
+const WAV_EXTENSIBLE = 0xfffe
+
+/**
+ * Reads an uncompressed WAV: whole numbers of 8, 16, 24 or 32 bits, or floating point numbers
+ * of 32 or 64, in any number of channels (mixed to one). Throws on any other (a compressed one).
+ */
 export function decodeWav(bytes: Uint8Array): { data: Float32Array; rate: number } {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
@@ -574,8 +583,15 @@ export function decodeWav(bytes: Uint8Array): { data: Float32Array; rate: number
     const size = v.getUint32(at + 4, true)
     const body = at + 8
     if (id === 'fmt ') {
-      const format = v.getUint16(body, true)
-      fmt = { channels: v.getUint16(body + 2, true), rate: v.getUint32(body + 4, true), bits: v.getUint16(body + 14, true), float: format === 3 }
+      let format = v.getUint16(body, true)
+      // Programs write 24 or 32 bits, or more than two channels, as "extensible".
+      if (format === WAV_EXTENSIBLE && size >= 26) format = v.getUint16(body + 24, true)
+      const bits = v.getUint16(body + 14, true)
+      const channels = v.getUint16(body + 2, true)
+      const float = format === WAV_FLOAT
+      const known = float ? bits === 32 || bits === 64 : format === WAV_PCM && [8, 16, 24, 32].includes(bits)
+      if (!known || channels < 1) throw new Error('this WAV file is compressed, or of a kind not read here: save it as 16-bit PCM')
+      fmt = { channels, rate: v.getUint32(body + 4, true), bits, float }
     } else if (id === 'data') {
       if (!fmt) throw new Error('WAV file without a format')
       const { channels, bits, float } = fmt
@@ -589,7 +605,7 @@ export function decodeWav(bytes: Uint8Array): { data: Float32Array; rate: number
           if (bits === 8) s += (bytes[p] - 128) / 128
           else if (bits === 16) s += v.getInt16(p, true) / 32768
           else if (bits === 24) s += ((bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16)) << 8 >> 8) / 8388608
-          else if (float) s += v.getFloat32(p, true)
+          else if (float) s += bits === 64 ? v.getFloat64(p, true) : v.getFloat32(p, true)
           else s += v.getInt32(p, true) / 2147483648
         }
         data[i] = s / channels

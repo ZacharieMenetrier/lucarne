@@ -9,7 +9,8 @@
 
 import { spriteFramesOf, type SpriteFrame } from '../../runtime/screen'
 import type { Variable } from '../../runtime/values'
-import { actorClasses, actorVariables, drawActorOn, probe, resetWorld, type Actor } from '../../runtime/world'
+import { emptyWorld } from '../../runtime/engine'
+import { actorClasses, actorVariables, drawActorOn, probe, type Actor } from '../../runtime/world'
 import type { Rect } from './bitmap'
 import { fetchGameCode, importGame, isPlaying, loadGameFrom, useEngine } from './play'
 import type { Project } from './project'
@@ -79,7 +80,7 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
       return { error: (err as Error).message ?? String(err) }
     } finally {
       // The game's code created actors as it ran: none of them stay.
-      resetWorld()
+      emptyWorld()
     }
   })
 }

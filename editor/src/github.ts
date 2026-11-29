@@ -20,6 +20,7 @@
 // CORS headers: a browser cannot read them.
 
 import type { Storage } from './storage'
+import { EDITOR_FOLDERS, GAME_CODE_FILE, SPRITES_DIR, isEditorFile, type EditorFolder } from '../../server/layout.mjs'
 
 export interface GitHubSettings {
   token: string
@@ -69,27 +70,37 @@ export function normalizeFolder(folder: string) {
   return parts.length ? parts.join('/') + '/' : ''
 }
 
-/** The files the editor reads and writes, plus game.js (the code it plays): the only ones that sync. */
-export function isEditorFile(path: string) {
-  return (
-    path === 'game.json' ||
-    path === 'palette.json' ||
-    path === 'board.json' ||
-    path === 'game.js' ||
-    /^sprites\/[^/]+\.(png|json)$/.test(path) ||
-    /^tiles\/[^/]+\.(png|json)$/.test(path) ||
-    /^maps\/[^/]+\.json$/.test(path) ||
-    /^fonts\/[^/]+\.(png|license\.txt)$/.test(path) ||
-    /^instruments\/[^/]+\.(wav|json|license\.txt)$/.test(path) ||
-    /^songs\/[^/]+\.json$/.test(path) ||
-    /^sounds\/[^/]+\.json$/.test(path)
-  )
+/** The files the editor reads and writes, plus game.js (the code it plays): the only ones that
+ * sync. The code it is built from is the Mac's, in git. */
+export function isSyncedFile(path: string) {
+  return path === GAME_CODE_FILE || isEditorFile(path)
 }
 
-/** Files that belong together: a sprite's (a tileset's, a font's, an instrument's) files are one choice in a conflict. */
+/**
+ * Files that belong together: a sprite's (a tileset's, a font's, an instrument's) files are one
+ * choice in a conflict. "sprites/hero" for sprites/hero.png, the path itself for a file alone.
+ */
 export function groupOf(path: string) {
-  const m = /^(sprites|tiles|fonts|instruments)\/(.+?)\.(png|wav|json|license\.txt)$/.exec(path)
-  return m ? `${m[1]}/${m[2]}` : path
+  const m = /^([^/]+)\/([^/.]+)\.[^/]+$/.exec(path)
+  return m && (EDITOR_FOLDERS[m[1] as EditorFolder]?.length ?? 0) > 1 ? `${m[1]}/${m[2]}` : path
+}
+
+/** What each folder holds, for a person reading a conflict. */
+const KINDS: Record<EditorFolder, string> = {
+  sprites: 'Sprite',
+  tiles: 'Tileset',
+  fonts: 'Font',
+  maps: 'Map',
+  instruments: 'Instrument',
+  songs: 'Song',
+  sounds: 'Sound',
+}
+
+/** A conflict's group ("sprites/hero", "maps/town.json", "palette.json"): its name, and what it is. */
+export function describeGroup(group: string): { name: string; kind: string | null } {
+  const m = /^([^/]+)\/([^/.]+)/.exec(group)
+  const kind = m ? KINDS[m[1] as EditorFolder] : undefined
+  return kind ? { name: m![2], kind } : { name: group, kind: null }
 }
 
 // ---------------------------------------------------------------------------
@@ -284,24 +295,17 @@ export async function syncWithGitHub(
   for (const e of tree.tree) {
     if (e.type !== 'blob' || !e.path.startsWith(prefix)) continue
     const rel = e.path.slice(prefix.length)
-    if (isEditorFile(rel)) remote.set(rel, e.sha)
+    if (isSyncedFile(rel)) remote.set(rel, e.sha)
   }
 
   // This device's side.
   progress('Reading this device…')
   const local = new Map<string, string>()
   const contents = new Map<string, Uint8Array>()
-  const localPaths = [
-    ...(await storage.list('')),
-    ...(await storage.list('sprites')).map((n) => `sprites/${n}`),
-    ...(await storage.list('fonts')).map((n) => `fonts/${n}`),
-    ...(await storage.list('tiles')).map((n) => `tiles/${n}`),
-    ...(await storage.list('maps')).map((n) => `maps/${n}`),
-    ...(await storage.list('instruments')).map((n) => `instruments/${n}`),
-    ...(await storage.list('songs')).map((n) => `songs/${n}`),
-    ...(await storage.list('sounds')).map((n) => `sounds/${n}`),
-  ].filter(isEditorFile)
-  for (const path of localPaths) {
+  const localPaths = [...(await storage.list(''))]
+  for (const dir of Object.keys(EDITOR_FOLDERS)) localPaths.push(...(await storage.list(dir)).map((n) => `${dir}/${n}`))
+  const synced = localPaths.filter(isSyncedFile)
+  for (const path of synced) {
     const data = await storage.read(path)
     if (!data) continue
     contents.set(path, data)
@@ -447,7 +451,7 @@ function commits(pushes: Plan[], contents: Map<string, Uint8Array>): Plan[][] {
 
 function commitMessage(pushes: Plan[]) {
   const groups = [...new Set(pushes.map((p) => groupOf(p.path)))]
-  const names = groups.map((g) => g.replace(/^sprites\//, '').replace(/\.json$/, ''))
+  const names = groups.map((g) => g.replace(new RegExp(`^${SPRITES_DIR}/`), '').replace(/\.json$/, ''))
   const summary = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
   return `Update ${summary} from the Lucarne editor`
 }

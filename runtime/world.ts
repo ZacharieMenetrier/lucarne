@@ -23,6 +23,7 @@ import { Grid, type Listed } from './grid'
 import { drawMaps, mapAt, placements, solidsIn } from './maps'
 import { attachScreen, beginDraw, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
+import { beginUpdate, currentUpdate, endUpdate } from './time'
 import { checkValues, variablesOf, type Variable } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
@@ -96,16 +97,20 @@ const grid = new Grid<Track>()
 // where an actor was is noted when it first moves in an update, not for every actor at the
 // start of each one: an update costs what its moving actors do. An actor that has not moved
 // in the last update is drawn where it is.
+//
+// `movedAt` and `jumpedAt` count updates as time.ts does (`currentUpdate`). An update starts
+// before the scripts it wakes (`startUpdate`), so a script that moves an actor (a cutscene)
+// or places it (a door) does it in that update: drawn on the way, or jumping, with the camera,
+// exactly as when the actor does it in its own `update()`.
 
-/** Updates of the world since it was emptied: what `movedAt` and `jumpedAt` count. */
-let updates = 0
 /** The actors that moved in this update (each once): how far they went sets `lastStep`. */
 const moved: Track[] = []
 
 /** Notes where an actor is, before it moves, the first time it moves in this update. */
 function moving(k: Track) {
-  if (k.movedAt === updates || !k.inWorld) return
-  k.movedAt = updates
+  const now = currentUpdate()
+  if (k.movedAt === now || !k.inWorld) return
+  k.movedAt = now
   k.fromX = k.x
   k.fromY = k.y
   moved.push(k)
@@ -122,6 +127,8 @@ function relist(k: Track) {
   else grid.set(k, k.x, k.y, k.x, k.y)
 }
 let anyRemoved = false
+/** The classes of the actors removed in this update: only their lists are filtered. */
+const removedClasses = new Set<Function>()
 
 /**
  * How the actor being constructed is made: by `spawn`, into the world, or by `probe`, to
@@ -181,7 +188,7 @@ export class Actor {
       fromX: 0,
       fromY: 0,
       movedAt: -1,
-      jumpedAt: updates,
+      jumpedAt: currentUpdate(),
       removed: false,
       order: 0,
       shownY: 0,
@@ -218,6 +225,7 @@ export class Actor {
    * instance).
    */
   move(dx: number, dy: number): boolean {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error(`${nameOf(this)}.move(${dx}, ${dy}): a move is two numbers.`)
     const box = this.box
     if (!box) {
       this.x += dx
@@ -241,9 +249,11 @@ export class Actor {
    * Walls do not stop it (and an actor placed inside a wall can walk out of it).
    */
   place(x: number, y: number) {
+    checkPosition(this, 'x', x)
+    checkPosition(this, 'y', y)
     this.x = x
     this.y = y
-    this[track].jumpedAt = updates
+    this[track].jumpedAt = currentUpdate()
   }
 
   /** Takes the actor out of the world, at the end of the current update. */
@@ -253,6 +263,7 @@ export class Actor {
     k.removed = true
     k.inWorld = false
     grid.set(k, null)
+    removedClasses.add(this.constructor)
     anyRemoved = true
   }
 
@@ -268,6 +279,7 @@ Object.defineProperties(Actor.prototype, {
       return this[track].x
     },
     set(this: Actor, v: number) {
+      checkPosition(this, 'x', v)
       const k = this[track]
       moving(k)
       k.x = v
@@ -279,6 +291,7 @@ Object.defineProperties(Actor.prototype, {
       return this[track].y
     },
     set(this: Actor, v: number) {
+      checkPosition(this, 'y', v)
       const k = this[track]
       moving(k)
       k.y = v
@@ -290,6 +303,7 @@ Object.defineProperties(Actor.prototype, {
       return this[track].box
     },
     set(this: Actor, v: Box | null) {
+      if (v) checkBox(this, v)
       const k = this[track]
       k.box = v ? Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height }) : null
       // The grid lists an actor by its box: so far from its feet, it is still found to draw.
@@ -298,6 +312,24 @@ Object.defineProperties(Actor.prototype, {
     },
   },
 })
+
+// A position or a box that is no number (NaN, from a division by zero) would take the actor
+// out of the grid without a word: no wall would stop it, no query find it, and it would be
+// drawn only now and then. So it stops the game, saying where.
+
+function checkPosition(actor: Actor, name: 'x' | 'y', v: unknown) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${nameOf(actor)}.${name} = ${String(v)}: a position is a number.`)
+}
+
+function checkBox(actor: Actor, b: Box) {
+  const ok = [b.x, b.y, b.width, b.height].every((n) => typeof n === 'number' && Number.isFinite(n)) && b.width >= 0 && b.height >= 0
+  if (!ok) throw new Error(`${nameOf(actor)}.box = ${JSON.stringify(b)}: a box is { x, y, width, height }, numbers, its size not below 0.`)
+}
+
+/** An actor's name, for an error: its file's, or its class's. */
+function nameOf(actor: Actor) {
+  return actorName(actor.constructor) ?? actor.constructor.name
+}
 
 /** A class of actors: created by `spawn`, never with `new`. */
 export type ActorType<T extends Actor = Actor> = new () => T
@@ -524,10 +556,10 @@ export function resetWorld() {
   frames = 0
   turn = 0
   drawn.length = 0
-  updates = 0
   moved.length = 0
   created = 0
   anyRemoved = false
+  removedClasses.clear()
   target = null
   cameraMap = null
   camera.x = 0
@@ -609,14 +641,27 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
   return out
 }
 
-/** One update of the world. Returns whether the world ran (`game.paused` did not stop it). */
-export function updateWorld(): boolean {
-  updates++
+/**
+ * Starts an update, before the scripts it wakes (see scripts.ts): what moves from here on,
+ * scripts included, moves in this update. `updateWorld` ends it.
+ *
+ *   startUpdate(); await wakeScripts(); updateWorld()   // one update, as the runner makes it
+ */
+export function startUpdate() {
+  beginUpdate()
   moved.length = 0
   cameraFromX = camera.x
   cameraFromY = camera.y
   cameraJumped = false
+}
 
+/**
+ * The world's part of the update `startUpdate` started: every actor updates, then the
+ * camera follows. Ends the update. Returns whether the world ran (`game.paused` did not
+ * stop it).
+ */
+export function updateWorld(): boolean {
+  const updates = currentUpdate()
   const paused = game.paused
   if (!paused) {
     // Actors created during this update wait for the next one.
@@ -644,10 +689,15 @@ export function updateWorld(): boolean {
   }
   if (anyRemoved) {
     actors = actors.filter((t) => !t[track].removed)
-    for (const [c, list] of byClass) byClass.set(c, list.filter((t) => !t[track].removed))
+    for (const c of removedClasses) {
+      const list = byClass.get(c)
+      if (list) byClass.set(c, list.filter((t) => !t[track].removed))
+    }
+    removedClasses.clear()
     if (target?.[track].removed) target = null
     anyRemoved = false
   }
+  endUpdate(!paused)
   return !paused
 }
 
@@ -725,6 +775,7 @@ const point = { x: 0, y: 0 }
 /** Where an actor is shown on this frame (the same object every time: read it at once). */
 function shown(t: Actor, alpha: number) {
   const k = t[track]
+  const updates = currentUpdate()
   const between = k.movedAt === updates && k.jumpedAt !== updates
   point.x = between ? lerp(k.fromX, k.x, alpha) : k.x
   point.y = between ? lerp(k.fromY, k.y, alpha) : k.y

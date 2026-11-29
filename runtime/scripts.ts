@@ -17,6 +17,7 @@
 // script waits only on the engine (`wait`, `press`), never on `setTimeout` or the network.
 
 import { input, takePress, type Button } from './input'
+import { currentUpdate } from './time'
 import { actorName } from './world'
 
 interface Waiter {
@@ -30,8 +31,6 @@ interface Waiter {
 let waiters: Waiter[] = []
 /** Waits started since the game started: a woken script that waits again adds one. */
 let started = 0
-/** Updates since the game started, as scripts count them. */
-let updates = 0
 /** Who is running now: new waits are theirs (see `Waiter.by`). */
 let running: Function | 'game' = 'game'
 
@@ -40,8 +39,10 @@ let running: Function | 'game' = 'game'
  * while the game is paused too (`game.paused`): scripts are what runs then.
  */
 export function wait(count = 1): Promise<void> {
+  // A count that is no number would never end: the script would hang without a word.
+  if (!Number.isFinite(count)) throw new Error(`wait(${count}): a number of updates (60 per second).`)
   // Never less than the next update: a script that waits always lets the game go on.
-  return waitFor(updates + Math.max(1, Math.ceil(count)))
+  return waitFor(currentUpdate() + Math.max(1, Math.ceil(count)))
 }
 
 /**
@@ -69,11 +70,11 @@ export function setRunning(by: Function | 'game') {
 }
 
 /**
- * Called by the loop at the start of each update, once its buttons are read: wakes the
- * scripts whose wait is over, one at a time, each running until its next wait.
+ * Called by the loop at the start of each update (after `startUpdate`), once its buttons are
+ * read: wakes the scripts whose wait is over, one at a time, each running until its next wait.
  */
 export async function wakeScripts() {
-  updates++
+  const updates = currentUpdate()
   // Only the waits started before this update: one started now waits for the next.
   // The first to wait for a button takes its press (see `press`).
   const pressed = new Set<Button>()
@@ -85,7 +86,8 @@ export async function wakeScripts() {
   })
   if (due.length === 0) return
   for (const b of pressed) takePress(b)
-  waiters = waiters.filter((w) => !due.includes(w))
+  const woken = new Set(due)
+  waiters = waiters.filter((w) => !woken.has(w))
   for (const w of due) {
     running = w.by
     const before = started
@@ -101,7 +103,7 @@ export async function wakeScripts() {
 export function waitingScripts(): { by: string; waiting: string }[] {
   return waiters.map((w) => ({
     by: w.by === 'game' ? 'game' : (actorName(w.by) ?? w.by.name),
-    waiting: typeof w.until === 'number' ? `wait ${w.until - updates}` : `press ${w.until}`,
+    waiting: typeof w.until === 'number' ? `wait ${w.until - currentUpdate()}` : `press ${w.until}`,
   }))
 }
 
@@ -109,7 +111,6 @@ export function waitingScripts(): { by: string; waiting: string }[] {
 export function resetScripts() {
   waiters = []
   started = 0
-  updates = 0
   running = 'game'
 }
 

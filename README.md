@@ -156,7 +156,8 @@ actor by it. A class in `code/` (a helper, a dialogue) is an actor that is never
 - The engine keeps every actor on a grid of 32-pixel cells, and looks only near what it is
   asked about: walls and `actorsIn` cost the same however many actors are elsewhere. It
   sees every change of `x`, `y` or `box`, however it is made (`move`, `place`, or setting
-  them).
+  them). A position or a box that is no number (`NaN`, from a division by zero) stops the
+  game with an error naming the actor, rather than taking it out of the walls unseen.
 
 A frame draws the actors near the screen, however many the world holds: the engine learns
 how far from its feet each actor draws, and draws the far ones only once in a while, in turn,
@@ -485,7 +486,10 @@ async talk() {
 
 The engine keeps scripts exact: a wait ends at the start of an update, before the actors
 update, and the script it wakes runs until its next wait before anything else happens.
-Scripts that were waiting wake one at a time, in the order they started waiting. So a
+Scripts that were waiting wake one at a time, in the order they started waiting. What a
+script does is part of that update: an actor it moves is drawn on the way, and one it
+places (a door in a cutscene) jumps there with the camera, as when the actor does it in its
+own `update()`. So a
 script moves the same way on every display and when a script steps the game, as long as it
 waits only on the engine (never on `setTimeout` or the network). Two scripts at once (the
 hero talks to the villager twice) are the game's to prevent. A script that throws stops the
@@ -604,7 +608,8 @@ tambourine, triangle, claves). **Import an instrument…** (in the instrument
 list) turns any recording of one note into one of the game's (`instruments/<name>.wav`):
 it starts at the note, is cut before the player stops (a held sound, whose end then
 repeats) or once it has died out (a strike, a pluck), is tuned exactly to its note, and is
-stored at 16 kHz, 16-bit. Its `.json` holds that note; without one, it is a drum. A game's
+stored at 16 kHz, 16-bit. It reads uncompressed WAV files (whole numbers or floating point,
+any number of channels) and refuses compressed ones. Its `.json` holds that note; without one, it is a drum. A game's
 instrument with the name of a built-in one replaces it in that game.
 
 How a game plays its music comes later.
@@ -682,7 +687,8 @@ decides the rest:
 `?play` at the end of the editor's address opens straight into the game. In play mode,
 `window.lucarne` drives it, one update at a time, the same way every time, even with the
 page hidden (what an AI uses to test a game). Sounds played during `step` are not heard
-(many updates run at once): `step` lists them instead.
+(many updates run at once): `step` lists them instead. When the game fails, `step` stops at
+that update and rejects with the game's error, a script's too.
 
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
@@ -773,7 +779,7 @@ The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`) l
 in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),
 the loop (`runner.ts`: the update rate, how it slows down when behind), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
 smooth motion between updates, what a frame draws), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`,
-`fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks (`time.ts`), songs and
+`fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks and the one count of updates the engine goes by (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
 (`sfx.ts`: the format and how a sound is made; the presets are in `editor/sounds/`; `sounds.ts`:
@@ -796,6 +802,7 @@ Editor code lives in `editor/src/`:
 - `layout.ts`: named rectangles that never overlap, the sprites on the board as the maps in the world: what is on top, where a dropped one settles, resizing by a corner
 - `model.ts`: what each page's state is to its views (the board, the world, a song, a sound): something to listen to
 - `server/names.mjs`: the one rule for names (of sprites, maps, songs, sounds, actors…), shared with the server
+- `server/layout.mjs`: the game folder, every file at its fixed name and place, shared with the server
 - `editor.ts`: the board, tools, selection, history — no DOM, tested in `tests/`
 - `history.ts`: undo and redo, the same on every page, each keeping its newest 64 MB of changes
 - `viewport.ts`, `view.ts`, `input.ts`: zoom and panning, rendering the board, mouse, pen and gestures

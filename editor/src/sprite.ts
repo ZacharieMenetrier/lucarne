@@ -33,7 +33,7 @@ export interface SpriteMeta {
   frames: { duration: number }[]
   /** Origin pixel of the sprite (where it is anchored in the game), if set. */
   origin?: { x: number; y: number }
-  /** The sprite's box, in the frame's pixels, if drawn: the body of the actor named like it. */
+  /** The sprite's box, in the frame's pixels, if drawn: the body of an actor whose code takes it. */
   box?: SpriteBox
   /** A tileset's solid tiles (tiles/<name>.json), sorted by row then column. */
   solid?: TileBox[]

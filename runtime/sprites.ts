@@ -7,7 +7,8 @@
 // anywhere, even at the top of a file.
 //
 // A sprite may have a box, drawn on it in the editor with the Box tool: the body that walls
-// and other actors stop. An actor takes the box of the sprite named like it (see `Actor`).
+// and other actors stop. An actor has it when its code takes it, `box = sprite('hero').box`,
+// never by its name (see `Actor`).
 
 import type { Box } from './collision'
 

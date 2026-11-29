@@ -18,12 +18,8 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
+import { ACTORS_DIR, GAME_CODE_FILE, MAIN_FILE, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
-
-export const MAIN = 'code/main.ts'
-export const ACTORS = 'actors'
-export const OUTPUT = 'game.js'
-/** An actor's name: its file's, as maps place it (the same rule as sprites and maps). */
 
 const HEADER = `// Built by \`lucarne dev\` from actors/ and code/. Do not edit: changes are overwritten.\n`
 
@@ -43,18 +39,18 @@ const REGISTER_ID = '\0lucarne-actors'
 
 /** The actor files' names (actors/<name>.ts), sorted; throws on a name maps could not use. */
 function actorNames(gameDir) {
-  const dir = path.join(gameDir, ACTORS)
+  const dir = path.join(gameDir, ACTORS_DIR)
   if (!fs.existsSync(dir)) return []
   const names = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts')).map((f) => f.slice(0, -3)).sort()
   for (const n of names) {
-    if (!NAME_RE.test(n)) throw new Error(`${ACTORS}/${n}.ts: an actor's file name is ${NAME_RULE} (it is the name maps place it by).`)
+    if (!NAME_RE.test(n)) throw new Error(`${ACTORS_DIR}/${n}.ts: an actor's file name is ${NAME_RULE} (it is the name maps place it by).`)
   }
   return names
 }
 
 /** The entry: registers the actors, then exports code/main.ts's game (or none). */
 function gameEntry(gameDir, names) {
-  const main = path.join(gameDir, MAIN)
+  const main = path.join(gameDir, MAIN_FILE)
   return {
     name: 'lucarne-entry',
     resolveId(id) {
@@ -68,17 +64,12 @@ function gameEntry(gameDir, names) {
         return `import ${JSON.stringify(REGISTER_ID)}\n${game}\n`
       }
       if (id === REGISTER_ID) {
-        const imports = names.map((n, i) => `import a${i} from ${JSON.stringify(path.join(gameDir, ACTORS, `${n}.ts`))}`)
+        const imports = names.map((n, i) => `import a${i} from ${JSON.stringify(path.join(gameDir, ACTORS_DIR, `${n}.ts`))}`)
         const found = names.map((n, i) => `${JSON.stringify(n)}: a${i}`).join(', ')
         return `import { registerActors } from 'lucarne'\n${imports.join('\n')}\nregisterActors({ ${found} })\n`
       }
     },
   }
-}
-
-/** Is it a file the game's code is built from? */
-function isCodeFile(rel) {
-  return rel.startsWith('code/') || (rel.startsWith(`${ACTORS}/`) && rel.endsWith('.ts'))
 }
 
 /**
@@ -93,8 +84,8 @@ export function gameBuilder(gameDir, logger) {
   async function buildOnce() {
     try {
       const names = actorNames(gameDir)
-      if (!names.length && !fs.existsSync(path.join(gameDir, MAIN))) {
-        return { ok: false, missing: true, error: `No ${ACTORS}/*.ts nor ${MAIN} in the game folder.` }
+      if (!names.length && !fs.existsSync(path.join(gameDir, MAIN_FILE))) {
+        return { ok: false, missing: true, error: `No ${ACTORS_DIR}/*.ts nor ${MAIN_FILE} in the game folder.` }
       }
       const bundle = await rolldown({
         input: ENTRY_ID,
@@ -106,14 +97,14 @@ export function gameBuilder(gameDir, logger) {
       try {
         const { output } = await bundle.generate({ format: 'esm', sourcemap: false })
         const code = HEADER + output[0].code
-        const out = path.join(gameDir, OUTPUT)
+        const out = path.join(gameDir, GAME_CODE_FILE)
         const previous = await fsp.readFile(out, 'utf8').catch(() => null)
         // Same content: leave the file alone (no needless change for git).
         if (previous !== code) {
-          const tmp = path.join(gameDir, `.${OUTPUT}.${process.pid}.tmp`)
+          const tmp = path.join(gameDir, `.${GAME_CODE_FILE}.${process.pid}.tmp`)
           await fsp.writeFile(tmp, code)
           await fsp.rename(tmp, out)
-          logger.info(`[lucarne] ${OUTPUT} rebuilt`)
+          logger.info(`[lucarne] ${GAME_CODE_FILE} rebuilt`)
         }
       } finally {
         await bundle.close()
@@ -152,7 +143,7 @@ export function gameBuilder(gameDir, logger) {
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
    * when it is code. */
   function changed(rel) {
-    if (!isCodeFile(rel)) return
+    if (!isCodeSource(rel)) return
     clearTimeout(timer)
     timer = setTimeout(() => void build(), 80)
   }

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   classify,
+  describeGroup,
   fromBase64,
   gitBlobSha,
   groupOf,
-  isEditorFile,
+  isSyncedFile,
   normalizeFolder,
   saveSettings,
   syncWithGitHub,
@@ -30,23 +31,34 @@ describe('sync helpers', () => {
   })
 
   it('knows the editor files and their groups', () => {
-    expect(isEditorFile('palette.json')).toBe(true)
-    expect(isEditorFile('sprites/hero.png')).toBe(true)
-    expect(isEditorFile('sprites/a/b.png')).toBe(false)
-    expect(isEditorFile('README.md')).toBe(false)
-    expect(isEditorFile('game.json')).toBe(true)
-    expect(isEditorFile('tiles/outdoor.png')).toBe(true)
-    expect(isEditorFile('maps/town.json')).toBe(true)
-    expect(isEditorFile('tiles/outdoor.json')).toBe(true)
+    expect(isSyncedFile('palette.json')).toBe(true)
+    expect(isSyncedFile('sprites/hero.png')).toBe(true)
+    expect(isSyncedFile('sprites/a/b.png')).toBe(false)
+    expect(isSyncedFile('README.md')).toBe(false)
+    expect(isSyncedFile('game.json')).toBe(true)
+    expect(isSyncedFile('tiles/outdoor.png')).toBe(true)
+    expect(isSyncedFile('maps/town.json')).toBe(true)
+    expect(isSyncedFile('tiles/outdoor.json')).toBe(true)
     expect(groupOf('sprites/hero.json')).toBe('sprites/hero')
     expect(groupOf('tiles/outdoor.json')).toBe('tiles/outdoor')
     expect(groupOf('board.json')).toBe('board.json')
-    expect(isEditorFile('instruments/flute.wav')).toBe(true)
-    expect(isEditorFile('instruments/flute.license.txt')).toBe(true)
-    expect(isEditorFile('songs/town.json')).toBe(true)
-    expect(isEditorFile('songs/town.wav')).toBe(false)
+    expect(groupOf('fonts/pixel.license.txt')).toBe('fonts/pixel')
+    expect(groupOf('maps/town.json')).toBe('maps/town.json')
+    expect(isSyncedFile('game.js')).toBe(true)
+    expect(isSyncedFile('fonts/pixel.json')).toBe(false)
+    expect(isSyncedFile('instruments/flute.wav')).toBe(true)
+    expect(isSyncedFile('instruments/flute.license.txt')).toBe(true)
+    expect(isSyncedFile('songs/town.json')).toBe(true)
+    expect(isSyncedFile('songs/town.wav')).toBe(false)
     expect(groupOf('instruments/flute.json')).toBe('instruments/flute')
     expect(groupOf('instruments/flute.wav')).toBe('instruments/flute')
+  })
+
+  it('names each group of a conflict, and what it is', () => {
+    expect(describeGroup('sprites/hero')).toEqual({ name: 'hero', kind: 'Sprite' })
+    expect(describeGroup('tiles/outdoor')).toEqual({ name: 'outdoor', kind: 'Tileset' })
+    expect(describeGroup('maps/town.json')).toEqual({ name: 'town', kind: 'Map' })
+    expect(describeGroup('palette.json')).toEqual({ name: 'palette.json', kind: null })
   })
 
   it('normalizes the folder', () => {

@@ -11,7 +11,7 @@ import { mapAt, solidsIn, tileCode, type MapData } from '../runtime/maps'
 import { attachScreen } from '../runtime/screen'
 import { sprite } from '../runtime/sprites'
 import { wait, wakeScripts } from '../runtime/scripts'
-import { Actor, camera, drawWorld, find, spawn, updateWorld } from '../runtime/world'
+import { Actor, camera, drawWorld, find, spawn, startUpdate, updateWorld } from '../runtime/world'
 import { screen } from '../runtime/screen'
 
 const T = 16
@@ -81,6 +81,7 @@ describe('#5 find() in every update, 20,000 actors', () => {
   measure(
     'one update',
     () => {
+      startUpdate()
       updateWorld()
     },
     {
@@ -98,6 +99,7 @@ describe('#10 collisions, 5,000 walkers on one map', () => {
   measure(
     'one update',
     () => {
+      startUpdate()
       updateWorld()
     },
     {
@@ -113,6 +115,7 @@ describe('#16 5,000 scripts waiting on the next update', () => {
   measure(
     'one update',
     async () => {
+      startUpdate()
       await wakeScripts()
     },
     {

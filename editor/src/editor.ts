@@ -449,7 +449,7 @@ export class Editor extends Model {
           this.onMessage(this.whyNot('box'))
           break
         }
-        // On a sprite, one box: the body of the actor named like it.
+        // On a sprite, one box: the body of an actor whose code takes it (`sprite(name).box`).
         if (!isTileset(this.active!)) {
           const before = this.spriteBox
           this.drag = { kind: 'spriteBox', before: before && { ...before }, start: q, moved: false }

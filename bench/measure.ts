@@ -1,7 +1,7 @@
 // A small timer for the benchmarks: runs a piece of work a few times and prints how long
 // it took (the median, and the slowest), next to its budget when it has one.
 //
-//   measure('one update', () => updateWorld(), { setup, runs: 10, budget: 16.7 })
+//   measure('one update', () => { startUpdate(); updateWorld() }, { setup, runs: 10, budget: 16.7 })
 
 import { it } from 'vitest'
 
