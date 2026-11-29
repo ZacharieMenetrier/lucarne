@@ -762,13 +762,17 @@ npm run build        # installable static version, in dist/
 actors…), to open in the editor or to measure on. The benchmarks are `bench/*.scale.ts`,
 timed by `bench/measure.ts` (vitest has no `bench()` of its own); `bench/biggame.ts` loads
 the fake game into the engine with its code built (`bench/gamecode.mjs`), to play it frame
-by frame or profile it (`node --cpu-prof` on a bundle of a script calling it). The tests'
-fake browser and canvas are `tests/browser.ts`.
+by frame or profile it (`node --cpu-prof` on a bundle of a script calling it):
+`runtime.scale.ts` measures the engine's parts, `game.scale.ts` the big game frame by frame,
+`editor.scale.ts` the World page's gestures. The tests (`tests/`) give each part its file
+(`core.test.ts` the board and its tools, `runtime.test.ts` the engine, `changes.test.ts` the
+files other apps change, `sound.test.ts` the music…); `tests/browser.ts` fakes the browser
+and a canvas for node, `tests/memory.ts` a game folder in memory.
 
-The engine that games import (`import … from 'lucarne'`) lives in `runtime/`: its one way
+The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`) lives in `runtime/`: its one way
 in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),
-the loop (`runner.ts`), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
-smooth motion between updates), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`,
+the loop (`runner.ts`: the update rate, how it slows down when behind), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
+smooth motion between updates, what a frame draws), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`,
 `fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
@@ -780,6 +784,7 @@ provides the engine when it plays it (`server/build.mjs` explains how).
 
 Editor code lives in `editor/src/`:
 
+- `main.ts`: opens the game folder and builds every page
 - `bitmap.ts`, `color.ts`: pixels and operations (line, fill, flip…)
 - `sprite.ts`, `png.ts`: sprite format, and tilesets (`tiles/<name>` on the board)
 - `map.ts`: map format (tested in `tests/world.test.ts`)
@@ -804,10 +809,14 @@ Editor code lives in `editor/src/`:
 - `musicpage.ts`, `songgrid.ts`, `musicplayer.ts`, `instruments.ts`: the Music page (its lists, transport, keys), its grid (drawing the song, what the pointer does on it), playing a song in a loop, the instruments and their import
 - `sing.ts`: a voice made notes (pitch tracking, notes) — no DOM, tested in `tests/sing.test.ts` and scored on recorded takes in `tests/sing-takes.test.mjs`; `singdialog.ts` the popup it is sung in, `microphone.ts` hears it
 - `sfx.ts`: the Sounds page's sound, strokes, settings, sound code and history — no DOM, tested in `tests/sfx.test.ts`; `sfxpage.ts` the page
-- `app.ts`: the Pixels page (the board, its tools and shortcuts, saving it); its panels: `palettepanel.ts`, `spritelist.ts` (the sprites, tilesets and fonts, and what is done from the list), `frames.ts` (the animation)
+- `app.ts`: the Pixels page (the board, its tools and shortcuts, saving it); its panels: `palettepanel.ts`, `spritelist.ts` (the sprites, tilesets and fonts, and what is done from the list), `frames.ts` (the animation), and `thumbs.ts`, the small pictures their lists show
+- `palettes.ts`, `lospec.ts`: palettes from Lospec, bundled to pick offline, and importing another one
 - `session.ts`: what the pages share: playing, syncing with GitHub, and saving every page first
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, `?play` and `window.lucarne`)
+- `dialog.ts`, `icons.ts`, `style.css`: dialogs and toasts, the icons, the look of every page
+- `nogame.ts`: the night scene ▶ shows when the game has no code yet
+- `iosedge.ts`: keeps iPadOS from blurring the top of the installed app
 - `github.ts`: GitHub sync (three-way comparison; the REST API to read, GraphQL for text files and the commit), tested in `tests/sync.test.ts` against a fake GitHub that counts requests
 
 The local server (`server/fs-plugin.mjs`) only accepts paths inside the game folder,
