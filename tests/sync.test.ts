@@ -66,7 +66,8 @@ describe('sync helpers', () => {
 })
 
 // ---------------------------------------------------------------------------
-// A fake GitHub (git data API only); the device is a storage in memory.
+// A fake GitHub (the git data API to read, GraphQL for text blobs and commits); the device
+// is a storage in memory.
 
 class FakeGitHub {
   blobs = new Map<string, string>()
@@ -75,6 +76,10 @@ class FakeGitHub {
   head = ''
   private n = 0
   commitsMade = 0
+  /** The requests made, as "GET /git/blobs", "graphql query", "graphql mutation". */
+  requests: string[] = []
+  /** Requests GitHub answers before its limit is reached (Infinity: none). */
+  allowed = Infinity
 
   async init(files: Record<string, string>) {
     const tree = new Map<string, string>()
@@ -116,7 +121,14 @@ class FakeGitHub {
     const path = url.pathname.replace('/repos/me/game', '')
     const method = init.method ?? 'GET'
     const body = init.body ? JSON.parse(init.body as string) : null
-    const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+    const json = (data: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(data), { status, headers })
+    if (this.allowed-- <= 0) return json({ message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1700000000' })
+    if (path === '/graphql') {
+      const mutation = body.query.startsWith('mutation')
+      this.requests.push(mutation ? 'graphql mutation' : 'graphql query')
+      return json(mutation ? await this.mutate(body.variables.input) : this.query(body.query))
+    }
+    this.requests.push(`${method} ${path.replace(/\/\w+$/, '')}`)
     let m: RegExpExecArray | null
     if (method === 'GET' && path === '/git/ref/heads/main') return json({ object: { sha: this.head } })
     if (method === 'GET' && (m = /^\/git\/commits\/(\w+)$/.exec(path))) return json({ tree: { sha: this.commits.get(m[1]) } })
@@ -125,25 +137,31 @@ class FakeGitHub {
       return json({ truncated: false, tree })
     }
     if (method === 'GET' && (m = /^\/git\/blobs\/(\w+)$/.exec(path))) return json({ content: this.blobs.get(m[1]), encoding: 'base64' })
-    if (method === 'POST' && path === '/git/blobs') return json({ sha: await this.addBlob(fromBase64(body.content)) })
-    if (method === 'POST' && path === '/git/trees') {
-      const tree = new Map(this.trees.get(body.base_tree)!)
-      for (const e of body.tree) {
-        if (e.sha === null) tree.delete(e.path)
-        else tree.set(e.path, e.sha)
-      }
-      return json({ sha: this.addTree(tree) })
-    }
-    if (method === 'POST' && path === '/git/commits') {
-      expect(body.parents).toEqual([this.head])
-      return json({ sha: this.addCommit(body.tree) })
-    }
-    if (method === 'PATCH' && path === '/git/refs/heads/main') {
-      this.head = body.sha
-      this.commitsMade++
-      return json({})
-    }
     return json({ message: `Unexpected ${method} ${path}` }, 500)
+  }
+
+  /** Blobs by oid, as text (null for bytes that are not UTF-8, as GitHub's binary blobs). */
+  private query(query: string) {
+    const repository: Record<string, unknown> = {}
+    for (const [, alias, sha] of query.matchAll(/(\w+): object\(oid: "(\w+)"\)/g)) {
+      let text: string | null = null
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(fromBase64(this.blobs.get(sha)!))
+      } catch {}
+      repository[alias] = { text, isTruncated: false }
+    }
+    return { data: { repository } }
+  }
+
+  /** createCommitOnBranch: refused unless the branch is still where the sync read it. */
+  private async mutate(input: { expectedHeadOid: string; fileChanges: { additions: { path: string; contents: string }[]; deletions: { path: string }[] } }) {
+    if (input.expectedHeadOid !== this.head) return { errors: [{ type: 'STALE_DATA', message: 'Expected branch to point to another commit' }] }
+    const tree = new Map(this.trees.get(this.commits.get(this.head)!)!)
+    for (const a of input.fileChanges.additions) tree.set(a.path, await this.addBlob(fromBase64(a.contents)))
+    for (const d of input.fileChanges.deletions) tree.delete(d.path)
+    this.head = this.addCommit(this.addTree(tree))
+    this.commitsMade++
+    return { data: { createCommitOnBranch: { commit: { oid: this.head } } } }
   }
 }
 
@@ -210,6 +228,74 @@ describe('sync with GitHub', () => {
     expect(result).toEqual({ pulled: 2, pushed: 0 })
     expect(device.text()['sprites/hero.png']).toBe('H-remote')
     expect(device.text()['sprites/hero.json']).toBe('J1')
+  })
+
+  it('reads a large game in a few requests, and sends it in one', async () => {
+    // 6,000 files on GitHub: 3,000 sprites' images and 3,000 text files.
+    const files: Record<string, string> = {}
+    const png = (i: number) => String.fromCharCode(0x89, 0xff, i & 0xff, i >> 8)
+    for (let i = 0; i < 3000; i++) {
+      files[`game/sprites/s${i}.png`] = png(i)
+      files[`game/sprites/s${i}.json`] = `{ "n": ${i} }`
+    }
+    await gh.init(files)
+    const device = new MemoryStorage()
+    gh.requests = []
+    expect(await run(device)).toEqual({ pulled: 6000, pushed: 0 })
+    const count = (kind: string) => gh.requests.filter((r) => r === kind).length
+    // The branch, its commit, its tree; 30 queries of 100 texts; a request per image.
+    expect(count('graphql query')).toBe(30)
+    expect(count('GET /git/blobs')).toBe(3000)
+    expect(gh.requests).toHaveLength(3 + 30 + 3000)
+
+    // Every file changed on the device: one commit, one request.
+    for (let i = 0; i < 3000; i++) {
+      await device.write(`sprites/s${i}.json`, enc.encode(`{ "n": ${i + 1} }`))
+      await device.write(`sprites/s${i}.png`, enc.encode(`image ${i}`))
+    }
+    gh.requests = []
+    expect(await run(device)).toEqual({ pulled: 0, pushed: 6000 })
+    expect(gh.requests).toEqual(['GET /git/ref/heads', 'GET /git/commits', 'GET /git/trees', 'graphql mutation'])
+    expect(gh.commitsMade).toBe(1)
+    expect(gh.files()['game/sprites/s7.json']).toBe('{ "n": 8 }')
+  })
+
+  it('goes on where it stopped when GitHub’s limit is reached', async () => {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 50; i++) files[`game/sprites/s${i}.png`] = `\u0089${i}`
+    await gh.init(files)
+    const device = new MemoryStorage()
+    gh.allowed = 3 + 20
+    await expect(run(device)).rejects.toThrow('Sync again at')
+    expect(Object.keys(device.text())).toHaveLength(20)
+    gh.allowed = Infinity
+    gh.requests = []
+    expect(await run(device)).toEqual({ pulled: 30, pushed: 0 })
+    expect(gh.requests.filter((r) => r === 'GET /git/blobs')).toHaveLength(30)
+    expect(Object.keys(device.text())).toHaveLength(50)
+  })
+
+  it('sends a large change in commits of 8 MB, one after the other', async () => {
+    const device = new MemoryStorage()
+    await run(device)
+    const big = 'x'.repeat(2.5 * 1024 * 1024) // 3.3 MB in base64: two fit in a commit
+    for (const name of ['a', 'b', 'c']) await device.write(`maps/${name}.json`, enc.encode(big + name))
+    expect(await run(device)).toEqual({ pulled: 0, pushed: 3 })
+    expect(gh.commitsMade).toBe(2)
+    expect(gh.files()['game/maps/c.json']).toBe(big + 'c')
+  })
+
+  it('refuses to send over a change GitHub got during the sync', async () => {
+    const device = new MemoryStorage()
+    await run(device)
+    await device.write('board.json', enc.encode('B1'))
+    const fetch = gh.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.endsWith('/graphql')) await gh.edit({ 'game/palette.json': 'P2' })
+      return fetch(input, init)
+    })
+    await expect(run(device)).rejects.toThrow('GitHub changed during the sync')
+    expect(gh.files()['game/board.json']).toBeUndefined()
   })
 
   it('cancels without touching anything', async () => {

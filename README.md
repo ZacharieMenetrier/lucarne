@@ -48,6 +48,11 @@ as they were at the last sync: changes on one side follow that side, changes sen
 GitHub go out as one commit. A file (or sprite) changed on both sides is a conflict: the
 editor asks which version to keep. On Mac with `lucarne dev`, use git in the game folder.
 
+A sync costs few of the requests GitHub allows in an hour: the text files come by the
+hundred, and what is sent is one request. Images and recordings come one request each,
+only the ones that changed, so a first sync of a game of more than about 4,900 of them
+stops at GitHub's limit: it says when to sync again, and goes on where it stopped.
+
 ## Game files
 
 ```
@@ -803,7 +808,7 @@ Editor code lives in `editor/src/`:
 - `session.ts`: what the pages share: playing, syncing with GitHub, and saving every page first
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, `?play` and `window.lucarne`)
-- `github.ts`: GitHub sync (REST API, three-way comparison), tested in `tests/sync.test.ts`
+- `github.ts`: GitHub sync (three-way comparison; the REST API to read, GraphQL for text files and the commit), tested in `tests/sync.test.ts` against a fake GitHub that counts requests
 
 The local server (`server/fs-plugin.mjs`) only accepts paths inside the game folder,
 excluding hidden files (`.git`…), and rejects requests coming from another site. It refuses

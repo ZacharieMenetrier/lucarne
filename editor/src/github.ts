@@ -1,10 +1,23 @@
 // Syncing the game's editor files with a GitHub repository, through the
-// GitHub REST API (no git on the device). Used on iPad, where the editor works
+// GitHub API (no git on the device). Used on iPad, where the editor works
 // from the browser's private storage.
 //
 // Sync is a three-way comparison per file: this device, GitHub, and the last
 // synced version (its git blob hash, remembered on the device). A file changed
 // on one side only follows that side; changed on both, the user picks.
+//
+// GitHub allows 5,000 REST requests an hour, and only 500 that create something (80 a
+// minute), so a game of thousands of files cannot take a request per file each way:
+// - GitHub's side is listed with one request (the tree, recursive).
+// - Text files (JSON, game.js) come in batches of TEXT_BATCH through GraphQL, which counts
+//   points per query, not per file. Images and recordings, which GraphQL does not give,
+//   come one request each, only the ones that changed.
+// - What goes to GitHub is one GraphQL mutation (createCommitOnBranch), the files in it:
+//   one commit, one request (several only past COMMIT_BYTES).
+// - The last sync remembers each file as it comes: a sync stopped by GitHub's limit goes on
+//   where it stopped the next time.
+// Archives (tarball, zipball) would be one request for everything, but their host sends no
+// CORS headers: a browser cannot read them.
 
 import type { Storage } from './storage'
 
@@ -16,6 +29,15 @@ export interface GitHubSettings {
   /** Folder of the game inside the repository, "" for the root. */
   folder: string
 }
+
+/** Text files read in one GraphQL query: 100 small blobs stay well within its 10 s. */
+const TEXT_BATCH = 100
+/**
+ * The most file content (base64) one commit sends. GitHub stops a request it works on for
+ * more than 10 s: a first sync of a large game goes out in commits of this size, one after
+ * the other. A usual sync is far under it, one commit.
+ */
+const COMMIT_BYTES = 8 * 1024 * 1024
 
 const SETTINGS_KEY = 'lucarne.github'
 const BASE_KEY = 'lucarne.github-sync'
@@ -145,10 +167,37 @@ async function api<T>(s: GitHubSettings, method: string, path: string, body?: un
       message = ((await res.json()) as { message?: string }).message ?? ''
     } catch {}
     if (res.status === 401) throw new GitHubError('GitHub refused the token (expired or wrong).', 401)
+    if ((res.status === 403 || res.status === 429) && (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after'))) {
+      throw limitReached(res.headers)
+    }
     throw new GitHubError(message || `GitHub error ${res.status}`, res.status)
   }
   return (await res.json()) as T
 }
+
+/** GitHub's hourly limit is reached: when to sync again, and that nothing is lost. */
+function limitReached(headers: Headers) {
+  const reset = Number(headers.get('x-ratelimit-reset'))
+  const wait = Number(headers.get('retry-after'))
+  const at = reset ? new Date(reset * 1000) : wait ? new Date(Date.now() + wait * 1000) : null
+  const when = at ? ` at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ' in an hour'
+  return new GitHubError(`GitHub’s limit of requests is reached. Sync again${when}: it goes on where it stopped.`, 429)
+}
+
+/** A GraphQL query or mutation; its errors (sent with a 200) are thrown. */
+async function graphql<T>(s: GitHubSettings, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const res = await api<{ data?: T; errors?: { type?: string; message: string }[] }>(s, 'POST', '/graphql', { query, variables })
+  const error = res.errors?.[0]
+  if (error) {
+    if (error.type === 'RATE_LIMITED') throw limitReached(new Headers())
+    if (error.type === 'STALE_DATA') throw new GitHubError('GitHub changed during the sync. Sync again.', 422)
+    throw new GitHubError(error.message, 0)
+  }
+  return res.data as T
+}
+
+/** Files GraphQL gives as text: the rest (images, recordings) are read as blobs. */
+const isText = (path: string) => /\.(json|js|txt)$/.test(path)
 
 const repoPath = (s: GitHubSettings) => `/repos/${s.repo}`
 const branchRef = (s: GitHubSettings) => s.branch.split('/').map(encodeURIComponent).join('/')
@@ -294,54 +343,106 @@ export async function syncWithGitHub(
   }
   for (const p of plans) if (p.change === 'same') record(p.path, p.local)
 
-  // Pull: GitHub → this device.
+  // Pull: GitHub → this device. Each file is remembered as it comes (saved now and then, and
+  // when the sync stops): a sync stopped halfway goes on from there.
   const pulls = plans.filter((p) => p.change === 'pull')
   let done = 0
-  for (const p of pulls) {
-    progress(`Downloading ${++done}/${pulls.length}…`)
-    if (p.remote === null) await storage.remove(p.path)
-    else {
-      const blob = await api<{ content: string; encoding: string }>(s, 'GET', `${repoPath(s)}/git/blobs/${p.remote}`)
-      await storage.write(p.path, fromBase64(blob.content))
-    }
+  const pulled = async (p: Plan, data: Uint8Array | null) => {
+    if (data === null) await storage.remove(p.path)
+    else await storage.write(p.path, data)
     record(p.path, p.remote)
+    progress(`Downloading ${++done}/${pulls.length}…`)
+    if (done % TEXT_BATCH === 0) saveBase({ target: base.target, files, time: base.time })
   }
-  saveBase({ target: base.target, files, time: base.time })
-
-  // Push: this device → GitHub, as one commit.
-  const pushes = plans.filter((p) => p.change === 'push')
-  if (pushes.length) {
-    const entries: { path: string; mode: '100644'; type: 'blob'; sha: string | null }[] = []
-    done = 0
-    for (const p of pushes) {
-      progress(`Uploading ${++done}/${pushes.length}…`)
-      let sha: string | null = null
-      if (p.local !== null) {
-        const blob = await api<{ sha: string }>(s, 'POST', `${repoPath(s)}/git/blobs`, {
-          content: toBase64(contents.get(p.path)!),
-          encoding: 'base64',
-        })
-        sha = blob.sha
+  try {
+    for (const p of pulls) if (p.remote === null) await pulled(p, null)
+    const fetched = pulls.filter((p) => p.remote !== null)
+    const texts = fetched.filter((p) => isText(p.path))
+    const blobs = fetched.filter((p) => !isText(p.path))
+    for (let i = 0; i < texts.length; i += TEXT_BATCH) {
+      const batch = texts.slice(i, i + TEXT_BATCH)
+      const got = await readTexts(s, batch.map((p) => p.remote!))
+      for (const [j, p] of batch.entries()) {
+        // Not given as text, or not exactly these bytes (an encoding it changed): as a blob.
+        const data = got[j]
+        if (data && (await gitBlobSha(data)) === p.remote) await pulled(p, data)
+        else blobs.push(p)
       }
-      entries.push({ path: prefix + p.path, mode: '100644', type: 'blob', sha })
     }
-    progress('Creating the commit…')
-    const newTree = await api<{ sha: string }>(s, 'POST', `${repoPath(s)}/git/trees`, { base_tree: commit.tree.sha, tree: entries })
-    const newCommit = await api<{ sha: string }>(s, 'POST', `${repoPath(s)}/git/commits`, {
-      message: commitMessage(pushes),
-      tree: newTree.sha,
-      parents: [commitSha],
-    })
-    try {
-      await api(s, 'PATCH', `${repoPath(s)}/git/refs/heads/${branchRef(s)}`, { sha: newCommit.sha, force: false })
-    } catch (err) {
-      if ((err as GitHubError).status === 422) throw new GitHubError('GitHub changed during the sync. Sync again.', 422)
-      throw err
+    for (const p of blobs) {
+      const blob = await api<{ content: string }>(s, 'GET', `${repoPath(s)}/git/blobs/${p.remote}`)
+      await pulled(p, fromBase64(blob.content))
     }
-    for (const p of pushes) record(p.path, p.local)
+  } finally {
+    saveBase({ target: base.target, files, time: base.time })
+  }
+
+  // Push: this device → GitHub, as one commit (see COMMIT_BYTES).
+  const pushes = plans.filter((p) => p.change === 'push')
+  let head = commitSha
+  for (const part of commits(pushes, contents)) {
+    progress(pushes.length > part.length ? `Uploading ${part.length} of ${pushes.length} files…` : 'Uploading…')
+    // GitHub asks for a pause between two mutations.
+    if (head !== commitSha) await new Promise((r) => setTimeout(r, 1000))
+    const additions = part.filter((p) => p.local !== null).map((p) => ({ path: prefix + p.path, contents: toBase64(contents.get(p.path)!) }))
+    const deletions = part.filter((p) => p.local === null).map((p) => ({ path: prefix + p.path }))
+    const made = await graphql<{ createCommitOnBranch: { commit: { oid: string } } }>(
+      s,
+      `mutation ($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }`,
+      {
+        input: {
+          branch: { repositoryNameWithOwner: s.repo, branchName: s.branch },
+          // Refused (STALE_DATA) when GitHub moved since it was read: nothing is overwritten.
+          expectedHeadOid: head,
+          message: { headline: commitMessage(part) },
+          fileChanges: { additions, deletions },
+        },
+      },
+    )
+    head = made.createCommitOnBranch.commit.oid
+    for (const p of part) record(p.path, p.local)
+    saveBase({ target: base.target, files, time: base.time })
   }
   saveBase({ target: base.target, files, time: Date.now() })
   return { pulled: pulls.length, pushed: pushes.length }
+}
+
+/**
+ * Text blobs by their hashes, in one GraphQL query: each one's bytes, or null when GitHub
+ * does not give it as text (binary, or too large and cut).
+ */
+async function readTexts(s: GitHubSettings, shas: string[]): Promise<(Uint8Array | null)[]> {
+  const fields = shas.map((sha, i) => `f${i}: object(oid: "${sha}") { ... on Blob { text isTruncated } }`).join('\n')
+  const [owner, name] = s.repo.split('/')
+  const data = await graphql<{ repository: Record<string, { text: string | null; isTruncated: boolean } | null> }>(
+    s,
+    `query ($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+    { owner, name },
+  )
+  const encoder = new TextEncoder()
+  return shas.map((_, i) => {
+    const blob = data.repository[`f${i}`]
+    return blob && blob.text !== null && !blob.isTruncated ? encoder.encode(blob.text) : null
+  })
+}
+
+/** The files to send, in commits of at most COMMIT_BYTES of content (one, usually). */
+function commits(pushes: Plan[], contents: Map<string, Uint8Array>): Plan[][] {
+  const out: Plan[][] = []
+  let part: Plan[] = []
+  let bytes = 0
+  for (const p of pushes) {
+    const size = p.local === null ? 0 : Math.ceil((contents.get(p.path)!.length * 4) / 3)
+    if (part.length && bytes + size > COMMIT_BYTES) {
+      out.push(part)
+      part = []
+      bytes = 0
+    }
+    part.push(p)
+    bytes += size
+  }
+  if (part.length) out.push(part)
+  return out
 }
 
 function commitMessage(pushes: Plan[]) {
