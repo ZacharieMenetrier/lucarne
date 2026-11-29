@@ -537,7 +537,7 @@ export class MusicPage {
     if (!notes.length) return toast('No voice heard.')
     const from = ed.start
     const placed = notes.map((n) => ({ ...n, step: n.step + from }))
-    ed.sing(placed, from, Math.max(...placed.map(noteEnd)))
+    ed.sing(placed, from, placed.reduce((m, n) => Math.max(m, noteEnd(n)), -Infinity))
   }
 
   /** Draws the playhead while playing, and keeps it in view. */

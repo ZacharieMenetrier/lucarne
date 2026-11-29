@@ -173,7 +173,7 @@ export function untangle(notes: Note[]): Note[] {
     kept.push(n)
   }
   notes.length = 0
-  notes.push(...kept)
+  for (const n of kept) notes.push(n)
   return notes
 }
 
@@ -439,7 +439,7 @@ export function prepareRecording(src: Float32Array, rate: number): Float32Array 
     for (let i = s; i < s + win; i++) e += d[i] * d[i]
     level.push(Math.sqrt(e / win))
   }
-  const top = Math.max(...level, 0)
+  const top = level.reduce((a, b) => Math.max(a, b), 0)
   // Where the sound has died out.
   let silent = level.findIndex((l, i) => i > 2 && l < top * 0.001)
   if (silent < 0) silent = level.length

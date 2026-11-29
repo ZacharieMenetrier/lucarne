@@ -431,8 +431,14 @@ export class World extends Model {
   copy() {
     const placed = [...this.selection].map((t) => this.placed(t)).filter((p): p is PlacedActor => p !== null)
     if (!placed.length) return
-    const left = Math.min(...placed.map((p) => p.x))
-    const top = Math.min(...placed.map((p) => p.y))
+    // A loop, not Math.min(...list): a spread passes each item as an argument, and browsers
+    // allow 65,536 to a few hundred thousand of them (⌘C of every actor of a large game threw).
+    let left = Infinity
+    let top = Infinity
+    for (const p of placed) {
+      if (p.x < left) left = p.x
+      if (p.y < top) top = p.y
+    }
     this.clipboard = placed.sort((a, b) => a.y - b.y).map((p) => ({ ...clonePlacement(p.placement), x: p.x - left, y: p.y - top }))
     this.copiedAt = { x: left, y: top }
     this.pastes = 0

@@ -167,7 +167,7 @@ export class SongGrid {
   centerOnNotes() {
     const song = this.editor.song
     const pitches = song?.instruments.flatMap((t) => t.notes.map((n) => n.pitch).filter((p): p is number => p !== null)) ?? []
-    const mid = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : 72
+    const mid = pitches.length ? (pitches.reduce((a, b) => Math.min(a, b)) + pitches.reduce((a, b) => Math.max(a, b))) / 2 : 72
     const notesHeight = (this.canvas.clientHeight || 400) - this.lanesHeight - RULER
     this.sy = (HIGHEST - mid) * ROW - notesHeight / 2
     this.clampScroll()

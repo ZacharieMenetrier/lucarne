@@ -422,7 +422,7 @@ export class MusicEditor extends Model {
     }
     if (!this.selection.size) return false
     const notes = [...this.selection]
-    const first = Math.min(...notes.map((n) => n.step))
+    const first = notes.reduce((m, n) => Math.min(m, n.step), Infinity)
     this.clipboard = { drum: this.drum, notes: notes.map((n) => ({ ...n, step: n.step - first })) }
     this.emit()
     return true
@@ -441,7 +441,9 @@ export class MusicEditor extends Model {
     this.bars = null
     const drum = this.drum
     const notes = c.notes.map((n) => ({ step: n.step + at, pitch: drum ? null : (n.pitch ?? MIDDLE), length: drum ? 1 : n.length }))
-    this.edit(() => t.notes.push(...notes))
+    this.edit(() => {
+      for (const n of notes) t.notes.push(n)
+    })
     this.selection = new Set(notes)
     this.tool = 'select'
     this.emit()
@@ -457,8 +459,8 @@ export class MusicEditor extends Model {
     }
     if (!this.selection.size) return
     const notes = [...this.selection]
-    const first = Math.min(...notes.map((n) => n.step))
-    const end = Math.max(...notes.map(noteEnd))
+    const first = notes.reduce((m, n) => Math.min(m, n.step), Infinity)
+    const end = notes.reduce((m, n) => Math.max(m, noteEnd(n)), -Infinity)
     this.copy()
     this.paste(first + (end - first))
   }

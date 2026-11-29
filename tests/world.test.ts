@@ -429,6 +429,34 @@ describe('actors on maps', () => {
     expect(w.maps.get('b')!.actors).toHaveLength(2)
   })
 
+  it('are copied, pasted, duplicated and nudged by the hundred thousand', () => {
+    // More than a browser takes as arguments to one call (65,536 in Safari): nothing may
+    // spread the selection into a call.
+    const w = world()
+    for (let m = 0; m < 20; m++) {
+      const map = newMap(`m${m}`, m * 64, 0, 64, 64)
+      for (let i = 0; i < 8000; i++) map.actors.push({ actor: 'A', x: 8 + (i % 120) * 8, y: 8 + Math.floor(i / 120) * 8, values: {} })
+      w.addMap(map)
+    }
+    w.setMode('maps')
+    w.selectAll()
+    expect(w.selection.size).toBe(160000)
+    w.copy()
+    w.paste()
+    expect(w.selection.size).toBe(160000)
+    w.duplicate()
+    const count = () => [...w.maps.values()].reduce((n, m) => n + m.actors.length, 0)
+    expect(count()).toBe(480000)
+    const first = w.maps.get('m0')!.actors[0]
+    const x = first.x
+    w.selectAll()
+    w.nudge(8, 0)
+    expect(w.maps.get('m0')!.actors[0].x).toBe(x + 8)
+    // The nudge alone is past what undo keeps (UNDO_BYTES): it is kept, the older steps go.
+    w.undo()
+    expect(w.maps.get('m0')!.actors[0].x).toBe(x)
+  }, 60_000)
+
   it('snap to half tiles by the frame of their sprite, whatever their feet', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 8, 4))
