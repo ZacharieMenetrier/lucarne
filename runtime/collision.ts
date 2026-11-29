@@ -80,6 +80,9 @@ const EPS = 1e-6
  */
 const CORNER = 1 / 2
 
+/** The walls of the whole move, found once (see `collide`). */
+const path = new Rects()
+/** The walls found for a step around a corner. */
 const found = new Rects()
 
 /** A box at (x, y): its edges. */
@@ -94,18 +97,23 @@ function overlaps(s: Rect, l: number, t: number, r: number, b: number) {
 /**
  * How far a box at (x, y) can go by `d` along one axis before a wall: `d` itself when
  * nothing is in the way. Walls the box is already in are ignored, so an actor placed inside
- * one can always walk out of it.
+ * one can always walk out of it. The walls are `among` when given, which must hold every
+ * wall of the way (more does not matter: a wall off the way stops nothing); else they are
+ * looked up.
  */
-function reach(x: number, y: number, box: Box, axis: 'x' | 'y', d: number): number {
+function reach(x: number, y: number, box: Box, axis: 'x' | 'y', d: number, among?: Rects): number {
   if (!d) return 0
   const { l, t, r, b } = edges(x, y, box)
-  const dx = axis === 'x' ? d : 0
-  const dy = axis === 'y' ? d : 0
-  found.clear()
-  solidsIn(Math.min(l, l + dx), Math.min(t, t + dy), Math.max(r, r + dx), Math.max(b, b + dy), found)
+  if (!among) {
+    const dx = axis === 'x' ? d : 0
+    const dy = axis === 'y' ? d : 0
+    found.clear()
+    solidsIn(Math.min(l, l + dx), Math.min(t, t + dy), Math.max(r, r + dx), Math.max(b, b + dy), found)
+    among = found
+  }
   let go = d
-  for (let i = 0; i < found.length; i++) {
-    const s = found.at(i)
+  for (let i = 0; i < among.length; i++) {
+    const s = among.at(i)
     if (overlaps(s, l, t, r, b)) continue
     if (axis === 'x') {
       if (s.y >= b - EPS || s.y + s.height <= t + EPS) continue
@@ -169,14 +177,22 @@ function aroundCorner(x: number, y: number, box: Box, axis: 'x' | 'y', left: num
  */
 export function collide(x: number, y: number, box: Box, dx: number, dy: number, walls: Walls) {
   solidsIn = walls
+  // The walls of both steps at once, around the whole move: looking them up (the tiles, the
+  // actors near) is most of a move's cost, and the step along y stays inside that area.
+  const l = x + box.x
+  const t = y + box.y
+  path.clear()
+  walls(Math.min(l, l + dx), Math.min(t, t + dy), Math.max(l, l + dx) + box.width, Math.max(t, t + dy) + box.height, path)
   let whole = true
-  const gx = reach(x, y, box, 'x', dx)
+  const gx = reach(x, y, box, 'x', dx, path)
   x += gx
   if (gx !== dx) {
     whole = false
     if (!dy) y += aroundCorner(x, y, box, 'x', dx - gx)
   }
-  const gy = reach(x, y, box, 'y', dy)
+  // Still inside the area looked up: a step around a corner (which moves y) only comes
+  // when there is no step along y.
+  const gy = reach(x, y, box, 'y', dy, path)
   y += gy
   if (gy !== dy) {
     whole = false

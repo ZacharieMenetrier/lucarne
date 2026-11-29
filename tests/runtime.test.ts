@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeCanvas as makeCanvas } from './browser'
 import { loadGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
@@ -580,6 +580,45 @@ describe('runner pacing', () => {
     // Counted as 60 Hz, it would run 60 updates per second of 58.5 frames: 2.5% fast.
     const total = (await simulate(58.5, 585, 0.2)).reduce((a, b) => a + b, 0)
     expect(Math.abs(total - 600)).toBeLessThanOrEqual(1)
+  })
+
+  it('runs two updates per frame on a 30 Hz display', async () => {
+    const perFrame = await simulate(30, 60, 0)
+    expect(perFrame.slice(1).every((n) => n === 2)).toBe(true)
+  })
+
+  it('slows the game down when its updates take longer than a frame, rather than stutter', async () => {
+    // Each update takes 25 ms: more than the 16.7 ms between two.
+    let clock = 1000
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    try {
+      let updates = 0
+      class Slow extends Actor {
+        update() {
+          updates++
+          clock += 25
+        }
+      }
+      spawn(Slow)
+      const r = runner({}, fakeCanvas(10, 10).canvas, (err) => { throw err })
+      r.start()
+      const inside = r as unknown as { loop: (t: number, generation: number) => Promise<void>; generation: number }
+      const perFrame: number[] = []
+      // The first frame comes 17 ms after the start, then each one 1 ms after the frame's updates.
+      clock += 17
+      for (let i = 0; i < 120; i++) {
+        clock += 1
+        const before = updates
+        await inside.loop(clock, inside.generation)
+        perFrame.push(updates - before)
+      }
+      r.stop()
+      // One update on every frame (26 ms each: the game at 64% of its speed). Catching up
+      // would end with five per frame, 126 ms each.
+      expect(new Set(perFrame)).toEqual(new Set([1]))
+    } finally {
+      now.mockRestore()
+    }
   })
 
   /** Display pixels a moving actor goes on each frame, at ×100. */

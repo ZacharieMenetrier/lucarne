@@ -25,9 +25,14 @@ export interface Listed {
   seen: number
 }
 
-/** A cell's key: its column and row, packed into one number (±2^20 cells each way). */
+/**
+ * A cell's key: its column and row, 15 bits each, packed into a small integer. V8 keeps
+ * those unboxed and hashes them fast; a key past 2^30 is a boxed double, and looking it up
+ * took a fifth of a crowd's update. Cells 2^15 apart (a million pixels) share a key: the
+ * grid only says what may be in a rectangle, and callers check exactly.
+ */
 function key(cx: number, cy: number) {
-  return (cx + 0x100000) * 0x200000 + (cy + 0x100000)
+  return ((cx & 0x7fff) << 15) | (cy & 0x7fff)
 }
 
 export class Grid<T extends Listed> {

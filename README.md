@@ -82,7 +82,8 @@ Every change is saved automatically, about 0.4 s after the last stroke.
 **Play**, at the right of the top bar (⌘↵), plays the game in the editor. Esc pauses and resumes, ■ goes back
 to the editor. Arrows or WASD (ZQSD on AZERTY) move, Space or Enter is the action;
 a gamepad works too. The play bar shows how long an update and a frame take: an update
-has 16.7 ms.
+has 16.7 ms. A game whose updates take longer than that slows down rather than stutter:
+each frame still shows one update, and the time that could not be caught up is dropped.
 
 A game is made of **actors**: one file each in `actors/`, a class that extends `Actor`.
 The engine creates them, updates and draws them by itself.
@@ -746,8 +747,16 @@ stop against each other, and never get smaller than one screen.
 ```bash
 npm test             # tests (vitest)
 npm run typecheck
+npm run bench        # what the engine and the editor cost at the size of a large game
 npm run build        # installable static version, in dist/
 ```
+
+`scripts/fake-game.mjs` makes up a game at the size the engine must hold (150 maps, 15,000
+actors…), to open in the editor or to measure on. The benchmarks are `bench/*.scale.ts`,
+timed by `bench/measure.ts` (vitest has no `bench()` of its own); `bench/biggame.ts` loads
+the fake game into the engine with its code built (`bench/gamecode.mjs`), to play it frame
+by frame or profile it (`node --cpu-prof` on a bundle of a script calling it). The tests'
+fake browser and canvas are `tests/browser.ts`.
 
 The engine that games import (`import … from 'lucarne'`) lives in `runtime/`: its one way
 in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),

@@ -21,6 +21,15 @@ import { drawWorld, updateWorld } from './world'
 const STEP = 1000 / TICK_RATE
 /** After a long stall (hidden tab, breakpoint), catch up at most this many updates. */
 const MAX_CATCH_UP = 5
+/*
+ * When updates cannot keep up (a large game on a slow computer), the game slows down
+ * rather than stutter: a frame starts no more updates once its own took an update's time
+ * (STEP), and the time still owed is dropped. Catching it up instead would make the next
+ * frame longer, which owes even more: frames of five updates each, the game at full speed
+ * but shown at 10 frames per second. Dropped, every frame still shows one update: the
+ * game runs slower, smoothly. A display slower than the updates (30 Hz) still gets two
+ * per frame, as long as they are quick.
+ */
 /** Display periods on which updates fall evenly: 60, 120, 180 and 240 Hz. */
 const EVEN_PERIODS = [1, 2, 3, 4].map((k) => STEP / k)
 /**
@@ -192,8 +201,14 @@ export class Runner {
     average(this.timings, 'frame', time - this.last)
     this.lag = Math.min(this.pace(this.lag, time - this.last), STEP * MAX_CATCH_UP)
     this.last = time
+    const start = performance.now()
     // A hair under a whole update counts: three thirds of one may round just below it.
     while (this.lag >= STEP - 1e-6) {
+      if (performance.now() - start >= STEP) {
+        // Behind (see above): what is owed is dropped, the part of an update kept.
+        this.lag %= STEP
+        break
+      }
       this.lag -= STEP
       if (!(await this.update()) || !current()) return
     }

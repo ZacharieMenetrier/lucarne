@@ -39,11 +39,13 @@ interface Track extends Listed {
   box: Readonly<Box> | null
   /** In the world (spawned, not removed): listed in the grid. Probes never are. */
   inWorld: boolean
-  /** Where the actor was before its last update. */
+  /** Where the actor was before the update it last moved in (see "Motion"). */
   fromX: number
   fromY: number
-  /** Drawn where it is, without in-between, until its next update (new, or placed). */
-  jumped: boolean
+  /** The update it last moved in: drawn between (fromX, fromY) and where it is, in that one. */
+  movedAt: number
+  /** The update it was created or placed in: drawn where it is, without in-between, until the next. */
+  jumpedAt: number
   removed: boolean
   /** Where it is shown on the frame being drawn: its depth. */
   shownY: number
@@ -86,6 +88,28 @@ const drawn: Actor[] = []
 const nearScreen: Track[] = []
 /** Where every actor of the world is: what moves and `actorsIn` look in. */
 const grid = new Grid<Track>()
+
+// --- Motion -----------------------------------------------------------------
+//
+// A frame shows each actor between where it was before the last update and where it is.
+// Most actors of a large world stand still (trees, coins, the ones a script holds), so
+// where an actor was is noted when it first moves in an update, not for every actor at the
+// start of each one: an update costs what its moving actors do. An actor that has not moved
+// in the last update is drawn where it is.
+
+/** Updates of the world since it was emptied: what `movedAt` and `jumpedAt` count. */
+let updates = 0
+/** The actors that moved in this update (each once): how far they went sets `lastStep`. */
+const moved: Track[] = []
+
+/** Notes where an actor is, before it moves, the first time it moves in this update. */
+function moving(k: Track) {
+  if (k.movedAt === updates || !k.inWorld) return
+  k.movedAt = updates
+  k.fromX = k.x
+  k.fromY = k.y
+  moved.push(k)
+}
 
 /**
  * Lists an actor in the grid where it is now: over its box, or at its feet without one.
@@ -156,7 +180,8 @@ export class Actor {
       seen: 0,
       fromX: 0,
       fromY: 0,
-      jumped: true,
+      movedAt: -1,
+      jumpedAt: updates,
       removed: false,
       order: 0,
       shownY: 0,
@@ -199,11 +224,12 @@ export class Actor {
       this.y += dy
       return true
     }
+    const k = this[track]
     mover = this
-    const to = collide(this.x, this.y, box, dx, dy, walls)
+    const to = collide(k.x, k.y, box, dx, dy, walls)
     mover = null
     // Both at once: listed in the grid once.
-    const k = this[track]
+    moving(k)
     k.x = to.x
     k.y = to.y
     relist(k)
@@ -217,7 +243,7 @@ export class Actor {
   place(x: number, y: number) {
     this.x = x
     this.y = y
-    this[track].jumped = true
+    this[track].jumpedAt = updates
   }
 
   /** Takes the actor out of the world, at the end of the current update. */
@@ -243,6 +269,7 @@ Object.defineProperties(Actor.prototype, {
     },
     set(this: Actor, v: number) {
       const k = this[track]
+      moving(k)
       k.x = v
       relist(k)
     },
@@ -253,6 +280,7 @@ Object.defineProperties(Actor.prototype, {
     },
     set(this: Actor, v: number) {
       const k = this[track]
+      moving(k)
       k.y = v
       relist(k)
     },
@@ -287,9 +315,7 @@ export function spawn<T extends Actor>(Type: ActorType<T>, values?: Values<T>): 
   const actor = construct(Type, 'world')
   if (values) Object.assign(actor, values)
   const k = actor[track]
-  k.fromX = actor.x
-  k.fromY = actor.y
-  k.shownY = actor.y
+  k.shownY = k.y
   actor.create()
   return actor
 }
@@ -498,6 +524,8 @@ export function resetWorld() {
   frames = 0
   turn = 0
   drawn.length = 0
+  updates = 0
+  moved.length = 0
   created = 0
   anyRemoved = false
   target = null
@@ -583,12 +611,8 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
 
 /** One update of the world. Returns whether the world ran (`game.paused` did not stop it). */
 export function updateWorld(): boolean {
-  for (const t of actors) {
-    const k = t[track]
-    k.fromX = t.x
-    k.fromY = t.y
-    k.jumped = false
-  }
+  updates++
+  moved.length = 0
   cameraFromX = camera.x
   cameraFromY = camera.y
   cameraJumped = false
@@ -602,21 +626,21 @@ export function updateWorld(): boolean {
         const t = actors[i]
         if (t[track].removed) continue
         // A script the actor starts is its own (see `lucarne.scripts()`).
-        setRunning(actorName(t.constructor) ?? t.constructor.name)
+        setRunning(t.constructor)
         t.update()
       }
     } finally {
       setRunning('game')
     }
     if (target && !target[track].removed) {
-      if (centerOn(target) || target[track].jumped) cameraJumped = true
+      if (centerOn(target) || target[track].jumpedAt === updates) cameraJumped = true
     }
   }
   // How far the actors moved: the frames drawn until the next update show them on the way.
   lastStep = 0
-  for (const t of actors) {
-    const k = t[track]
-    if (!k.jumped) lastStep = Math.max(lastStep, Math.abs(k.x - k.fromX), Math.abs(k.y - k.fromY))
+  for (const k of moved) {
+    if (k.removed || k.jumpedAt === updates) continue
+    lastStep = Math.max(lastStep, Math.abs(k.x - k.fromX), Math.abs(k.y - k.fromY))
   }
   if (anyRemoved) {
     actors = actors.filter((t) => !t[track].removed)
@@ -701,8 +725,9 @@ const point = { x: 0, y: 0 }
 /** Where an actor is shown on this frame (the same object every time: read it at once). */
 function shown(t: Actor, alpha: number) {
   const k = t[track]
-  point.x = k.jumped ? t.x : lerp(k.fromX, t.x, alpha)
-  point.y = k.jumped ? t.y : lerp(k.fromY, t.y, alpha)
+  const between = k.movedAt === updates && k.jumpedAt !== updates
+  point.x = between ? lerp(k.fromX, k.x, alpha) : k.x
+  point.y = between ? lerp(k.fromY, k.y, alpha) : k.y
   return point
 }
 

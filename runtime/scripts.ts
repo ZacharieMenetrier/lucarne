@@ -17,13 +17,14 @@
 // script waits only on the engine (`wait`, `press`), never on `setTimeout` or the network.
 
 import { input, takePress, type Button } from './input'
+import { actorName } from './world'
 
 interface Waiter {
   /** Waits until this update, or for a press of this button. */
   until: number | Button
   resolve: () => void
-  /** Who started the script: the actor whose update (or the game's start) called it. */
-  by: string
+  /** Who started the script: the class of the actor whose update called it, or 'game'. */
+  by: Function | 'game'
 }
 
 let waiters: Waiter[] = []
@@ -32,7 +33,7 @@ let started = 0
 /** Updates since the game started, as scripts count them. */
 let updates = 0
 /** Who is running now: new waits are theirs (see `Waiter.by`). */
-let running = 'game'
+let running: Function | 'game' = 'game'
 
 /**
  * Waits for `count` updates (60 per second); `wait()` waits for the next one. It counts
@@ -58,8 +59,12 @@ function waitFor(until: number | Button) {
   return new Promise<void>((resolve) => waiters.push({ until, resolve, by: running }))
 }
 
-/** Called by the world: the actor about to update ('game' for the game's own code). */
-export function setRunning(by: string) {
+/**
+ * Called by the world: the class of the actor about to update ('game' for the game's own
+ * code). The class, not its name: this runs for every actor on every update, and the name
+ * is only looked up when someone asks (`waitingScripts`).
+ */
+export function setRunning(by: Function | 'game') {
   running = by
 }
 
@@ -95,7 +100,7 @@ export async function wakeScripts() {
 /** What each script is waiting on, in order: for the AI handle. */
 export function waitingScripts(): { by: string; waiting: string }[] {
   return waiters.map((w) => ({
-    by: w.by,
+    by: w.by === 'game' ? 'game' : (actorName(w.by) ?? w.by.name),
     waiting: typeof w.until === 'number' ? `wait ${w.until - updates}` : `press ${w.until}`,
   }))
 }
