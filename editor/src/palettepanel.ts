@@ -1,7 +1,8 @@
-// The palette on the Pixels page: its colors to draw with (1 to 9 on the keyboard), and the
-// dialogs that change it (a color, rows of 8, a palette imported from Lospec).
+// The palette on the Pixels page: its colors to draw with (1 to 9 on the keyboard), the
+// shade ink for shadows (S, see runtime/shade.ts), and the dialogs that change the palette
+// (a color, rows of 8, a palette imported from Lospec).
 
-import { colorToHex, hexToColor, isHex } from './color'
+import { SHADE, colorToHex, hexToColor, isHex } from './color'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import type { Editor } from './editor'
 import { icon } from './icons'
@@ -23,6 +24,7 @@ export class PalettePanel {
   ) {
     $('palette-edit').innerHTML = icon('pencil')
     $('palette-edit').addEventListener('click', () => void this.edit())
+    $('palette-shade').addEventListener('click', () => this.editor.setColor(SHADE))
   }
 
   /** The palette dialog: pick a color to edit, fill a free slot, add or remove rows of 8. */
@@ -246,8 +248,10 @@ export class PalettePanel {
   /** Marks the color drawn with (none with the eraser). */
   mark() {
     const current = colorToHex(this.editor.color)
+    const drawing = this.editor.tool !== 'eraser'
     for (const el of $('palette-grid').querySelectorAll<HTMLElement>('.swatch[data-hex]')) {
-      el.classList.toggle('active', el.dataset.hex === current && this.editor.tool !== 'eraser')
+      el.classList.toggle('active', el.dataset.hex === current && drawing)
     }
+    $('palette-shade').classList.toggle('active', this.editor.color === SHADE && drawing)
   }
 }

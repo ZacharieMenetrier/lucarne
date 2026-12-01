@@ -32,9 +32,9 @@ import {
   tilesetName,
   defaultMeta,
   parseMeta,
-  parseTileBoxes,
+  parseTilesetTiles,
   serializeMeta,
-  serializeTileBoxes,
+  serializeTilesetTiles,
   splitSheet,
   type Sprite,
 } from './sprite'
@@ -411,8 +411,9 @@ export class Project {
       if (!png) throw new Error(`Tileset not found: ${tilesetName(name)}`)
       const sheet = widenTileset(await decodePng(png), this.settings.tileSize)
       const meta = defaultMeta(sheet.width, sheet.height)
-      const solid = json === null ? [] : parseTileBoxes(json, this.settings.tileSize)
+      const { solid, above } = json === null ? { solid: [], above: [] } : parseTilesetTiles(json, this.settings.tileSize)
       if (solid.length) meta.solid = solid
+      if (above.length) meta.above = above
       return { name, meta, frames: [sheet] }
     }
     if (!png && json === null) throw new Error(`Sprite not found: ${name}`)
@@ -430,9 +431,10 @@ export class Project {
     if (isTileset(sprite.name)) {
       const base = `${TILES_DIR}/${tilesetName(sprite.name)}`
       await this.put(`${base}.png`, await encodePng(sprite.frames[0]))
-      // The JSON only says which tiles are solid: none, no file.
+      // The JSON only says which tiles are solid or above: none, no file.
       const solid = sprite.meta.solid ?? []
-      if (solid.length) await this.putText(`${base}.json`, serializeTileBoxes(solid))
+      const above = sprite.meta.above ?? []
+      if (solid.length || above.length) await this.putText(`${base}.json`, serializeTilesetTiles({ solid, above }))
       else await this.drop(`${base}.json`)
       return
     }

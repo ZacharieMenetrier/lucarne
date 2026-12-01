@@ -10,6 +10,11 @@
 // world.ts): actors/villager.ts says what a villager is, the map says where each one
 // starts, and what this one does differently (its values).
 //
+// A tile is drawn under the actors, or over them when its tileset marks it "above" (see
+// `drawMaps`): a door frame, a roof, that the actors walk under. It is the tile's, not the
+// map's: one click on the tileset changes it in every map. Maps have no layers: a cell
+// holds one tile, above or not, so a door frame is drawn with what is under it.
+//
 // The editor loads every tileset and map before the game's code runs.
 
 import type { Rect, Rects } from './collision'
@@ -18,30 +23,68 @@ import { drawTile } from './screen'
 /** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
 export const TILESET_COLUMNS = 8
 
-/** A tile: a cell of a tileset, by its column and row (they stay put when a tileset grows). */
+/**
+ * How a tile is turned on a map, 0 to 7: its quarter turns clockwise (0 to 3), plus 4 when
+ * it is mirrored left to right first. Those 8 are every way a square can be laid down, so
+ * one tile drawn once makes the four corners of a fence, or both sides of a path.
+ */
+export type Turn = number
+
+/** A tile mirrored left to right (a `Turn`). */
+export const MIRRORED = 4
+
+/** A turn given another quarter turn clockwise. */
+export function turnRight(turn: Turn): Turn {
+  return (turn & MIRRORED) | ((turn + 1) & 3)
+}
+
+/** A turn mirrored left to right, as it is seen (or top to bottom: `vertical`). */
+export function turnMirrored(turn: Turn, vertical = false): Turn {
+  // Mirroring what is seen undoes its quarter turns, then mirrors the tile itself:
+  // the tile is mirrored first, then turned. Top to bottom is left to right, half a turn.
+  return ((turn ^ MIRRORED) & MIRRORED) | (((vertical ? 2 : 0) - turn) & 3)
+}
+
+/** A tile: a cell of a tileset, by its column and row (they stay put when a tileset grows),
+ * and how it is turned on the map (0 if left out). */
 export interface Tile {
   tileset: string
   col: number
   row: number
+  turn?: Turn
 }
 
 /**
  * A tile as a map's cells hold it: a number, 0 for an empty cell. It says the tileset (by its
- * place in the map's `tilesets`), then the tile's row and column in it. A cell is 4 bytes
- * this way, where an object each took about 50: a large game's maps hold a million cells.
+ * place in the map's `tilesets`), how the tile is turned, then the tile's row and column in
+ * it. A cell is 4 bytes this way, where an object each took about 50: a large game's maps
+ * hold a million cells.
  */
-export function tileCode(tileset: number, col: number, row: number): number {
-  return tileset * 0x10000 + row * TILESET_COLUMNS + col + 1
+export function tileCode(tileset: number, col: number, row: number, turn: Turn = 0): number {
+  return tileset * 0x80000 + turn * 0x10000 + row * TILESET_COLUMNS + col + 1
 }
 
 /** The place of a tile's tileset in its map's `tilesets` (code not 0). */
 export function codeTileset(code: number): number {
-  return (code - 1) >>> 16
+  return (code - 1) >>> 19
+}
+
+/** How a tile is turned (code not 0). */
+export function codeTurn(code: number): Turn {
+  return ((code - 1) >>> 16) & 7
 }
 
 /** A tile's place in its tileset, row by row (`row * TILESET_COLUMNS + col`; code not 0). */
 export function codeIndex(code: number): number {
   return (code - 1) & 0xffff
+}
+
+/** A rectangle inside a tile of `size` pixels, where it goes once the tile is turned. */
+export function turnedRect<R extends { x: number; y: number; width: number; height: number }>(r: R, turn: Turn, size: number): R {
+  let { x, y, width, height } = r
+  if (turn & MIRRORED) x = size - x - width
+  for (let i = 0; i < (turn & 3); i++) [x, y, width, height] = [size - y - height, x, height, width]
+  return { ...r, x, y, width, height }
 }
 
 /**
@@ -85,12 +128,20 @@ export interface TileBox {
   height: number
 }
 
+/** A tile of a tileset, by its column and row. */
+export interface TileCell {
+  column: number
+  row: number
+}
+
 export interface TilesetData {
   name: string
   /** Its pixels: whole tiles, `tileSize` wide and high. */
   sheet: CanvasImageSource
   /** Its solid tiles (none if left out). */
   solid?: TileBox[]
+  /** Its tiles drawn over the actors (none if left out). */
+  above?: TileCell[]
 }
 
 export type { Rect }
@@ -111,6 +162,10 @@ interface LoadedMap {
   sheets: (CanvasImageSource | undefined)[]
   /** By tileset, then by tile (`codeIndex`): its solid part, if it has one. */
   solids: ((TileBox | undefined)[] | undefined)[]
+  /** By tileset: its tiles drawn over the actors, by `codeIndex`. */
+  above: (Set<number> | undefined)[]
+  /** Does any of its tilesets have tiles drawn over the actors? */
+  hasAbove: boolean
 }
 
 /**
@@ -141,7 +196,11 @@ export function setMaps(tileSize: number, tilesets: TilesetData[], list: MapData
       return [t.name, byTile]
     }),
   )
-  maps = list.map((data) => ({ data, sheets: data.tilesets.map((t) => sheets.get(t)), solids: data.tilesets.map((t) => solids.get(t)) }))
+  const aboves = new Map(tilesets.map((t) => [t.name, new Set((t.above ?? []).map((c) => c.row * TILESET_COLUMNS + c.column))]))
+  maps = list.map((data) => {
+    const above = data.tilesets.map((t) => aboves.get(t))
+    return { data, sheets: data.tilesets.map((t) => sheets.get(t)), solids: data.tilesets.map((t) => solids.get(t)), above, hasAbove: above.some((s) => !!s?.size) }
+  })
   byName = new Map(maps.map((m) => [m.data.name, m]))
   chunks = new Map()
   last = null
@@ -194,7 +253,8 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
       }
       const d = m.data
       const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
-      const b = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
+      let b = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
+      if (b && codeTurn(code)) b = turnedRect(b, codeTurn(code), size)
       if (b) out.add(cx * size + b.x, cy * size + b.y, b.width, b.height)
     }
   }
@@ -232,16 +292,19 @@ function rectOf(m: MapData): MapRect {
 }
 
 /**
- * Draws the tiles seen by a camera at (camX, camY) showing `width` × `height` game pixels.
+ * Draws the tiles seen by a camera at (camX, camY) showing `width` × `height` game pixels:
+ * those under the actors, or with `above`, those over them (see the top of this file).
  * Only the tiles on screen are drawn, from the tilesets themselves (no picture of the map
  * is kept), so a tileset or a map can change at any time.
  */
-export function drawMaps(camX: number, camY: number, width: number, height: number) {
+export function drawMaps(camX: number, camY: number, width: number, height: number, above = false) {
   const left = Math.floor(camX / size)
   const top = Math.floor(camY / size)
   const right = Math.floor((camX + width) / size)
   const bottom = Math.floor((camY + height) / size)
   for (const m of maps) {
+    // Most maps have no tile above: their second pass reads no cell.
+    if (above && !m.hasAbove) continue
     const d = m.data
     const x0 = Math.max(left, d.x)
     const y0 = Math.max(top, d.y)
@@ -251,9 +314,11 @@ export function drawMaps(camX: number, camY: number, width: number, height: numb
       for (let cx = x0; cx <= x1; cx++) {
         const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
         if (!code) continue
-        const sheet = m.sheets[codeTileset(code)]
+        const t = codeTileset(code)
         const i = codeIndex(code)
-        if (sheet) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size)
+        if ((m.above[t]?.has(i) ?? false) !== above) continue
+        const sheet = m.sheets[t]
+        if (sheet) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size, codeTurn(code))
       }
     }
   }

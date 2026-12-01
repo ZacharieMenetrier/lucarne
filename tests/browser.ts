@@ -19,6 +19,7 @@ export function fakeContext(calls?: unknown[][]) {
     save() {},
     restore() {},
     translate: (...a: number[]) => record('translate', ...a),
+    transform: (...a: number[]) => record('transform', ...a),
     scale() {},
   }
 }

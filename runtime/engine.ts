@@ -4,9 +4,9 @@
 // pieces of an older one. The editor plays a game, draws its actors on the World page and
 // shows the night scene through it; the tests start from it too.
 //
-//   loadGame({ settings, sprites, fonts, sounds, tilesets, maps })   // every part optional
-//   const config = await import(game.js)                             // the game's code runs
-//   placeActors()                                                    // the maps' actors
+//   loadGame({ settings, palette, sprites, fonts, sounds, tilesets, maps })   // every part optional
+//   const config = await import(game.js)                                      // the game's code runs
+//   placeActors()                                                             // the maps' actors
 //   new Runner(config, canvas, onError).start()
 //
 // `emptyWorld` takes the actors out and keeps the rest: the World page runs the game's code to
@@ -18,6 +18,7 @@ import { setFonts, type FontData } from './fonts'
 import { resetInput } from './input'
 import { setMaps, type MapData, type TilesetData } from './maps'
 import { setScreenSize } from './screen'
+import { setShade } from './shade'
 import { setSounds, type SoundData } from './sounds'
 import { setSprites, type SpriteData } from './sprites'
 import { resetTime } from './time'
@@ -26,6 +27,8 @@ import { resetActorClasses, resetWorld } from './world'
 /** Everything a game is besides its code, as the editor reads it from the game folder. */
 export interface GameData {
   settings?: GameSettings
+  /** The palette's colors ("#1a1c2c"): shadows darken a color into the next darker one. */
+  palette?: string[]
   sprites?: SpriteData[]
   fonts?: FontData[]
   sounds?: SoundData[]
@@ -49,6 +52,7 @@ export function loadGame(data: GameData = {}) {
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])
+  setShade(data.palette ?? [], [...(data.sprites ?? []), ...(data.tilesets ?? [])].map((d) => d.sheet))
 }
 
 /** Takes every actor out of the world (and every script, the camera back at (0, 0)), and keeps

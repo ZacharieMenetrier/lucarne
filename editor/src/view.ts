@@ -3,17 +3,18 @@
 // Zoom is a whole number of screen pixels per sprite pixel, so every pixel
 // stays crisp. There is no checkerboard: transparent pixels show the board.
 
-import { TRANSPARENT, colorToCss, hexToColor } from './color'
+import { TRANSPARENT, colorToCss, hexToColor, isHex, isShade, type Color } from './color'
 import { Bitmap, blit } from './bitmap'
 import type { Editor } from './editor'
 import { toImageData } from './png'
 import { isFont, isTileset } from './sprite'
 import { FONT_CHARACTERS, FONT_COLUMNS, Font, measureGlyphs } from '../../runtime/fonts'
+import { darkerIn } from '../../runtime/shade'
 import { fontCell } from './font'
 
 /** Written under the font being edited, with its own pixels: what it looks like as text. */
 const SPECIMEN = 'The quick brown fox jumps over the lazy dog. 0123456789 Élève, garçon, où ? « Déjà ! »'
-import { Viewport, isLight } from './viewport'
+import { Viewport, isLight, markAbove } from './viewport'
 
 export { MAX_ZOOM, MIN_ZOOM } from './viewport'
 
@@ -32,8 +33,10 @@ export class View extends Viewport {
   /** One canvas per sprite redrawn every frame. Never shared: Safari may
    * draw a canvas lazily, showing whatever it contains at the end. */
   private live = new Map<string, HTMLCanvasElement>()
-  /** Pixels of sprites that are not being edited, ready to draw. */
-  private cache = new WeakMap<Bitmap, HTMLCanvasElement>()
+  /** Pixels of sprites that are not being edited, ready to draw, with the shade color they show. */
+  private cache = new WeakMap<Bitmap, { shade: Color; canvas: HTMLCanvasElement }>()
+  /** The color shade shows, for a board color and a palette. */
+  private shade = { board: '', palette: [] as readonly string[], color: 0 as Color }
   /** A font's image in the board's ink color, by its image (and that color). */
   private fontInk = new WeakMap<Bitmap, { color: string; bmp: Bitmap }>()
 
@@ -208,6 +211,15 @@ export class View extends Viewport {
       }
     }
 
+    // Tiles above the actors (Above tool only): tinted, with their mark.
+    if (tool === 'above') {
+      const t = editor.tileSize * z
+      for (const { name, pl, x, y } of visible) {
+        if (!isTileset(name)) continue
+        for (const c of pl.sprite.meta.above ?? []) markAbove(ctx, x + c.column * t, y + c.row * t, t, lw, true)
+      }
+    }
+
     // Resize handles at the corners of every sprite (Move tool)
     if (tool === 'move') this.drawHandles(visible.map((v) => v.name), editor.active, editor.resizeCorner, ink)
 
@@ -328,6 +340,7 @@ export class View extends Viewport {
   /** Draws pixels; `live` names a sprite that changes every frame. */
   private drawBitmap(bmp: Bitmap, x: number, y: number, z: number, live: string | null) {
     let src: HTMLCanvasElement
+    const shade = this.shadeColor()
     if (live) {
       src = this.live.get(live) ?? document.createElement('canvas')
       this.live.set(live, src)
@@ -335,19 +348,58 @@ export class View extends Viewport {
         src.width = bmp.width
         src.height = bmp.height
       }
-      src.getContext('2d')!.putImageData(toImageData(bmp), 0, 0)
+      src.getContext('2d')!.putImageData(shownPixels(bmp, shade), 0, 0)
     } else {
       let cached = this.cache.get(bmp)
-      if (!cached) {
-        cached = document.createElement('canvas')
-        cached.width = bmp.width
-        cached.height = bmp.height
-        cached.getContext('2d')!.putImageData(toImageData(bmp), 0, 0)
+      if (cached?.shade !== shade) {
+        const canvas = document.createElement('canvas')
+        canvas.width = bmp.width
+        canvas.height = bmp.height
+        canvas.getContext('2d')!.putImageData(shownPixels(bmp, shade), 0, 0)
+        cached = { shade, canvas }
         this.cache.set(bmp, cached)
       }
-      src = cached
+      src = cached.canvas
     }
     this.ctx.imageSmoothingEnabled = false
     this.ctx.drawImage(src, x, y, bmp.width * z, bmp.height * z)
   }
+
+  /**
+   * What shade shows on the board: the board color one palette step darker. A sprite is drawn
+   * on the board color, so this is what is under its shade, as the game will darken it.
+   */
+  private shadeColor(): Color {
+    const board = this.boardColor
+    const palette = this.editor.palette
+    if (this.shade.board !== board || this.shade.palette !== palette) {
+      // Colors are 0xAABBGGRR here, 0xRRGGBB there.
+      const c = isHex(board) ? hexToColor(board) : 0
+      const rgb = ((c & 255) << 16) | (c & 0xff00) | ((c >>> 16) & 255)
+      let dark = darkerIn(palette)(rgb)
+      // Nothing in the palette is darker than the board (as in the game, the shadow would not
+      // show): the shade is still drawn, a fifth of the way to the board's ink, to be seen.
+      if (dark === rgb) dark = mix(rgb, isLight(board) ? 0x000000 : 0xffffff, 0.2)
+      this.shade = { board, palette, color: hexToColor('#' + dark.toString(16).padStart(6, '0')) }
+    }
+    return this.shade.color
+  }
+}
+
+/** A sprite's pixels as shown on the board: its shade in the color `shade`. */
+function shownPixels(bmp: Bitmap, shade: Color): ImageData {
+  const image = toImageData(bmp)
+  const px = new Uint32Array(image.data.buffer)
+  for (let i = 0; i < px.length; i++) if (isShade(px[i])) px[i] = shade
+  return image
+}
+
+/** `a` moved `t` of the way to `b` (0xRRGGBB). */
+function mix(a: number, b: number, t: number): number {
+  let out = 0
+  for (const shift of [16, 8, 0]) {
+    const x = (a >> shift) & 255
+    out |= Math.round(x + (((b >> shift) & 255) - x) * t) << shift
+  }
+  return out
 }

@@ -313,6 +313,7 @@ export async function loadGameFrom(project: Project) {
   ])
   loadGame({
     settings,
+    palette: project.palette,
     sprites,
     fonts,
     sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),
@@ -332,7 +333,7 @@ function loadTilesets(project: Project, items: [string, SpriteFiles][]): Promise
   return Promise.all(
     items.map(async ([name, files]) => {
       const sprite = await project.spriteFrom(name, files)
-      return { name: tilesetName(name), sheet: toCanvas(sprite.frames[0]), solid: sprite.meta.solid }
+      return { name: tilesetName(name), sheet: toCanvas(sprite.frames[0]), solid: sprite.meta.solid, above: sprite.meta.above }
     }),
   )
 }

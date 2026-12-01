@@ -27,6 +27,7 @@ import { Grid, type Listed } from '../../runtime/grid'
 import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
+import { MIRRORED, turnMirrored, turnRight, type Turn } from '../../runtime/maps'
 import { cellAt, cloneMap, clonePlacement, insideMap, reframe, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type Tile } from './map'
 
 export type WorldMode = 'tiles' | 'maps'
@@ -72,13 +73,18 @@ interface PlacedIndex {
   grid: Grid<Entry>
 }
 
-/** Tiles picked in a tileset, stamped as a block: its top left corner and size, in tiles. */
+/**
+ * Tiles picked in a tileset, stamped as a block: its top left corner and size in the tileset,
+ * in tiles, and how the block is turned on the map (see `Turn` in runtime/maps.ts): the
+ * whole block turns, each tile in it and their places.
+ */
 export interface Brush {
   tileset: string
   col: number
   row: number
   w: number
   h: number
+  turn: Turn
 }
 
 /** The largest map, in cells on each side. */
@@ -138,6 +144,9 @@ export class World extends Model {
    * click hits), or null when it has none: the world has no knowledge of the game's code.
    */
   actorBounds: (actor: string) => Rect | null = () => null
+  /** A tileset's tiles drawn above the actors, by place (`row * TILESET_COLUMNS + column`),
+   * as the tileset on the board says now: the view draws them over the actors. */
+  aboveTiles: (tileset: string) => ReadonlySet<number> | null = () => null
   /** The frame of an actor's sprite around its feet, which it snaps by, or null (see `snapActor`). */
   actorFrame: (actor: string) => Rect | null = () => null
   /** Actors snap to half tiles (the default), or go anywhere by the pixel (the page's toggle). */
@@ -670,13 +679,42 @@ export class World extends Model {
     else this.emit()
   }
 
-  /** The tiles the brush would stamp at a cell, as [cell, tile] pairs. */
+  /** Turns the block of tiles to stamp a quarter turn clockwise (the stamp bar). */
+  turnBrush() {
+    if (this.brush) this.setBrush({ ...this.brush, turn: turnRight(this.brush.turn) })
+  }
+
+  /** Mirrors the block of tiles to stamp, left to right or top to bottom (the stamp bar). */
+  mirrorBrush(vertical: boolean) {
+    if (this.brush) this.setBrush({ ...this.brush, turn: turnMirrored(this.brush.turn, vertical) })
+  }
+
+  /** The size of the block the brush stamps on the map, in cells: turned a quarter, its
+   * width and height swap. */
+  get brushSize(): { w: number; h: number } {
+    const b = this.brush
+    if (!b) return { w: 1, h: 1 }
+    return b.turn & 1 ? { w: b.h, h: b.w } : { w: b.w, h: b.h }
+  }
+
+  /** The tiles the brush would stamp with its top left at a cell, as [cell, tile] pairs. */
   stampAt(c: Point): [Point, Tile][] {
     const b = this.brush
     if (!b) return []
     const out: [Point, Tile][] = []
     for (let y = 0; y < b.h; y++) {
-      for (let x = 0; x < b.w; x++) out.push([{ x: c.x + x, y: c.y + y }, { tileset: b.tileset, col: b.col + x, row: b.row + y }])
+      for (let x = 0; x < b.w; x++) {
+        // Where this tile of the block goes: mirrored first, then turned, like each tile.
+        let at = { x: b.turn & MIRRORED ? b.w - 1 - x : x, y }
+        let [w, h] = [b.w, b.h]
+        for (let i = 0; i < (b.turn & 3); i++) {
+          at = { x: h - 1 - at.y, y: at.x }
+          ;[w, h] = [h, w]
+        }
+        const tile: Tile = { tileset: b.tileset, col: b.col + x, row: b.row + y }
+        if (b.turn) tile.turn = b.turn
+        out.push([{ x: c.x + at.x, y: c.y + at.y }, tile])
+      }
     }
     return out
   }
@@ -714,7 +752,7 @@ export class World extends Model {
         break
       case 'picker': {
         const t = cellAt(map, c.x, c.y)
-        if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1 })
+        if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0 })
         break
       }
     }
@@ -875,8 +913,8 @@ export class World extends Model {
       setCell(map, c.x, c.y, null)
       return
     }
-    const b = this.brush
-    if (!b) return
+    if (!this.brush) return
+    const b = this.brushSize
     const at = {
       x: start.x + Math.floor((c.x - start.x) / b.w) * b.w,
       y: start.y + Math.floor((c.y - start.y) / b.h) * b.h,

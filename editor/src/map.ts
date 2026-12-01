@@ -16,7 +16,8 @@
 //   }
 //
 // A cell is [tileset, column, row]: the tileset by its place in "tilesets", then the tile
-// by its column and row in that tileset. null is an empty cell. "tilesets" lists only the
+// by its column and row in that tileset, and a 4th number when the tile is turned (see
+// `Turn` in runtime/maps.ts; left out when it is not). null is an empty cell. "tilesets" lists only the
 // tilesets the map uses. In memory, a cell is a number (see `tileCode` in runtime/maps.ts),
 // and a map's `tilesets` may list more than it uses: the file is written with only those.
 //
@@ -26,7 +27,7 @@
 // checked against the actor's code when the game starts, not here: the editor reads maps
 // even when the code does not build. A map without actors has no "actors".
 
-import { TILESET_COLUMNS, codeIndex, codeTileset, tileCode, type MapData, type Placement, type Tile } from '../../runtime/maps'
+import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type Tile } from '../../runtime/maps'
 import { inlineJson } from './actors'
 
 export type { Placement, Tile }
@@ -51,10 +52,11 @@ export function parseMap(name: string, text: string): GameMap {
   const n = Math.min(cells.length, map.cells.length)
   for (let i = 0; i < n; i++) {
     const c = cells[i] as unknown
-    if (!Array.isArray(c) || c.length !== 3) continue
-    const [t, col, row] = c as unknown[]
+    if (!Array.isArray(c) || (c.length !== 3 && c.length !== 4)) continue
+    const [t, col, row, turn = 0] = c as unknown[]
     if (!isInt(t) || !isInt(col) || !isInt(row) || t < 0 || t >= map.tilesets.length || col < 0 || col >= TILESET_COLUMNS || row < 0 || row >= MAX_ROWS) continue
-    map.cells[i] = tileCode(t, col, row)
+    if (!isInt(turn) || turn < 0 || turn > 7) continue
+    map.cells[i] = tileCode(t, col, row, turn)
   }
   // A broken actor is left out; one outside the map too (it could never be selected).
   const actors = Array.isArray(raw.actors) ? raw.actors : []
@@ -85,7 +87,8 @@ export function serializeMap(map: GameMap): string {
   const cell = (code: number) => {
     if (!code) return 'null'
     const i = codeIndex(code)
-    return `[${index[codeTileset(code)]}, ${i % TILESET_COLUMNS}, ${Math.floor(i / TILESET_COLUMNS)}]`
+    const turn = codeTurn(code)
+    return `[${index[codeTileset(code)]}, ${i % TILESET_COLUMNS}, ${Math.floor(i / TILESET_COLUMNS)}${turn ? `, ${turn}` : ''}]`
   }
   const rows: string[] = []
   for (let y = 0; y < map.height; y++) {
@@ -142,7 +145,10 @@ export function cloneMap(map: GameMap): GameMap {
 export function tileOf(map: GameMap, code: number): Tile | null {
   if (!code) return null
   const i = codeIndex(code)
-  return { tileset: map.tilesets[codeTileset(code)], col: i % TILESET_COLUMNS, row: Math.floor(i / TILESET_COLUMNS) }
+  const tile: Tile = { tileset: map.tilesets[codeTileset(code)], col: i % TILESET_COLUMNS, row: Math.floor(i / TILESET_COLUMNS) }
+  const turn = codeTurn(code)
+  if (turn) tile.turn = turn
+  return tile
 }
 
 /** The cell at a world cell, or undefined outside the map. */
@@ -158,7 +164,7 @@ export function codeOf(map: GameMap, tile: Tile | null): number {
   if (!tile) return 0
   let t = map.tilesets.indexOf(tile.tileset)
   if (t < 0) t = map.tilesets.push(tile.tileset) - 1
-  return tileCode(t, tile.col, tile.row)
+  return tileCode(t, tile.col, tile.row, tile.turn)
 }
 
 /** Sets the cell at a world cell; false if it is outside the map or unchanged. */
@@ -181,7 +187,7 @@ export function sameCells(a: GameMap, b: GameMap): boolean {
     const p = a.cells[i]
     const q = b.cells[i]
     if (p === q && (sameList || !p)) continue
-    if (!p || !q || codeIndex(p) !== codeIndex(q) || a.tilesets[codeTileset(p)] !== b.tilesets[codeTileset(q)]) return false
+    if (!p || !q || codeIndex(p) !== codeIndex(q) || codeTurn(p) !== codeTurn(q) || a.tilesets[codeTileset(p)] !== b.tilesets[codeTileset(q)]) return false
   }
   return true
 }

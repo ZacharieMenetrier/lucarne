@@ -4,7 +4,7 @@ import { loadGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
 import { game, parseSettings, screenSize, serializeSettings, settingsError, type GameConfig } from '../runtime/game'
 import { input } from '../runtime/input'
-import { map as mapRect, mapAt, setMaps, tileCode, type MapData } from '../runtime/maps'
+import { map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedRect, type MapData } from '../runtime/maps'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
 import { Sprite, setSprites, sprite } from '../runtime/sprites'
@@ -106,8 +106,9 @@ describe('screen', () => {
     })
     expect(calls).toEqual([
       ['image', 0, 0, 8, 8, 58 - 10, 50 - 35, 40, 40],
-      ['translate', 58 - 25 + 40, 50 - 35],
-      ['image', 0, 0, 8, 8, 0, 0, 40, 40],
+      // Mirrored around the middle of where it goes.
+      ['transform', -1, -0, -0, 1, 58 - 25 + 20, 50 - 35 + 20],
+      ['image', 0, 0, 8, 8, -20, -20, 40, 40],
     ])
   })
 
@@ -333,6 +334,36 @@ describe('maps', () => {
     expect(tiles[0].slice(1)).toEqual([16, 32, 16, 16, -16, 0, 32, 32])
     // The actor is drawn after the tiles.
     expect(calls.findIndex((c) => c[0] !== 'image')).toBe(9)
+  })
+
+  it('draws the tiles above the actors after them, and the others under', () => {
+    const calls = screenAt(32, 16, 1)
+    const m = map('a', 0, 0, 2, 1)
+    m.cells[1] = tileCode(0, 3, 0)
+    // What is drawn, in order: a tile by where it is in its tileset, the actor as 'dot'.
+    const drawn = () => calls.flatMap((c) => (c[0] === 'image' ? [`${c[1]},${c[2]}`] : c[0] === 'rect' && c[1] === 8 ? ['dot'] : []))
+    setMaps(16, [{ name: 'ground', sheet, above: [{ column: 3, row: 0 }] }], [m])
+    spawn(Dot, { x: 8, y: 8 })
+    drawWorld(1)
+    expect(drawn()).toEqual(['16,32', 'dot', '48,0'])
+    setMaps(16, [{ name: 'ground', sheet }], [m])
+    calls.length = 0
+    drawWorld(1)
+    expect(drawn()).toEqual(['16,32', '48,0', 'dot'])
+  })
+
+  it('draws a turned tile turned in its own cell', () => {
+    const calls = screenAt(32, 16, 1)
+    const m = map('a', 0, 0, 2, 1)
+    m.cells[1] = tileCode(0, 3, 0, 1)
+    setMaps(16, [{ name: 'ground', sheet }], [m])
+    drawWorld(1)
+    // A quarter turn clockwise, around the middle of the second cell.
+    expect(calls.filter((c) => c[0] === 'transform')).toEqual([['transform', 0, 1, -1, 0, 24, 8]])
+    expect(calls.filter((c) => c[0] === 'image').map((c) => c.slice(1))).toEqual([
+      [16, 32, 16, 16, 0, 0, 16, 16],
+      [48, 0, 16, 16, -8, -8, 16, 16],
+    ])
   })
 
   it('leaves empty cells and unknown tilesets undrawn', () => {
@@ -1080,6 +1111,27 @@ describe('find', () => {
   })
 })
 
+describe('turned tiles', () => {
+  it('come back after four quarter turns, or two mirrors', () => {
+    for (let t = 0; t < 8; t++) {
+      expect(turnRight(turnRight(turnRight(turnRight(t))))).toBe(t)
+      expect(turnMirrored(turnMirrored(t))).toBe(t)
+      expect(turnMirrored(turnMirrored(t, true), true)).toBe(t)
+      // Mirrored both ways is half a turn.
+      expect(turnMirrored(turnMirrored(t), true)).toBe(turnRight(turnRight(t)))
+    }
+  })
+
+  it('move a rectangle inside the tile as the tile turns', () => {
+    const r = { x: 0, y: 12, width: 16, height: 4 }
+    expect(turnedRect(r, 1, 16)).toEqual({ x: 0, y: 0, width: 4, height: 16 })
+    expect(turnedRect(r, 2, 16)).toEqual({ x: 0, y: 0, width: 16, height: 4 })
+    const post = { x: 2, y: 0, width: 3, height: 16 }
+    expect(turnedRect(post, 4, 16)).toEqual({ x: 11, y: 0, width: 3, height: 16 })
+    expect(turnedRect(post, 5, 16)).toEqual({ x: 0, y: 11, width: 16, height: 3 })
+  })
+})
+
 describe('walls', () => {
   const sheet = {} as CanvasImageSource
   /** '#' a solid tile, 'v' a tile solid on its bottom half, '.' a tile that is not solid. */
@@ -1152,6 +1204,16 @@ describe('walls', () => {
     expect(w.x).toBe(105)
     w.move(100, 0)
     expect(w.x).toBe(123)
+  })
+
+  it('turn with their tile: a bottom half turned a quarter is a left half', () => {
+    const m = walls(['....', '.v..', '....'])
+    m.cells[5] = tileCode(0, 1, 0, 1)
+    world(m)
+    // From the right, it stops at the middle of the cell (x 24), not its edge (x 32).
+    const w = spawn(Walker, { x: 50, y: 30 })
+    w.move(-40, 0)
+    expect(w.x).toBe(29)
   })
 
   it('stop any speed, however thin the wall', () => {

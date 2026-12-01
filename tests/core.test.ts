@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Bitmap, constrainLine, floodFill, flipH, linePoints, resized } from '../editor/src/bitmap'
-import { colorToHex, hexToColor } from '../editor/src/color'
+import { Bitmap, constrainLine, floodFill, flipH, linePoints, resized, rotateCW } from '../editor/src/bitmap'
+import { SHADE, colorToHex, hexToColor } from '../editor/src/color'
 import { Editor } from '../editor/src/editor'
 import { History, UNDO_BYTES } from '../editor/src/history'
 import { BOARD_GAP, parseBoard, serializeBoard, shelfLayout } from '../editor/src/board'
@@ -9,7 +9,7 @@ import { Project, parsePalette, widenTileset } from '../editor/src/project'
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
 import { lospecSlug } from '../editor/src/lospec'
-import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTileBoxes, serializeMeta, serializeTileBoxes, splitSheet } from '../editor/src/sprite'
+import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet } from '../editor/src/sprite'
 
 const RED = hexToColor('#ff0000')
 const BLUE = hexToColor('#0000ff')
@@ -51,6 +51,17 @@ describe('bitmap', () => {
     expect(flipH(b).get(2, 0)).toBe(RED)
     const r = resized(b, 5, 2, 1, 1)
     expect(r.get(1, 1)).toBe(RED)
+  })
+
+  it('turns a quarter clockwise, four turns back to the start', () => {
+    const b = new Bitmap(3, 2)
+    b.set(0, 0, RED)
+    b.set(2, 1, BLUE)
+    const r = rotateCW(b)
+    expect([r.width, r.height]).toEqual([2, 3])
+    expect(r.get(1, 0)).toBe(RED)
+    expect(r.get(0, 2)).toBe(BLUE)
+    expect(rotateCW(rotateCW(rotateCW(r))).equals(b)).toBe(true)
   })
 })
 
@@ -155,6 +166,57 @@ describe('editor', () => {
     expect(ed.bmp!.get(2, 0)).toBe(RED)
   })
 
+  it('rotates a selection around its center, undone in one step', () => {
+    const ed = setup()
+    ed.down(at(1, 2))
+    ed.up(at(1, 2))
+    ed.setTool('select')
+    ed.down(at(1, 2))
+    ed.move(at(2, 6))
+    ed.up(at(2, 6))
+    expect(ed.selection).toEqual({ x: 1, y: 2, w: 2, h: 5 })
+    ed.rotate()
+    expect(ed.selection).toEqual({ x: 0, y: 3, w: 5, h: 2 })
+    expect(ed.snapshot()!.frames[0].get(4, 3)).toBe(RED)
+    expect(ed.bmp!.get(1, 2)).toBe(0)
+    // An odd difference (5 - 2) does not drift: four turns land where they started.
+    ed.rotate()
+    ed.rotate()
+    ed.rotate()
+    expect(ed.selection).toEqual({ x: 1, y: 2, w: 2, h: 5 })
+    ed.rotate()
+    ed.deselect()
+    expect(ed.bmp!.get(4, 3)).toBe(RED)
+    expect(ed.bmp!.get(1, 2)).toBe(0)
+    ed.undo()
+    expect(ed.bmp!.get(1, 2)).toBe(RED)
+    expect(ed.bmp!.get(4, 3)).toBe(0)
+  })
+
+  it('rotates a square image in place when nothing is selected', () => {
+    const ed = setup()
+    ed.down(at(0, 0))
+    ed.up(at(0, 0))
+    ed.rotate()
+    expect(ed.bmp!.get(7, 0)).toBe(RED)
+    expect(ed.bmp!.get(0, 0)).toBe(0)
+    expect(ed.selection).toBeNull()
+    expect(ed.tool).toBe('pencil')
+    ed.undo()
+    expect(ed.bmp!.get(0, 0)).toBe(RED)
+  })
+
+  it('floats a non-square image when nothing is selected, keeping its size', () => {
+    const ed = new Editor(['#ff0000'])
+    ed.addSprite(newSprite('wide', 4, 2), 0, 0)
+    ed.activate('wide')
+    ed.rotate()
+    expect(ed.tool).toBe('select')
+    expect(ed.selection).toEqual({ x: 1, y: -1, w: 2, h: 4 })
+    ed.deselect()
+    expect([ed.bmp!.width, ed.bmp!.height]).toEqual([4, 2])
+  })
+
   it('draws a rectangle', () => {
     const ed = setup()
     ed.setColor(BLUE)
@@ -235,6 +297,13 @@ describe('board', () => {
     expect(ed.color).toBe(blue)
   })
 
+  it('picks shade like a palette color, whatever its opacity', () => {
+    const ed = board()
+    ed.sprites.get('slime')!.sprite.frames[0].set(1, 1, hexToColor('#00000040'))
+    ed.pickAt({ x: 21, y: 1 }, '#ff0000')
+    expect(ed.color).toBe(SHADE)
+  })
+
   it('focuses another sprite on the first press, draws on the next', () => {
     const ed = board()
     click(ed, 21, 2)
@@ -276,6 +345,17 @@ describe('board', () => {
     ed.undo()
     expect(ed.rectOf('slime')).toEqual({ x: 20, y: 0, w: 8, h: 8 })
     expect(moved).toBe(2)
+  })
+
+  it('tells the interface a copy can be pasted, with the selection still there', () => {
+    const ed = board()
+    click(ed, 0, 0) // focus hero
+    ed.selectAll()
+    const revision = ed.revision
+    ed.copy()
+    expect(ed.revision).toBeGreaterThan(revision)
+    expect(ed.selection).not.toBeNull()
+    expect(ed.clipboard).not.toBeNull()
   })
 
   it('pastes into another sprite', () => {
@@ -727,7 +807,7 @@ describe('solid boxes of a tileset', () => {
       { column: 3, row: 1, x: 0, y: 8, width: 16, height: 8 },
       { column: 0, row: 0, x: 0, y: 0, width: 16, height: 16 },
     ]
-    const text = serializeTileBoxes(boxes)
+    const text = serializeTilesetTiles({ solid: boxes, above: [] })
     expect(text).toBe(
       [
         '{',
@@ -740,8 +820,75 @@ describe('solid boxes of a tileset', () => {
         '',
       ].join('\n'),
     )
-    expect(parseTileBoxes(text, 16)).toEqual([boxes[1], boxes[0]])
+    expect(parseTilesetTiles(text, 16)).toEqual({ solid: [boxes[1], boxes[0]], above: [] })
     const odd = '{ "solid": [{ "column": 1, "row": 0, "x": -2, "y": 4, "width": 30, "height": 4 }, { "column": 9, "row": 0, "x": 0, "y": 0, "width": 1, "height": 1 }, { "column": 2, "row": 0, "x": 0, "y": 0, "width": 0, "height": 4 }] }'
-    expect(parseTileBoxes(odd, 16)).toEqual([{ column: 1, row: 0, x: 0, y: 4, width: 16, height: 4 }])
+    expect(parseTilesetTiles(odd, 16).solid).toEqual([{ column: 1, row: 0, x: 0, y: 4, width: 16, height: 4 }])
+  })
+})
+
+describe('tiles above the actors', () => {
+  const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
+  /** A tileset of 8 × 2 tiles of 4 pixels, active, with the Above tool. */
+  function tileset() {
+    const ed = new Editor(['#ff0000'])
+    ed.tileSize = 4
+    ed.addSprite(newSprite('tiles/house', TILESET_COLUMNS * 4, 8), 0, 0)
+    ed.activate('tiles/house')
+    ed.setTool('above')
+    return ed
+  }
+  const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
+
+  it('belong to tilesets only: on a sprite, a click says so', () => {
+    const ed = tileset()
+    ed.addSprite(newSprite('hero', 4, 4), 100, 0)
+    expect(ed.toolApplies('above')).toBe(true)
+    const said: string[] = []
+    ed.onMessage = (t) => said.push(t)
+    ed.activate('hero')
+    click(ed, 101, 1)
+    expect(said).toEqual(["Above is a tileset's: its tiles drawn over the actors. Pick a tileset"])
+    expect(ed.sprite!.meta.above).toBeUndefined()
+  })
+
+  it('toggle with a click, and a drag sets every tile it crosses as the first one became', () => {
+    const ed = tileset()
+    const edited: string[] = []
+    ed.onEdit = (n) => edited.push(n)
+    click(ed, 5, 6)
+    expect(ed.aboveTiles).toEqual([{ column: 1, row: 1 }])
+    // A drag from a tile that is not above makes every tile it crosses above, even one already.
+    ed.down(at(0, 6))
+    ed.move(at(10, 6))
+    ed.up(at(10, 6))
+    expect(ed.aboveTiles.map((c) => c.column)).toEqual([0, 1, 2])
+    // From one above: every tile crossed goes back under.
+    ed.down(at(10, 6))
+    ed.move(at(4, 6))
+    ed.up(at(4, 6))
+    expect(ed.aboveTiles).toEqual([{ column: 0, row: 1 }])
+    expect(edited).toEqual(['tiles/house', 'tiles/house', 'tiles/house'])
+    ed.undo()
+    expect(ed.aboveTiles.length).toBe(3)
+    ed.undo()
+    ed.undo()
+    expect(ed.sprite!.meta.above).toBeUndefined()
+  })
+
+  it('stay with their tiles when rows are added on top', () => {
+    const ed = tileset()
+    click(ed, 0, 4)
+    ed.resize(32, 12, 0, 4)
+    expect(ed.aboveTiles).toEqual([{ column: 0, row: 2 }])
+  })
+
+  it('are saved with the solid tiles, each list only when it has tiles', () => {
+    const text = serializeTilesetTiles({ solid: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
+    expect(text).toBe(['{', '  "version": 1,', '  "above": [', '    { "column": 2, "row": 1 },', '    { "column": 0, "row": 3 }', '  ]', '}', ''].join('\n'))
+    expect(parseTilesetTiles(text, 16)).toEqual({ solid: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
+    const both = serializeTilesetTiles({ solid: [{ column: 0, row: 0, x: 0, y: 0, width: 16, height: 16 }], above: [{ column: 1, row: 0 }] })
+    expect(both).toContain('  ],\n  "above": [')
+    expect(parseTilesetTiles(both, 16).above).toEqual([{ column: 1, row: 0 }])
+    expect(parseTilesetTiles('{ "above": [{ "column": 8, "row": 0 }, { "column": 1 }] }', 16).above).toEqual([])
   })
 })

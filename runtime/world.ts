@@ -21,7 +21,7 @@ import { collide, type Box, type Rects } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
 import { drawMaps, mapAt, placements, solidsIn } from './maps'
-import { attachScreen, beginDraw, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
+import { attachScreen, beginActors, beginDraw, beginGround, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
 import { beginUpdate, currentUpdate, endUpdate } from './time'
 import { checkValues, variablesOf, type Variable } from './values'
@@ -705,8 +705,10 @@ export function updateWorld(): boolean {
 /**
  * Draws the world on the screen, `alpha` (0 to 1) of the way between the update before
  * and the last one: first `background` (the game's own draw, through the camera), then the
- * maps, then the actors from the top of the world down, then `ui` (the game's UI, on the
- * screen itself).
+ * maps, then the actors from the top of the world down, then the maps' tiles that go over
+ * them (a door frame, see maps.ts), then `ui` (the game's UI, on the screen itself). The
+ * background and the maps under the actors are the ground, where shadows fall (see
+ * shade.ts).
  *
  * Positions are rounded to display pixels only once, relative to the camera: an actor the
  * camera follows stays perfectly still on screen while the world scrolls behind it.
@@ -717,16 +719,20 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
   const camY = cameraJumped ? camera.y : lerp(cameraFromY, camera.y, alpha)
   beginDraw('world')
   try {
+    beginGround()
     setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
     background?.()
     drawMaps(camX, camY, screen.width, screen.height)
 
+    beginActors()
     for (const t of toDraw(camX, camY, alpha)) {
       const p = shown(t, alpha)
       setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
       const r = reachOf(() => t.draw())
       if (r > reach) reach = r
     }
+    setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
+    drawMaps(camX, camY, screen.width, screen.height, true)
 
     beginDraw('ui')
     setOrigin(0, 0)

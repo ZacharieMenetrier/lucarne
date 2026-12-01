@@ -4,7 +4,7 @@
 
 import { BOARD_GAP, shelfLayout } from './board'
 import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../server/layout.mjs'
-import { hexToColor, isHex } from './color'
+import { SHADE, hexToColor, isHex } from './color'
 import { h, openDialog, toast } from './dialog'
 import { Editor, type ToolId } from './editor'
 import { Autosave, type SaveStatus } from './autosave'
@@ -32,9 +32,11 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'select', label: 'Select', key: 'M' },
   { id: 'move', label: 'Move sprite', key: 'V' },
   // The image's own tools, after a divider: not every kind of image has them. The origin is
-  // a sprite's; the box is a sprite's body, or a tileset's solid tiles (a font has neither).
+  // a sprite's; the box is a sprite's body, or a tileset's solid tiles (a font has neither);
+  // above, a tileset's tiles drawn over the actors.
   { id: 'origin', label: 'Origin (sprites)', key: 'O' },
   { id: 'box', label: 'Box', key: 'X' },
+  { id: 'above', label: 'Above the actors (tilesets)', key: 'U' },
 ]
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -401,9 +403,9 @@ export class App {
       btn('Copy', 'Copy (⌘C)', () => this.editor.copy(), { 'data-needs': 'sel' }),
       btn('Cut', 'Cut (⌘X)', () => this.editor.cut(), { 'data-needs': 'sel' }),
       btn('Paste', 'Paste (⌘V)', () => this.editor.paste(), { 'data-needs': 'clip' }),
-      btn('Duplicate', 'Duplicate (⌥ + drag)', () => this.editor.duplicate(), { 'data-needs': 'sel' }),
       h('button', { title: 'Flip horizontally (⇧H)', html: icon('flipH'), onclick: () => this.editor.flip('h') }),
       h('button', { title: 'Flip vertically (⇧V)', html: icon('flipV'), onclick: () => this.editor.flip('v') }),
+      h('button', { title: 'Rotate 90° clockwise (⇧T)', html: icon('rotate'), onclick: () => this.editor.rotate() }),
       btn('Clear', 'Clear (Delete)', () => this.editor.deleteSelection(), { 'data-needs': 'sel' }),
       btn('Done', 'Done (Enter)', () => this.editor.deselect(), { 'data-needs': 'sel', className: 'primary' }),
     )
@@ -411,7 +413,7 @@ export class App {
 
   private bindKeys() {
     const input = attachInput(this.view.canvas, this.view, this.editor)
-    const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', m: 'select', o: 'origin', v: 'move', x: 'box' }
+    const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', m: 'select', o: 'origin', v: 'move', x: 'box', u: 'above' }
 
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement
@@ -442,6 +444,7 @@ export class App {
       if (k === 'r' && e.shiftKey) ed.setTool('rectFill')
       else if (k === 'h' && e.shiftKey) ed.flip('h')
       else if (k === 'v' && e.shiftKey) ed.flip('v')
+      else if (k === 't' && e.shiftKey) ed.rotate()
       else if (!e.shiftKey && toolKeys[k]) {
         if (ed.toolApplies(toolKeys[k])) ed.setTool(toolKeys[k])
         else toast(ed.whyNot(toolKeys[k]))
@@ -456,6 +459,7 @@ export class App {
       else if (e.key === '0') this.view.fit()
       else if (e.key === '+' || e.key === '=') this.zoomStep(1)
       else if (e.key === '-') this.zoomStep(-1)
+      else if (k === 's' && !e.shiftKey) ed.setColor(SHADE)
       else if (/^[1-9]$/.test(e.key)) {
         const hex = this.project.palette[Number(e.key) - 1]
         if (hex) ed.setColor(hexToColor(hex))

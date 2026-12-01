@@ -12,10 +12,17 @@
 // where it is) and in the game's `ui` (on the screen itself, over everything).
 
 import { font as gameFont, type TextOptions } from './fonts'
+import { darkCss, darkOf, gameHasShade, splitOf } from './shade'
+import { MIRRORED, type Turn } from './maps'
 import type { Sprite } from './sprites'
 import { time } from './time'
 
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+/** The screen's canvas. */
 let ctx: CanvasRenderingContext2D | null = null
+/** What is drawn on now: the screen's canvas, or the actors' layer while shadows are cast. */
+let target: Context | null = null
 /** Display pixels per game pixel. */
 let pixelScale = 1
 /**
@@ -58,23 +65,19 @@ export const screen = {
 
   /** Fills the whole screen with a color ("#1a1c2c"). */
   clear(color: string) {
-    const c = check()
-    if (!c) return
-    c.fillStyle = color
-    c.fillRect(0, 0, screen.width * pixelScale, screen.height * pixelScale)
+    if (!check()) return
+    fill(color, 0, 0, screen.width * pixelScale, screen.height * pixelScale)
   },
 
   /** Fills a rectangle. */
   rect(x: number, y: number, width: number, height: number, color: string) {
-    const c = check()
-    if (!c) return
+    if (!check()) return
     const left = px(x, originX)
     const top = px(y, originY)
     const w = px(x + width, originX) - left
     const h = px(y + height, originY) - top
     if (outside(left, top, w, h)) return
-    c.fillStyle = color
-    c.fillRect(left, top, w, h)
+    fill(color, left, top, w, h)
   },
 
   /**
@@ -82,8 +85,7 @@ export const screen = {
    * looping, on the game's clock (`time.ms`; in the game's `ui`, the UI's clock, `time.uiMs`).
    */
   sprite(s: Sprite, x: number, y: number, options: SpriteOptions = {}) {
-    const c = check()
-    if (!c) return
+    if (!check()) return
     const frame = options.frame === undefined ? s.frameAt(clock()) : wrap(Math.floor(options.frame), s.frames)
     const flipX = options.flipX ?? false
     const { width: w, height: h } = s
@@ -93,15 +95,7 @@ export const screen = {
     const left = px(x, originX) - ox * pixelScale
     const top = px(y, originY) - s.origin.y * pixelScale
     if (outside(left, top, w * pixelScale, h * pixelScale)) return
-    if (!flipX) {
-      c.drawImage(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale)
-      return
-    }
-    c.save()
-    c.translate(left + w * pixelScale, top)
-    c.scale(-1, 1)
-    c.drawImage(s.sheet, frame * w, 0, w, h, 0, 0, w * pixelScale, h * pixelScale)
-    c.restore()
+    paint(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale, flipX ? MIRRORED : 0)
   },
 
   /**
@@ -110,8 +104,7 @@ export const screen = {
    * fits any text.
    */
   panel(s: Sprite, x: number, y: number, width: number, height: number) {
-    const c = check()
-    if (!c) return
+    if (!check()) return
     if (outside(px(x, originX), px(y, originY), width * pixelScale, height * pixelScale)) return
     const frame = s.frameAt(clock())
     const sx = frame * s.width
@@ -131,7 +124,7 @@ export const screen = {
         const w = px(dx[col + 1], originX) - left
         const h = px(dy[row + 1], originY) - top
         if (w <= 0 || h <= 0 || xs[col + 1] === xs[col] || ys[row + 1] === ys[row]) continue
-        c.drawImage(s.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h)
+        paint(s.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h)
       }
     }
   },
@@ -154,7 +147,7 @@ export const screen = {
         // A space is blank: nothing to stamp.
         const g = f.glyph(ch)
         const left = px(cx, originX)
-        if (g && !outside(left, top, g.width * pixelScale, h * pixelScale)) c.drawImage(f.tinted(color, g), g.x, g.y, g.width, h, left, top, g.width * pixelScale, h * pixelScale)
+        if (c && g && !outside(left, top, g.width * pixelScale, h * pixelScale)) paint(f.tinted(color, g), g.x, g.y, g.width, h, left, top, g.width * pixelScale, h * pixelScale)
         cx += f.advance(ch)
       }
       line++
@@ -205,12 +198,158 @@ function px(v: number, origin: number) {
 
 /**
  * Draws a square of `size` pixels of `sheet`, taken at (sx, sy), with its top left on (x, y)
- * in game pixels: a map's tile (see maps.ts). Whole positions land on whole display pixels,
- * so tiles side by side never leave a seam.
+ * in game pixels, turned (see `Turn` in maps.ts): a map's tile. Whole positions land on
+ * whole display pixels, so tiles side by side never leave a seam.
  */
-export function drawTile(sheet: CanvasImageSource, sx: number, sy: number, size: number, x: number, y: number) {
+export function drawTile(sheet: CanvasImageSource, sx: number, sy: number, size: number, x: number, y: number, turn: Turn = 0) {
   if (!ctx) return
-  ctx.drawImage(sheet, sx, sy, size, size, px(x, originX), px(y, originY), size * pixelScale, size * pixelScale)
+  paint(sheet, sx, sy, size, size, px(x, originX), px(y, originY), size * pixelScale, size * pixelScale, turn)
+}
+
+// --- Shadows (see shade.ts) ---------------------------------------------------
+
+/** Shadows are cast on the frame being drawn: the game has shade, and the world draws. */
+let shadows = false
+/** The ground is being drawn: what is painted is noted, to paint it again darker. */
+let onGround = false
+/** Something cast a shadow on this frame. */
+let shaded = false
+/** The ground as painted on this frame: a picture's part and where it went, or a fill. */
+interface Painted {
+  image: CanvasImageSource | null
+  color: string
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+  dx: number
+  dy: number
+  dw: number
+  dh: number
+  turn: Turn
+}
+/** Kept from frame to frame: only the first `groundCount` are this frame's. */
+const ground: Painted[] = []
+let groundCount = 0
+
+/** Canvases the size of the screen's: the actors, the shade, the darker ground. */
+let layers: { actors: OffscreenCanvasRenderingContext2D; mask: OffscreenCanvasRenderingContext2D; dark: OffscreenCanvasRenderingContext2D } | null = null
+
+function layersOf() {
+  if (!layers) {
+    const make = () => {
+      const c = new OffscreenCanvas(canvasWidth, canvasHeight).getContext('2d')!
+      c.imageSmoothingEnabled = false
+      return c
+    }
+    layers = { actors: make(), mask: make(), dark: make() }
+  }
+  return layers
+}
+
+/**
+ * Draws a part of a picture, in display pixels, on what is drawn on now. While shadows are
+ * cast, its shade goes on the mask instead, and what the ground paints is noted.
+ */
+function paint(image: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, turn: Turn = 0) {
+  if (shadows && phase === 'world') {
+    const split = splitOf(image)
+    if (split) {
+      image = split.ink
+      drawTurned(layersOf().mask, split.shade, sx, sy, sw, sh, dx, dy, dw, dh, turn)
+      shaded = true
+    }
+    if (onGround) note(image, '', sx, sy, sw, sh, dx, dy, dw, dh, turn)
+  }
+  drawTurned(target!, image, sx, sy, sw, sh, dx, dy, dw, dh, turn)
+}
+
+/** Fills a rectangle, in display pixels, on what is drawn on now (and notes it on the ground). */
+function fill(color: string, x: number, y: number, w: number, h: number) {
+  if (shadows && onGround) note(null, color, 0, 0, 0, 0, x, y, w, h, 0)
+  target!.fillStyle = color
+  target!.fillRect(x, y, w, h)
+}
+
+/** Cosine and sine of each quarter turn: exact, so turned pixels stay whole squares. */
+const COS = [1, 0, -1, 0]
+const SIN = [0, 1, 0, -1]
+
+/**
+ * Draws a part of a picture on a canvas, turned (see `Turn` in maps.ts) inside the rectangle
+ * it goes to: a sprite is only ever mirrored, a tile also turned (it is square, so it stays in
+ * its cell). The editor draws maps with it too.
+ */
+export function drawTurned(c: Context, image: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, turn: Turn) {
+  if (!turn) {
+    c.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh)
+    return
+  }
+  // Around the rectangle's middle: mirrored first (x' = -x), then turned clockwise.
+  const q = turn & 3
+  const m = turn & MIRRORED ? -1 : 1
+  c.save()
+  c.transform(m * COS[q], m * SIN[q], -SIN[q], COS[q], dx + dw / 2, dy + dh / 2)
+  c.drawImage(image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)
+  c.restore()
+}
+
+function note(image: CanvasImageSource | null, color: string, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, turn: Turn) {
+  const p = (ground[groundCount++] ??= { image, color, sx, sy, sw, sh, dx, dy, dw, dh, turn })
+  p.image = image
+  p.color = color
+  p.sx = sx
+  p.sy = sy
+  p.sw = sw
+  p.sh = sh
+  p.dx = dx
+  p.dy = dy
+  p.dw = dw
+  p.dh = dh
+  p.turn = turn
+}
+
+/** Called by the world once the ground is drawn: the actors go on their own layer. */
+export function beginActors() {
+  if (!shadows) return
+  onGround = false
+  const { actors } = layersOf()
+  actors.clearRect(0, 0, canvasWidth, canvasHeight)
+  target = actors
+}
+
+/**
+ * The world is drawn: the ground under the shade, one palette step darker, then the actors
+ * over it. The ground is painted again with darker pictures, and kept where the mask is.
+ */
+function castShadows() {
+  if (!shadows || !ctx) return
+  const { actors, mask, dark } = layersOf()
+  if (shaded) {
+    dark.clearRect(0, 0, canvasWidth, canvasHeight)
+    for (let i = 0; i < groundCount; i++) {
+      const p = ground[i]
+      if (p.image) drawTurned(dark, darkOf(p.image), p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh, p.turn)
+      else {
+        dark.fillStyle = darkCss(p.color)
+        dark.fillRect(p.dx, p.dy, p.dw, p.dh)
+      }
+    }
+    dark.globalCompositeOperation = 'destination-in'
+    dark.drawImage(mask.canvas, 0, 0)
+    dark.globalCompositeOperation = 'source-over'
+    ctx.drawImage(dark.canvas, 0, 0)
+  }
+  ctx.drawImage(actors.canvas, 0, 0)
+  stopShadows()
+}
+
+function stopShadows() {
+  shadows = onGround = shaded = false
+  target = ctx
+  // The pictures stay referenced by nothing once the frame is drawn.
+  for (let i = 0; i < groundCount; i++) ground[i].image = null
+  groundCount = 0
 }
 
 /** Called by the world: drawing starts, of the world or of the UI. Clears the frame first. */
@@ -218,11 +357,24 @@ export function beginDraw(what: 'world' | 'ui') {
   if (what === 'world') {
     written = []
     if (ctx) ctx.clearRect(0, 0, screen.width * pixelScale, screen.height * pixelScale)
-  }
+  } else castShadows()
   phase = what
 }
 
+/**
+ * Called by the world when it draws a frame (not by the editor's picture of one actor, which
+ * shows its shade as saved): the ground comes first, then `beginActors`, then the UI. When the
+ * game has shade, shadows are cast from here on.
+ */
+export function beginGround() {
+  shadows = ctx !== null && gameHasShade()
+  if (!shadows) return
+  onGround = true
+  layersOf().mask.clearRect(0, 0, canvasWidth, canvasHeight)
+}
+
 export function endDraw() {
+  if (shadows) stopShadows()
   phase = null
   originX = 0
   originY = 0
@@ -273,7 +425,9 @@ export function setScreenSize({ width, height }: { width: number; height: number
 export function attachScreen(canvas: HTMLCanvasElement | OffscreenCanvas | null, scale = 1) {
   ctx = (canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined) ?? null
   if (ctx) ctx.imageSmoothingEnabled = false
+  target = ctx
   pixelScale = scale
+  if (canvasWidth !== (canvas?.width ?? 0) || canvasHeight !== (canvas?.height ?? 0)) layers = null
   canvasWidth = canvas?.width ?? 0
   canvasHeight = canvas?.height ?? 0
 }

@@ -177,6 +177,15 @@ export function flipV(bmp: Bitmap): Bitmap {
   return out
 }
 
+/** A quarter turn clockwise: width and height swap. */
+export function rotateCW(bmp: Bitmap): Bitmap {
+  const out = new Bitmap(bmp.height, bmp.width)
+  for (let y = 0; y < bmp.height; y++) {
+    for (let x = 0; x < bmp.width; x++) out.set(bmp.height - 1 - y, x, bmp.get(x, y))
+  }
+  return out
+}
+
 /** New size; the old image is placed at (ox, oy). */
 export function resized(bmp: Bitmap, w: number, h: number, ox: number, oy: number): Bitmap {
   const out = new Bitmap(w, h)

@@ -20,10 +20,12 @@ import { attachInput } from './input'
 import { newMap } from './map'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import type { Project } from './project'
-import { isTileset, tilesetKey, tilesetName } from './sprite'
+import { TILESET_COLUMNS, isTileset, tilesetKey, tilesetName, type TileCell } from './sprite'
 import { nameError, uniqueName } from '../../server/names.mjs'
 import { actorThumb, loadActorKinds, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
-import { MODE_TOOLS, World, modeOf, type WorldMode, type WorldTool } from './world'
+import { MODE_TOOLS, World, modeOf, type Brush, type WorldMode, type WorldTool } from './world'
+import { drawTurned } from '../../runtime/screen'
+import { markAbove } from './viewport'
 import { WorldView } from './worldview'
 
 const MODES: { id: WorldMode; label: string; key: string; icon: string }[] = [
@@ -80,6 +82,15 @@ export class WorldPage {
   private shown: string | null = null
   /** Saves the maps, by name. */
   private readonly autosave: Autosave
+  /**
+   * The stamp bar, over the maps with the Tile tool: the block of tiles as it will be
+   * stamped, and the buttons that mirror and turn it. Buttons, not only keys: on an iPad
+   * there is no keyboard, and no pointer hovering the map to show the block before it lands.
+   */
+  private readonly stampBar: HTMLElement
+  private readonly stampPreview: HTMLCanvasElement
+  /** What the preview shows: drawn again only when it changes. */
+  private previewed: { brush: Brush | null; sheet: HTMLCanvasElement | null } = { brush: null, sheet: null }
   private framed = false
 
   constructor(
@@ -91,6 +102,7 @@ export class WorldPage {
     this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
     this.mapList = h('div', { className: 'world-list' })
     this.pickers = h('div', { className: 'world-pickers' })
+    this.stampPreview = h('canvas', { className: 'stamp-preview', title: 'The tiles as they will be stamped', hidden: true })
     new ResizeObserver(() => this.fitPickers()).observe(this.pickers)
     this.tilesetSelect = h('select', {
       className: 'world-tileset-select',
@@ -153,6 +165,7 @@ export class WorldPage {
       h('div', { className: 'world-body' },
         tools,
         h('main', { className: 'world-stage' }, canvas,
+          this.stampBar = this.buildStampBar(),
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
             button('Show every map (0)', 'fit', () => this.view.fit()),
             this.snapButton = button('Snap actors to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }))),
@@ -181,6 +194,7 @@ export class WorldPage {
       return p ? { x: p.x, y: p.y, w: p.w, h: p.h } : null
     }
     this.world.actorFrame = (actor) => this.pictures.get(actor)?.frame ?? null
+    this.world.aboveTiles = (name) => this.aboveTiles(name)
     this.inspector.onSet = (name, value) => this.world.setValue(name, value)
     this.autosave = new Autosave({
       save: (name) => () => {
@@ -330,6 +344,18 @@ export class WorldPage {
     return [...this.world.maps.values()].map((m) => ({ name: m.name, width: m.width, height: m.height }))
   }
 
+  /** Each tileset's tiles drawn above the actors, by its list on the board (made again when it changes). */
+  private readonly aboves = new WeakMap<TileCell[], Set<number>>()
+
+  /** A tileset's tiles drawn above the actors, as the board says now (see `World.aboveTiles`). */
+  private aboveTiles(name: string): ReadonlySet<number> | null {
+    const list = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.above
+    if (!list) return null
+    let set = this.aboves.get(list)
+    if (!set) this.aboves.set(list, (set = new Set(list.map((c) => c.row * TILESET_COLUMNS + c.column))))
+    return set
+  }
+
   private tilesetBitmap(name: string) {
     return this.app.editor.sprites.get(tilesetKey(name))?.sprite.frames[0] ?? null
   }
@@ -454,6 +480,13 @@ export class WorldPage {
         e.preventDefault()
         return
       }
+      if (e.shiftKey && !e.altKey && w.mode === 'tiles' && w.tool === 'tile' && (k === 'h' || k === 'v' || k === 't')) {
+        // The pixel editor's keys for the same thing on a selection.
+        if (k === 't') w.turnBrush()
+        else w.mirrorBrush(k === 'v')
+        e.preventDefault()
+        return
+      }
       if (e.altKey || e.shiftKey) return
       const mode = MODES.find((m) => m.key === e.key)
       const tool = (MODE_TOOLS[w.mode] as WorldTool[]).find((t) => TOOLS[t].key.toLowerCase() === k)
@@ -529,6 +562,7 @@ export class WorldPage {
     }
     this.renderTree()
     this.renderSelected()
+    this.renderStampBar()
     // Tiles picked from another tileset (eyedropper on the map): show that one.
     const b = this.world.brush
     if (b && b.tileset !== this.shown && this.view.sheet(b.tileset)) {
@@ -537,6 +571,46 @@ export class WorldPage {
       return
     }
     this.drawPickerSelections()
+  }
+
+  private buildStampBar() {
+    const button = (title: string, name: string, run: () => void) =>
+      h('button', { type: 'button', title, 'aria-label': title, html: icon(name), 'data-needs': 'brush', onclick: run })
+    return h('div', { className: 'selbar world-stampbar', role: 'toolbar', 'aria-label': 'Tiles to stamp', hidden: true },
+      this.stampPreview,
+      button('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorBrush(false)),
+      button('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorBrush(true)),
+      button('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnBrush()))
+  }
+
+  /** Shows the stamp bar with the Tile tool, its buttons greyed out until tiles are picked. */
+  private renderStampBar() {
+    const w = this.world
+    this.stampBar.hidden = w.mode !== 'tiles' || w.tool !== 'tile'
+    if (this.stampBar.hidden) return
+    for (const el of this.stampBar.querySelectorAll<HTMLButtonElement>('[data-needs]')) el.disabled = !w.brush
+    const brush = w.brush
+    const sheet = brush ? this.view.sheet(brush.tileset) : null
+    if (brush === this.previewed.brush && sheet === this.previewed.sheet) return
+    this.previewed = { brush, sheet }
+    const canvas = this.stampPreview
+    canvas.hidden = !brush || !sheet
+    if (!brush || !sheet) return
+    // As big as the bar's buttons are high (a wide block, three times as wide), in whole
+    // screen pixels per tile pixel.
+    const t = w.tileSize
+    const { w: cols, h: rows } = w.brushSize
+    const dpr = window.devicePixelRatio || 1
+    const k = Math.max(1, Math.floor(Math.min(36 / (rows * t), 108 / (cols * t)) * dpr))
+    canvas.width = cols * t * k
+    canvas.height = rows * t * k
+    canvas.style.width = `${canvas.width / dpr}px`
+    canvas.style.height = `${canvas.height / dpr}px`
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    for (const [cell, tile] of w.stampAt({ x: 0, y: 0 })) {
+      drawTurned(ctx, sheet, tile.col * t, tile.row * t, t, t, cell.x * t * k, cell.y * t * k, t * k, t * k, tile.turn ?? 0)
+    }
   }
 
   private renderMaps() {
@@ -755,7 +829,7 @@ export class WorldPage {
       }
     }
     const pick = (a: { col: number; row: number }, b: { col: number; row: number }) =>
-      this.world.setBrush({ tileset: name, col: Math.min(a.col, b.col), row: Math.min(a.row, b.row), w: Math.abs(a.col - b.col) + 1, h: Math.abs(a.row - b.row) + 1 })
+      this.world.setBrush({ tileset: name, col: Math.min(a.col, b.col), row: Math.min(a.row, b.row), w: Math.abs(a.col - b.col) + 1, h: Math.abs(a.row - b.row) + 1, turn: 0 })
     canvas.addEventListener('pointerdown', (e) => {
       start = cellOf(e)
       try {
@@ -812,6 +886,10 @@ export class WorldPage {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
       for (let x = t; x < sheet.width; x += t) ctx.fillRect(px(x), 0, lw, canvas.height)
       for (let y = t; y < sheet.height; y += t) ctx.fillRect(0, px(y), canvas.width, lw)
+      // The tiles drawn above the actors are marked: painted, they go over the cell's tile.
+      for (const c of this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.above ?? []) {
+        markAbove(ctx, px(c.column * t), px(c.row * t), px((c.column + 1) * t) - px(c.column * t), lw, false)
+      }
       if (b && b.tileset === name) {
         for (const [color, inset] of [['#000', 0], ['#fff', lw]] as const) {
           ctx.strokeStyle = color

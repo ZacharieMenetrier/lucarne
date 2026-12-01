@@ -348,7 +348,7 @@ button.active {
 }
 
 #selbar,
-.music-selbar {
+.selbar {
   position: absolute;
   top: 10px;
   left: 50%;
@@ -366,11 +366,11 @@ button.active {
   max-width: calc(100% - 20px);
 }
 #selbar[hidden],
-.music-selbar[hidden] {
+.selbar[hidden] {
   display: none;
 }
 #selbar button,
-.music-selbar button {
+.selbar button {
   display: flex;
   align-items: center;
   white-space: nowrap;
@@ -453,6 +453,19 @@ button.active {
   border: 1px dashed var(--muted);
   font-size: 18px;
   color: var(--muted);
+}
+/* The shade ink: a half dark square, the shadow it casts. */
+.swatch.shade {
+  width: 26px;
+  min-height: 0;
+  height: 26px;
+  margin-left: auto;
+  margin-right: 6px;
+  background: linear-gradient(135deg, var(--panel-2) 50%, #000 50%);
+  border-color: var(--line);
+}
+.swatch.shade.active {
+  border-color: #fff;
 }
 .swatch.empty {
   background: transparent;
@@ -1300,6 +1313,17 @@ input[type='checkbox'].switch:indeterminate::before {
   position: relative;
   overflow: hidden;
   background: var(--stage-bg);
+}
+.world-stampbar {
+  align-items: center;
+}
+.stamp-preview {
+  display: block;
+  margin: 0 6px;
+  image-rendering: pixelated;
+}
+.stamp-preview[hidden] {
+  display: none;
 }
 .world-canvas {
   position: absolute;

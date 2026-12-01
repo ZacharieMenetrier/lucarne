@@ -3,11 +3,13 @@
 // on the maps (drawn by the game's own code, see actortypes.ts), the block of tiles or the
 // actor about to be placed, and the frame of one screen of the game.
 
-import { TILESET_COLUMNS, codeIndex, codeTileset } from '../../runtime/maps'
+import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn } from '../../runtime/maps'
+import { drawTurned } from '../../runtime/screen'
 import type { Bitmap } from './bitmap'
 import { toImageData } from './png'
 import type { ActorPicture } from './actortypes'
 import { Viewport, isLight } from './viewport'
+import type { GameMap } from './map'
 import type { World } from './world'
 
 const ON_DARK = { outline: 'rgba(255, 255, 255, 0.16)', active: 'rgba(255, 255, 255, 0.5)', grid: 'rgba(255, 255, 255, 0.07)', empty: 'rgba(255, 255, 255, 0.04)', cursor: '#ffffff', handle: 'rgba(255, 255, 255, 0.35)' }
@@ -102,23 +104,7 @@ export class WorldView extends Viewport {
       ctx.fillStyle = ink.empty
       ctx.fillRect(x, y, w, h)
 
-      // Only the cells on screen.
-      const c0 = Math.max(0, Math.floor(-x / tz))
-      const r0 = Math.max(0, Math.floor(-y / tz))
-      const c1 = Math.min(map.width - 1, Math.floor((canvas.width - x) / tz))
-      const r1 = Math.min(map.height - 1, Math.floor((canvas.height - y) / tz))
-      const sheets = map.tilesets.map((name) => this.sheet(name))
-      for (let row = r0; row <= r1; row++) {
-        for (let col = c0; col <= c1; col++) {
-          const code = map.cells[row * map.width + col]
-          const sheet = code ? sheets[codeTileset(code)] : null
-          if (!sheet) continue
-          const i = codeIndex(code)
-          ctx.fillStyle = bg
-          ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
-          ctx.drawImage(sheet, (i % TILESET_COLUMNS) * t, Math.floor(i / TILESET_COLUMNS) * t, t, t, x + col * tz, y + row * tz, tz, tz)
-        }
-      }
+      this.drawTiles(map, x, y, false)
 
       if (tz >= 8 * dpr) {
         ctx.fillStyle = ink.grid
@@ -140,6 +126,8 @@ export class WorldView extends Viewport {
     const seen = { x: -this.ox / z, y: -this.oy / z, w: canvas.width / z, h: canvas.height / z }
     for (const t of world.actorsIn(seen)) this.drawActor(t.placement.actor, t.x, t.y, ink)
     ctx.globalAlpha = 1
+    // The tiles drawn above the actors, over them, as in the game.
+    for (const { map, x, y } of visible) this.drawTiles(map, x, y, true)
     if (mode === 'maps') {
       for (const t of world.selection) {
         const p = world.placed(t)
@@ -180,11 +168,11 @@ export class WorldView extends Viewport {
         ctx.globalAlpha = 0.7
         for (const [cell, tile] of world.stampAt(c)) {
           if (cell.x < map.x || cell.y < map.y || cell.x >= map.x + map.width || cell.y >= map.y + map.height) continue
-          ctx.drawImage(sheet, tile.col * t, tile.row * t, t, t, this.ox + cell.x * tz, this.oy + cell.y * tz, tz, tz)
+          drawTurned(ctx, sheet, tile.col * t, tile.row * t, t, t, this.ox + cell.x * tz, this.oy + cell.y * tz, tz, tz, tile.turn ?? 0)
         }
         ctx.globalAlpha = 1
       }
-      const b = world.brush
+      const b = world.brushSize
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
       ctx.strokeRect(this.ox + c.x * tz + lw / 2, this.oy + c.y * tz + lw / 2, b.w * tz - lw, b.h * tz - lw)
@@ -211,6 +199,37 @@ export class WorldView extends Viewport {
     }
 
     if (tool === 'move') this.drawHandles(visible.map((v) => v.name), world.active, world.resizeCorner, ink)
+  }
+
+  /**
+   * Draws the tiles of a map on screen, its top left at (x, y) on the canvas: those under the
+   * actors, or with `above`, those over them (see runtime/maps.ts). The board color goes
+   * under each tile, so its empty pixels show as in the game, not the empty cells' fill.
+   */
+  private drawTiles(map: GameMap, x: number, y: number, above: boolean) {
+    const { ctx, canvas, world } = this
+    const t = world.tileSize
+    const tz = t * this.zoom
+    const aboves = map.tilesets.map((name) => world.aboveTiles(name))
+    if (above && !aboves.some((a) => a?.size)) return
+    // Only the cells on screen.
+    const c0 = Math.max(0, Math.floor(-x / tz))
+    const r0 = Math.max(0, Math.floor(-y / tz))
+    const c1 = Math.min(map.width - 1, Math.floor((canvas.width - x) / tz))
+    const r1 = Math.min(map.height - 1, Math.floor((canvas.height - y) / tz))
+    const sheets = map.tilesets.map((name) => this.sheet(name))
+    ctx.fillStyle = this.boardColor
+    for (let row = r0; row <= r1; row++) {
+      for (let col = c0; col <= c1; col++) {
+        const code = map.cells[row * map.width + col]
+        const sheet = code ? sheets[codeTileset(code)] : null
+        if (!sheet) continue
+        const i = codeIndex(code)
+        if ((aboves[codeTileset(code)]?.has(i) ?? false) !== above) continue
+        ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
+        drawTurned(ctx, sheet, (i % TILESET_COLUMNS) * t, Math.floor(i / TILESET_COLUMNS) * t, t, t, x + col * tz, y + row * tz, tz, tz, codeTurn(code))
+      }
+    }
   }
 
   /**

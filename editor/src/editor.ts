@@ -16,6 +16,7 @@ import {
   flipH,
   flipV,
   floodFill,
+  rotateCW,
   linePoints,
   rectContains,
   rectFromCorners,
@@ -26,16 +27,16 @@ import {
 } from './bitmap'
 import type { BoardFile, Placements } from './board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from './layout'
-import { TRANSPARENT, colorToHex, hexToColor, type Color } from './color'
+import { SHADE, TRANSPARENT, colorToHex, hexToColor, isShade, type Color } from './color'
 import { History } from './history'
-import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type SpriteMeta, type TileBox } from './sprite'
+import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
 import { relayoutFont } from './font'
 
 export const MIN_FPS = 2
 export const MAX_FPS = 24
 
-export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'rectFill' | 'select' | 'move' | 'origin' | 'box'
+export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'rectFill' | 'select' | 'move' | 'origin' | 'box' | 'above'
 
 export type { Corner }
 
@@ -81,6 +82,7 @@ type Change =
   | { kind: 'frames'; name: string; before: FrameState; after: FrameState }
   | { kind: 'origin'; name: string; before: Point | null; after: Point | null }
   | { kind: 'solid'; name: string; before: TileBox[]; after: TileBox[] }
+  | { kind: 'above'; name: string; before: TileCell[]; after: TileCell[] }
   | { kind: 'spriteBox'; name: string; before: SpriteBox | null; after: SpriteBox | null }
   | { kind: 'sprite'; name: string; before: SpriteState; after: SpriteState }
   | { kind: 'group'; items: Change[] }
@@ -94,6 +96,8 @@ type Drag =
   | { kind: 'pick' }
   | { kind: 'origin'; before: Point | null }
   | { kind: 'box'; before: TileBox[]; column: number; row: number; start: Point; moved: boolean }
+  /** The Above tool: every tile it goes over becomes `above`, as the first one did. */
+  | { kind: 'above'; before: TileCell[]; above: boolean }
   | { kind: 'spriteBox'; before: SpriteBox | null; start: Point; moved: boolean }
   | { kind: 'place'; name: string; start: Point; origin: Point }
   | { kind: 'resize'; name: string; corner: Corner; start: Point; origin: Rect; frames: Bitmap[]; rect: Rect }
@@ -364,12 +368,15 @@ export class Editor extends Model {
   toolApplies(tool: ToolId, name = this.active): boolean {
     if (tool === 'origin') return name !== null && !isStill(name)
     if (tool === 'box') return name !== null && !isFont(name)
+    if (tool === 'above') return name !== null && isTileset(name)
     return true
   }
 
   /** Why a tool cannot work on the image being edited (see `toolApplies`). */
   whyNot(tool: ToolId): string {
-    return tool === 'origin' ? 'The origin is for sprites: a tileset or a font has none' : "The box is a sprite's or a tileset's: pick one"
+    if (tool === 'origin') return 'The origin is for sprites: a tileset or a font has none'
+    if (tool === 'above') return "Above is a tileset's: its tiles drawn over the actors. Pick a tileset"
+    return "The box is a sprite's or a tileset's: pick one"
   }
 
   setTool(tool: ToolId) {
@@ -391,7 +398,9 @@ export class Editor extends Model {
     this.emit()
   }
 
+  /** Colors that can be drawn with: the palette's, and the shade ink. */
   private inPalette(c: Color) {
+    if (c === SHADE) return true
     const hex = colorToHex(c)
     return this.palette.some((p) => p === hex)
   }
@@ -459,6 +468,20 @@ export class Editor extends Model {
         const column = Math.floor(q.x / ts)
         const row = Math.floor(q.y / ts)
         this.drag = { kind: 'box', before: this.solid.map((b) => ({ ...b })), column, row, start: q, moved: false }
+        break
+      }
+      case 'above': {
+        if (!this.toolApplies('above')) {
+          this.onMessage(this.whyNot('above'))
+          break
+        }
+        // A click turns the tile over the actors, or back under them; a drag does the same
+        // to every tile it goes over (a door frame is a few tiles).
+        const before = this.aboveTiles
+        const ts = this.tileSize
+        const above = !before.some((c) => c.column === Math.floor(q.x / ts) && c.row === Math.floor(q.y / ts))
+        this.drag = { kind: 'above', before, above }
+        this.setTileAbove(q, above)
         break
       }
       case 'picker':
@@ -595,6 +618,9 @@ export class Editor extends Model {
         if (q.x !== d.start.x || q.y !== d.start.y) d.moved = true
         if (d.moved) this.dragBox(d, q)
         break
+      case 'above':
+        this.setTileAbove(q, d.above)
+        break
       case 'spriteBox':
         if (q.x !== d.start.x || q.y !== d.start.y) d.moved = true
         if (d.moved) this.dragSpriteBox(d, q)
@@ -675,6 +701,12 @@ export class Editor extends Model {
         }
         break
       }
+      case 'above':
+        if (JSON.stringify(this.aboveTiles) !== JSON.stringify(d.before)) {
+          this.history.push({ kind: 'above', name: this.active!, before: d.before, after: this.aboveTiles })
+          this.onEdit(this.active!)
+        }
+        break
       case 'spriteBox': {
         if (d.moved) this.dragSpriteBox(d, q)
         else {
@@ -723,6 +755,7 @@ export class Editor extends Model {
       c = this.shownFrame(hit).get(p.x - pl.x, p.y - pl.y)
     }
     if (c === TRANSPARENT) c = hexToColor(boardHex)
+    if (isShade(c)) c = SHADE
     const ok = this.inPalette(c)
     if (c === this.color) return { color: c, ok }
     if (ok) this.setColor(c)
@@ -769,6 +802,29 @@ export class Editor extends Model {
     else delete sprite.meta.solid
   }
 
+  /** The tiles of the active tileset drawn over the actors (empty for a sprite). The list is
+   * never changed in place: a new one replaces it. */
+  get aboveTiles(): TileCell[] {
+    return this.sprite?.meta.above ?? []
+  }
+
+  /** Makes the tile under a pixel of the active tileset drawn above the actors, or not, with
+   * no history. Nothing outside the tileset. */
+  private setTileAbove(q: Point, above: boolean) {
+    const sprite = this.sprite
+    const bmp = this.bmp
+    if (!sprite || !bmp || q.x < 0 || q.y < 0 || q.x >= bmp.width || q.y >= bmp.height) return
+    const ts = this.tileSize
+    const column = Math.floor(q.x / ts)
+    const row = Math.floor(q.y / ts)
+    const list = this.aboveTiles
+    const has = list.some((c) => c.column === column && c.row === row)
+    if (has === above) return
+    const all = above ? sortTileBoxes([...list, { column, row }]) : list.filter((c) => c.column !== column || c.row !== row)
+    if (all.length) sprite.meta.above = all
+    else delete sprite.meta.above
+  }
+
   /** The box being dragged: from the pixel pressed to the one under the pointer, kept
    * inside the tile pressed (one box per tile, never across two). */
   private dragBox(d: Extract<Drag, { kind: 'box' }>, q: Point) {
@@ -803,7 +859,8 @@ export class Editor extends Model {
   }
 
   private pick(p: Point) {
-    const c = this.bmp!.get(p.x, p.y)
+    let c = this.bmp!.get(p.x, p.y)
+    if (isShade(c)) c = SHADE
     if (c === TRANSPARENT || c === this.color) return
     if (this.inPalette(c)) this.color = c
     else this.onMessage(`${colorToHex(c)} is not in the palette`)
@@ -906,13 +963,6 @@ export class Editor extends Model {
     this.emit()
   }
 
-  duplicate() {
-    if (!this.selection) return
-    if (this.floating) this.stamp()
-    else this.lift(false)
-    this.emit()
-  }
-
   flip(axis: 'h' | 'v') {
     const bmp = this.bmp
     const pl = this.placed
@@ -926,6 +976,39 @@ export class Editor extends Model {
     this.lift(true)
     const f = this.floating!
     f.bmp = axis === 'h' ? flipH(f.bmp) : flipV(f.bmp)
+    this.onEdit(this.active!)
+    this.emit()
+  }
+
+  /**
+   * A quarter turn clockwise (three make one counter-clockwise). The selection turns
+   * around its center and floats: what sticks out of the image is cut only on Done, so
+   * it can be moved back in first. With no selection, a square image turns in place; any
+   * other is selected whole and floats, rather than giving one frame a size the sprite's
+   * other frames, origin and box don't have.
+   */
+  rotate() {
+    const bmp = this.bmp
+    const pl = this.placed
+    if (!bmp || !pl) return
+    if (!this.selection) {
+      if (bmp.width === bmp.height) {
+        const before = bmp.clone()
+        this.setFrame(pl, pl.frame, rotateCW(bmp))
+        return this.commit(before)
+      }
+      this.selectAll()
+    }
+    this.lift(true)
+    const f = this.floating!
+    const w = f.bmp.width
+    const h = f.bmp.height
+    f.bmp = rotateCW(f.bmp)
+    // trunc, not floor: an odd difference rounds toward the old corner both ways, so four
+    // turns land where they started instead of drifting a pixel.
+    f.x += Math.trunc((w - h) / 2)
+    f.y += Math.trunc((h - w) / 2)
+    this.selection = { x: f.x, y: f.y, w: h, h: w }
     this.onEdit(this.active!)
     this.emit()
   }
@@ -951,6 +1034,8 @@ export class Editor extends Model {
     if (this.floating) this.clipboard = this.floating.bmp.clone()
     else this.clipboard = extract(bmp, this.selection ?? { x: 0, y: 0, w: bmp.width, h: bmp.height })
     this.onMessage('Copied')
+    // The selection bar's Paste turns on.
+    this.emit()
   }
 
   cut() {
@@ -1151,6 +1236,11 @@ export class Editor extends Model {
       if (boxes.length) pl.sprite.meta.solid = boxes
       else delete pl.sprite.meta.solid
       this.onEdit(c.name)
+    } else if (c.kind === 'above') {
+      const cells = (undo ? c.before : c.after).map((b) => ({ ...b }))
+      if (cells.length) pl.sprite.meta.above = cells
+      else delete pl.sprite.meta.above
+      this.onEdit(c.name)
     } else if (c.kind === 'spriteBox') {
       const b = undo ? c.before : c.after
       if (b) pl.sprite.meta.box = { ...b }
@@ -1201,16 +1291,25 @@ export class Editor extends Model {
       this.setFrame(pl, f, this.resizedImage(name, b, w, h, ox, oy))
       items.push({ kind: 'pixels', name, f, before, after: pl.sprite.frames[f].clone() })
     })
-    // A tileset's solid tiles stay with their pixels; those cut off go with them.
+    // A tileset's solid tiles and tiles above stay with their pixels; those cut off go with them.
+    const shift = Math.round(oy / this.tileSize)
+    const rows = Math.floor(h / this.tileSize)
     const solid = pl.sprite.meta.solid
     if (solid) {
-      const shift = Math.round(oy / this.tileSize)
-      const rows = Math.floor(h / this.tileSize)
       const moved = solid.map((b) => ({ ...b, row: b.row + shift })).filter((b) => b.row >= 0 && b.row < rows)
       if (JSON.stringify(moved) !== JSON.stringify(solid)) {
         if (moved.length) pl.sprite.meta.solid = moved
         else delete pl.sprite.meta.solid
         items.push({ kind: 'solid', name, before: solid, after: moved.map((b) => ({ ...b })) })
+      }
+    }
+    const above = pl.sprite.meta.above
+    if (above) {
+      const moved = above.map((c) => ({ ...c, row: c.row + shift })).filter((c) => c.row >= 0 && c.row < rows)
+      if (JSON.stringify(moved) !== JSON.stringify(above)) {
+        if (moved.length) pl.sprite.meta.above = moved
+        else delete pl.sprite.meta.above
+        items.push({ kind: 'above', name, before: above, after: moved.map((c) => ({ ...c })) })
       }
     }
     // A sprite's box stays with its pixels too, cut to the new frame (gone if outside it).
@@ -1315,6 +1414,7 @@ function changeBytes(c: Change): number {
     case 'sprite':
       return 100 + pixels(c.before.frames) + pixels(c.after.frames)
     case 'solid':
+    case 'above':
       return 100 * (1 + c.before.length + c.after.length)
     default:
       return 100

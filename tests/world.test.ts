@@ -47,6 +47,16 @@ describe('map files', () => {
     expect(tiles(parseMap('town', text))).toEqual(tiles(m))
   })
 
+  it('keep how a tile is turned as a 4th number, only when it is', () => {
+    const m = newMap('a', 0, 0, 2, 1)
+    put(m, 0, { tileset: 't', col: 1, row: 2, turn: 5 })
+    put(m, 1, { tileset: 't', col: 1, row: 2 })
+    const text = serializeMap(m)
+    expect(text).toContain('    [0, 1, 2, 5], [0, 1, 2]')
+    expect(tiles(parseMap('a', text))).toEqual([{ tileset: 't', col: 1, row: 2, turn: 5 }, { tileset: 't', col: 1, row: 2 }])
+    expect(tiles(parseMap('a', '{ "width": 2, "height": 1, "tilesets": ["t"], "cells": [[0, 0, 0, 8], [0, 0, 0, 1.5]] }'))).toEqual([null, null])
+  })
+
   it('read broken cells as empty ones', () => {
     const m = parseMap('a', '{ "width": 2, "height": 1, "tilesets": ["t"], "cells": [[5, 0, 0], [0, -1, 0]] }')
     expect(tiles(m)).toEqual([null, null])
@@ -67,7 +77,7 @@ describe('world editor', () => {
     w.addMap(newMap('a', 0, 0, 4, 2))
     const edited: string[] = []
     w.onEdit = (n) => edited.push(n)
-    w.setBrush({ tileset: 't', col: 2, row: 5, w: 2, h: 1 })
+    w.setBrush({ tileset: 't', col: 2, row: 5, w: 2, h: 1, turn: 0 })
     w.down(at(1, 0))
     w.up(at(1, 0))
     const m = () => w.maps.get('a')!
@@ -82,7 +92,7 @@ describe('world editor', () => {
   it('paints every cell along a drag, and erases', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))
-    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1 })
+    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0 })
     w.down(at(0, 1))
     w.move(at(3, 1))
     w.up(at(3, 1))
@@ -96,11 +106,50 @@ describe('world editor', () => {
   it('repeats a block whole along a drag, on a grid of its size from where it started', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 6, 2))
-    w.setBrush({ tileset: 't', col: 1, row: 0, w: 2, h: 1 })
+    w.setBrush({ tileset: 't', col: 1, row: 0, w: 2, h: 1, turn: 0 })
     w.down(at(0, 0))
     w.move(at(4, 0))
     w.up(at(4, 0))
     expect(tiles(w.maps.get('a')!).slice(0, 6).map((c) => c?.col ?? null)).toEqual([1, 2, 1, 2, 1, 2])
+  })
+
+  it('stamps a turned block turned as a whole: each tile, and their places', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    // Two tiles side by side, a quarter turn clockwise: the left one goes on top.
+    w.setBrush({ tileset: 't', col: 2, row: 5, w: 2, h: 1, turn: 0 })
+    w.turnBrush()
+    expect(w.brushSize).toEqual({ w: 1, h: 2 })
+    w.down(at(1, 0))
+    w.up(at(1, 0))
+    const m = w.maps.get('a')!
+    expect(cellAt(m, 1, 0)).toEqual({ tileset: 't', col: 2, row: 5, turn: 1 })
+    expect(cellAt(m, 1, 1)).toEqual({ tileset: 't', col: 3, row: 5, turn: 1 })
+    // Mirrored left to right instead: the right one goes on the left.
+    w.setBrush({ tileset: 't', col: 2, row: 5, w: 2, h: 1, turn: 0 })
+    w.mirrorBrush(false)
+    w.down(at(2, 1))
+    w.up(at(2, 1))
+    expect(cellAt(m, 2, 1)).toEqual({ tileset: 't', col: 3, row: 5, turn: 4 })
+    expect(cellAt(m, 3, 1)).toEqual({ tileset: 't', col: 2, row: 5, turn: 4 })
+    // Turning a tile in place is a change: undone.
+    w.setBrush({ tileset: 't', col: 3, row: 5, w: 1, h: 1, turn: 0 })
+    w.down(at(3, 1))
+    w.up(at(3, 1))
+    expect(cellAt(m, 3, 1)).toEqual({ tileset: 't', col: 3, row: 5 })
+    w.undo()
+    expect(cellAt(w.maps.get('a')!, 3, 1)).toEqual({ tileset: 't', col: 2, row: 5, turn: 4 })
+  })
+
+  it('picks a turned tile with its turn', () => {
+    const w = world()
+    const m = newMap('a', 0, 0, 4, 2)
+    put(m, 0, { tileset: 't', col: 1, row: 1, turn: 3 })
+    w.addMap(m)
+    w.setTool('picker')
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect(w.brush).toEqual({ tileset: 't', col: 1, row: 1, w: 1, h: 1, turn: 3 })
   })
 
   it('picks the tile under the pointer with the eyedropper', () => {
@@ -111,7 +160,7 @@ describe('world editor', () => {
     w.setTool('picker')
     w.down(at(1, 1))
     w.up(at(1, 1))
-    expect(w.brush).toEqual({ tileset: 't', col: 7, row: 1, w: 1, h: 1 })
+    expect(w.brush).toEqual({ tileset: 't', col: 7, row: 1, w: 1, h: 1, turn: 0 })
     expect(w.tool).toBe('tile')
   })
 
@@ -174,7 +223,7 @@ describe('world editor', () => {
     w.addMap(m)
     const strokes = 20
     for (let i = 0; i < strokes; i++) {
-      w.setBrush({ tileset: 't', col: 0, row: i + 1, w: 1, h: 1 })
+      w.setBrush({ tileset: 't', col: 0, row: i + 1, w: 1, h: 1, turn: 0 })
       w.down(at(i, 0))
       w.up(at(i, 0))
     }
@@ -277,7 +326,7 @@ describe('actors on maps', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))
     w.maps.get('a')!.actors.push({ actor: 'A', x: 8, y: 16, values: {} })
-    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1 })
+    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0 })
     expect(w.mode).toBe('tiles')
     w.down(at(0, 0))
     w.up(at(0, 0))

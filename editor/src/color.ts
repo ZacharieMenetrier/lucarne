@@ -1,9 +1,24 @@
 // A color is a 32-bit integer laid out like ImageData pixels read through a
 // Uint32Array (little-endian): 0xAABBGGRR. 0 = transparent.
 
+import { SHADE_ALPHA } from '../../runtime/shade'
+
 export type Color = number
 
 export const TRANSPARENT: Color = 0
+
+/**
+ * The shade ink: shadows (see runtime/shade.ts). Saved as black at half opacity, so other
+ * tools show a shadow too; black, so the PNG keeps it exactly (a canvas stores colors
+ * multiplied by their opacity).
+ */
+export const SHADE: Color = (SHADE_ALPHA << 24) >>> 0
+
+/** Is a pixel shade? Any pixel neither opaque nor empty is, as the game reads it. */
+export function isShade(c: Color): boolean {
+  const a = c >>> 24
+  return a !== 0 && a !== 255
+}
 
 const HEX_RE = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i
 

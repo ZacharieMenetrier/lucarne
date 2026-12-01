@@ -66,7 +66,8 @@ my-game/
                        "origin": { "x": 8, "y": 15 },    // optional, a pixel
                        "box": { "x": 3, "y": 12, "width": 10, "height": 4 } }   // optional (see "Walls")
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
-  tiles/outdoor.json its solid tiles (see "Walls"), only when it has some
+  tiles/outdoor.json its solid tiles (see "Walls") and those drawn above the actors (see
+                     "Maps"), only when it has some
   maps/town.json     a map: its place in the world and its tiles (see "Maps")
   fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (see "Text and UI")
   fonts/name.license.txt   the font's license, when it has one
@@ -243,6 +244,27 @@ Before the game's code runs, the editor saves what is not saved yet and loads ev
 and font of the game folder, so `sprite()` and `font()` work anywhere, even at the top of
 a file.
 
+### Shadows
+
+A shadow is drawn with the **shade** ink: the half dark swatch next to the palette, or S.
+It is saved as black at half opacity, so other tools show a shadow too (any pixel neither
+opaque nor empty is shade, as the game reads it). Sprites and tiles both cast them; nothing
+to write in the code.
+
+The game does not draw shade half black: what lies under it takes the next darker color of
+the palette, so the screen keeps to the palette's colors. The next darker color is, of the
+palette's colors darker than it, the closest to it: in a ramp, the one just below; in a
+palette of several hues, the darker shade of the same hue. The darkest color stays as it
+is. On the board, shade shows the board color one step darker.
+
+Shadows fall on the **ground**: what the game's `draw` and the maps draw. They never darken
+an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
+pixels on the tree's sprite, around its foot: the hero walks through it without being
+darkened. The ground is drawn again, darker, from the same pictures: `screen.clear` and
+`screen.rect` with a hex color are darkened too, any other CSS color stays as it is. In the
+game's `ui`, and on the World page's pictures of actors, shade shows as saved, half black.
+(How it is drawn, on a 2D canvas, and what it costs: `runtime/shade.ts`.)
+
 ### Maps
 
 The whole game sits in one world. Each map (`maps/<name>.json`) has its place in it, and the
@@ -261,6 +283,11 @@ nothing to write in the code. A door to another map is `hero.place(x, y)`.
 - The camera stays inside the map of the actor it follows, and stops at its edges. When
   that actor goes into another map, the camera snaps to it at once: the maps around the one
   shown never appear. Outside every map, the camera follows freely.
+- **Tiles above the actors**: a door frame, a roof, the top of an arch. The actors walk
+  under them: the engine draws them after the actors. Being above is the tile's, set on
+  its tileset with the Above tool (U), so one click changes it in every map. Maps have no
+  layers: a cell holds one tile, above or not, and painting one replaces the other. A door
+  frame is drawn with what is under it, its floor among them.
 
 ```json
 {
@@ -275,7 +302,12 @@ nothing to write in the code. A door to another map is `hero.place(x, y)`.
 
 Positions and sizes are in tiles. A cell is `[tileset, column, row]`, the tileset by its
 place in `tilesets` and the tile by its column and row in that tileset, so a tileset can
-grow downward without moving the tiles maps use; `null` is empty.
+grow downward without moving the tiles maps use; `null` is empty. A turned tile has a 4th
+number, left out when it is 0: its quarter turns clockwise (1 to 3), plus 4 when it is
+mirrored left to right first (`[0, 3, 1, 5]`: mirrored, then a quarter turn). Its solid part
+turns with it.
+`tiles/<name>.json` lists the tiles above the actors by column and row:
+`"above": [{ "column": 1, "row": 4 }]`.
 
 ### The world page
 
@@ -293,7 +325,11 @@ painting under a villager never grabs it. The page remembers the mode it was in.
   whatever the tool, and an actor that draws nothing (a spawner) is found there. A map
   selected shows its name, to rename it, and its size; Delete deletes it (asked first).
 - **Tiles**: the pencil (B), eraser (E) and eyedropper (I), and the tilesets to pick tiles
-  from. Actors fade a little, out of the way.
+  from. Actors fade a little, out of the way; the tiles above them are drawn over them, as
+  in the game, and marked with a blue ▲ in the tilesets. With the pencil, a bar over the
+  maps shows the tiles picked as they will be stamped, and flips or turns them (⇧H, ⇧V,
+  ⇧T, as a selection on the board): a block turns whole. Picking tiles in a tileset starts
+  them upright; the eyedropper picks a tile as it is turned.
 
 ### Placing actors on maps
 
@@ -718,13 +754,14 @@ changed on either.
 | Line, rectangle, filled rectangle | L, R, ⇧R (⇧: snap angle or square) | toolbar |
 | Origin: click a pixel (click it again to clear) | O | toolbar |
 | Box, on a sprite: drag to draw its box, click to give it one over its frame or take it away; on a tileset: click a tile to make it solid or not, drag to draw its solid part | X | toolbar |
+| Above the actors, on a tileset: click a tile to draw it over the actors or not, drag to do the same to every tile crossed | U | toolbar |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Move a sprite on the board | V, or drag its name with any tool | same |
 | Zoom in on a sprite | double-click its name (or the sprite, with V) | double tap |
-| Palette colors 1 to 9 | 1 … 9 | |
+| Palette colors 1 to 9, shade (shadows) | 1 … 9, S | |
 | Undo / redo | ⌘Z / ⇧⌘Z | two- / three-finger tap |
 | Copy, cut, paste, select all | ⌘C, ⌘X, ⌘V, ⌘A | selection bar |
-| Flip | ⇧H, ⇧V (selection or whole image) | selection bar |
+| Flip, rotate 90° clockwise | ⇧H, ⇧V, ⇧T (selection or whole image; a turned selection keeps its center, and floats until Done if it sticks out) | selection bar |
 | Zoom | trackpad pinch, ⌥ + wheel, + / − | two-finger pinch |
 | Pan | wheel, space + drag, middle button | two-finger drag |
 | Show every sprite, grid, checkerboard | 0, # | buttons at the bottom left of the canvas |
@@ -734,7 +771,7 @@ With a pen, only the pen draws: fingers and the palm leave no marks.
 
 **Tilesets** have their own panel under the sprites. They sit on the board and are drawn
 like sprites, with their tile grid shown; they are 8 tiles wide, add or remove rows from a
-corner, and have no animation. With the Box tool, their solid tiles show hatched in red, as do the sprites' boxes. The Origin (O) and Box (X) tools sit below a divider, after the drawing tools: the origin is a sprite's, the box a sprite's or a tileset's, and each is greyed out where it does not apply (a font; a click says why).
+corner, and have no animation. With the Box tool, their solid tiles show hatched in red, as do the sprites' boxes; with the Above tool, their tiles above the actors show tinted in blue, marked ▲. The Origin (O), Box (X) and Above (U) tools sit below a divider, after the drawing tools: the origin is a sprite's, the box a sprite's or a tileset's, above a tileset's, and each is greyed out where it does not apply (a font; a click says why).
 
 The switch at the left of the top bar goes between the editors, in the order a game is
 made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **Music** and
@@ -747,6 +784,7 @@ list of maps; the list next to "Tilesets" switches to another one.
 | Action | Keyboard / mouse |
 | --- | --- |
 | Stamp the tiles picked in a tileset panel (drag over several to pick a block) | B |
+| Flip the tiles to stamp horizontally, vertically; rotate them 90° clockwise (also in the bar over the maps) | ⇧H, ⇧V, ⇧T |
 | Eraser, eyedropper (picks the tile under it) | E, I |
 | Move a map (drag it), resize it from any corner | V |
 | Show every map | 0 |
@@ -778,7 +816,7 @@ and a canvas for node, `tests/memory.ts` a game folder in memory.
 The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`) lives in `runtime/`: its one way
 in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),
 the loop (`runner.ts`: the update rate, how it slows down when behind), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
-smooth motion between updates, what a frame draws), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`,
+smooth motion between updates, what a frame draws), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`, shadows (`shade.ts`),
 `fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks and the one count of updates the engine goes by (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
@@ -791,7 +829,7 @@ provides the engine when it plays it (`server/build.mjs` explains how).
 Editor code lives in `editor/src/`:
 
 - `main.ts`: opens the game folder and builds every page
-- `bitmap.ts`, `color.ts`: pixels and operations (line, fill, flip…)
+- `bitmap.ts`, `color.ts`: pixels and operations (line, fill, flip, rotate…)
 - `sprite.ts`, `png.ts`: sprite format, and tilesets (`tiles/<name>` on the board)
 - `map.ts`: map format (tested in `tests/world.test.ts`)
 - `font.ts`, `ttf.ts`: fonts on the board (`fonts/<name>`), the presets (`editor/fonts/`), and importing a pixel font, its numbers read from the file (tested in `tests/font.test.ts`)

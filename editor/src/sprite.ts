@@ -13,9 +13,9 @@
 // moves. The runtime makes it relative to the origin (runtime/sprites.ts).
 
 import { Bitmap, blit, extract } from './bitmap'
-import { TILESET_COLUMNS, type TileBox } from '../../runtime/maps'
+import { TILESET_COLUMNS, type TileBox, type TileCell } from '../../runtime/maps'
 
-export type { TileBox }
+export type { TileBox, TileCell }
 
 /** A sprite's box, in its frame's pixels. */
 export interface SpriteBox {
@@ -37,6 +37,8 @@ export interface SpriteMeta {
   box?: SpriteBox
   /** A tileset's solid tiles (tiles/<name>.json), sorted by row then column. */
   solid?: TileBox[]
+  /** A tileset's tiles drawn over the actors (tiles/<name>.json), sorted by row then column. */
+  above?: TileCell[]
 }
 
 export interface Sprite {
@@ -51,7 +53,8 @@ export interface Sprite {
  * Tilesets (tiles/<name>.png) sit on the board like sprites, under the name "tiles/<name>":
  * a tileset and a sprite may then share a name. A tileset is one image: the game's tile
  * size says how to cut it, so it has no animation and no origin. Its JSON
- * (tiles/<name>.json) only says which tiles are solid, and exists only when some are.
+ * (tiles/<name>.json) only says which tiles are solid and which are drawn above the actors,
+ * and exists only when some are.
  */
 export const TILESET_PREFIX = 'tiles/'
 
@@ -175,13 +178,19 @@ export function composeSheet(sprite: Sprite): Bitmap {
   return sheet
 }
 
+/** What tiles/<name>.json says of a tileset's tiles. */
+export interface TilesetTiles {
+  solid: TileBox[]
+  above: TileCell[]
+}
+
 /**
- * Reads tiles/<name>.json: the solid tiles, each one rectangle inside its tile. Rectangles
- * that do not fit in a tile of `tileSize` are cut to it, empty ones are dropped, and a
- * tile listed twice keeps its last one.
+ * Reads tiles/<name>.json: the solid tiles, each one rectangle inside its tile, and the tiles
+ * drawn above the actors. Rectangles that do not fit in a tile of `tileSize` are cut to it,
+ * empty ones are dropped, and a tile listed twice keeps its last one.
  */
-export function parseTileBoxes(text: string, tileSize: number): TileBox[] {
-  const raw = JSON.parse(text) as { solid?: unknown }
+export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles {
+  const raw = JSON.parse(text) as { solid?: unknown; above?: unknown }
   const byTile = new Map<string, TileBox>()
   const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : NaN)
   for (const b of Array.isArray(raw?.solid) ? (raw.solid as Record<string, unknown>[]) : []) {
@@ -194,16 +203,26 @@ export function parseTileBoxes(text: string, tileSize: number): TileBox[] {
     if (!(column >= 0 && column < TILESET_COLUMNS && row >= 0 && width > 0 && height > 0)) continue
     byTile.set(`${column},${row}`, { column, row, x, y, width, height })
   }
-  return sortTileBoxes([...byTile.values()])
+  const above = new Map<string, TileCell>()
+  for (const c of Array.isArray(raw?.above) ? (raw.above as Record<string, unknown>[]) : []) {
+    const column = int(c?.column)
+    const row = int(c?.row)
+    if (column >= 0 && column < TILESET_COLUMNS && row >= 0) above.set(`${column},${row}`, { column, row })
+  }
+  return { solid: sortTileBoxes([...byTile.values()]), above: sortTileBoxes([...above.values()]) }
 }
 
-export function sortTileBoxes(boxes: TileBox[]): TileBox[] {
+export function sortTileBoxes<T extends TileCell>(boxes: T[]): T[] {
   return boxes.sort((a, b) => a.row - b.row || a.column - b.column)
 }
 
-/** tiles/<name>.json: one line per solid tile, for clean Git diffs. */
-export function serializeTileBoxes(boxes: TileBox[]): string {
-  const line = (b: TileBox) =>
+/** tiles/<name>.json: one line per tile, for clean Git diffs; a list only when it has tiles. */
+export function serializeTilesetTiles({ solid, above }: TilesetTiles): string {
+  const box = (b: TileBox) =>
     `    { "column": ${b.column}, "row": ${b.row}, "x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height} }`
-  return ['{', '  "version": 1,', '  "solid": [', sortTileBoxes([...boxes]).map(line).join(',\n'), '  ]', '}', ''].join('\n')
+  const cell = (c: TileCell) => `    { "column": ${c.column}, "row": ${c.row} }`
+  const lists: string[] = []
+  if (solid.length) lists.push(['  "solid": [', sortTileBoxes([...solid]).map(box).join(',\n'), '  ]'].join('\n'))
+  if (above.length) lists.push(['  "above": [', sortTileBoxes([...above]).map(cell).join(',\n'), '  ]'].join('\n'))
+  return ['{', '  "version": 1,', lists.join(',\n'), '}', ''].join('\n')
 }

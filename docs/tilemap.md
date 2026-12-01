@@ -164,5 +164,8 @@ Each step is checked on a throwaway game (`npm run dev -- "$TMPDIR/lucarne-test-
 - The code reading and changing tiles (hoed soil, an opened door).
 - How the code finds places in the world (where a door leads, where the hero starts):
   the user has ideas for it.
-- Autotiles with a dual grid, animated tiles, several layers, rectangle and fill tools for
-  tiles.
+- Tiles above the actors: done (a tile's, set on its tileset; still one tile a cell, no
+  layers). Next, for a tree or a tall wall that an actor stands in front of or
+  behind: tiles sorted by `y` with the actors, a second kind on the same tool. Not for
+  doors: an actor in a doorway has its feet below the frame's row.
+- Autotiles with a dual grid, animated tiles, rectangle and fill tools for tiles.
