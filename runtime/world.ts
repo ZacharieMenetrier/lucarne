@@ -20,11 +20,11 @@
 import { collide, type Box, type Rects } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
-import { drawMaps, mapAt, placements, solidsIn } from './maps'
+import { drawMaps, mapAt, maybeMap, placements, solidsIn } from './maps'
 import { attachScreen, beginActors, beginDraw, beginGround, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
 import { beginUpdate, currentUpdate, endUpdate } from './time'
-import { checkValues, variablesOf, type Variable } from './values'
+import { checkValues, isNowhere, variablesOf, type Place, type Variable } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
 const track = Symbol('lucarne')
@@ -346,6 +346,7 @@ export type Values<T extends Actor> = Partial<Omit<T, keyof Actor>> & { x?: numb
 export function spawn<T extends Actor>(Type: ActorType<T>, values?: Values<T>): T {
   const actor = construct(Type, 'world')
   if (values) Object.assign(actor, values)
+  nowhereToNull(actor, Type)
   const k = actor[track]
   k.shownY = k.y
   actor.create()
@@ -392,6 +393,7 @@ export function resetActorClasses() {
   classes = new Map()
   names = new WeakMap()
   variablesCache = new WeakMap()
+  placesCache = new WeakMap()
 }
 
 /**
@@ -426,6 +428,23 @@ export function probe<T extends Actor>(Type: ActorType<T>): T {
   return construct(Type, 'probe')
 }
 
+/** Worked out on first use: the names of a class's place variables. */
+let placesCache = new WeakMap<Function, string[]>()
+
+/**
+ * A place variable left as the code declared it (`place()`) leads nowhere: the game sees
+ * null. The mark `place()` returns is only for telling place variables from other fields.
+ */
+function nowhereToNull(actor: Actor, Type: ActorType) {
+  let names = placesCache.get(Type)
+  if (!names) {
+    names = actorVariables(Type).filter((v) => v.kind === 'place').map((v) => v.name)
+    placesCache.set(Type, names)
+  }
+  const fields = actor as unknown as Record<string, unknown>
+  for (const name of names) if (isNowhere(fields[name])) fields[name] = null
+}
+
 /** A class's variables, with its code's defaults (see values.ts). */
 export function actorVariables(Type: ActorType): Variable[] {
   let v = variablesCache.get(Type)
@@ -449,7 +468,16 @@ export function placeActors() {
       const known = [...classes.keys()].join(', ') || 'none'
       throw new Error(`maps/${p.map}.json places a ${p.actor}, but there is no actors/${p.actor}.ts (the actors: ${known}).`)
     }
-    const values = checkValues(p.values, actorVariables(Type), `maps/${p.map}.json`, p.actor)
+    const variables = actorVariables(Type)
+    const values = checkValues(p.values, variables, `maps/${p.map}.json`, p.actor)
+    // A place is kept from its map's top left, as placed actors are: the game has it in the world.
+    for (const v of variables) {
+      const at = values[v.name] as Place | null | undefined
+      if (v.kind !== 'place' || !at) continue
+      const m = maybeMap(at.map)
+      if (!m) throw new Error(`maps/${p.map}.json: "${v.name}" of the ${p.actor} at (${p.x}, ${p.y}) leads to the map "${at.map}", and there is no maps/${at.map}.json. Set it again in the editor.`)
+      values[v.name] = { map: at.map, x: m.x + at.x, y: m.y + at.y }
+    }
     spawn(Type, { ...values, x: p.x, y: p.y } as Values<Actor>)
   }
 }
@@ -566,6 +594,7 @@ export function resetWorld() {
   camera.y = 0
   cameraJumped = true
   game.paused = false
+  game.darkness = 0
   resetScripts()
 }
 
@@ -717,7 +746,7 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
   const scale = screenScale()
   const camX = cameraJumped ? camera.x : lerp(cameraFromX, camera.x, alpha)
   const camY = cameraJumped ? camera.y : lerp(cameraFromY, camera.y, alpha)
-  beginDraw('world')
+  beginDraw('world', game.darkness)
   try {
     beginGround()
     setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))

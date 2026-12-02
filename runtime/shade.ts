@@ -30,6 +30,8 @@ let darks = new WeakMap<object, CanvasImageSource>()
 let darker: (rgb: number) => number = darkerIn([])
 let darkerByColor = new Map<number, number>()
 let anyShade = false
+/** Steps after which every color is as dark as it gets: one per color of the palette (without one, halving 8 times). */
+let maxSteps = 8
 
 /**
  * Called by `loadGame`: the palette shadows darken into, and every sprite and tileset of the
@@ -37,6 +39,7 @@ let anyShade = false
  */
 export function setShade(palette: readonly string[], sheets: readonly CanvasImageSource[]) {
   darker = darkerIn(palette)
+  maxSteps = palette.length || 8
   darkerByColor = new Map()
   darks = new WeakMap()
   anyShade = false
@@ -76,6 +79,21 @@ export function darkOf(image: CanvasImageSource): CanvasImageSource {
   }
   darks.set(image, dark)
   return dark
+}
+
+/**
+ * A picture `steps` palette steps darker: each step made once, from the one before, then
+ * kept. Past the palette's length, every color is the darkest already.
+ */
+export function darkerBy(image: CanvasImageSource, steps: number): CanvasImageSource {
+  for (let i = Math.min(steps, maxSteps); i > 0; i--) image = darkOf(image)
+  return image
+}
+
+/** A CSS color `steps` palette steps darker (see `darkCss`). */
+export function darkerCssBy(color: string, steps: number): string {
+  for (let i = Math.min(steps, maxSteps); i > 0; i--) color = darkCss(color)
+  return color
 }
 
 /** A CSS color one palette step darker: hex colors only, any other stays as it is. */

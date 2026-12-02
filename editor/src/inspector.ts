@@ -11,11 +11,14 @@
 // A true-or-false variable is a switch, at the right of its name. ↺ follows the name it
 // clears, so the controls alone keep the right edge, lined up from row to row.
 //
+// A place (see runtime/values.ts) is set on the maps: its row says where it leads, with ↗
+// to show it and Pick to set it with a click on the maps.
+//
 // A value the code does not accept stops the game with an error naming it: the inspector
 // shows it too, its name in red, to fix here. A value set for a variable the code no longer
 // declares (renamed, removed) is listed last, struck through, for ↺ to remove.
 
-import { isValue, type Variable } from '../../runtime/values'
+import { isPlace, isValue, type Place, type Variable } from '../../runtime/values'
 import { h } from './dialog'
 import { icon } from './icons'
 
@@ -27,6 +30,8 @@ export interface Row {
   own: boolean
   /** Several actors are edited at once, and their values differ. */
   mixed?: boolean
+  /** What is wrong with the value, though of the right kind (a place in a map that is gone). */
+  problem?: string | null
 }
 
 type Field = HTMLInputElement | HTMLTextAreaElement
@@ -37,12 +42,20 @@ interface RowView {
   reset: HTMLButtonElement
   /** Shows the row's value in its fields, unless one is being typed in. */
   fill: (r: Row) => void
+  /** A place's Pick button. */
+  pick?: HTMLButtonElement
 }
 
 export class Inspector {
   readonly root = h('div', { className: 'inspector' })
   /** A value set at this layer, or cleared (undefined). */
   onSet: (name: string, value: unknown) => void = () => {}
+  /** Pick where a place leads, with a click on the maps (again: cancel). */
+  onPick: (name: string) => void = () => {}
+  /** Show where a place leads. */
+  onGo: (place: Place) => void = () => {}
+  /** The place variable being picked, if any: its Pick button is lit. */
+  aiming: string | null = null
   /** The row worked on, if any. */
   selected: string | null = null
   private views = new Map<string, RowView>()
@@ -67,6 +80,7 @@ export class Inspector {
       if (this.selected && !this.views.has(this.selected)) this.select(null)
     }
     for (const r of rows) this.update(this.views.get(r.variable.name)!, r)
+    for (const [n, v] of this.views) v.pick?.classList.toggle('active', n === this.aiming)
     this.staleList.replaceChildren(...stale.map((name) =>
       h('div', { className: 'inspector-row invalid stale' },
         h('div', { className: 'inspector-head' },
@@ -114,6 +128,7 @@ export class Inspector {
     // The name is not the field's <label>: clicking it selects the row without typing.
     const id = `var-${name}`
     label.id = `${id}-name`
+    if (kind === 'place') return this.buildPlace(name, root, label, reset)
     let field: Field
     const commit = () => {
       const v = readField(field, kind)
@@ -157,12 +172,49 @@ export class Inspector {
     return { root, label, reset, fill }
   }
 
+  /** A place's row: where it leads (set on the maps), ↗ to show it, and Pick. */
+  private buildPlace(name: string, root: HTMLElement, label: HTMLLabelElement, reset: HTMLButtonElement): RowView {
+    let shown: unknown = null
+    const text = h('span', { className: 'place-text', 'aria-labelledby': label.id })
+    const go = h('button', {
+      type: 'button',
+      className: 'icon',
+      title: 'Show where it leads',
+      'aria-label': `Show where ${name} leads`,
+      html: icon('goto'),
+      onclick: () => {
+        if (isPlace(shown)) this.onGo(shown)
+      },
+    })
+    const pick = h('button', {
+      type: 'button',
+      className: 'icon inspector-pick',
+      title: 'Pick where it leads: click a spot on the maps, or an actor (Esc: cancel). Or drag the end of its arrow; ⌥ on another of the same kind links both ways.',
+      'aria-label': `Pick where ${name} leads`,
+      html: icon('origin'),
+      onclick: (e: MouseEvent) => {
+        // Esc cancels the pick from the page: a focused button would keep it.
+        ;(e.currentTarget as HTMLElement).blur()
+        this.onPick(name)
+      },
+    })
+    root.append(h('div', { className: 'place-field' }, text, go, pick))
+    const fill = (r: Row) => {
+      shown = r.mixed ? null : r.value
+      text.textContent = r.mixed ? '—' : isPlace(r.value) ? `${r.value.map} · ${r.value.x}, ${r.value.y}` : 'nowhere'
+      text.classList.toggle('muted', !isPlace(shown))
+      go.disabled = !isPlace(shown)
+    }
+    return { root, label, reset, fill, pick }
+  }
+
   private update(v: RowView, r: Row) {
-    const invalid = !r.mixed && !isValue(r.variable.kind, r.value)
+    const problem = r.mixed ? null : r.problem
+    const invalid = !r.mixed && (!isValue(r.variable.kind, r.value) || !!problem)
     v.root.classList.toggle('own', r.own)
     v.root.classList.toggle('invalid', invalid)
     const where = r.own ? 'set here' : "the code's default"
-    v.label.title = r.mixed ? 'differs between the actors selected' : invalid ? `wrong kind of value, ${where}` : where
+    v.label.title = r.mixed ? 'differs between the actors selected' : problem ? problem : invalid ? `wrong kind of value, ${where}` : where
     v.reset.hidden = !r.own
     v.fill(r)
   }

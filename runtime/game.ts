@@ -35,6 +35,15 @@ export function game(config: GameConfig): GameConfig {
 game.paused = false
 
 /**
+ * How many palette steps darker the world is drawn: 0, as drawn. Each step, every color of
+ * the world (the background, the maps, the actors, their shadows) takes its next darker color
+ * of the palette, as under a shadow; the darkest color stays. The UI is not darkened: a menu
+ * stays bright over a dimmed world. A fade to black steps it up, a whole number at a time,
+ * until the lightest color has reached the darkest (7 steps for a ramp of 8 colors).
+ */
+game.darkness = 0
+
+/**
  * The settings of the whole game, in game.json at the root of the game folder:
  * `{ "columns": 20, "rows": 11, "tileSize": 16 }`. Every one is optional.
  *

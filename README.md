@@ -173,10 +173,10 @@ is drawn where it is. On a 60 Hz display, each frame shows the last update as it
 
 ### Variables: the code declares, the editor sets
 
-A field of an actor whose default is a number, text, `true`/`false` or a list of lines of
-text (`lines = ['Hello!']`) is a **variable**: the editor shows it, to set its value for one
-placed actor. Other fields (objects, an empty list, `#private` ones, the box) are the code's
-own.
+A field of an actor whose default is a number, text, `true`/`false`, a list of lines of
+text (`lines = ['Hello!']`) or a place (`to = place()`, below) is a **variable**: the editor
+shows it, to set its value for one placed actor. Other fields (objects, an empty list,
+`#private` ones, the box) are the code's own.
 
 A variable's value is looked up in this order, the last one set winning:
 
@@ -197,6 +197,45 @@ reader checks the maps before trusting it, or reads the actor as it runs
 (`lucarne.actors()`). A value a map sets that the code does not declare, or of the wrong
 kind, stops the game with an error naming the map and the variable; the editor shows it in
 red, to fix or remove.
+
+### Places: doors and other links
+
+A **place** is a point in the world that a placed actor leads to: where a door takes the
+hero, a respawn point, a guard's next stop. The code declares it, the World page sets it.
+
+```ts
+// actors/door.ts
+import { Actor, place } from 'lucarne'
+
+export default class Door extends Actor {
+  to = place()          // where it leads: set on the World page, null until then
+  update() {
+    // … when the hero steps in: hero.place(this.to.x, this.to.y)
+  }
+}
+```
+
+- In the game, `this.to` is `{ map, x, y }`, in world pixels, or `null` while it leads
+  nowhere.
+- On the World page (Maps mode, Select), a selected actor shows an **arrow** from it to
+  where each of its places leads, however far in the world. Dragging the end of the arrow
+  sets it again; an actor leading nowhere yet has a ⊕ handle beside it, to drag the same
+  way. Dropped on a spot, it snaps like an actor's feet (half tiles, or by the pixel with the
+  magnet off); dropped on another actor, it lands on its feet. **⌥** while dropping on
+  another actor with the same place (a door on a door) links them **both ways**: one undo.
+- In the panel, the place's row says where it leads (`house · 40, 32`): ↗ shows it, and
+  **Pick** sets it with a click on the maps (Esc cancels), for every actor selected. ↺
+  makes it lead nowhere again.
+- **Links**, at the bottom left next to the magnet, shows every arrow of the world at once,
+  faintly: how the game's rooms connect. A link that leads to a map that is gone, or outside
+  its map, is drawn and named in red.
+- In the map file, a place is the map it leads into and a point from that map's top left,
+  like an actor's feet: `"to": { "map": "house", "x": 40, "y": 32 }`. Moving a map keeps
+  every arrow into it, renaming it follows, and resizing it from a corner too. A place in a
+  map that is gone stops the game with an error naming the map and the actor.
+- Two maps that touch are open to each other already: walking from one into the other
+  needs no door. A place is for rooms that are not side by side: inside a house, down a
+  cave.
 
 ### Camera
 
@@ -269,7 +308,8 @@ game's `ui`, and on the World page's pictures of actors, shade shows as saved, h
 
 The whole game sits in one world. Each map (`maps/<name>.json`) has its place in it, and the
 engine draws every map itself, under the actors, from the tilesets in `tiles/`: there is
-nothing to write in the code. A door to another map is `hero.place(x, y)`.
+nothing to write in the code. A door to another map is an actor with a place, where it
+leads (see "Places").
 
 - `tileSize` (`game.json`, 16 unless set) is the size of a tile, for the whole game. It
   cannot change once a map or a tileset exists (64 at most).
@@ -317,13 +357,17 @@ on the left and the panel on the right, and only what it is about reacts to the 
 painting under a villager never grabs it. The page remembers the mode it was in.
 
 - **Maps** arranges the world: the maps and the actors on them. Its panel reads from the
-  top down: the game's actors, to place; the maps, to create, rename, delete or select one,
-  each with how many actors it holds (▸ lists them under it); and what is selected. Each tool
+  top down: the game's actors, to place; the maps, to create, rename, duplicate, delete or
+  select one, each with how many actors it holds (▸ lists them under it); and what is
+  selected. Each tool
   does one thing on the maps: Select (V) takes actors, Place (P) drops them, the Eraser
   (E) removes them, and **Move map** (M) moves a map and resizes it by its corners, so a
   map is never dragged by accident. A click on a row of the list selects that map or actor
   whatever the tool, and an actor that draws nothing (a spawner) is found there. A map
   selected shows its name, to rename it, and its size; Delete deletes it (asked first).
+  Duplicate (in its menu, or ⌘D on the map selected) copies it with its tiles and actors,
+  one tile away from it on its right: touching, the game would walk from one into the
+  other. Places leading into the map itself lead into the copy.
 - **Tiles**: the pencil (B), eraser (E) and eyedropper (I), and the tilesets to pick tiles
   from. Actors fade a little, out of the way; the tiles above them are drawn over them, as
   in the game, and marked with a blue ▲ in the tilesets. With the pencil, a bar over the
@@ -419,9 +463,9 @@ write in the code.
   actor pushed into a wall diagonally slides along it. The way is swept, so no speed goes
   through a wall, however thin. It returns `true` when the actor went the whole way and
   `false` when a wall stopped it (an enemy turns around).
-- An actor that runs into the corner of a wall by at most half its box (across its way) is
+- An actor that runs into the corner of a wall by at most half its box's largest side is
   nudged around it, at its own speed, instead of stopping dead: walking into a corridor one
-  tile wide does not need lining up to the pixel.
+  tile wide, or a door, does not need lining up to the pixel, whichever way it goes in.
 - `place(x, y)` ignores walls, and an actor placed inside one (or inside another actor) can
   always walk out of it.
 
@@ -490,6 +534,14 @@ every game wants them differently. It gives three things to write them with.
   and the world's clock (`time.ms`) stop. Everything is still drawn, and scripts still run.
   The UI's clock (`time.uiMs`) keeps running: in `ui()`, sprites play on it. Whether the
   world stops while people talk is the game's choice.
+- **`game.darkness`**, set by the game, draws the world that many palette steps darker: each
+  step, every color of the background, the maps and the actors takes its next darker color,
+  as under a shadow (see "Shadows"), and the darkest stays. The UI is not darkened: a menu
+  stays bright over a dimmed world. A fade to black steps it from 0 up, one whole step every
+  few updates, until the lightest color has reached the darkest (7 steps for a ramp of 8
+  colors), and back down. Nothing is read from the screen: each picture's darker copy is
+  made once, the first time it is drawn that dark, and every frame costs what it always does.
+  A new game starts at 0.
 
 ```ts
 // code/talk.ts: the game's dialogue, as it wants it
@@ -762,12 +814,28 @@ changed on either.
 | Undo / redo | ⌘Z / ⇧⌘Z | two- / three-finger tap |
 | Copy, cut, paste, select all | ⌘C, ⌘X, ⌘V, ⌘A | selection bar |
 | Flip, rotate 90° clockwise | ⇧H, ⇧V, ⇧T (selection or whole image; a turned selection keeps its center, and floats until Done if it sticks out) | selection bar |
+| Link the copies of the selection (below); Done ends it | F; Esc | Copies, in the selection bar |
 | Zoom | trackpad pinch, ⌥ + wheel, + / − | two-finger pinch |
 | Pan | wheel, space + drag, middle button | two-finger drag |
-| Show every sprite, grid, checkerboard | 0, # | buttons at the bottom left of the canvas |
+| Show every sprite, grid, checkerboard, see-through shade | 0, # | buttons at the bottom left of the canvas |
 | Board color, saved with the game | swatch at the bottom left of the canvas | same |
 
 With a pen, only the pen draws: fingers and the palm leave no marks.
+
+**Linked copies**: the same pixels, wherever they are on the board, drawn in once. Select a
+hat in one frame and the selection bar says how many copies of it there are (**Copies 12**):
+in every frame of every sprite, tileset and font, each pixel the same as in the selection,
+empty ones included (nothing is behind a sprite on the board). F (or Copies) links them: the
+board dims but for the copies, each sprite shows a frame that has one, and in the frames
+strip a dot marks the frames with one, the others dimmed (the hat is not the same there:
+fix them by hand). Every drawing tool then draws in a copy, any one on the board, and
+nowhere else; each copy changes with each pixel, and one undo takes back a stroke in all of
+them. With Select, a click on a copy leaves it out (dashed) or brings it back; a click
+elsewhere starts a new selection. Delete clears every copy. Esc, Done or F lets them go:
+nothing about the link is saved. A selection links at least 16 pixels of more than one
+color, as fewer, or one color, are found everywhere by chance. Changing the frames of a
+linked sprite (adding, deleting, moving one) or its size ends the link; flipping, turning,
+cutting and pasting wait for Done.
 
 **Tilesets** have their own panel under the sprites. They sit on the board and are drawn
 like sprites, with their tile grid shown; they are 8 tiles wide, add or remove rows from a
@@ -842,6 +910,7 @@ Editor code lives in `editor/src/`:
 - `server/names.mjs`: the one rule for names (of sprites, maps, songs, sounds, actors…), shared with the server
 - `server/layout.mjs`: the game folder, every file at its fixed name and place, shared with the server
 - `editor.ts`: the board, tools, selection, history — no DOM, tested in `tests/`
+- `copies.ts`: finding the copies of the selected pixels, linked so that drawing in one draws in all (tested in `tests/copies.test.ts`)
 - `history.ts`: undo and redo, the same on every page, each keeping its newest 64 MB of changes
 - `viewport.ts`, `view.ts`, `input.ts`: zoom and panning, rendering the board, mouse, pen and gestures
 - `world.ts`: the world editor's maps, tools, history — no DOM, tested in `tests/world.test.ts`

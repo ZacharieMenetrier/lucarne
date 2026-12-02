@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import './browser'
 import { loadGame } from '../runtime/engine'
+import { game } from '../runtime/game'
 import { attachScreen, screen, setScreenSize } from '../runtime/screen'
 import * as shade from '../runtime/shade'
 import { sprite } from '../runtime/sprites'
@@ -9,7 +10,13 @@ import { Actor, drawActorOn, drawWorld, spawn } from '../runtime/world'
 // Reading pixels needs a real canvas: here, the pictures say themselves what they split into.
 vi.mock('../runtime/shade', async (actual) => {
   const real = await actual<typeof shade>()
-  return { ...real, gameHasShade: vi.fn(() => false), splitOf: vi.fn(() => null), darkOf: vi.fn((image: Named) => ({ name: `dark ${image.name}` })) }
+  return {
+    ...real,
+    gameHasShade: vi.fn(() => false),
+    splitOf: vi.fn(() => null),
+    darkOf: vi.fn((image: Named) => ({ name: `dark ${image.name}` })),
+    darkerBy: vi.fn((image: Named, steps: number) => ({ name: `${'dark '.repeat(steps)}${image.name}` })),
+  }
 })
 
 /** Lutin's palette: one ramp, from the darkest color to the lightest. */
@@ -38,6 +45,14 @@ describe('the next darker color', () => {
     shade.setShade(RAMP, [])
     expect(shade.darkCss('#ffd4a3')).toBe('#ffaa5e')
     expect(shade.darkCss('red')).toBe('red')
+  })
+
+  it('steps down the ramp, several steps at once, to the darkest and no further', () => {
+    shade.setShade(RAMP, [])
+    expect(shade.darkerCssBy('#ffecd6', 2)).toBe('#ffaa5e')
+    expect(shade.darkerCssBy('#ffecd6', 7)).toBe('#0d2b45')
+    expect(shade.darkerCssBy('#ffecd6', 1000)).toBe('#0d2b45')
+    expect(shade.darkerCssBy('#ffecd6', 0)).toBe('#ffecd6')
   })
 })
 
@@ -159,6 +174,25 @@ describe('shadows', () => {
     names = ['picture']
     drawActorOn(spawn(Tree, { x: 0, y: 0 }), new Recording(20, 20) as unknown as OffscreenCanvas, 10, 10)
     expect(log).toEqual([['picture', 'image', 'tree', 'source-over']])
+  })
+
+  it('fall on a darkened world one step darker still, and the UI stays as drawn', () => {
+    game.darkness = 2
+    spawn(Tree, { x: 10, y: 10 })
+    drawWorld(1, () => screen.clear('#ffd4a3'), () => screen.rect(0, 0, 1, 1, '#ffd4a3'))
+    expect(log).toEqual([
+      ['screen', 'rect', '#d08159'],
+      ['mask', 'image', 'shade', 'source-over'],
+      ['actors', 'image', 'dark dark ink', 'source-over'],
+      ['dark', 'rect', '#8d697a'],
+      ['dark', 'image', 'mask', 'destination-in'],
+      ['screen', 'image', 'dark', 'source-over'],
+      ['screen', 'image', 'actors', 'source-over'],
+      ['screen', 'rect', '#ffd4a3'],
+    ])
+    // A new game starts as drawn.
+    loadGame({ palette: RAMP })
+    expect(game.darkness).toBe(0)
   })
 
   it('are not cast by a game without shade: the actors are drawn on the screen', () => {

@@ -103,6 +103,11 @@ export abstract class Viewport {
     else this.centerOn(r)
   }
 
+  /** Centers a point of the world (or the board). */
+  centerAt(p: Point) {
+    this.centerOn({ x: p.x, y: p.y, w: 0, h: 0 })
+  }
+
   /** Centers a sprite (or a map) only if it is entirely off screen. */
   reveal(name: string) {
     const r = this.scene.rectOf(name)

@@ -13,6 +13,7 @@ import { emptySound } from '../runtime/sfx'
 import { time } from '../runtime/time'
 import { press, wait, waitingScripts, wakeScripts } from '../runtime/scripts'
 import type { Box } from '../runtime/collision'
+import { place } from '../runtime/values'
 import { Actor, actorClasses, actorsIn, actorVariables, camera, cameraMapName, drawWorld, find, placeActors, probe, registerActors, resetActorClasses, resetWorld, spawn, startUpdate, updateWorld, worldActors } from '../runtime/world'
 
 const data = {
@@ -1262,12 +1263,17 @@ describe('walls', () => {
     expect(w.y).toBe(36)
   })
 
-  it('stop dead against a corner the actor is mostly in line with', () => {
+  it('nudge as far going east as going north: half the largest side of the box', () => {
     world(walls(['......', '...###', '......', '...###', '......']))
-    // Feet from y 47 to 53 are 5 pixels into the wall below: past half of 6.
+    // Feet from y 47 to 53 are 5 pixels into the wall below: half of 10, though the box is
+    // only 6 high.
     const w = spawn(Walker, { x: 43, y: 53 })
     expect(w.move(10, 0)).toBe(false)
-    expect([w.x, w.y]).toEqual([43, 53])
+    expect([w.x, w.y]).toEqual([43, 48])
+    // From y 48 to 54, all of it in line with the wall: past half of 10, it stops dead.
+    const level = spawn(Walker, { x: 43, y: 54 })
+    expect(level.move(10, 0)).toBe(false)
+    expect([level.x, level.y]).toEqual([43, 54])
   })
 })
 
@@ -1515,5 +1521,35 @@ describe('placed actors', () => {
     expect(() => placeActors()).toThrow('maps/town.json places a ghost, but there is no actors/ghost.ts (the actors: villager, chest).')
     setMaps(16, [], [empty('town', 0, 0, [{ actor: 'chest', x: 8, y: 16, values: { gold: 3 } }])])
     expect(() => placeActors()).toThrow('maps/town.json sets "gold", but the chest has no variable named so')
+  })
+
+  it('lead somewhere with a place: from its map\'s top left in the file, in the world in the game', () => {
+    class Door extends Actor {
+      to = place()
+    }
+    registerActors({ door: Door })
+    expect(actorVariables(Door)).toEqual([{ name: 'to', kind: 'place', value: null }])
+    setMaps(16, [], [
+      empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: { map: 'house', x: 8, y: 24 } } }, { actor: 'door', x: 24, y: 16, values: {} }]),
+      empty('house', 10, 2, []),
+    ])
+    placeActors()
+    const [a, b] = worldActors() as Door[]
+    expect(a.to).toEqual({ map: 'house', x: 168, y: 56 })
+    // Left as the code declares it, it leads nowhere: null, in the world and from spawn.
+    expect(b.to).toBeNull()
+    expect(spawn(Door).to).toBeNull()
+    expect(spawn(Door, { to: { map: 'town', x: 1, y: 2 } }).to).toEqual({ map: 'town', x: 1, y: 2 })
+  })
+
+  it('say which door leads to a map that is gone, or holds no place', () => {
+    class Door extends Actor {
+      to = place()
+    }
+    registerActors({ door: Door })
+    setMaps(16, [], [empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: { map: 'cave', x: 8, y: 24 } } }])])
+    expect(() => placeActors()).toThrow('maps/town.json: "to" of the door at (8, 16) leads to the map "cave", and there is no maps/cave.json.')
+    setMaps(16, [], [empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: 'cave' } }])])
+    expect(() => placeActors()).toThrow('maps/town.json: "to" of the door must be a place')
   })
 })

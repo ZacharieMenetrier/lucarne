@@ -19,6 +19,13 @@
 // sprite's frame, or go anywhere by the pixel (see `snapActor`), are selected one by one or with a box, and can be
 // dragged, nudged, copied and pasted from one map to another.
 //
+// A place variable (`to = place()`, see runtime/values.ts) is a link: an arrow from the
+// placed actor to where it leads, anywhere in the world. A selected actor shows its arrows;
+// dragging the end of one (or the handle beside an actor that leads nowhere yet) sets where
+// it leads, dropped on a spot or on another actor's feet, and with ⌥ on another door, links
+// both ways. A place is kept from its map's top left, like an actor's feet: moving a map
+// keeps every arrow into it, renaming one follows, and resizing it from a corner too.
+//
 // (runtime/world.ts is the game's world of actors: a different file in a different folder.)
 
 import { Model } from './model'
@@ -27,6 +34,7 @@ import { Grid, type Listed } from '../../runtime/grid'
 import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
+import { isPlace, type Place } from '../../runtime/values'
 import { MIRRORED, turnMirrored, turnRight, type Turn } from '../../runtime/maps'
 import { cellAt, cloneMap, clonePlacement, insideMap, reframe, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type Tile } from './map'
 
@@ -49,6 +57,27 @@ export interface PlacedActor {
   map: string
   x: number
   y: number
+}
+
+/** A place variable of a placed actor, set: an arrow from it to where it leads. */
+export interface Link {
+  from: PlacedActor
+  name: string
+  place: Place
+  /** Where it leads in the world, or null when its map is gone. */
+  to: Point | null
+  /** It leads where the game cannot go: a map that is gone, or outside its map. */
+  broken: boolean
+}
+
+/** Where a selected actor's link is grabbed: the end of its arrow, or, leading nowhere yet,
+ * a handle beside the actor. */
+export interface LinkHandle {
+  placement: Placement
+  name: string
+  at: Point
+  /** It leads somewhere: the handle is the end of its arrow. */
+  set: boolean
 }
 
 /** A placed actor in the index: where it is, its rectangle on the grid, its place in depth. */
@@ -113,6 +142,8 @@ type Drag =
   | { kind: 'remove'; last: Point; befores: Map<string, GameMap> }
   /** A box drawn to select the actors it touches, added to `base` (Shift held). */
   | { kind: 'box'; start: Point; end: Point; base: Set<Placement> }
+  /** Where the place variable `name` of these actors leads, being dropped. */
+  | { kind: 'link'; placements: Placement[]; name: string }
 
 export class World extends Model {
   readonly maps = new Map<string, GameMap>()
@@ -151,6 +182,15 @@ export class World extends Model {
   actorFrame: (actor: string) => Rect | null = () => null
   /** Actors snap to half tiles (the default), or go anywhere by the pixel (the page's toggle). */
   snap = true
+  /** The names of an actor's place variables, as its code declares them (the page knows the code). */
+  placeVariables: (actor: string) => readonly string[] = () => []
+  /** Every link is drawn, not only the selected actors' (the page's toggle). */
+  showLinks = false
+  /** How far from a link's handle a press still grabs it, in world pixels: set by the view,
+   * as it depends on the zoom. */
+  handleReach = 4
+  /** The place variable the next click sets, on every actor selected (the inspector's Pick). */
+  aiming: string | null = null
 
   /** A map changed (to save it). */
   onEdit: (name: string) => void = () => {}
@@ -396,20 +436,158 @@ export class World extends Model {
    */
   setValue(name: string, value: unknown) {
     if (this.drag || !this.selection.size) return
+    this.setValues([...this.selection].map((t) => [t, name, value]))
+  }
+
+  /** Sets values on placed actors, each for itself alone (undefined clears it): one undo. */
+  private setValues(sets: readonly (readonly [Placement, string, unknown])[]) {
     const befores = new Map<string, GameMap>()
-    for (const [mapName, m] of this.maps) {
-      for (const t of m.actors) {
-        if (!this.selection.has(t)) continue
-        const before = t.values[name]
-        if (before === undefined ? value === undefined : value !== undefined && sameValue(before, value)) continue
-        if (!befores.has(mapName)) befores.set(mapName, cloneMap(m))
-        if (value === undefined) delete t.values[name]
-        else t.values[name] = structuredClone(value)
-      }
+    for (const [t, name, value] of sets) {
+      const where = this.placed(t)
+      if (!where) continue
+      const before = t.values[name]
+      if (before === undefined ? value === undefined : value !== undefined && sameValue(before, value)) continue
+      if (!befores.has(where.map)) befores.set(where.map, cloneMap(this.maps.get(where.map)!))
+      if (value === undefined) delete t.values[name]
+      else t.values[name] = structuredClone(value)
     }
     if (!befores.size) return
     this.record(befores)
     this.emit()
+  }
+
+  // -------------------------------------------------------------------------
+  // Links (place variables)
+
+  /** Where a place is in the world, or null when its map is gone. */
+  pointOf(place: Place): Point | null {
+    const m = this.maps.get(place.map)
+    const t = this.tileSize
+    return m ? { x: m.x * t + place.x, y: m.y * t + place.y } : null
+  }
+
+  /** What is wrong with a place, or null: a map that is gone, or a point outside its map. */
+  placeProblem(place: Place): string | null {
+    const m = this.maps.get(place.map)
+    if (!m) return `It leads to “${place.map}”, a map that is gone: set it again.`
+    if (!insideMap(m, place.x, place.y, this.tileSize)) return `It leads outside “${place.map}”: set it again.`
+    return null
+  }
+
+  /** The links of a placed actor: its place variables that lead somewhere. */
+  linksOf(p: PlacedActor): Link[] {
+    const out: Link[] = []
+    for (const name of this.placeVariables(p.placement.actor)) {
+      const v = p.placement.values[name]
+      if (isPlace(v)) out.push({ from: p, name, place: v, to: this.pointOf(v), broken: this.placeProblem(v) !== null })
+    }
+    return out
+  }
+
+  /** The links to draw: the selected actors', or with `showLinks`, every one. */
+  links(): Link[] {
+    const from = this.showLinks ? this.index.list : [...this.selection].flatMap((t) => this.placed(t) ?? [])
+    return from.flatMap((p) => this.linksOf(p))
+  }
+
+  /** The handles of the selected actors' links, with the Select tool. */
+  linkHandles(): LinkHandle[] {
+    if (this.mode !== 'maps' || this.tool !== 'select') return []
+    const out: LinkHandle[] = []
+    for (const t of this.selection) {
+      const p = this.placed(t)
+      if (!p) continue
+      this.placeVariables(t.actor).forEach((name, i) => {
+        const v = t.values[name]
+        const to = isPlace(v) ? this.pointOf(v) : null
+        if (to) return out.push({ placement: t, name, at: to, set: true })
+        // Beside the actor, at its right, one under the other.
+        const r = this.actorRect(p)
+        const gap = this.handleReach * 2
+        out.push({ placement: t, name, at: { x: r.x + r.w + gap, y: r.y + r.h / 2 + i * gap }, set: false })
+      })
+    }
+    return out
+  }
+
+  /** The handle of a link under a point, if any: the nearest. */
+  linkHandleAt(p: Point): LinkHandle | null {
+    let best: LinkHandle | null = null
+    let bestD = this.handleReach
+    for (const h of this.linkHandles()) {
+      const d = Math.hypot(h.at.x - p.x, h.at.y - p.y)
+      if (d <= bestD) {
+        best = h
+        bestD = d
+      }
+    }
+    return best
+  }
+
+  /** The links being set (a handle dragged, or Pick), from these actors. */
+  get linking(): { placements: readonly Placement[]; name: string } | null {
+    if (this.drag?.kind === 'link') return this.drag
+    if (this.aiming && this.selection.size) return { placements: [...this.selection], name: this.aiming }
+    return null
+  }
+
+  /**
+   * Where a link dropped at `p` leads: onto the feet of the actor under it (other than the
+   * ones it starts from), or the point, snapped like an actor's feet. Null outside the maps.
+   */
+  linkDrop(p: Point, from: readonly Placement[]): { at: Point; map: string; onto: Placement | null } | null {
+    const hit = this.actorAt(p)
+    const onto = hit && !from.includes(hit) ? hit : null
+    const step = this.snap ? this.actorStep : 1
+    const at = onto ? this.placed(onto)! : { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step }
+    const map = onto ? this.placed(onto)!.map : this.mapForActor(at)
+    return map ? { at: { x: at.x, y: at.y }, map, onto } : null
+  }
+
+  /** Picks where the selected actors' place variable leads: the next click sets it. */
+  aim(name: string | null) {
+    this.aiming = name && this.selection.size ? name : null
+    this.emit()
+  }
+
+  /**
+   * Sets where a link leads, dropped at `p`. With `both`, dropped on another actor with the
+   * same place variable (a door on a door), that one leads back here: one undo for the two.
+   */
+  private dropLink(placements: readonly Placement[], name: string, p: Point, both: boolean) {
+    const drop = this.linkDrop(p, placements)
+    if (!drop) return this.onMessage('A place is on a map: drop it on one')
+    const m = this.maps.get(drop.map)!
+    const t = this.tileSize
+    const value: Place = { map: drop.map, x: drop.at.x - m.x * t, y: drop.at.y - m.y * t }
+    const sets: [Placement, string, Place][] = placements.map((a) => [a, name, value])
+    const back = both && drop.onto && placements.length === 1 && this.placeVariables(drop.onto.actor).includes(name)
+    if (back) {
+      const from = placements[0]
+      sets.push([drop.onto!, name, { map: this.placed(from)!.map, x: from.x, y: from.y }])
+    }
+    this.setValues(sets)
+    if (back) this.onMessage('Linked both ways')
+  }
+
+  /** Every place leading into a map, in every map, changed by `change`. Returns the maps changed. */
+  private changePlacesInto(map: string, change: (p: Place) => Place, befores?: Map<string, GameMap>): string[] {
+    const changed: string[] = []
+    for (const [name, m] of this.maps) {
+      let before: GameMap | null = null
+      for (const t of m.actors) {
+        for (const v of this.placeVariables(t.actor)) {
+          const p = t.values[v]
+          if (!isPlace(p) || p.map !== map) continue
+          before ??= cloneMap(m)
+          t.values[v] = change(p)
+        }
+      }
+      if (!before) continue
+      changed.push(name)
+      if (befores && !befores.has(name)) befores.set(name, before)
+    }
+    return changed
   }
 
   /** Removes the selected actors. */
@@ -569,6 +747,31 @@ export class World extends Model {
     this.emit()
   }
 
+  /**
+   * A copy of a map, named `to`, in the free space closest to its right, one cell apart:
+   * two maps that touch are open to each other, and a copy joined to its original by
+   * chance would let the game walk into it. Its places leading into the map itself lead
+   * into the copy (a door to another room of it), the others where they led. Not added
+   * yet: it is saved first, then added (`addMap`). Null when there is no such map.
+   */
+  mapCopy(from: string, to: string): GameMap | null {
+    const m = this.maps.get(from)
+    if (!m) return null
+    const copy = cloneMap(m)
+    copy.name = to
+    const spot = this.layout.freeSpot(m.width, m.height, { x: m.x + m.width + 1, y: m.y }, 1)
+    copy.x = spot.x
+    copy.y = spot.y
+    // Places are kept from their map's top left: a new name is all they need.
+    for (const t of copy.actors) {
+      for (const v of this.placeVariables(t.actor)) {
+        const p = t.values[v]
+        if (isPlace(p) && p.map === from) t.values[v] = { ...p, map: to }
+      }
+    }
+    return copy
+  }
+
   /** A map changed on disk becomes the version read, as one step of undo (undoing brings
    * the editor's version back, and saves it). Its actors selected stay selected. */
   reloadMap(map: GameMap) {
@@ -596,20 +799,37 @@ export class World extends Model {
     this.emit()
   }
 
-  renameMap(from: string, to: string) {
+  /** Renames a map; the places leading into it follow. Returns the maps changed by that, to save. */
+  renameMap(from: string, to: string): string[] {
     const m = this.maps.get(from)
-    if (!m) return
+    if (!m) return []
     this.maps.delete(from)
     m.name = to
     this.maps.set(to, m)
     this.actorsChanged()
     if (this.active === from) this.active = to
     if (this.selectedMap === from) this.selectedMap = to
+    // Places are kept by map name: those leading into it lead into it still, in the history too.
+    const follow = (p: Place) => ({ ...p, map: to })
+    const changed = this.changePlacesInto(from, follow)
+    const retarget = (g: GameMap) => {
+      for (const t of g.actors) {
+        for (const v of this.placeVariables(t.actor)) {
+          const p = t.values[v]
+          if (isPlace(p) && p.map === from) t.values[v] = follow(p)
+        }
+      }
+      return g
+    }
     const rename = (g: GameMap) => ({ ...g, name: to })
     this.history.rewrite((c) => ({
-      maps: c.maps.map((m) => (m.name === from ? { name: to, before: rename(m.before), after: rename(m.after) } : m)),
+      maps: c.maps.map((m) => {
+        const r = m.name === from ? { name: to, before: rename(m.before), after: rename(m.after) } : m
+        return { name: r.name, before: retarget(cloneMap(r.before)), after: retarget(cloneMap(r.after)) }
+      }),
     }))
     this.emit()
+    return changed
   }
 
   /** A tileset was renamed: every map follows (undo keeps working). Returns the maps changed. */
@@ -632,6 +852,7 @@ export class World extends Model {
 
   setTool(tool: WorldTool) {
     if (this.drag) return
+    this.aiming = null
     this.tool = tool
     this.mode = modeOf(tool)
     this.lastTool[this.mode] = tool
@@ -655,6 +876,7 @@ export class World extends Model {
   /** Selects actors (Maps mode), in place of the map or actors selected. */
   select(actors: Iterable<Placement>) {
     if (this.mode !== 'maps') this.setMode('maps')
+    this.aiming = null
     this.selection = new Set(actors)
     this.selectedMap = null
     this.emit()
@@ -662,6 +884,7 @@ export class World extends Model {
 
   /** Selects nothing. */
   deselect() {
+    this.aiming = null
     this.selection = new Set()
     this.selectedMap = null
     this.emit()
@@ -766,6 +989,14 @@ export class World extends Model {
    * what it touches.
    */
   private downActors(p: Point) {
+    // Pick (the inspector), or a link's handle: where it leads is set where it is let go.
+    const handle = this.linking ? null : this.tool === 'select' ? this.linkHandleAt(p) : null
+    const link = this.linking ?? (handle && { placements: [handle.placement], name: handle.name })
+    if (link) {
+      this.aiming = null
+      this.drag = { kind: 'link', placements: [...link.placements], name: link.name }
+      return
+    }
     if (this.tool === 'place') {
       if (!this.placing) return this.onMessage('Pick an actor in the Actors panel first')
       const at = this.placeAt(this.placing, p)
@@ -832,7 +1063,9 @@ export class World extends Model {
   move(p: Point) {
     this.hover = { x: p.x, y: p.y }
     const d = this.drag
-    if (!d) return this.emitPointer()
+    // Picking where a link leads: the arrow follows the pointer.
+    if (!d) return this.aiming ? this.emit() : this.emitPointer()
+    if (d.kind === 'link') return this.emit()
     if (d.kind === 'actors') {
       // The actor held snaps (see `snapActor`); the others keep their places relative to it.
       const from = d.from.get(d.held)!
@@ -882,10 +1115,14 @@ export class World extends Model {
     this.emit()
   }
 
-  up(_p: Point) {
+  up(p: Point & { alt?: boolean }) {
     const d = this.drag
     this.drag = null
     if (!d) return
+    if (d.kind === 'link') {
+      this.dropLink(d.placements, d.name, p, !!p.alt)
+      return this.emit()
+    }
     if (d.kind === 'actors' || d.kind === 'remove') {
       // A whole stroke of the Eraser is one change: one undo brings it all back.
       this.record(d.befores)
@@ -896,8 +1133,17 @@ export class World extends Model {
     if (!map) return this.emit()
     // Maps never overlap (they may touch): closest free place.
     if (d.kind === 'place') Object.assign(map, this.layout.settle(d.name))
+    const befores = new Map([[d.name, d.before]])
+    // Resized from a corner above or left: the places leading into it stay where they were
+    // in the world, as its actors do (see `reframe`).
+    if (d.kind === 'resize') {
+      const t = this.tileSize
+      const dx = (d.before.x - map.x) * t
+      const dy = (d.before.y - map.y) * t
+      if (dx || dy) this.changePlacesInto(d.name, (q) => ({ ...q, x: q.x + dx, y: q.y + dy }), befores)
+    }
     this.actorsChanged()
-    this.record(new Map([[d.name, d.before]]))
+    this.record(befores)
     this.emit()
   }
 

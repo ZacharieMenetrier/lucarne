@@ -77,6 +77,7 @@ export class App {
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
     try {
       this.view.showChecker = localStorage.getItem('lucarne.checker') === '1'
+      this.view.seeShade = localStorage.getItem('lucarne.see-shade') === '1'
     } catch {}
     this.saver = new Autosave({
       save: (key) => {
@@ -314,9 +315,11 @@ export class App {
     $('topbar').append(...this.session.barEnd())
     $('grid').innerHTML = icon('grid')
     $('checker').innerHTML = icon('checker')
+    $('see-shade').innerHTML = icon('shade')
     $('fit').innerHTML = icon('fit')
     $('grid').addEventListener('click', () => this.toggleGrid())
     $('checker').addEventListener('click', () => this.toggleChecker())
+    $('see-shade').addEventListener('click', () => this.toggleSeeShade())
     $('background').addEventListener('click', () => void this.editBackground())
     $('fit').addEventListener('click', () => this.view.fit())
   }
@@ -368,6 +371,15 @@ export class App {
     this.render()
   }
 
+  private toggleSeeShade() {
+    this.view.seeShade = !this.view.seeShade
+    try {
+      localStorage.setItem('lucarne.see-shade', this.view.seeShade ? '1' : '')
+    } catch {}
+    this.view.requestRender()
+    this.render()
+  }
+
   private toggleGrid() {
     this.view.showGrid = !this.view.showGrid
     this.view.requestRender()
@@ -398,14 +410,19 @@ export class App {
     const bar = $('selbar')
     const btn = (label: string, title: string, action: () => void, extra: Record<string, unknown> = {}) =>
       h('button', { title, onclick: action, ...extra }, label)
+    // `data-mode`: shown only with a selection ('select') or only with linked copies ('link').
+    const sel = { 'data-mode': 'select' }
     bar.append(
-      btn('All', 'Select all (⌘A)', () => this.editor.selectAll()),
-      btn('Copy', 'Copy (⌘C)', () => this.editor.copy(), { 'data-needs': 'sel' }),
-      btn('Cut', 'Cut (⌘X)', () => this.editor.cut(), { 'data-needs': 'sel' }),
-      btn('Paste', 'Paste (⌘V)', () => this.editor.paste(), { 'data-needs': 'clip' }),
-      h('button', { title: 'Flip horizontally (⇧H)', html: icon('flipH'), onclick: () => this.editor.flip('h') }),
-      h('button', { title: 'Flip vertically (⇧V)', html: icon('flipV'), onclick: () => this.editor.flip('v') }),
-      h('button', { title: 'Rotate 90° clockwise (⇧T)', html: icon('rotate'), onclick: () => this.editor.rotate() }),
+      btn('All', 'Select all (⌘A)', () => this.editor.selectAll(), sel),
+      btn('Copy', 'Copy (⌘C)', () => this.editor.copy(), { ...sel, 'data-needs': 'sel' }),
+      btn('Cut', 'Cut (⌘X)', () => this.editor.cut(), { ...sel, 'data-needs': 'sel' }),
+      btn('Paste', 'Paste (⌘V)', () => this.editor.paste(), { ...sel, 'data-needs': 'clip' }),
+      h('button', { ...sel, title: 'Flip horizontally (⇧H)', html: icon('flipH'), onclick: () => this.editor.flip('h') }),
+      h('button', { ...sel, title: 'Flip vertically (⇧V)', html: icon('flipV'), onclick: () => this.editor.flip('v') }),
+      h('button', { ...sel, title: 'Rotate 90° clockwise (⇧T)', html: icon('rotate'), onclick: () => this.editor.rotate() }),
+      // Greyed out until the selection has copies, but a click still says why not.
+      btn('Copies', '', () => this.editor.linkCopies(), { ...sel, id: 'sel-copies' }),
+      h('span', { id: 'sel-linked', className: 'sel-linked', 'data-mode': 'link' }),
       btn('Clear', 'Clear (Delete)', () => this.editor.deleteSelection(), { 'data-needs': 'sel' }),
       btn('Done', 'Done (Enter)', () => this.editor.deselect(), { 'data-needs': 'sel', className: 'primary' }),
     )
@@ -451,7 +468,8 @@ export class App {
       }
       else if (e.key === 'Delete' || e.key === 'Backspace') ed.deleteSelection()
       else if (k === 'a' && !e.shiftKey) this.frames.toggle()
-      else if (e.key === 'Enter' && !ed.selection && !ed.floating) ed.playing ? ed.stop() : ed.play()
+      else if (k === 'f' && !e.shiftKey) ed.link ? ed.unlink() : ed.linkCopies()
+      else if (e.key === 'Enter' && !ed.selection && !ed.floating && !ed.link) ed.playing ? ed.stop() : ed.play()
       else if (k === ',' || k === '<') e.shiftKey ? ed.moveFrame(-1) : ed.setFrameIndex(ed.frame - 1)
       else if (k === '.' || k === '>') e.shiftKey ? ed.moveFrame(1) : ed.setFrameIndex(ed.frame + 1)
       else if (e.key === 'Escape' || e.key === 'Enter') ed.deselect()
@@ -491,6 +509,7 @@ export class App {
     }
     $('grid').classList.toggle('active', this.view.showGrid)
     $('checker').classList.toggle('active', this.view.showChecker)
+    $('see-shade').classList.toggle('active', this.view.seeShade)
     $('background-swatch').style.background = ed.background ?? ''
 
     for (const el of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
@@ -499,10 +518,26 @@ export class App {
       el.classList.toggle('unavailable', !ed.toolApplies(el.dataset.tool as ToolId))
     }
 
+    // The selection bar: with Select, and while copies are linked (whatever the tool), as it
+    // says so and ends it.
     const bar = $('selbar')
-    bar.hidden = ed.tool !== 'select' || !sprite
+    const link = ed.link
+    bar.hidden = !sprite || (ed.tool !== 'select' && !link)
+    for (const el of bar.querySelectorAll<HTMLElement>('[data-mode]')) el.hidden = (el.dataset.mode === 'link') !== !!link
     for (const el of bar.querySelectorAll<HTMLButtonElement>('[data-needs]')) {
-      el.disabled = el.dataset.needs === 'sel' ? !ed.selection : !ed.clipboard
+      el.disabled = el.dataset.needs === 'sel' ? !ed.selection && !link : !ed.clipboard
+    }
+    if (link) {
+      const on = link.copies.filter((c) => c.on)
+      const images = new Set(on.map((c) => c.name)).size
+      const count = on.length === link.copies.length ? `${on.length} copies` : `${on.length} of ${link.copies.length} copies`
+      $('sel-linked').textContent = `${count} linked · ${images} ${images === 1 ? 'image' : 'images'}`
+    } else if (!bar.hidden) {
+      const { copies, why } = ed.copiesOfSelection()
+      const el = $('sel-copies')
+      el.textContent = why ? 'Copies' : `Copies ${copies.length}`
+      el.title = why ?? 'Link them: what is drawn in one is drawn in all (F)'
+      el.classList.toggle('unavailable', !!why)
     }
 
     this.palette.mark()

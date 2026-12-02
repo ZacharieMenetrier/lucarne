@@ -33,6 +33,7 @@
           <button id="fit" class="icon" title="Show every sprite (0)" aria-label="Show every sprite"></button>
           <button id="grid" class="icon" title="Grid (#)" aria-label="Grid"></button>
           <button id="checker" class="icon" title="Checkerboard" aria-label="Checkerboard"></button>
+          <button id="see-shade" class="icon" title="Shade see-through" aria-label="Shade see-through"></button>
           <button id="background" class="icon" title="Board color" aria-label="Board color"><span id="background-swatch"></span></button>
         </div>
         <div id="empty">
@@ -60,10 +61,11 @@
         <section id="palette-panel">
           <div class="panel-head">
             <h2>Palette</h2>
-            <button id="palette-shade" class="swatch shade" title="Shade: a shadow, the ground one palette step darker (S)" aria-label="Shade"></button>
             <button id="palette-edit" class="small icon-btn" title="Edit palette" aria-label="Edit palette"></button>
           </div>
           <div id="palette-grid"></div>
+          <!-- The shade ink: not a color of the palette, so a strip of its own under them. -->
+          <button id="palette-shade" class="swatch shade" title="Shade: a shadow, the ground one palette step darker (S)">Shade</button>
           <p id="palette-warning" class="warning" hidden></p>
         </section>
         <section id="sprites-panel">

@@ -78,10 +78,14 @@ export class FramesPanel {
       this.refreshThumbs()
     }
     const shown = ed.playing ? ed.playIndex : ed.frame
+    // Linked copies: the frames that have one are marked, the others dim (what to fix by hand).
+    const linked = ed.link && sprite ? new Set(ed.link.copies.filter((c) => c.on && c.name === sprite.name).map((c) => c.f)) : null
     for (const el of strip.querySelectorAll<HTMLElement>('.frame')) {
       const i = Number(el.dataset.frame)
       el.classList.toggle('active', i === ed.frame)
       el.classList.toggle('playing', ed.playing && i === shown)
+      el.classList.toggle('linked', !!linked?.has(i))
+      el.classList.toggle('unlinked', !!linked && !linked.has(i))
     }
     const fpsInput = $<HTMLInputElement>('fps')
     fpsInput.disabled = !sprite || isStill(sprite.name)

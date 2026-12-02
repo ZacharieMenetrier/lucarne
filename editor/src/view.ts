@@ -3,7 +3,7 @@
 // Zoom is a whole number of screen pixels per sprite pixel, so every pixel
 // stays crisp. There is no checkerboard: transparent pixels show the board.
 
-import { TRANSPARENT, colorToCss, hexToColor, isHex, isShade, type Color } from './color'
+import { SHADE, TRANSPARENT, colorToCss, hexToColor, isHex, isShade, type Color } from './color'
 import { Bitmap, blit } from './bitmap'
 import type { Editor } from './editor'
 import { toImageData } from './png'
@@ -27,6 +27,12 @@ const DANGER = '#e0566b'
 export class View extends Viewport {
   showGrid = false
   showChecker = false
+  /**
+   * Shade drawn as it is saved, black at half opacity, so the board (and the checkerboard)
+   * shows through it: what is a shadow stands apart from what is painted in the same color.
+   * Off, shade shows the color the game gives it.
+   */
+  seeShade = false
   private checkerPattern: { tint: string; size: number; pattern: CanvasPattern } | null = null
   private hatchPattern: { size: number; pattern: CanvasPattern } | null = null
 
@@ -95,7 +101,8 @@ export class View extends Viewport {
     const hv = editor.hover
     const under = hv ? editor.hitTest(hv) : null
     // Pencil and eraser: the hovered pixel previews the result, on the sprite being edited only.
-    const previewOn = hv && under && under === editor.active && (tool === 'pencil' || tool === 'eraser') ? under : null
+    // Linked copies are drawn in only inside a copy: elsewhere, nothing to preview.
+    const previewOn = hv && under && under === editor.active && (tool === 'pencil' || tool === 'eraser') && (!editor.link || editor.copyAt(hv)?.on) ? under : null
     canvas.classList.toggle('tool-move', tool === 'move')
     canvas.classList.toggle('tool-draw', tool !== 'move')
     canvas.classList.toggle('on-active', under !== null && under === editor.active)
@@ -223,6 +230,35 @@ export class View extends Viewport {
     // Resize handles at the corners of every sprite (Move tool)
     if (tool === 'move') this.drawHandles(visible.map((v) => v.name), editor.active, editor.resizeCorner, ink)
 
+    // Linked copies: the board dims around them, so every place the pixels are stands out;
+    // those left out dim with the rest, a dashed line around them.
+    const link = editor.link
+    if (link) {
+      const shown = visible.flatMap(({ name, x, y }) => {
+        const f = editor.shownIndex(name)
+        return link.copies.filter((c) => c.name === name && c.f === f).map((c) => ({ on: c.on, x: x + c.x * z, y: y + c.y * z }))
+      })
+      const w = link.w * z
+      const h = link.h * z
+      ctx.beginPath()
+      ctx.rect(0, 0, canvas.width, canvas.height)
+      for (const c of shown) if (c.on) ctx.rect(c.x, c.y, w, h)
+      ctx.globalAlpha = 0.72
+      ctx.fillStyle = bg
+      ctx.fill('evenodd')
+      ctx.globalAlpha = 1
+      for (const c of shown) {
+        if (c.on) this.ants(c.x, c.y, w, h)
+        else {
+          ctx.setLineDash([2 * dpr, 3 * dpr])
+          ctx.strokeStyle = ink.handle
+          ctx.lineWidth = lw
+          ctx.strokeRect(c.x + 0.5, c.y + 0.5, w - 1, h - 1)
+          ctx.setLineDash([])
+        }
+      }
+    }
+
     // Hovered pixel outline for the other tools, on the sprite being edited only.
     if (hv && under && under === editor.active && tool !== 'select' && tool !== 'move' && tool !== 'pencil' && tool !== 'eraser') {
       ctx.strokeStyle = colorToCss(editor.color)
@@ -233,21 +269,23 @@ export class View extends Viewport {
     // Selection (marching ants)
     const sel = editor.selection
     const pl = editor.placed
-    if (sel && pl) {
-      const x = this.ox + (pl.x + sel.x) * z + 0.5
-      const y = this.oy + (pl.y + sel.y) * z + 0.5
-      const dash = 4 * dpr
-      ctx.lineWidth = lw
-      ctx.setLineDash([dash, dash])
-      ctx.strokeStyle = '#000'
-      ctx.lineDashOffset = -(performance.now() / 60) % (dash * 2)
-      ctx.strokeRect(x, y, sel.w * z - 1, sel.h * z - 1)
-      ctx.strokeStyle = '#fff'
-      ctx.lineDashOffset -= dash
-      ctx.strokeRect(x, y, sel.w * z - 1, sel.h * z - 1)
-      ctx.setLineDash([])
-      this.requestRender()
-    }
+    if (sel && pl) this.ants(this.ox + (pl.x + sel.x) * z, this.oy + (pl.y + sel.y) * z, sel.w * z, sel.h * z)
+  }
+
+  /** Marching ants around a rectangle of canvas pixels (a selection, a linked copy). */
+  private ants(x: number, y: number, w: number, h: number) {
+    const { ctx } = this
+    const dash = 4 * this.dpr
+    ctx.lineWidth = Math.max(1, Math.round(this.dpr))
+    ctx.setLineDash([dash, dash])
+    ctx.strokeStyle = '#000'
+    ctx.lineDashOffset = -(performance.now() / 60) % (dash * 2)
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
+    ctx.strokeStyle = '#fff'
+    ctx.lineDashOffset -= dash
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
+    ctx.setLineDash([])
+    this.requestRender()
   }
 
   /** A font's image with its ink in one color (`fresh`: an image that changes every frame). */
@@ -370,6 +408,7 @@ export class View extends Viewport {
    * on the board color, so this is what is under its shade, as the game will darken it.
    */
   private shadeColor(): Color {
+    if (this.seeShade) return SHADE
     const board = this.boardColor
     const palette = this.editor.palette
     if (this.shade.board !== board || this.shade.palette !== palette) {

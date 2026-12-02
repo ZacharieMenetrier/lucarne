@@ -607,6 +607,110 @@ describe('actors on maps', () => {
     expect([...w.selection].map((t) => t.actor)).toEqual(['Chest', 'Chest'])
   })
 
+  it('lead somewhere with a place: an arrow set by dragging its end, kept from the map it leads into', () => {
+    const w = world()
+    w.addMap(newMap('town', 0, 0, 4, 2))
+    w.addMap(newMap('house', 10, 0, 4, 2))
+    w.placeVariables = (actor) => (actor === 'door' ? ['to'] : [])
+    const a = { actor: 'door', x: 24, y: 16, values: {} as Record<string, unknown> }
+    const b = { actor: 'door', x: 40, y: 32, values: {} as Record<string, unknown> }
+    w.maps.get('town')!.actors.push(a)
+    w.maps.get('house')!.actors.push(b)
+    w.setMode('maps')
+    w.select([a])
+    w.handleReach = 4
+    // Leading nowhere: a handle beside the door, dragged to a spot of the house, snapped.
+    const [handle] = w.linkHandles()
+    expect(handle.set).toBe(false)
+    w.down(handle.at)
+    expect(w.linking).toEqual({ placements: [a], name: 'to', kind: 'link' })
+    w.move({ x: 187, y: 13 })
+    w.up({ x: 187, y: 13 })
+    expect(a.values.to).toEqual({ map: 'house', x: 24, y: 16 })
+    expect(w.links().map((l) => l.to)).toEqual([{ x: 184, y: 16 }])
+    // Its end, dragged onto the other door with ⌥: both lead to each other, in one undo.
+    w.down({ x: 184, y: 16 })
+    w.up({ x: 200, y: 24, alt: true } as never)
+    expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'house', x: 40, y: 32 })
+    expect(w.maps.get('house')!.actors[0].values.to).toEqual({ map: 'town', x: 24, y: 16 })
+    w.undo()
+    expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'house', x: 24, y: 16 })
+    expect(w.maps.get('house')!.actors[0].values.to).toBeUndefined()
+    w.redo()
+    // Renamed, the house keeps the places leading into it, and says which maps to save.
+    expect(w.renameMap('house', 'home')).toEqual(['town'])
+    expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'home', x: 40, y: 32 })
+    w.undo()
+    expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'home', x: 24, y: 16 })
+    w.redo()
+    // Grown from its top left corner, its places stay where they were in the world.
+    w.setTool('move')
+    w.startResize('home', 'nw', { x: 160, y: 0 })
+    w.move({ x: 144, y: 0 })
+    w.up({ x: 144, y: 0 })
+    expect(w.maps.get('home')!.x).toBe(9)
+    expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'home', x: 56, y: 32 })
+    expect(w.pointOf(w.maps.get('town')!.actors[0].values.to as never)).toEqual({ x: 200, y: 32 })
+    // A map that is gone: the link is broken.
+    w.removeMap('home')
+    expect(w.placeProblem({ map: 'home', x: 0, y: 0 })).toContain('a map that is gone')
+  })
+
+  it('copy a map beside it, one cell apart, its own places leading into the copy', () => {
+    const w = world()
+    const m = newMap('town', 0, 0, 4, 2)
+    put(m, 1, { tileset: 't', col: 3, row: 0 })
+    m.actors.push(
+      { actor: 'door', x: 8, y: 16, values: { to: { map: 'town', x: 40, y: 16 } } },
+      { actor: 'door', x: 40, y: 16, values: { to: { map: 'house', x: 8, y: 8 } } },
+    )
+    w.addMap(m)
+    // In the way on the right: the copy goes to the closest free place.
+    w.addMap(newMap('house', 5, 0, 4, 2))
+    w.placeVariables = (actor) => (actor === 'door' ? ['to'] : [])
+    const copy = w.mapCopy('town', 'town-copy')!
+    expect(w.maps.has('town-copy')).toBe(false)
+    w.addMap(copy)
+    const r = w.cellRect('town-copy')!
+    expect([r.w, r.h]).toEqual([4, 2])
+    for (const other of ['town', 'house']) {
+      const o = w.cellRect(other)!
+      // Never touching: a cell at least between them.
+      const apart = r.x > o.x + o.w || o.x > r.x + r.w || r.y > o.y + o.h || o.y > r.y + r.h
+      expect(apart).toBe(true)
+    }
+    expect(cellAt(copy, copy.x + 1, copy.y)).toEqual({ tileset: 't', col: 3, row: 0 })
+    expect(copy.actors.map((t) => t.values.to)).toEqual([{ map: 'town-copy', x: 40, y: 16 }, { map: 'house', x: 8, y: 8 }])
+    // The original is left as it was.
+    expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'town', x: 40, y: 16 })
+    expect(copy.cells).not.toBe(m.cells)
+  })
+
+  it('pick where a place leads with a click (Pick), for every actor selected, and nowhere outside the maps', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    w.placeVariables = () => ['to']
+    const said: string[] = []
+    w.onMessage = (t) => said.push(t)
+    const d1 = { actor: 'door', x: 8, y: 16, values: {} as Record<string, unknown> }
+    const d2 = { actor: 'door', x: 40, y: 16, values: {} as Record<string, unknown> }
+    w.maps.get('a')!.actors.push(d1, d2)
+    w.select([d1, d2])
+    w.aim('to')
+    w.down({ x: 300, y: 8 })
+    w.up({ x: 300, y: 8 })
+    expect(said).toEqual(['A place is on a map: drop it on one'])
+    expect(w.aiming).toBeNull()
+    w.aim('to')
+    w.down({ x: 33, y: 31 })
+    w.up({ x: 33, y: 31 })
+    expect([d1.values.to, d2.values.to]).toEqual([{ map: 'a', x: 32, y: 32 }, { map: 'a', x: 32, y: 32 }])
+    expect(w.placeProblem(d1.values.to as never)).toBeNull()
+    w.aim('to')
+    w.deselect()
+    expect(w.aiming).toBeNull()
+  })
+
   it('go nowhere outside the maps, and need a class picked first', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))

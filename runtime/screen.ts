@@ -12,7 +12,7 @@
 // where it is) and in the game's `ui` (on the screen itself, over everything).
 
 import { font as gameFont, type TextOptions } from './fonts'
-import { darkCss, darkOf, gameHasShade, splitOf } from './shade'
+import { darkCss, darkOf, darkerBy, darkerCssBy, gameHasShade, splitOf } from './shade'
 import { MIRRORED, type Turn } from './maps'
 import type { Sprite } from './sprites'
 import { time } from './time'
@@ -38,6 +38,8 @@ let originX = 0
 let originY = 0
 /** What is being drawn, or null outside drawing (the screen cannot be used then). */
 let phase: 'world' | 'ui' | null = null
+/** How many palette steps darker the world is drawn on this frame (`game.darkness`). */
+let darkness = 0
 /** The text written on the frame being drawn: what `lucarne.ui()` reports. */
 let written: { text: string; x: number; y: number }[] = []
 let lastWritten: { text: string; x: number; y: number }[] = []
@@ -259,13 +261,16 @@ function paint(image: CanvasImageSource, sx: number, sy: number, sw: number, sh:
       drawTurned(layersOf().mask, split.shade, sx, sy, sw, sh, dx, dy, dw, dh, turn)
       shaded = true
     }
-    if (onGround) note(image, '', sx, sy, sw, sh, dx, dy, dw, dh, turn)
   }
+  // The world darkened (`game.darkness`): the picture's darker copy, made once.
+  if (darkness && phase === 'world') image = darkerBy(image, darkness)
+  if (shadows && onGround && phase === 'world') note(image, '', sx, sy, sw, sh, dx, dy, dw, dh, turn)
   drawTurned(target!, image, sx, sy, sw, sh, dx, dy, dw, dh, turn)
 }
 
 /** Fills a rectangle, in display pixels, on what is drawn on now (and notes it on the ground). */
 function fill(color: string, x: number, y: number, w: number, h: number) {
+  if (darkness && phase === 'world') color = darkerCssBy(color, darkness)
   if (shadows && onGround) note(null, color, 0, 0, 0, 0, x, y, w, h, 0)
   target!.fillStyle = color
   target!.fillRect(x, y, w, h)
@@ -352,9 +357,13 @@ function stopShadows() {
   groundCount = 0
 }
 
-/** Called by the world: drawing starts, of the world or of the UI. Clears the frame first. */
-export function beginDraw(what: 'world' | 'ui') {
+/**
+ * Called by the world: drawing starts, of the world (`darkness` palette steps darker, see
+ * `game.darkness`) or of the UI. Clears the frame first.
+ */
+export function beginDraw(what: 'world' | 'ui', steps = 0) {
   if (what === 'world') {
+    darkness = Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0
     written = []
     if (ctx) ctx.clearRect(0, 0, screen.width * pixelScale, screen.height * pixelScale)
   } else castShadows()
@@ -376,6 +385,7 @@ export function beginGround() {
 export function endDraw() {
   if (shadows) stopShadows()
   phase = null
+  darkness = 0
   originX = 0
   originY = 0
   lastWritten = written

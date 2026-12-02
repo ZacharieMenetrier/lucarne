@@ -6,6 +6,7 @@
 //   export default class Villager extends Actor {
 //     speed = 0.5                 // a number
 //     lines = ['Hello!']          // a list of lines of text
+//     home = place()              // a place in the world: where a door leads
 //   }
 //
 // A value set in the editor is data, on the map, for one placed villager: the code's default
@@ -16,9 +17,44 @@
 // neither is a variable.
 
 /** What a variable holds, which says how the editor edits it. */
-export type VariableKind = 'number' | 'text' | 'switch' | 'lines'
+export type VariableKind = 'number' | 'text' | 'switch' | 'lines' | 'place'
 
-export type Value = number | string | boolean | string[]
+/**
+ * A place in the world: a map, and a point in it. In a map file (and in the editor) the
+ * point is in game pixels from the map's top left corner, as a placed actor's feet are, so
+ * it moves with its map; in the game it is in the world, like every position.
+ */
+export interface Place {
+  map: string
+  x: number
+  y: number
+}
+
+export type Value = number | string | boolean | string[] | Place | null
+
+/** The default of a place variable, in the code: nowhere until the editor sets one. */
+const NOWHERE: unknown = Object.freeze({ nowhere: true })
+
+/**
+ * Declares a place variable: a point in the world, set on the World page by dragging an
+ * arrow from the placed actor to where it leads (a door, a respawn point, a patrol's stop).
+ * In the game it is `{ map, x, y }`, in world pixels, or null while it leads nowhere.
+ *
+ *   export default class Door extends Actor {
+ *     to = place()
+ *     update() { if (this.to && …) hero.place(this.to.x, this.to.y) }
+ *   }
+ */
+export function place(): Place | null {
+  // A mark only the engine knows, to tell a place variable from any other field: `spawn`
+  // makes it null (see `nowhereToNull`).
+  return NOWHERE as Place | null
+}
+
+/** Is it the mark `place()` returns? */
+export function isNowhere(v: unknown): boolean {
+  return v === NOWHERE
+}
 
 export interface Variable {
   name: string
@@ -36,6 +72,7 @@ const NOT_VARIABLES = new Set(['x', 'y', 'box'])
  * will hold (`targets: Actor[] = []` is no list of lines), so it is not a variable.
  */
 export function kindOf(value: unknown): VariableKind | null {
+  if (value === NOWHERE) return 'place'
   if (typeof value === 'number') return Number.isFinite(value) ? 'number' : null
   if (typeof value === 'string') return 'text'
   if (typeof value === 'boolean') return 'switch'
@@ -53,7 +90,7 @@ export function variablesOf(actor: object): Variable[] {
   for (const [name, value] of Object.entries(actor)) {
     if (NOT_VARIABLES.has(name)) continue
     const kind = kindOf(value)
-    if (kind) out.push({ name, kind, value: copyValue(value as Value) })
+    if (kind) out.push({ name, kind, value: kind === 'place' ? null : copyValue(value as Value) })
   }
   return out
 }
@@ -62,12 +99,21 @@ export function variablesOf(actor: object): Variable[] {
 export function isValue(kind: VariableKind, v: unknown): v is Value {
   // A value set may be an empty list: a sign that says nothing.
   if (kind === 'lines') return Array.isArray(v) && v.every((x) => typeof x === 'string')
+  if (kind === 'place') return v === null || isPlace(v)
   return kindOf(v) === kind
 }
 
-/** A copy that shares nothing: two actors never share a list. */
+/** Is it a place: a map's name and a point, nothing else? */
+export function isPlace(v: unknown): v is Place {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const p = v as Record<string, unknown>
+  return Object.keys(p).length === 3 && typeof p.map === 'string' && Number.isFinite(p.x) && Number.isFinite(p.y)
+}
+
+/** A copy that shares nothing: two actors never share a list, or a place. */
 export function copyValue<T extends Value>(v: T): T {
-  return (Array.isArray(v) ? [...v] : v) as T
+  if (Array.isArray(v)) return [...v] as T
+  return (v && typeof v === 'object' ? { ...v } : v) as T
 }
 
 const KIND_NAMES: Record<VariableKind, string> = {
@@ -75,6 +121,7 @@ const KIND_NAMES: Record<VariableKind, string> = {
   text: 'text',
   switch: 'true or false',
   lines: 'a list of lines of text',
+  place: 'a place, { "map": …, "x": …, "y": … }, or null',
 }
 
 /**

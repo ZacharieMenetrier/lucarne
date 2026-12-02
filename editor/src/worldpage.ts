@@ -12,6 +12,7 @@ import type { App } from './app'
 import type { Session } from './session'
 import { renderOnChange } from './model'
 import { sameValue, staleNames } from './actors'
+import { isPlace } from '../../runtime/values'
 import { Autosave, type SaveStatus } from './autosave'
 import { Inspector, type Row } from './inspector'
 import { confirmDialog, h, openDialog, toast } from './dialog'
@@ -45,6 +46,8 @@ const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
 const MODE_KEY = 'lucarne.world.mode'
 /** Whether actors snap to half tiles: remembered by this browser, on until turned off. */
 const SNAP_KEY = 'lucarne.world.snap'
+/** Whether every link shows, not only the selected actors': remembered by this browser. */
+const LINKS_KEY = 'lucarne.world.links'
 
 export class WorldPage {
   readonly world = new World()
@@ -73,6 +76,8 @@ export class WorldPage {
   /** The game's actors, as its code was when last read. */
   private kinds: ActorKinds | null = null
   private byName = new Map<string, ActorKind>()
+  /** The names of each actor's place variables: its links (see `World.placeVariables`). */
+  private places = new Map<string, string[]>()
   private pictures = new Map<string, ActorPicture | null>()
   /** Chooses the tileset shown in the panel. */
   private readonly tilesetSelect: HTMLSelectElement
@@ -168,7 +173,8 @@ export class WorldPage {
           this.stampBar = this.buildStampBar(),
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
             button('Show every map (0)', 'fit', () => this.view.fit()),
-            this.snapButton = button('Snap actors to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }))),
+            this.snapButton = button('Snap actors to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
+            this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }))),
         h('aside', { className: 'world-side' },
           // One panel per mode: what that mode's tools take from, with the whole height.
           this.tilesetsPanel = h('section', { className: 'world-tilesets' },
@@ -196,6 +202,15 @@ export class WorldPage {
     this.world.actorFrame = (actor) => this.pictures.get(actor)?.frame ?? null
     this.world.aboveTiles = (name) => this.aboveTiles(name)
     this.inspector.onSet = (name, value) => this.world.setValue(name, value)
+    this.inspector.onPick = (name) => {
+      this.world.aim(this.world.aiming === name ? null : name)
+      if (this.world.aiming) toast('Click where it leads: on the maps, or on an actor (Esc: cancel)')
+    }
+    this.inspector.onGo = (place) => {
+      const p = this.world.pointOf(place)
+      if (p) this.view.centerAt(p)
+    }
+    this.world.placeVariables = (actor) => this.places.get(actor) ?? []
     this.autosave = new Autosave({
       save: (name) => () => {
         const map = this.world.maps.get(name)
@@ -209,6 +224,7 @@ export class WorldPage {
     renderOnChange(this.world, () => this.render())
     this.bindKeys(attachInput(canvas, this.view, this.world))
     this.world.snap = readSnap()
+    this.world.showLinks = readLinks()
     this.world.setMode(readMode())
 
     app.mapsUsing = (tileset) => this.world.mapsUsing(tileset)
@@ -293,6 +309,7 @@ export class WorldPage {
       this.kinds = kinds
       this.byName = new Map('kinds' in kinds ? kinds.kinds.map((k) => [k.name, k]) : [])
       this.pictures = new Map([...this.byName].map(([name, k]) => [name, k.picture]))
+      this.places = new Map([...this.byName].map(([name, k]) => [name, k.variables.filter((v) => v.kind === 'place').map((v) => v.name)]))
       // The list of maps shows their pictures: built again with them.
       this.treeKey = ''
       this.renderActors()
@@ -303,6 +320,7 @@ export class WorldPage {
       this.readAt = this.project.codeRevision
       this.kinds = { error: (err as Error).message }
       this.byName = new Map()
+      this.places = new Map()
       this.renderActors()
     } finally {
       this.reading = false
@@ -425,8 +443,25 @@ export class WorldPage {
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)
     }
-    this.world.renameMap(from, to)
+    // The maps with places leading into it follow it, and are saved.
+    for (const name of this.world.renameMap(from, to)) this.autosave.edited(name)
     this.renderMaps()
+  }
+
+  /** Copies a map under a new name, beside it (see `World.mapCopy`), and selects the copy. */
+  private async duplicateMap(from: string) {
+    await this.flush()
+    const map = this.world.mapCopy(from, this.uniqueName(`${from}-copy`))
+    if (!map) return
+    try {
+      await this.project.saveMap(map)
+    } catch (err) {
+      return toast(`Could not duplicate: ${(err as Error).message}`)
+    }
+    this.world.addMap(map)
+    this.renderMaps()
+    this.world.selectMap(map.name)
+    this.view.reveal(map.name)
   }
 
   private async deleteMap(name: string) {
@@ -461,7 +496,11 @@ export class WorldPage {
           this.world.copy()
           this.world.deleteSelection()
         } else if (actors && k === 'v') this.world.paste()
-        else if (actors && k === 'd') this.world.duplicate()
+        else if (actors && k === 'd') {
+          // A map selected is duplicated as from its menu, else the actors selected.
+          if (this.world.selectedMap) void this.duplicateMap(this.world.selectedMap)
+          else this.world.duplicate()
+        }
         else if (actors && k === 'a') this.world.selectAll()
         else if (k === 'z') e.shiftKey ? this.world.redo() : this.world.undo()
         else if (k === 'y') this.world.redo()
@@ -502,7 +541,8 @@ export class WorldPage {
       }
       else if (e.key === '0') this.view.fit()
       else if (e.key === 'Escape') {
-        if (w.mode === 'maps' && w.tool !== 'select') w.setTool('select')
+        if (w.aiming) w.aim(null)
+        else if (w.mode === 'maps' && w.tool !== 'select') w.setTool('select')
         else if (w.mode === 'maps' && (w.selection.size || w.selectedMap)) w.deselect()
         else goTo('editor')
       } else return
@@ -519,6 +559,14 @@ export class WorldPage {
   }
 
   private snapButton!: HTMLButtonElement
+  private linksButton!: HTMLButtonElement
+
+  private toggleLinks() {
+    this.world.showLinks = !this.world.showLinks
+    saveLinks(this.world.showLinks)
+    toast(this.world.showLinks ? 'Every link shows' : "Only the selected actors' links show")
+    this.world.emit()
+  }
 
   private toggleSnap() {
     this.world.snap = !this.world.snap
@@ -532,6 +580,9 @@ export class WorldPage {
     this.snapButton.hidden = this.world.mode !== 'maps'
     this.snapButton.classList.toggle('active', this.world.snap)
     this.snapButton.setAttribute('aria-pressed', String(this.world.snap))
+    this.linksButton.hidden = this.world.mode !== 'maps'
+    this.linksButton.classList.toggle('active', this.world.showLinks)
+    this.linksButton.setAttribute('aria-pressed', String(this.world.showLinks))
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-world-tool]')) {
       el.classList.toggle('active', el.dataset.worldTool === this.world.tool)
     }
@@ -639,6 +690,7 @@ export class WorldPage {
         const folded = !this.opened.has(name)
         const menu = createActionsMenu(`Options for ${name}`, [
           { label: 'Rename', run: () => void this.renameMap(name) },
+          { label: 'Duplicate', run: () => void this.duplicateMap(name) },
           { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
         ])
         this.mapList.append(
@@ -727,6 +779,7 @@ export class WorldPage {
     const stale = [...new Set(placed.flatMap((t) => staleNames(t.values, kind.variables)))].sort()
     if (!variables.length && !stale.length) return info('No variables')
     this.selectedInfo.textContent = ''
+    this.inspector.aiming = w.aiming
     this.inspector.show(variables.map((variable): Row => {
       const each = placed.map((t) => (variable.name in t.values ? t.values[variable.name] : variable.value))
       return {
@@ -734,6 +787,7 @@ export class WorldPage {
         value: each[0],
         own: placed.some((t) => variable.name in t.values),
         mixed: each.some((v) => !sameValue(v, each[0])),
+        problem: variable.kind === 'place' && isPlace(each[0]) ? w.placeProblem(each[0]) : null,
       }
     }), stale)
   }
@@ -929,6 +983,23 @@ function readSnap(): boolean {
     return localStorage.getItem(SNAP_KEY) !== 'off'
   } catch {
     return true
+  }
+}
+
+function readLinks(): boolean {
+  try {
+    return localStorage.getItem(LINKS_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+function saveLinks(on: boolean) {
+  try {
+    if (on) localStorage.setItem(LINKS_KEY, 'on')
+    else localStorage.removeItem(LINKS_KEY)
+  } catch {
+    // Not remembered, which is fine.
   }
 }
 

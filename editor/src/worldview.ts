@@ -1,7 +1,8 @@
 // Draws the world in its canvas: every map at its place, at the same scale, with its tiles
 // (taken from the tilesets on the board, as they are now), the tile grid, the actors placed
 // on the maps (drawn by the game's own code, see actortypes.ts), the block of tiles or the
-// actor about to be placed, and the frame of one screen of the game.
+// actor about to be placed, the frame of one screen of the game, and the links: an arrow
+// from an actor to where its place variable leads (see `Link` in world.ts).
 
 import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn } from '../../runtime/maps'
 import { drawTurned } from '../../runtime/screen'
@@ -10,13 +11,16 @@ import { toImageData } from './png'
 import type { ActorPicture } from './actortypes'
 import { Viewport, isLight } from './viewport'
 import type { GameMap } from './map'
-import type { World } from './world'
+import type { Point } from './bitmap'
+import type { Link, World } from './world'
 
 const ON_DARK = { outline: 'rgba(255, 255, 255, 0.16)', active: 'rgba(255, 255, 255, 0.5)', grid: 'rgba(255, 255, 255, 0.07)', empty: 'rgba(255, 255, 255, 0.04)', cursor: '#ffffff', handle: 'rgba(255, 255, 255, 0.35)' }
 const ON_LIGHT = { outline: 'rgba(0, 0, 0, 0.18)', active: 'rgba(0, 0, 0, 0.5)', grid: 'rgba(0, 0, 0, 0.09)', empty: 'rgba(0, 0, 0, 0.05)', cursor: '#000000', handle: 'rgba(0, 0, 0, 0.35)' }
 const DANGER = '#e0566b'
 /** What is selected, on the maps as in the panel's list: the editor's accent. */
 const SELECTED = '#41a6f6'
+/** How far from a link's handle a press still grabs it, in CSS pixels. */
+const LINK_REACH = 9
 
 export class WorldView extends Viewport {
   /** Tileset pixels, ready to draw (dropped when a tileset changes: see `invalidate`). */
@@ -96,6 +100,8 @@ export class WorldView extends Viewport {
       return [{ name, map: world.maps.get(name)!, x, y, w, h }]
     })
 
+    // A link's handle is grabbed this far around it, whatever the zoom.
+    world.handleReach = (LINK_REACH * dpr) / z
     const blocked = world.placeBlocked
     for (const { name, map, x, y, w, h } of visible) {
       // Empty cells show a faint fill, so a map's extent reads even before it has tiles.
@@ -198,7 +204,138 @@ export class WorldView extends Viewport {
       ctx.setLineDash([])
     }
 
+    if (mode === 'maps') this.drawLinks(ink)
+
     if (tool === 'move') this.drawHandles(visible.map((v) => v.name), world.active, world.resizeCorner, ink)
+  }
+
+  /**
+   * The links: the selected actors' arrows, bright, and with the Links toggle every other
+   * one, faint; the handles to drag them by; and, while one is being set, the arrow to where
+   * it would lead, following the pointer.
+   */
+  private drawLinks(ink: typeof ON_DARK) {
+    const { world, canvas } = this
+    const linking = world.linking
+    const setting = new Set(linking?.placements ?? [])
+    canvas.classList.toggle('linking', !!linking)
+    const hv = world.hover
+    const grab = !linking && hv ? world.linkHandleAt(hv) : null
+    canvas.classList.toggle('on-link', !!grab)
+    for (const link of world.links()) {
+      // The one being set is drawn to the pointer instead.
+      if (setting.has(link.from.placement) && link.name === linking?.name) continue
+      const selected = world.selection.has(link.from.placement)
+      this.drawLink(link, selected, ink)
+    }
+    for (const h of world.linkHandles()) {
+      if (h.set || (setting.has(h.placement) && h.name === linking?.name)) continue
+      this.drawRing(h.at, SELECTED, h === grab || (grab?.placement === h.placement && grab.name === h.name), true)
+    }
+    if (!linking || !hv) return
+    const drop = world.linkDrop(hv, linking.placements)
+    if (drop?.onto) {
+      const p = world.placed(drop.onto)
+      if (p) this.outline(world.actorRect(p), SELECTED)
+    }
+    for (const t of linking.placements) {
+      const p = world.placed(t)
+      if (!p) continue
+      const r = world.actorRect(p)
+      this.drawArrow({ x: r.x + r.w / 2, y: r.y + r.h / 2 }, drop?.at ?? hv, drop ? SELECTED : DANGER, true, 1)
+    }
+  }
+
+  /** A link's arrow, from the middle of its actor to where it leads, in world pixels. */
+  private drawLink(link: Link, selected: boolean, ink: typeof ON_DARK) {
+    if (!link.to) return
+    const r = this.world.actorRect(link.from)
+    const from = { x: r.x + r.w / 2, y: r.y + r.h / 2 }
+    const color = link.broken ? DANGER : selected ? SELECTED : ink.active
+    this.drawArrow(from, link.to, color, selected, selected ? 1 : 0.6)
+  }
+
+  /**
+   * An arrow between two points of the world: a curve bending to its left, so that two
+   * doors leading to each other show two arrows side by side, and a ring where it lands (the
+   * feet of who goes there). Only drawn when it may cross the screen.
+   */
+  private drawArrow(a: Point, b: Point, color: string, strong: boolean, alpha: number) {
+    const { ctx, canvas } = this
+    const z = this.zoom
+    const dpr = this.dpr
+    const ax = this.ox + a.x * z
+    const ay = this.oy + a.y * z
+    const bx = this.ox + b.x * z
+    const by = this.oy + b.y * z
+    const len = Math.hypot(bx - ax, by - ay)
+    const bend = Math.min(len * 0.2, 80 * dpr)
+    // The control point, to the left of the way from a to b.
+    const cx = (ax + bx) / 2 + (len ? ((by - ay) / len) * bend : 0)
+    const cy = (ay + by) / 2 - (len ? ((bx - ax) / len) * bend : 0)
+    const pad = bend + 20 * dpr
+    if (Math.max(ax, bx) < -pad || Math.min(ax, bx) > canvas.width + pad || Math.max(ay, by) < -pad || Math.min(ay, by) > canvas.height + pad) return
+    const ring = 4 * dpr
+    const lw = Math.max(1, Math.round(dpr * (strong ? 2 : 1)))
+    ctx.save()
+    ctx.globalAlpha = alpha
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = lw
+    ctx.lineCap = 'round'
+    // The curve stops at the ring; its head points along the curve's end.
+    let ex = bx - cx
+    let ey = by - cy
+    const el = Math.hypot(ex, ey) || 1
+    ex /= el
+    ey /= el
+    const tipX = bx - ex * ring
+    const tipY = by - ey * ring
+    if (len > ring * 2) {
+      ctx.beginPath()
+      ctx.moveTo(ax, ay)
+      ctx.quadraticCurveTo(cx, cy, tipX, tipY)
+      ctx.stroke()
+      const head = 6 * dpr
+      ctx.beginPath()
+      ctx.moveTo(tipX, tipY)
+      ctx.lineTo(tipX - ex * head - ey * head * 0.6, tipY - ey * head + ex * head * 0.6)
+      ctx.lineTo(tipX - ex * head + ey * head * 0.6, tipY - ey * head - ex * head * 0.6)
+      ctx.closePath()
+      ctx.fill()
+    }
+    ctx.beginPath()
+    ctx.arc(bx, by, ring, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  /** A handle: a ring to grab, filled when the pointer is on it; `plus` for a link to make. */
+  private drawRing(at: Point, color: string, hot: boolean, plus: boolean) {
+    const { ctx, dpr } = this
+    const z = this.zoom
+    const x = this.ox + at.x * z
+    const y = this.oy + at.y * z
+    const r = 5 * dpr
+    const lw = Math.max(1, Math.round(dpr * 1.5))
+    ctx.save()
+    ctx.lineWidth = lw
+    ctx.fillStyle = hot ? color : this.boardColor
+    ctx.strokeStyle = color
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    if (plus) {
+      ctx.strokeStyle = hot ? this.boardColor : color
+      ctx.beginPath()
+      ctx.moveTo(x - r / 2, y)
+      ctx.lineTo(x + r / 2, y)
+      ctx.moveTo(x, y - r / 2)
+      ctx.lineTo(x, y + r / 2)
+      ctx.stroke()
+    }
+    ctx.restore()
   }
 
   /**

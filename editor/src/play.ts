@@ -15,9 +15,9 @@ import { waitingScripts } from '../../runtime/scripts'
 import { attachScreen, writtenText } from '../../runtime/screen'
 import type { SpriteData } from '../../runtime/sprites'
 import { heardSounds } from '../../runtime/sounds'
-import { isValue, kindOf } from '../../runtime/values'
+import { isPlace, isValue, kindOf } from '../../runtime/values'
 import { time } from '../../runtime/time'
-import { actorName, camera, cameraMapName, drawWorld, placeActors, worldActors } from '../../runtime/world'
+import { actorName, actorVariables, camera, cameraMapName, drawWorld, placeActors, worldActors, type ActorType } from '../../runtime/world'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
 import { h } from './dialog'
@@ -498,8 +498,10 @@ function describeActors() {
       const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, x: round(t.x), y: round(t.y) }
       // The fields of the kinds a variable has (see values.ts), an empty list of lines too.
       for (const [k, v] of Object.entries(t)) {
-        if (kindOf(v) || isValue('lines', v)) out[k] = typeof v === 'number' ? round(v) : v
+        if (kindOf(v) || isValue('lines', v) || isPlace(v)) out[k] = typeof v === 'number' ? round(v) : v
       }
+      // A place variable that leads nowhere is null: said too.
+      for (const v of actorVariables(t.constructor as ActorType)) if (v.kind === 'place' && !(v.name in out)) out[v.name] = null
       if (t.box) {
         const { x, y, width, height } = t.box
         out.box = { x: round(t.x + x), y: round(t.y + y), width, height }

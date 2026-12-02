@@ -73,10 +73,13 @@ let solidsIn: Walls = () => {}
 const EPS = 1e-6
 
 /**
- * Corners: an actor that runs into the corner of a wall by at most this share of its box
- * (across its way) is nudged around it instead of stopping dead. Without it, walking into
- * a corridor one tile wide means lining up to the pixel. Half the box forgives as much as
- * possible while still meaning "almost in line": past half, the other side is closer.
+ * Corners: an actor that runs into the corner of a wall by at most this share of its box's
+ * largest side is nudged around it instead of stopping dead. Without it, walking into a
+ * corridor one tile wide means lining up to the pixel. The largest side, whatever the way:
+ * a box is often wide and flat (the feet of a character seen from above), and the side
+ * across a move to the east or west would forgive only a few pixels there, against many
+ * going north or south. The nearest open way is taken first, so going round the other side
+ * of a short wall stays possible.
  */
 const CORNER = 1 / 2
 
@@ -154,7 +157,7 @@ function aroundCorner(x: number, y: number, box: Box, axis: 'x' | 'y', left: num
   }
   if (lo === Infinity) return 0
   const across = axis === 'x' ? 'y' : 'x'
-  const size = axis === 'x' ? box.height : box.width
+  const size = Math.max(box.width, box.height)
   // To pass before the walls (up, or left) or after them (down, or right).
   const before = (axis === 'x' ? b : r) - lo
   const after = hi - (axis === 'x' ? t : l)

@@ -185,7 +185,7 @@ button.active {
   color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
 }
-/* How the canvas is shown (fit, grid, checkerboard, board color): floating on the canvas,
+/* How the canvas is shown (fit, grid, checkerboard, see-through shade, board color): floating on the canvas,
    bottom left, as they only concern it. */
 .view-controls {
   position: absolute;
@@ -375,6 +375,20 @@ button.active {
   align-items: center;
   white-space: nowrap;
 }
+#selbar [hidden] {
+  display: none;
+}
+/* Copies to link: greyed out until there are some, a click still says why not. */
+#selbar button.unavailable {
+  opacity: 0.4;
+}
+.sel-linked {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 
 #empty {
   position: absolute;
@@ -454,17 +468,30 @@ button.active {
   font-size: 18px;
   color: var(--muted);
 }
-/* The shade ink: a half dark square, the shadow it casts. */
+/* The shade ink: a strip under the colors, as wide as the palette, as it is not one of them.
+   Drawn as shade is on the board when seen through: a checkerboard under half black, the
+   transparency it darkens. */
 .swatch.shade {
-  width: 26px;
+  display: block;
+  width: 100%;
   min-height: 0;
-  height: 26px;
-  margin-left: auto;
-  margin-right: 6px;
-  background: linear-gradient(135deg, var(--panel-2) 50%, #000 50%);
-  border-color: var(--line);
+  height: 20px;
+  aspect-ratio: auto;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 1px #000;
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)),
+    repeating-conic-gradient(#b8b8c4 0 25%, #74747f 0 50%) 0 0 / 8px 8px;
 }
-.swatch.shade.active {
+/* The palette's inks don't change under the pointer: only the selected one is marked. */
+#palette-panel .swatch:hover {
+  transform: none;
+  border-color: transparent;
+}
+#palette-panel .swatch.active:hover {
   border-color: #fff;
 }
 .swatch.empty {
@@ -891,6 +918,17 @@ input[type='checkbox'] {
   border-color: rgba(255, 205, 117, 0.55);
   background: rgba(255, 205, 117, 0.1);
 }
+/* Linked copies: a frame with one gets a dot by its number; one without dims. */
+.frame.linked .frame-meta::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.frame.unlinked {
+  opacity: 0.35;
+}
 .frame-view {
   display: grid;
   place-items: center;
@@ -1223,6 +1261,45 @@ body[data-page='world'] #world-page {
 .inspector-reset[hidden] {
   display: none;
 }
+/* A place: where it leads, as a field reads, then ↗ and Pick. */
+.place-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.place-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.place-field button.icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.place-field button.icon:hover:not(:disabled) {
+  background: var(--line);
+  color: var(--text);
+}
+.place-field button.icon.active {
+  background: var(--accent);
+  color: #fff;
+}
+.place-field button.icon svg {
+  width: 16px;
+  height: 16px;
+}
 /* A switch: on is accent, its knob to the right. */
 input[type='checkbox'].switch {
   appearance: none;
@@ -1338,6 +1415,13 @@ input[type='checkbox'].switch:indeterminate::before {
   cursor: var(--crosshair), default;
 }
 .world-canvas.tool-move {
+  cursor: grab;
+}
+/* Setting where a link leads: aiming. On a link's handle: it can be dragged. */
+.world-canvas.linking {
+  cursor: var(--crosshair), default;
+}
+.world-canvas.on-link {
   cursor: grab;
 }
 .world-canvas.tool-move.resize-nwse {

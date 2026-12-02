@@ -32,6 +32,7 @@ import { History } from './history'
 import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
 import { relayoutFont } from './font'
+import { findCopies, whyNotLinkable } from './copies'
 
 export const MIN_FPS = 2
 export const MAX_FPS = 24
@@ -52,6 +53,31 @@ export interface Placed {
   y: number
   /** Animation frame being edited. */
   frame: number
+}
+
+/** One place the linked pixels are: frame `f` of a sprite (tileset, font), at (x, y) in it. */
+export interface Copy {
+  name: string
+  f: number
+  x: number
+  y: number
+  /** Drawn with the others; a click with Select leaves it out, another brings it back. */
+  on: boolean
+}
+
+/** Copies linked: what is drawn in one is drawn in every other that is on. Each is a w × h
+ * rectangle, and only inside them can anything be drawn while they are linked. */
+export interface Link {
+  w: number
+  h: number
+  copies: Copy[]
+}
+
+/** A drawing in linked copies: the copy it is drawn in, and every image the copies are in,
+ * as it was before (for undo, and for what changed). */
+interface LinkedStroke {
+  source: Copy
+  before: Map<string, { name: string; f: number; bmp: Bitmap }>
 }
 
 /** Frame list of a sprite, for undoing changes to its structure. */
@@ -112,6 +138,8 @@ export class Editor extends Model {
   selection: Rect | null = null
   floating: Floating | null = null
   clipboard: Bitmap | null = null
+  /** Linked copies (F, with a selection): drawing in one draws in all. */
+  link: Link | null = null
   /** Pointer position on the board. */
   hover: Point | null = null
   /** Board color for this game, "#rrggbb", or null for the default. */
@@ -137,6 +165,10 @@ export class Editor extends Model {
   onMessage: (text: string) => void = () => {}
 
   private drag: Drag | null = null
+  /** The drawing going on in linked copies, from the press to the release. */
+  private linked: LinkedStroke | null = null
+  /** The copies of the selection, found at a revision of the editor. */
+  private found: { revision: number; copies: Copy[]; why: string | null } | null = null
   private playTimer: ReturnType<typeof setTimeout> | undefined
   private history = new History<Change>(changeBytes)
   /** Where the sprites sit on the board, in sprite pixels. */
@@ -172,8 +204,24 @@ export class Editor extends Model {
   /** Image to show for a sprite: the playing frame, else the one being edited. */
   shownFrame(name: string): Bitmap {
     const pl = this.sprites.get(name)!
-    const f = this.playing && name === this.active ? this.playIndex : pl.frame
-    return pl.sprite.frames[f] ?? pl.sprite.frames[0]
+    return pl.sprite.frames[this.shownIndex(name)] ?? pl.sprite.frames[0]
+  }
+
+  /** Index of the frame shown for a sprite (see `shownFrame`). */
+  shownIndex(name: string): number {
+    const pl = this.sprites.get(name)!
+    return this.playing && name === this.active ? this.playIndex : pl.frame
+  }
+
+  /** Something changed: linked copies that are no longer where they were (their sprite
+   * gone or renamed, their frame deleted, the image smaller) end the link. */
+  override emit() {
+    const link = this.link
+    if (link && !link.copies.every((c) => {
+      const b = this.sprites.get(c.name)?.sprite.frames[c.f]
+      return b && c.x + link.w <= b.width && c.y + link.h <= b.height
+    })) this.link = null
+    super.emit()
   }
 
   get dragging() {
@@ -288,6 +336,7 @@ export class Editor extends Model {
     pl.sprite.name = to
     this.sprites.set(to, pl)
     if (this.active === from) this.active = to
+    for (const c of this.link?.copies ?? []) if (c.name === from) c.name = to
     this.history.rewrite((c) => renameChange(c, (n) => (n === from ? to : n)))
     this.emit()
   }
@@ -306,6 +355,7 @@ export class Editor extends Model {
     const before = spriteState(pl.sprite)
     const after = spriteState(sprite)
     if (sameState(before, after)) return
+    this.unlinkIfIn(sprite.name)
     this.history.push({ kind: 'sprite', name: sprite.name, before, after })
     this.setState(pl, after)
     this.emit()
@@ -380,7 +430,11 @@ export class Editor extends Model {
   }
 
   setTool(tool: ToolId) {
-    if (tool !== 'select') this.deselect()
+    // Linked copies stay linked: they are drawn in with the other tools.
+    if (tool !== 'select') {
+      this.commitFloating()
+      this.selection = null
+    }
     this.tool = tool
     this.emit()
   }
@@ -416,6 +470,7 @@ export class Editor extends Model {
       return
     }
     this.stop()
+    if (this.link && this.linkedDown(p)) return this.emit()
     // The first press on another sprite only focuses it; it does not draw.
     const hit = this.hitTest(p)
     if (hit && hit !== this.active && !this.insideSelection(p)) {
@@ -436,7 +491,7 @@ export class Editor extends Model {
         break
       case 'fill': {
         const before = bmp.clone()
-        if (floodFill(bmp, q.x, q.y, this.color)) this.commit(before)
+        if (this.linked ? this.fillInCopy(this.linked.source, q) : floodFill(bmp, q.x, q.y, this.color)) this.commit(before)
         break
       }
       case 'origin': {
@@ -498,6 +553,8 @@ export class Editor extends Model {
         this.selectDown(q)
         break
     }
+    // A drawing done at once (fill) is over; the others end on release.
+    if (!this.drag) this.linked = null
     this.emit()
   }
 
@@ -729,6 +786,7 @@ export class Editor extends Model {
         this.onEdit(this.active!)
         break
     }
+    this.linked = null
     this.emit()
   }
 
@@ -740,7 +798,12 @@ export class Editor extends Model {
   private plot(p: Point, from?: Point) {
     const bmp = this.bmp!
     const c = this.tool === 'eraser' ? TRANSPARENT : this.color
-    for (const q of from ? linePoints(from.x, from.y, p.x, p.y) : [p]) bmp.set(q.x, q.y, c)
+    const s = this.linked
+    const area = s && this.copyRect(s.source)
+    for (const q of from ? linePoints(from.x, from.y, p.x, p.y) : [p]) {
+      if (!area || rectContains(area, q)) bmp.set(q.x, q.y, c)
+    }
+    if (s) this.spread(s)
   }
 
   /** Long press: takes the color shown at a board point, from any sprite,
@@ -883,11 +946,24 @@ export class Editor extends Model {
       }
       drawRect(overlay, rectFromCorners(d.start, end), this.color, this.tool === 'rectFill')
     }
+    // In linked copies, only what is inside the copy is drawn.
+    if (this.linked) {
+      const area = this.copyRect(this.linked.source)
+      for (let y = 0; y < overlay.height; y++) {
+        for (let x = 0; x < overlay.width; x++) if (!rectContains(area, { x, y })) overlay.set(x, y, TRANSPARENT)
+      }
+    }
     this.overlay = overlay
   }
 
-  /** Records a change of the active image in the history. */
+  /** Records a change of the active image in the history (of every linked copy, when they
+   * are drawn in). */
   private commit(before: Bitmap) {
+    if (this.linked) {
+      const s = this.linked
+      this.linked = null
+      return this.commitLinked(s)
+    }
     const bmp = this.bmp
     const name = this.active
     if (!bmp || !name || before.equals(bmp)) return
@@ -948,9 +1024,11 @@ export class Editor extends Model {
     this.commit(f.before)
   }
 
+  /** Lets the selection go, and the linked copies (Done, Esc). */
   deselect() {
     this.commitFloating()
     this.selection = null
+    this.link = null
     this.emit()
   }
 
@@ -958,6 +1036,7 @@ export class Editor extends Model {
     const bmp = this.bmp
     if (!bmp) return
     this.commitFloating()
+    this.link = null
     this.tool = 'select'
     this.selection = { x: 0, y: 0, w: bmp.width, h: bmp.height }
     this.emit()
@@ -966,7 +1045,7 @@ export class Editor extends Model {
   flip(axis: 'h' | 'v') {
     const bmp = this.bmp
     const pl = this.placed
-    if (!bmp || !pl) return
+    if (!bmp || !pl || this.refusedWhileLinked()) return
     if (!this.selection) {
       // No selection: the whole image.
       const before = bmp.clone()
@@ -990,7 +1069,7 @@ export class Editor extends Model {
   rotate() {
     const bmp = this.bmp
     const pl = this.placed
-    if (!bmp || !pl) return
+    if (!bmp || !pl || this.refusedWhileLinked()) return
     if (!this.selection) {
       if (bmp.width === bmp.height) {
         const before = bmp.clone()
@@ -1016,6 +1095,7 @@ export class Editor extends Model {
   deleteSelection() {
     const bmp = this.bmp
     if (!bmp) return
+    if (this.link) return this.clearCopies()
     if (this.floating) {
       const before = this.floating.before
       this.floating = null
@@ -1039,6 +1119,7 @@ export class Editor extends Model {
   }
 
   cut() {
+    if (this.refusedWhileLinked()) return
     this.copy()
     if (!this.selection) this.selectAll()
     this.deleteSelection()
@@ -1047,7 +1128,7 @@ export class Editor extends Model {
   /** Pastes into the active sprite (which may differ from the one copied from). */
   paste() {
     const bmp = this.bmp
-    if (!bmp || !this.clipboard) return
+    if (!bmp || !this.clipboard || this.refusedWhileLinked()) return
     this.commitFloating()
     const x = this.selection?.x ?? 0
     const y = this.selection?.y ?? 0
@@ -1055,6 +1136,203 @@ export class Editor extends Model {
     this.selection = { x, y, w: this.clipboard.width, h: this.clipboard.height }
     this.tool = 'select'
     this.onEdit(this.active!)
+    this.emit()
+  }
+
+  // -------------------------------------------------------------------------
+  // Linked copies (copies.ts): the selection's pixels found elsewhere on the board, in any
+  // frame of any image, linked so that drawing in one draws in all.
+
+  /** Every copy of the selected pixels on the board, the selection first, or why it can't
+   * be linked (too small, one color, alone). Found again only after a change. */
+  copiesOfSelection(): { copies: Copy[]; why: string | null } {
+    if (this.found?.revision !== this.revision) this.found = { revision: this.revision, ...this.searchCopies() }
+    return this.found
+  }
+
+  private searchCopies(): { copies: Copy[]; why: string | null } {
+    const pl = this.placed
+    const bmp = this.bmp
+    const sel = this.selection
+    if (!pl || !bmp || !sel || this.floating) return { copies: [], why: 'Select pixels to find their copies' }
+    const pattern = extract(bmp, sel)
+    const why = whyNotLinkable(pattern)
+    if (why) return { copies: [], why }
+    const source: Copy = { name: pl.sprite.name, f: pl.frame, x: sel.x, y: sel.y, on: true }
+    const copies = [source]
+    for (const name of [...this.sprites.keys()].sort()) {
+      this.sprites.get(name)!.sprite.frames.forEach((b, f) => {
+        const taken = name === source.name && f === source.f ? [sel] : []
+        for (const r of findCopies(b, pattern, taken)) copies.push({ name, f, x: r.x, y: r.y, on: true })
+      })
+    }
+    return { copies, why: copies.length < 2 ? 'These pixels are nowhere else' : null }
+  }
+
+  /** Links the copies of the selection (F): it becomes one of them. Every image shows a frame
+   * with a copy in it, so the board shows as many as it can. */
+  linkCopies() {
+    const { copies, why } = this.copiesOfSelection()
+    if (why) return this.onMessage(why)
+    const sel = this.selection!
+    this.stop()
+    this.selection = null
+    this.link = { w: sel.w, h: sel.h, copies: copies.map((c) => ({ ...c })) }
+    for (const name of new Set(copies.map((c) => c.name))) {
+      const pl = this.sprites.get(name)!
+      if (!copies.some((c) => c.name === name && c.f === pl.frame)) pl.frame = copies.find((c) => c.name === name)!.f
+    }
+    this.emit()
+  }
+
+  /** The link ends; the pixels stay as they are. */
+  unlink() {
+    if (!this.link) return
+    this.link = null
+    this.emit()
+  }
+
+  /** The linked copy under a board point, among those shown. */
+  copyAt(p: Point): Copy | null {
+    const link = this.link
+    const name = link && this.hitTest(p)
+    if (!link || !name) return null
+    const pl = this.sprites.get(name)!
+    const f = this.shownIndex(name)
+    const q = { x: p.x - pl.x, y: p.y - pl.y }
+    return link.copies.find((c) => c.name === name && c.f === f && rectContains(this.copyRect(c), q)) ?? null
+  }
+
+  /** A copy's rectangle, in its image's pixels. */
+  copyRect(c: Copy): Rect {
+    return { x: c.x, y: c.y, w: this.link?.w ?? 0, h: this.link?.h ?? 0 }
+  }
+
+  private unlinkIfIn(name: string) {
+    if (this.link?.copies.some((c) => c.name === name)) this.link = null
+  }
+
+  private refusedWhileLinked(): boolean {
+    if (this.link) this.onMessage('The copies are linked: Done (Esc) first')
+    return this.link !== null
+  }
+
+  /**
+   * A press while copies are linked. Select: a click on a copy leaves it out or brings it
+   * back; anywhere else, the link ends and a new selection starts. The drawing tools draw
+   * in a copy, any one on the board, and nowhere else. Returns true when the press is done.
+   */
+  private linkedDown(p: PointerInput): boolean {
+    const c = this.copyAt(p)
+    if (this.tool === 'select') {
+      if (!c) {
+        this.link = null
+        return false
+      }
+      c.on = !c.on
+      return true
+    }
+    if (!['pencil', 'eraser', 'fill', 'line', 'rect', 'rectFill'].includes(this.tool)) return false
+    if (!c?.on) {
+      this.onMessage(c ? 'This copy is left out: click it with Select to bring it back' : 'The copies are linked: draw inside one, or Done (Esc)')
+      return true
+    }
+    // Any copy can be drawn in: its image becomes the one being edited, at its frame.
+    this.activate(c.name)
+    this.placed!.frame = c.f
+    this.linked = this.beginLinked(c)
+    return false
+  }
+
+  private beginLinked(source: Copy): LinkedStroke {
+    const before: LinkedStroke['before'] = new Map()
+    for (const c of this.link!.copies) {
+      const key = `${c.name}\n${c.f}`
+      if (c.on && !before.has(key)) before.set(key, { name: c.name, f: c.f, bmp: this.sprites.get(c.name)!.sprite.frames[c.f].clone() })
+    }
+    return { source, before }
+  }
+
+  /**
+   * Draws in every other copy what changed in the one drawn in since the press: a pixel the
+   * stroke changed takes its new color, every other one stays as it was. Images other than
+   * the one being edited get a new bitmap, so the board draws them again.
+   */
+  private spread(s: LinkedStroke) {
+    const link = this.link
+    const bmp = this.bmp
+    if (!link || !bmp) return
+    const area = this.copyRect(s.source)
+    const now = extract(bmp, area)
+    const was = extract(s.before.get(`${s.source.name}\n${s.source.f}`)!.bmp, area)
+    for (const { name, f, bmp: before } of s.before.values()) {
+      const pl = this.sprites.get(name)
+      if (!pl) continue
+      const inPlace = pl === this.placed && f === pl.frame
+      let target: Bitmap | null = inPlace ? bmp : null
+      for (const c of link.copies) {
+        if (!c.on || c.name !== name || c.f !== f || c === s.source) continue
+        for (let y = 0; y < link.h; y++) {
+          for (let x = 0; x < link.w; x++) {
+            const i = y * link.w + x
+            const color = now.data[i] !== was.data[i] ? now.data[i] : before.get(c.x + x, c.y + y)
+            const current = (target ?? pl.sprite.frames[f]).get(c.x + x, c.y + y)
+            if (color === current) continue
+            target ??= pl.sprite.frames[f].clone()
+            target.set(c.x + x, c.y + y, color)
+          }
+        }
+      }
+      if (target && !inPlace) pl.sprite.frames[f] = target
+    }
+  }
+
+  /** Fills in a copy, the fill kept inside it. */
+  private fillInCopy(c: Copy, q: Point): boolean {
+    const bmp = this.bmp!
+    const area = this.copyRect(c)
+    const region = extract(bmp, area)
+    if (!floodFill(region, q.x - area.x, q.y - area.y, this.color)) return false
+    blit(bmp, region, area.x, area.y, false)
+    return true
+  }
+
+  /** One undo step for every image the drawing changed. */
+  private commitLinked(s: LinkedStroke) {
+    this.spread(s)
+    const items: Change[] = []
+    for (const { name, f, bmp: before } of s.before.values()) {
+      const after = this.sprites.get(name)?.sprite.frames[f]
+      if (after && !before.equals(after)) items.push({ kind: 'pixels', name, f, before, after: after.clone() })
+    }
+    if (!items.length) return
+    this.history.push({ kind: 'group', items })
+    for (const name of new Set(items.map((i) => (i as { name: string }).name))) this.onEdit(name)
+    this.emit()
+  }
+
+  /** Clears every linked copy (Delete), as one undo step. */
+  private clearCopies() {
+    const link = this.link!
+    const items: Change[] = []
+    const cleared = new Map<string, Bitmap>()
+    for (const c of link.copies) {
+      if (!c.on) continue
+      const pl = this.sprites.get(c.name)!
+      const key = `${c.name}\n${c.f}`
+      let after = cleared.get(key)
+      if (!after) {
+        after = pl.sprite.frames[c.f].clone()
+        cleared.set(key, after)
+        items.push({ kind: 'pixels', name: c.name, f: c.f, before: pl.sprite.frames[c.f], after })
+      }
+      clearRect(after, this.copyRect(c))
+    }
+    const changed = items.filter((i) => i.kind === 'pixels' && !i.before.equals(i.after))
+    if (!changed.length) return
+    for (const i of changed) if (i.kind === 'pixels') this.sprites.get(i.name)!.sprite.frames[i.f] = i.after.clone()
+    this.history.push({ kind: 'group', items: changed })
+    for (const name of new Set(changed.map((i) => (i as { name: string }).name))) this.onEdit(name)
     this.emit()
   }
 
@@ -1160,6 +1438,9 @@ export class Editor extends Model {
     const before = this.frameState(pl)
     const after = this.frameState(pl)
     change(after)
+    // Frames added, deleted or moved: the copies' frame numbers no longer say where they are.
+    const same = after.frames.length === before.frames.length && after.frames.every((b, i) => b.equals(before.frames[i]))
+    if (!same) this.unlinkIfIn(name)
     this.restore(pl, after)
     this.history.push({ kind: 'frames', name, before, after: this.frameState(pl) })
     this.onEdit(name)
@@ -1247,9 +1528,11 @@ export class Editor extends Model {
       else delete pl.sprite.meta.box
       this.onEdit(c.name)
     } else if (c.kind === 'frames') {
+      this.unlinkIfIn(c.name)
       this.restore(pl, undo ? c.before : c.after)
       this.onEdit(c.name)
     } else if (c.kind === 'sprite') {
+      this.unlinkIfIn(c.name)
       this.setState(pl, undo ? c.before : c.after)
       this.onEdit(c.name)
     } else {
@@ -1284,6 +1567,7 @@ export class Editor extends Model {
     if (!bmp || !pl || !name) return
     this.commitFloating()
     this.selection = null
+    this.unlinkIfIn(name)
     // Every frame gets the new size.
     const items: Change[] = []
     pl.sprite.frames.forEach((b, f) => {

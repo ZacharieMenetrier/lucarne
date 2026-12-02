@@ -271,9 +271,15 @@ export function mapAt(x: number, y: number): MapRect | null {
  * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
  */
 export function map(name: string): MapRect {
-  const m = byName.get(name)
+  const m = maybeMap(name)
   if (!m) throw new Error(`No map named "${name}" in maps/`)
-  return rectOf(m.data)
+  return m
+}
+
+/** A map's place in the world, or null when the game has no such map. */
+export function maybeMap(name: string): MapRect | null {
+  const m = byName.get(name)
+  return m ? rectOf(m.data) : null
 }
 
 /**
