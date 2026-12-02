@@ -1,7 +1,7 @@
 // Draws the world in its canvas: every map at its place, at the same scale, with its tiles
 // (taken from the tilesets on the board, as they are now), the tile grid, the actors placed
-// on the maps (drawn by the game's own code, see actortypes.ts), the block of tiles or the
-// actor about to be placed, the frame of one screen of the game, and the links: an arrow
+// on the maps (drawn by the game's own code, see actortypes.ts) and the sprites placed on
+// them, among the actors by y, the block of tiles, the sprite or the actor about to be placed, the frame of one screen of the game, and the links: an arrow
 // from an actor to where its place variable leads (see `Link` in world.ts).
 
 import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn } from '../../runtime/maps'
@@ -12,7 +12,7 @@ import type { ActorPicture } from './actortypes'
 import { Viewport, isLight } from './viewport'
 import type { GameMap } from './map'
 import type { Point } from './bitmap'
-import type { Link, World } from './world'
+import type { Link, PlacedActor, PlacedSprite, World } from './world'
 
 const ON_DARK = { outline: 'rgba(255, 255, 255, 0.16)', active: 'rgba(255, 255, 255, 0.5)', grid: 'rgba(255, 255, 255, 0.07)', empty: 'rgba(255, 255, 255, 0.04)', cursor: '#ffffff', handle: 'rgba(255, 255, 255, 0.35)' }
 const ON_LIGHT = { outline: 'rgba(0, 0, 0, 0.18)', active: 'rgba(0, 0, 0, 0.5)', grid: 'rgba(0, 0, 0, 0.09)', empty: 'rgba(0, 0, 0, 0.05)', cursor: '#000000', handle: 'rgba(0, 0, 0, 0.35)' }
@@ -36,6 +36,9 @@ export class WorldView extends Viewport {
     /** An actor's picture; null when it draws nothing, undefined when the game has no
      * such actor (or its code could not be run). */
     private readonly picture: (actor: string) => ActorPicture | null | undefined,
+    /** A sprite's first frame, by its name, as drawn on the board now; null when the game
+     * has none. */
+    private readonly spriteBitmap: (name: string) => Bitmap | null,
   ) {
     super(canvas, world)
     this.zoomRaw = 2
@@ -53,7 +56,11 @@ export class WorldView extends Viewport {
 
   /** A tileset's pixels as a canvas, kept while they do not change. */
   sheet(name: string): HTMLCanvasElement | null {
-    const bmp = this.tileset(name)
+    return this.canvasOf(this.tileset(name))
+  }
+
+  /** Pixels as a canvas, kept while they do not change (see `invalidate`). */
+  private canvasOf(bmp: Bitmap | null): HTMLCanvasElement | null {
     if (!bmp) return null
     let c = this.cache.get(bmp)
     if (!c) {
@@ -124,14 +131,23 @@ export class WorldView extends Viewport {
       ctx.strokeRect(x - lw / 2, y - lw / 2, w + lw, h + lw)
     }
 
-    // The actors, from the back to the front, as the game draws them. Painting tiles,
-    // they fade a little: they are there, but out of the way.
+    // The actors and the placed sprites, from the back to the front, as the game draws them:
+    // by y, a sprite behind an actor at the same y. Painting tiles, the actors fade a
+    // little: they are there, but out of the way.
     const mode = world.mode
-    if (mode === 'tiles') ctx.globalAlpha = 0.45
     // Only those on screen: the index finds them without going through every actor.
     const seen = { x: -this.ox / z, y: -this.oy / z, w: canvas.width / z, h: canvas.height / z }
-    for (const t of world.actorsIn(seen)) this.drawActor(t.placement.actor, t.x, t.y, ink)
-    ctx.globalAlpha = 1
+    const actors = world.actorsIn(seen)
+    const sprites = world.spritesIn(seen)
+    for (let i = 0, j = 0; i < actors.length || j < sprites.length; ) {
+      if (j < sprites.length && (i === actors.length || sprites[j].y <= actors[i].y)) this.drawSprite(sprites[j++])
+      else {
+        const t: PlacedActor = actors[i++]
+        ctx.globalAlpha = mode === 'tiles' ? 0.45 : 1
+        this.drawActor(t.placement.actor, t.x, t.y, ink)
+        ctx.globalAlpha = 1
+      }
+    }
     // The tiles drawn above the actors, over them, as in the game.
     for (const { map, x, y } of visible) this.drawTiles(map, x, y, true)
     if (mode === 'maps') {
@@ -165,8 +181,22 @@ export class WorldView extends Viewport {
       }
     }
 
+    // On sprites: the one a click would take (the pencil drags it, the eraser removes it, the
+    // eyedropper picks it), else the one the pencil would place.
+    const onSprite = hv && mode === 'tiles' && !world.dragging && (world.onSprites || tool === 'picker') ? world.spriteAt(hv) : null
+    if (onSprite) this.outline(world.spriteRect(onSprite), ink.cursor)
+    else if (hv && mode === 'tiles' && world.onSprites && tool === 'tile' && world.sprite && !world.dragging) {
+      const at = world.placeSpriteAt(world.sprite, hv)
+      if (world.mapForSprite(at)) {
+        ctx.globalAlpha = 0.6
+        this.drawSprite({ placement: { sprite: world.sprite, ...at }, map: '', ...at })
+        ctx.globalAlpha = 1
+      }
+    }
+
     // The block about to be stamped, under the pointer.
-    if (hv && under && tool === 'tile' && world.brush) {
+    const onTiles = !world.onSprites && !onSprite
+    if (onTiles && hv && under && tool === 'tile' && world.brush) {
       const sheet = this.sheet(world.brush.tileset)
       const map = world.maps.get(under)!
       const c = world.cellOf(hv)
@@ -182,7 +212,7 @@ export class WorldView extends Viewport {
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
       ctx.strokeRect(this.ox + c.x * tz + lw / 2, this.oy + c.y * tz + lw / 2, b.w * tz - lw, b.h * tz - lw)
-    } else if (hv && under && (tool === 'eraser' || tool === 'picker')) {
+    } else if (onTiles && hv && under && (tool === 'eraser' || tool === 'picker')) {
       const c = world.cellOf(hv)
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
@@ -391,6 +421,27 @@ export class WorldView extends Viewport {
     ctx.lineWidth = lw
     ctx.setLineDash([3 * lw, 3 * lw])
     ctx.strokeRect(left + lw / 2, top + lw / 2, w - lw, h - lw)
+    ctx.setLineDash([])
+  }
+
+  /** Draws a placed sprite at its place: its first frame, or a red frame when the game has
+   * no such sprite. */
+  private drawSprite(p: PlacedSprite) {
+    const { ctx } = this
+    const z = this.zoom
+    const r = this.world.spriteRect(p)
+    const left = Math.round(this.ox + r.x * z)
+    const top = Math.round(this.oy + r.y * z)
+    const image = this.canvasOf(this.spriteBitmap(p.placement.sprite))
+    if (image) {
+      ctx.drawImage(image, left, top, Math.round(r.w * z), Math.round(r.h * z))
+      return
+    }
+    const lw = Math.max(1, Math.round(this.dpr))
+    ctx.strokeStyle = DANGER
+    ctx.lineWidth = lw
+    ctx.setLineDash([3 * lw, 3 * lw])
+    ctx.strokeRect(left + lw / 2, top + lw / 2, Math.round(r.w * z) - lw, Math.round(r.h * z) - lw)
     ctx.setLineDash([])
   }
 

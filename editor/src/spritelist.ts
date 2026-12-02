@@ -9,7 +9,7 @@ import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, typ
 import { icon } from './icons'
 import { createActionsMenu } from './menu'
 import type { Project } from './project'
-import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isTileset, newSprite, shownName, tilesetKey, tilesetName, type Sprite } from './sprite'
+import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from './sprite'
 import { makeThumb } from './thumbs'
 import type { View } from './view'
 
@@ -28,10 +28,11 @@ export interface SpriteListHost {
   forget(name: string): void
   /** Thumbnails changed: the animation panel's too. */
   thumbsChanged(): void
-  /** The maps that use a tileset (by its name, without "tiles/"): it cannot be deleted then. */
-  mapsUsing(tileset: string): string[]
-  /** A tileset was renamed (names without "tiles/"): the maps follow. */
-  tilesetRenamed(from: string, to: string): Promise<void>
+  /** The maps that use a tileset's tiles or place a sprite (by its name on the board): it
+   * cannot be deleted then. */
+  mapsUsing(name: string): string[]
+  /** A tileset or a sprite was renamed (names on the board): the maps follow. */
+  renamed(from: string, to: string): Promise<void>
 }
 
 export class SpriteList {
@@ -340,7 +341,7 @@ export class SpriteList {
     }
     this.host.editor.renameSprite(from, to)
     this.host.boardChanged()
-    if (isTileset(from)) await this.host.tilesetRenamed(shownName(from), shownName(to))
+    await this.host.renamed(from, to)
     const thumb = this.thumbs.get(from)
     this.thumbs.delete(from)
     if (thumb) this.thumbs.set(to, thumb)
@@ -348,13 +349,15 @@ export class SpriteList {
   }
 
   private async deleteSprite(name: string) {
-    if (isTileset(name)) {
-      const maps = this.host.mapsUsing(tilesetName(name))
-      if (maps.length) {
-        const list = maps.map((m) => `“${m}”`).join(', ')
-        await openDialog('Tileset in use', h('p', {}, `“${tilesetName(name)}” cannot be deleted: the map${maps.length > 1 ? 's' : ''} ${list} use${maps.length > 1 ? '' : 's'} its tiles. Erase them from the map first.`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
-        return
-      }
+    const maps = this.host.mapsUsing(name)
+    if (maps.length) {
+      const list = maps.map((m) => `“${m}”`).join(', ')
+      const s = maps.length > 1 ? '' : 's'
+      const [title, why] = isTileset(name)
+        ? ['Tileset in use', `the map${maps.length > 1 ? 's' : ''} ${list} use${s} its tiles. Erase them from the map first.`]
+        : ['Sprite in use', `the map${maps.length > 1 ? 's' : ''} ${list} place${s} it. Erase it from the map first (Tiles mode, on the sprites).`]
+      await openDialog(title, h('p', {}, `“${shownName(name)}” cannot be deleted: ${why}`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
+      return
     }
     const shown = shownName(name)
     const ok = await confirmDialog(

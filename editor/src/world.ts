@@ -5,9 +5,10 @@
 // cells of the game's tile size. Maps are moved and resized like sprites on the board, and
 // never overlap. Undo covers every map.
 //
-// The page works in one of two modes, each with its own tools: Tiles (paint the maps) and
-// Maps (arrange the world: the game's actors on the maps, and the maps themselves). Only
-// what the mode is about reacts to the pointer: painting under a villager never grabs it.
+// The page works in one of two modes, each with its own tools: Tiles (paint the maps, and
+// furnish them with sprites) and Maps (arrange the world: the game's actors on the maps,
+// and the maps themselves). Only what the mode is about reacts to the pointer: painting
+// under a villager never grabs it.
 // In Maps, each tool does one thing: Select takes actors (a drag on the ground draws a box
 // around them), Place drops them, the Eraser removes them, and Move map moves and resizes
 // the maps; a map cannot be dragged by accident while selecting actors. One selection holds
@@ -26,6 +27,12 @@
 // both ways. A place is kept from its map's top left, like an actor's feet: moving a map
 // keeps every arrow into it, renaming one follows, and resizing it from a corner too.
 //
+// Sprites placed on the maps (a table, a tree: art with no code, see "Placed sprites" in
+// runtime/world.ts) are scenery, made in the Tiles mode with its own tools: the panel shows
+// either a tileset or the sprites, and the tools work on what it shows. The pencil places
+// the sprite picked, snapped like an actor, and drags one already placed; the eraser takes
+// them away; the eyedropper picks the sprite under it, before the tile.
+//
 // (runtime/world.ts is the game's world of actors: a different file in a different folder.)
 
 import { Model } from './model'
@@ -36,7 +43,7 @@ import { History } from './history'
 import { sameValue } from './actors'
 import { isPlace, type Place } from '../../runtime/values'
 import { MIRRORED, turnMirrored, turnRight, type Turn } from '../../runtime/maps'
-import { cellAt, cloneMap, clonePlacement, insideMap, reframe, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type Tile } from './map'
+import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, reframe, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
 
 export type WorldMode = 'tiles' | 'maps'
 export type WorldTool = 'tile' | 'eraser' | 'picker' | 'select' | 'place' | 'remove' | 'move'
@@ -57,6 +64,20 @@ export interface PlacedActor {
   map: string
   x: number
   y: number
+}
+
+/** A sprite placed on a map, where its origin is in the world (game pixels), and its map. */
+export interface PlacedSprite {
+  placement: SpritePlacement
+  map: string
+  x: number
+  y: number
+}
+
+/** The sprites placed on the maps, from the back to the front, and each by its placement. */
+interface SpriteIndex {
+  list: PlacedSprite[]
+  by: Map<SpritePlacement, PlacedSprite>
 }
 
 /** A place variable of a placed actor, set: an arrow from it to where it leads. */
@@ -140,6 +161,10 @@ type Drag =
   | { kind: 'actors'; start: Point; from: Map<Placement, Point>; befores: Map<string, GameMap>; held: Placement }
   /** The Eraser of actors going over the maps, removing every actor it passes over. */
   | { kind: 'remove'; last: Point; befores: Map<string, GameMap> }
+  /** A placed sprite held by the pencil (one just placed, or one grabbed), from where it was. */
+  | { kind: 'sprite'; held: SpritePlacement; start: Point; from: Point; befores: Map<string, GameMap> }
+  /** The eraser going over the maps, on the sprites: removes every sprite it passes over. */
+  | { kind: 'unplace'; last: Point; befores: Map<string, GameMap> }
   /** A box drawn to select the actors it touches, added to `base` (Shift held). */
   | { kind: 'box'; start: Point; end: Point; base: Set<Placement> }
   /** Where the place variable `name` of these actors leads, being dropped. */
@@ -184,6 +209,14 @@ export class World extends Model {
   snap = true
   /** The names of an actor's place variables, as its code declares them (the page knows the code). */
   placeVariables: (actor: string) => readonly string[] = () => []
+  /** The Tiles mode works on the sprites placed on the maps, not on the tiles: the panel
+   * shows the sprites instead of a tileset. */
+  onSprites = false
+  /** The sprite the pencil places (Tiles mode, on sprites), by name. */
+  sprite: string | null = null
+  /** A sprite's frame around its origin, which it stands on, or null when the game has no
+   * such sprite (the page knows the board). */
+  spriteFrame: (name: string) => Rect | null = () => null
   /** Every link is drawn, not only the selected actors' (the page's toggle). */
   showLinks = false
   /** How far from a link's handle a press still grabs it, in world pixels: set by the view,
@@ -199,6 +232,7 @@ export class World extends Model {
   private drag: Drag | null = null
   private history = new History<Change>(changeBytes)
   private placedIndex: PlacedIndex | null = null
+  private spriteIndex: SpriteIndex | null = null
   /** Where the maps are in the world, in cells. */
   readonly layout = new Layout(() => this.maps.keys(), (name) => this.cellRect(name))
 
@@ -315,11 +349,13 @@ export class World extends Model {
   }
 
   /**
-   * The actors placed changed (came, went, or moved with their map), or what they cover (their
-   * pictures were read): the index is built again when next needed.
+   * The actors or sprites placed changed (came, went, or moved with their map), or what they
+   * cover (their pictures were read, a sprite was drawn): the indexes are built again when
+   * next needed.
    */
   actorsChanged() {
     this.placedIndex = null
+    this.spriteIndex = null
   }
 
   /** Every placed actor, from the back to the front (by y, as the game draws them). Read only. */
@@ -375,6 +411,175 @@ export class World extends Model {
     this.select(this.index.list.map((p) => p.placement))
   }
 
+  // -------------------------------------------------------------------------
+  // Placed sprites
+
+  /** The sprites placed, indexed: built again when next needed after a change. Placed
+   * sprites are fewer than actors, so a list does: no grid. */
+  private get sprites(): SpriteIndex {
+    if (this.spriteIndex) return this.spriteIndex
+    const list: PlacedSprite[] = []
+    for (const name of [...this.maps.keys()].sort()) {
+      const m = this.maps.get(name)!
+      for (const s of m.sprites) list.push({ placement: s, map: name, x: m.x * this.tileSize + s.x, y: m.y * this.tileSize + s.y })
+    }
+    // Stable: at the same height, in the maps' order, as the game draws them.
+    list.sort((a, b) => a.y - b.y)
+    return (this.spriteIndex = { list, by: new Map(list.map((p) => [p.placement, p])) })
+  }
+
+  /** Every placed sprite, from the back to the front. Read only. */
+  spritesInDepthOrder(): readonly PlacedSprite[] {
+    return this.sprites.list
+  }
+
+  /** What a sprite covers around its origin: its frame, or one tile standing on it when the
+   * game has no such sprite. */
+  spriteBounds(name: string): Rect {
+    const t = this.tileSize
+    return this.spriteFrame(name) ?? { x: -t / 2, y: -t, w: t, h: t }
+  }
+
+  /** The rectangle a placed sprite covers, in world pixels. */
+  spriteRect(p: PlacedSprite): Rect {
+    const b = this.spriteBounds(p.placement.sprite)
+    return { x: p.x + b.x, y: p.y + b.y, w: b.w, h: b.h }
+  }
+
+  /** The placed sprites overlapping a rectangle of the world, from the back to the front. */
+  spritesIn(r: Rect): PlacedSprite[] {
+    return this.sprites.list.filter((p) => {
+      const a = this.spriteRect(p)
+      return a.x < r.x + r.w && r.x < a.x + a.w && a.y < r.y + r.h && r.y < a.y + a.h
+    })
+  }
+
+  /** The placed sprite in front under a world point. */
+  spriteAt(p: Point): PlacedSprite | null {
+    const list = this.sprites.list
+    for (let i = list.length - 1; i >= 0; i--) if (rectContains(this.spriteRect(list[i]), p)) return list[i]
+    return null
+  }
+
+  /** A placed sprite, found in the maps (null if it is no longer in any). */
+  placedSprite(s: SpritePlacement): PlacedSprite | null {
+    return this.sprites.by.get(s) ?? null
+  }
+
+  /** The maps that place a sprite (it cannot be deleted then). */
+  mapsPlacing(sprite: string): string[] {
+    return [...this.maps.values()].filter((m) => m.sprites.some((s) => s.sprite === sprite)).map((m) => m.name).sort()
+  }
+
+  /** Picks the sprite the pencil places: the Tiles mode works on sprites. */
+  setSprite(name: string | null) {
+    this.sprite = name
+    this.onSprites = true
+    if (this.tool !== 'tile') this.setTool('tile')
+    else this.emit()
+  }
+
+  /** The panel shows the sprites (true) or a tileset: the Tiles mode's tools work on that. */
+  showSprites(on: boolean) {
+    if (this.drag || this.onSprites === on) return
+    this.onSprites = on
+    this.emit()
+  }
+
+  /** Where a sprite stands with the pointer at `p`: held by the middle of its frame, as an
+   * actor is (see `placeAt`). */
+  placeSpriteAt(name: string, p: Point): Point {
+    return this.placeBy(this.spriteFrame(name), p)
+  }
+
+  /**
+   * The Tiles mode, on sprites (or the eyedropper on one). Returns whether it was about
+   * sprites: false lets the eyedropper pick the tile under the pointer instead.
+   */
+  private downSprites(p: Point): boolean {
+    const hit = this.spriteAt(p)
+    if (this.tool === 'picker') {
+      if (!hit) return false
+      this.setSprite(hit.placement.sprite)
+      return true
+    }
+    if (this.tool === 'eraser') {
+      this.drag = { kind: 'unplace', last: { x: p.x, y: p.y }, befores: new Map() }
+      this.unplaceAt(p, this.drag.befores)
+      return true
+    }
+    if (hit) {
+      this.active = hit.map
+      this.drag = { kind: 'sprite', held: hit.placement, start: { x: p.x, y: p.y }, from: { x: hit.x, y: hit.y }, befores: new Map() }
+      return true
+    }
+    if (!this.sprite) {
+      this.onMessage('Pick a sprite in the Sprites panel first')
+      return true
+    }
+    const at = this.placeSpriteAt(this.sprite, p)
+    const name = this.mapForSprite(at)
+    if (!name) {
+      this.onMessage('Sprites go inside a map')
+      return true
+    }
+    const m = this.maps.get(name)!
+    const befores = new Map([[name, cloneMap(m)]])
+    const placement: SpritePlacement = { sprite: this.sprite, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize }
+    m.sprites.push(placement)
+    this.actorsChanged()
+    this.active = name
+    // Held as it lands: dragging puts it where it goes, one undo for both.
+    this.drag = { kind: 'sprite', held: placement, start: { x: p.x, y: p.y }, from: at, befores }
+    return true
+  }
+
+  /** Removes the sprite in front under a point (the eraser), keeping its map as it was before. */
+  private unplaceAt(p: Point, befores: Map<string, GameMap>) {
+    const hit = this.spriteAt(p)
+    if (!hit) return
+    const m = this.maps.get(hit.map)!
+    if (!befores.has(hit.map)) befores.set(hit.map, cloneMap(m))
+    m.sprites = m.sprites.filter((s) => s !== hit.placement)
+    this.actorsChanged()
+  }
+
+  /** Puts a placed sprite at a world point, in the map it then stands in; it stays where it
+   * is when that is outside every map. */
+  private moveSprite(s: SpritePlacement, to: Point, befores: Map<string, GameMap>) {
+    const was = this.placedSprite(s)
+    if (!was) return
+    const name = this.mapForSprite(to, was.map)
+    if (!name) return
+    for (const n of [was.map, name]) if (!befores.has(n)) befores.set(n, cloneMap(this.maps.get(n)!))
+    const m = this.maps.get(name)!
+    s.x = to.x - m.x * this.tileSize
+    s.y = to.y - m.y * this.tileSize
+    if (name !== was.map) {
+      const old = this.maps.get(was.map)!
+      old.sprites = old.sprites.filter((x) => x !== s)
+      m.sprites.push(s)
+    }
+    this.actorsChanged()
+  }
+
+  /** A sprite was renamed: every map placing it follows (undo keeps working). Returns the maps changed. */
+  renameSprite(from: string, to: string): string[] {
+    const changed: string[] = []
+    for (const m of this.maps.values()) if (renameSprite(m, from, to)) changed.push(m.name)
+    this.history.rewrite((c) => {
+      for (const m of c.maps) {
+        renameSprite(m.before, from, to)
+        renameSprite(m.after, from, to)
+      }
+      return c
+    })
+    if (this.sprite === from) this.sprite = to
+    this.actorsChanged()
+    this.emit()
+    return changed
+  }
+
   /** The step actors snap to: half a tile (a whole one when the tile size is odd). */
   get actorStep() {
     return this.tileSize % 2 ? this.tileSize : this.tileSize / 2
@@ -390,8 +595,13 @@ export class World extends Model {
    * nearest pixel.
    */
   snapActor(actor: string, feet: Point): Point {
+    return this.snapBy(this.actorFrame(actor), feet)
+  }
+
+  /** Snaps feet by a frame around them (see `snapActor`): an actor's, or a placed sprite's. */
+  snapBy(frame: Rect | null, feet: Point): Point {
     if (!this.snap) return { x: Math.round(feet.x), y: Math.round(feet.y) }
-    const f = this.actorFrame(actor) ?? { x: 0, y: 0 }
+    const f = frame ?? { x: 0, y: 0 }
     const step = this.actorStep
     return { x: Math.round((feet.x + f.x) / step) * step - f.x, y: Math.round((feet.y + f.y) / step) * step - f.y }
   }
@@ -402,8 +612,12 @@ export class World extends Model {
    * pointer holds its feet, and it stands on the half tile under the pointer.
    */
   placeAt(actor: string, p: Point): Point {
-    const f = this.actorFrame(actor)
-    if (f) return this.snapActor(actor, { x: p.x - f.x - f.w / 2, y: p.y - f.y - f.h / 2 })
+    return this.placeBy(this.actorFrame(actor), p)
+  }
+
+  /** Where feet go with the pointer at `p`, by a frame around them (see `placeAt`). */
+  private placeBy(f: Rect | null, p: Point): Point {
+    if (f) return this.snapBy(f, { x: p.x - f.x - f.w / 2, y: p.y - f.y - f.h / 2 })
     if (!this.snap) return { x: Math.round(p.x), y: Math.round(p.y) }
     const step = this.actorStep
     return { x: Math.round(p.x / step) * step, y: Math.ceil(p.y / step) * step }
@@ -415,10 +629,19 @@ export class World extends Model {
    * game has hundreds of maps to look through).
    */
   mapForActor(p: Point, near?: string): string | null {
+    return this.mapHolding(p, near, insideMap)
+  }
+
+  /** The map a sprite placed at a world point is in (see `holdsSprite`, and `mapForActor`). */
+  mapForSprite(p: Point, near?: string): string | null {
+    return this.mapHolding(p, near, holdsSprite)
+  }
+
+  private mapHolding(p: Point, near: string | undefined, holds: (m: GameMap, x: number, y: number, tileSize: number) => boolean): string | null {
     const first = near === undefined ? undefined : this.maps.get(near)
-    if (first && insideMap(first, p.x - first.x * this.tileSize, p.y - first.y * this.tileSize, this.tileSize)) return near!
+    if (first && holds(first, p.x - first.x * this.tileSize, p.y - first.y * this.tileSize, this.tileSize)) return near!
     for (const [name, m] of this.maps) {
-      if (insideMap(m, p.x - m.x * this.tileSize, p.y - m.y * this.tileSize, this.tileSize)) return name
+      if (holds(m, p.x - m.x * this.tileSize, p.y - m.y * this.tileSize, this.tileSize)) return name
     }
     return null
   }
@@ -895,9 +1118,10 @@ export class World extends Model {
     this.setTool(this.lastTool[mode])
   }
 
-  /** Picks tiles in a tileset to stamp (the Tile tool). */
+  /** Picks tiles in a tileset to stamp (the Tile tool): the Tiles mode works on tiles. */
   setBrush(brush: Brush | null) {
     this.brush = brush
+    if (brush) this.onSprites = false
     if (brush && this.tool !== 'tile') this.setTool('tile')
     else this.emit()
   }
@@ -949,6 +1173,10 @@ export class World extends Model {
     if (this.drag) return
     if (this.mode === 'maps' && this.tool !== 'move') {
       this.downActors(p)
+      this.emit()
+      return
+    }
+    if (this.mode === 'tiles' && (this.onSprites || this.tool === 'picker') && this.downSprites(p)) {
       this.emit()
       return
     }
@@ -1075,10 +1303,19 @@ export class World extends Model {
       this.moveActors(d.from, delta, d.befores)
       return this.emit()
     }
-    if (d.kind === 'remove') {
+    if (d.kind === 'remove' || d.kind === 'unplace') {
       // Every pixel on the way: a quick stroke misses nothing it crosses.
-      for (const q of linePoints(Math.round(d.last.x), Math.round(d.last.y), Math.round(p.x), Math.round(p.y))) this.removeAt(q, d.befores)
+      for (const q of linePoints(Math.round(d.last.x), Math.round(d.last.y), Math.round(p.x), Math.round(p.y))) {
+        if (d.kind === 'remove') this.removeAt(q, d.befores)
+        else this.unplaceAt(q, d.befores)
+      }
       d.last = { x: p.x, y: p.y }
+      return this.emit()
+    }
+    if (d.kind === 'sprite') {
+      // Snapped by its frame, as an actor dragged.
+      const to = this.snapBy(this.spriteFrame(d.held.sprite), { x: d.from.x + p.x - d.start.x, y: d.from.y + p.y - d.start.y })
+      this.moveSprite(d.held, to, d.befores)
       return this.emit()
     }
     if (d.kind === 'box') {
@@ -1123,7 +1360,7 @@ export class World extends Model {
       this.dropLink(d.placements, d.name, p, !!p.alt)
       return this.emit()
     }
-    if (d.kind === 'actors' || d.kind === 'remove') {
+    if (d.kind === 'actors' || d.kind === 'remove' || d.kind === 'sprite' || d.kind === 'unplace') {
       // A whole stroke of the Eraser is one change: one undo brings it all back.
       this.record(d.befores)
       return this.emit()
@@ -1220,11 +1457,11 @@ export class World extends Model {
 }
 
 /**
- * What a change takes in memory, for History: each copy of a map is 4 bytes a cell, and
- * about 150 for each actor and its values.
+ * What a change takes in memory, for History: each copy of a map is 4 bytes a cell, about
+ * 150 for each actor and its values, and 60 for each placed sprite.
  */
 function changeBytes(c: Change): number {
-  const bytes = (m: GameMap) => 100 + m.cells.length * 4 + m.actors.length * 150
+  const bytes = (m: GameMap) => 100 + m.cells.length * 4 + m.actors.length * 150 + m.sprites.length * 60
   return c.maps.reduce((sum, m) => sum + bytes(m.before) + bytes(m.after), 0)
 }
 
@@ -1232,5 +1469,7 @@ function sameMap(a: GameMap, b: GameMap) {
   if (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) return false
   if (a.actors.length !== b.actors.length) return false
   if (a.actors.some((t, i) => t.actor !== b.actors[i].actor || t.x !== b.actors[i].x || t.y !== b.actors[i].y || !sameValue(t.values, b.actors[i].values))) return false
+  if (a.sprites.length !== b.sprites.length) return false
+  if (a.sprites.some((s, i) => s.sprite !== b.sprites[i].sprite || s.x !== b.sprites[i].x || s.y !== b.sprites[i].y)) return false
   return sameCells(a, b)
 }

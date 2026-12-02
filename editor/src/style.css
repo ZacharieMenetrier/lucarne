@@ -1462,8 +1462,13 @@ input[type='checkbox'].switch:indeterminate::before {
   padding: 4px 8px;
   font-size: 13px;
 }
-.world-actors .sprite-item {
+.world-actors .sprite-item,
+.world-tilesets .sprite-item {
   font-size: 13px;
+}
+/* The sprites to place, in the Tiles panel: the search field, then the list. */
+.world-tilesets .world-search {
+  flex: none;
 }
 /* How many of a class are placed, at the right of its row: a click selects them all. */
 .actor-count {

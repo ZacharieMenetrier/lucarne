@@ -724,3 +724,127 @@ describe('actors on maps', () => {
     expect(w.maps.get('a')!.actors).toEqual([])
   })
 })
+
+describe('sprites placed on maps', () => {
+  /** A 16 × 16 table standing on (8, 15), and a rug with its origin at its top left. */
+  const frames = (name: string) => (name === 'table' ? { x: -8, y: -15, w: 16, h: 16 } : name === 'rug' ? { x: 0, y: 0, w: 32, h: 16 } : null)
+
+  it('are saved after the actors, one line each, read back, and none means no "sprites"', () => {
+    const m = newMap('room', 0, 0, 2, 1)
+    m.actors.push({ actor: 'cat', x: 8, y: 16, values: {} })
+    m.sprites.push({ sprite: 'table', x: 8, y: 15 }, { sprite: 'rug', x: 0, y: 0 })
+    const text = serializeMap(m)
+    expect(text).toContain(
+      ['  "actors": [', '    { "actor": "cat", "x": 8, "y": 16 }', '  ],', '  "sprites": [',
+        '    { "sprite": "table", "x": 8, "y": 15 },', '    { "sprite": "rug", "x": 0, "y": 0 }', '  ]', '}'].join('\n'),
+    )
+    expect(serializeMap(parseMap('room', text))).toBe(text)
+    // Without actors, right after the cells.
+    m.actors = []
+    expect(serializeMap(m)).toContain(['    null, null', '  ],', '  "sprites": ['].join('\n'))
+    expect(serializeMap(newMap('a', 0, 0, 1, 1))).not.toContain('sprites')
+    // Broken ones, and ones outside the map, are left out.
+    const read = parseMap('a', '{ "width": 2, "height": 1, "sprites": [{ "sprite": "a", "x": 0, "y": 0 }, { "x": 1, "y": 2 }, { "sprite": "b", "x": -4, "y": 2 }, null] }')
+    expect(read.sprites).toEqual([{ sprite: 'a', x: 0, y: 0 }])
+  })
+
+  it('stay in place in the world when a map is reframed, and the ones left outside go', () => {
+    const m = newMap('a', 0, 0, 4, 2)
+    m.sprites.push({ sprite: 'table', x: 8, y: 16 }, { sprite: 'table', x: 56, y: 16 })
+    expect(reframe(m, 1, 0, 3, 2, 16).sprites).toEqual([{ sprite: 'table', x: 40, y: 16 }])
+  })
+
+  it('are placed by the pencil in the Tiles mode, on sprites, snapped by their frame, and dragged', () => {
+    const w = world()
+    w.spriteFrame = frames
+    w.addMap(newMap('a', 0, 0, 8, 4))
+    w.addMap(newMap('b', 8, 0, 8, 4))
+    w.setMode('tiles')
+    // Nothing picked: nothing placed.
+    w.showSprites(true)
+    w.down({ x: 40, y: 24 })
+    w.up({ x: 40, y: 24 })
+    expect(w.maps.get('a')!.sprites).toEqual([])
+    w.setSprite('table')
+    expect([w.onSprites, w.tool]).toEqual([true, 'tile'])
+    // Held by the middle of its frame: it fills the cell under the pointer.
+    w.down({ x: 40, y: 24 })
+    w.up({ x: 40, y: 24 })
+    expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'table', x: 40, y: 31 }])
+    // A press on one takes it: dragged into the other map, snapped, in one undo.
+    w.down({ x: 40, y: 24 })
+    w.move({ x: 150, y: 41 })
+    w.up({ x: 150, y: 41 })
+    expect(w.maps.get('a')!.sprites).toEqual([])
+    expect(w.maps.get('b')!.sprites).toEqual([{ sprite: 'table', x: 24, y: 47 }])
+    w.undo()
+    expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'table', x: 40, y: 31 }])
+    expect(w.maps.get('b')!.sprites).toEqual([])
+    // Placed and dragged at once: one undo takes it away.
+    w.down({ x: 90, y: 24 })
+    w.move({ x: 100, y: 40 })
+    w.up({ x: 100, y: 40 })
+    expect(w.maps.get('a')!.sprites).toHaveLength(2)
+    w.undo()
+    expect(w.maps.get('a')!.sprites).toHaveLength(1)
+    // Tiles are not painted meanwhile, nor actors touched.
+    expect(w.maps.get('a')!.cells.every((c) => c === 0)).toBe(true)
+  })
+
+  it('are erased by a stroke on sprites, and picked by the eyedropper before the tile', () => {
+    const w = world()
+    w.spriteFrame = frames
+    const m = newMap('a', 0, 0, 8, 4)
+    put(m, 2, { tileset: 'floor', col: 1, row: 0 })
+    m.sprites.push({ sprite: 'table', x: 8, y: 15 }, { sprite: 'rug', x: 32, y: 0 })
+    w.addMap(m)
+    w.setMode('tiles')
+    // On tiles, the eyedropper still picks the sprite under it, and shows the sprites.
+    w.setTool('picker')
+    w.down({ x: 40, y: 8 })
+    w.up({ x: 40, y: 8 })
+    expect([w.sprite, w.onSprites, w.tool]).toEqual(['rug', true, 'tile'])
+    // Where no sprite is, the tile: the tiles again.
+    w.setTool('picker')
+    w.down({ x: 40, y: 40 })
+    w.up({ x: 40, y: 40 })
+    expect(w.onSprites).toBe(true)
+    w.down({ x: 70, y: 8 })
+    w.up({ x: 70, y: 8 })
+    expect(w.onSprites).toBe(true)
+    // An empty cell picks nothing; the floor's cell (2, 0) is under the rug: erase the rug.
+    w.showSprites(true)
+    w.setTool('eraser')
+    w.down({ x: 40, y: 8 })
+    w.up({ x: 40, y: 8 })
+    expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'table', x: 8, y: 15 }])
+    w.setTool('picker')
+    w.down({ x: 40, y: 8 })
+    w.up({ x: 40, y: 8 })
+    expect(w.brush).toMatchObject({ tileset: 'floor', col: 1, row: 0 })
+    expect(w.onSprites).toBe(false)
+    w.undo()
+    // The eraser on sprites: a stroke takes every sprite it crosses, the tiles stay.
+    w.showSprites(true)
+    w.setTool('eraser')
+    w.down({ x: 2, y: 10 })
+    w.move({ x: 50, y: 10 })
+    w.up({ x: 50, y: 10 })
+    expect(w.maps.get('a')!.sprites).toEqual([])
+    expect(tileOf(m, w.maps.get('a')!.cells[2])).toEqual({ tileset: 'floor', col: 1, row: 0 })
+    w.undo()
+    expect(w.maps.get('a')!.sprites).toHaveLength(2)
+  })
+
+  it('follow a sprite renamed, and say which maps place one', () => {
+    const w = world()
+    const m = newMap('a', 0, 0, 4, 2)
+    m.sprites.push({ sprite: 'table', x: 8, y: 15 })
+    w.addMap(m)
+    w.addMap(newMap('b', 4, 0, 4, 2))
+    expect(w.mapsPlacing('table')).toEqual(['a'])
+    expect(w.renameSprite('table', 'desk')).toEqual(['a'])
+    expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'desk', x: 8, y: 15 }])
+    expect(w.mapsPlacing('table')).toEqual([])
+  })
+})

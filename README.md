@@ -68,7 +68,8 @@ my-game/
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
   tiles/outdoor.json its solid tiles (see "Walls") and those drawn above the actors (see
                      "Maps"), only when it has some
-  maps/town.json     a map: its place in the world and its tiles (see "Maps")
+  maps/town.json     a map: its place in the world, its tiles, and the actors and sprites placed
+                     on it (see "Maps")
   fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (see "Text and UI")
   fonts/name.license.txt   the font's license, when it has one
   actors/hero.ts     an actor: its code (TypeScript), a class that extends Actor (see "Actors")
@@ -147,6 +148,8 @@ actor by it. A class in `code/` (a helper, a dialogue) is an actor that is never
   teleport); `this.remove()` takes the actor out of the world at the end of the update.
 - An actor has a box when its code gives it one, usually a sprite's (see "Walls"). Walls
   and the other actors' boxes stop it; without one, it goes through everything.
+- Something that only stands there (a table, a tree) is no actor: a map places its sprite
+  directly, with no code (see "Placing sprites on maps").
 - An actor draws only itself: the UI is the game's (its `ui()`, see "Text and UI").
 - `find(Hero)` gives the first actor of that class in the world (or of a class that extends
   it), or null: to read the hero from anywhere.
@@ -369,7 +372,7 @@ painting under a villager never grabs it. The page remembers the mode it was in.
   one tile away from it on its right: touching, the game would walk from one into the
   other. Places leading into the map itself lead into the copy.
 - **Tiles**: the pencil (B), eraser (E) and eyedropper (I), and the tilesets to pick tiles
-  from. Actors fade a little, out of the way; the tiles above them are drawn over them, as
+  from, or the sprites to place (see "Placing sprites on maps"). Actors fade a little, out of the way; the tiles above them are drawn over them, as
   in the game, and marked with a blue ▲ in the tilesets. With the pencil, a bar over the
   maps shows the tiles picked as they will be stamped, and flips or turns them (⇧H, ⇧V,
   ⇧T, as a selection on the board): a block turns whole. Picking tiles in a tileset starts
@@ -428,6 +431,42 @@ the values set for this one alone, by variable name:
   ]
 ```
 
+### Placing sprites on maps
+
+A table, a tree, a bookshelf: what only stands there is its sprite, placed on the map. It
+needs no code: everything it is belongs to its art, as a tile's does.
+
+- It is drawn among the actors, from the top of the world down by `y`, like them: the hero
+  walks behind the bookshelf and in front of it. At the same `y`, the actor is in front. An
+  animated sprite plays, its shadow falls on the ground.
+- Its **box**, drawn on the sprite with the Box tool (X), is a wall, like a solid tile's:
+  actors stop against it. A sprite without one (a rug) is walked over.
+- It is not an actor: it has no `update` and no variables, and `find`, `actorsIn` and
+  `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens,
+  a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it in the
+  Maps mode instead.
+- They are placed in the **Tiles** mode, as the scenery they are: the list next to
+  "Tilesets" switches the panel to **Sprites**, every sprite of the game with a search field,
+  and the tools then work on sprites. The pencil (B) places the sprite picked, held by the
+  middle of its frame and snapped like an actor (the magnet turns snapping off); a press on a
+  sprite already placed drags it, into another map too, and dragging just after placing puts
+  the new one where it goes. The eraser (E) takes away every sprite its stroke crosses, and
+  leaves the tiles. The eyedropper (I) picks the sprite under it before the tile, and shows
+  the sprites. Undo covers it all.
+- A sprite belongs to the map that holds its origin pixel, and moves with it.
+- Renaming a sprite renames it in every map; a sprite placed on a map cannot be deleted
+  until it is erased from it. A map that places a sprite the game does not have stops the
+  game with an error naming the map and the sprite.
+
+In the map file, after the actors, a placed sprite is its name and where its origin is, in
+game pixels from the map's top left corner:
+
+```json
+  "sprites": [
+    { "sprite": "bookshelf", "x": 72, "y": 48 }
+  ]
+```
+
 ### Walls
 
 An actor with a box slides along walls and other actors by itself: there is nothing to
@@ -452,7 +491,8 @@ write in the code.
   changing one in place throws, since the engine would not know it moved.
 - **Every box is solid to every other**: actors stop against each other as against walls.
   An actor that should be walked through (a coin, a trigger) has no box.
-- The walls are the **solid tiles**, and everything **outside the maps**: the camera never
+- The walls are the **solid tiles**, the boxes of the **sprites placed on the maps** (see
+  "Placing sprites on maps"), and everything **outside the maps**: the camera never
   leaves the maps, so nothing that collides does either. Two maps that touch are open to
   each other. A game with no maps has no walls.
 - A tile's solid part is one rectangle inside it: the whole tile, its bottom half, a post
@@ -846,8 +886,8 @@ made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **M
 **Sounds**. An actor is its code: there is no page for it.
 
 The **world editor** (World, in the switch at the left of the top bar) shows every map at its place. Zoom, pan and undo work
-as on the board. Its side panel shows one tileset at a time, at the panel's width, above the
-list of maps; the list next to "Tilesets" switches to another one.
+as on the board. In the Tiles mode, its side panel shows one tileset at a time, at the
+panel's width; the list next to "Tilesets" switches to another one, or to the sprites to place.
 
 | Action | Keyboard / mouse |
 | --- | --- |
@@ -884,7 +924,7 @@ and a canvas for node, `tests/memory.ts` a game folder in memory.
 The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`) lives in `runtime/`: its one way
 in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),
 the loop (`runner.ts`: the update rate, how it slows down when behind), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
-smooth motion between updates, what a frame draws), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`, shadows (`shade.ts`),
+smooth motion between updates, what a frame draws, the sprites placed on the maps), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`, shadows (`shade.ts`),
 `fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks and the one count of updates the engine goes by (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects

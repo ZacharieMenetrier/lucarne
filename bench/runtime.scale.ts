@@ -30,7 +30,7 @@ function maps(count: number): MapData[] {
       const wall = x === 0 || y === 0 || x === w - 1 || y === h - 1
       return tileCode(0, i % 8, wall ? 3 : 0)
     })
-    out.push({ name: `map-${m}`, x: (m % 15) * w, y: Math.floor(m / 15) * h, width: w, height: h, tilesets: ['ground'], cells, actors: [] })
+    out.push({ name: `map-${m}`, x: (m % 15) * w, y: Math.floor(m / 15) * h, width: w, height: h, tilesets: ['ground'], cells, actors: [], sprites: [] })
   }
   return out
 }

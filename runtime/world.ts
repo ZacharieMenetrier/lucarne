@@ -16,13 +16,17 @@
 // was before its last update and where it is now: motion is smooth on any display, and the
 // game's code never sees it. An actor that `place`s itself, or was just created, is drawn
 // where it is, with no in-between.
+//
+// A map also places sprites, with no code (see "Placed sprites" below): drawn among the
+// actors by `y`, and solid by the box drawn on them.
 
 import { collide, type Box, type Rects } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
-import { drawMaps, mapAt, maybeMap, placements, solidsIn } from './maps'
+import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn } from './maps'
 import { attachScreen, beginActors, beginDraw, beginGround, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
+import { findSprite, type Sprite } from './sprites'
 import { beginUpdate, currentUpdate, endUpdate } from './time'
 import { checkValues, isNowhere, variablesOf, type Place, type Variable } from './values'
 
@@ -56,6 +60,36 @@ interface Track extends Listed {
 
 let actors: Actor[] = []
 let created = 0
+
+// --- Placed sprites -----------------------------------------------------------
+//
+// A table, a tree, a bookshelf: a sprite placed on a map, with no code. Everything it is
+// belongs to its art, as a tile's does: its picture, its origin (where it stands) and its
+// box, drawn on the sprite. It is drawn among the actors, by `y` (the hero walks behind the
+// bookshelf and in front of it), and its box is a wall, like a solid tile's: the actors stop
+// against it. It is not an actor: it has no `update`, no values, and `find`, `actorsIn` and
+// `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens)
+// is an actor, with its code.
+//
+// Placed sprites never move: each is listed once on its own grid, over its frame (which
+// holds its box and its shadow), and found there to draw and to stop moves.
+
+/** A sprite placed on a map, in the world. */
+interface Scenery extends Listed {
+  readonly sprite: Sprite
+  /** Where its origin is, in game pixels. */
+  readonly x: number
+  readonly y: number
+  /** Its box in the world, or null when none is drawn on the sprite. */
+  readonly wall: { x: number; y: number; width: number; height: number } | null
+  /** Its place in depth: placed sprites go behind the actors at the same `y` (see `byDepth`). */
+  readonly order: number
+  /** Where it is shown on the frame being drawn: its `y`, as it never moves. */
+  readonly shownY: number
+}
+
+let scenery: Scenery[] = []
+const sceneryGrid = new Grid<Scenery>()
 /** The actors of each class (of that class itself, not of the ones extending it), in creation
  * order: `find` looks in these, not through every actor. */
 let byClass = new Map<Function, Actor[]>()
@@ -84,9 +118,11 @@ let lastStep = 0
 let frames = 0
 /** Where the turn of actors drawn wherever they are is. */
 let turn = 0
-/** The actors drawn on a frame, and those the grid found near the screen (kept, not to allocate). */
-const drawn: Actor[] = []
+/** What is drawn on a frame (actors and placed sprites), and what the grids found near the
+ * screen (kept, not to allocate). */
+const drawn: (Track | Scenery)[] = []
 const nearScreen: Track[] = []
+const sceneryOnScreen: Scenery[] = []
 /** Where every actor of the world is: what moves and `actorsIn` look in. */
 const grid = new Grid<Track>()
 
@@ -456,12 +492,14 @@ export function actorVariables(Type: ActorType): Variable[] {
 }
 
 /**
- * Creates every actor placed on the maps, map by map, with its values from the map. Called
- * once the game's code has run, before `start()`: the actors code/main.ts spawns at its top
- * level come first. A map that sets what a class does not declare, or places an actor with
- * no actors/<name>.ts, is an error to fix, rather than a value or an actor silently missing.
+ * Creates every actor placed on the maps, map by map, with its values from the map, and puts
+ * the sprites the maps place in the world. Called once the game's code has run, before
+ * `start()`: the actors code/main.ts spawns at its top level come first. A map that sets what
+ * a class does not declare, or places an actor with no actors/<name>.ts or a sprite with no
+ * sprites/<name>.png, is an error to fix, rather than a value or a thing silently missing.
  */
 export function placeActors() {
+  placeSprites()
   for (const p of placements()) {
     const Type = classes.get(p.actor)
     if (!Type) {
@@ -482,17 +520,57 @@ export function placeActors() {
   }
 }
 
+/** Puts the sprites the maps place in the world: before the actors, so that their walls
+ * are there from the first `create()`. */
+function placeSprites() {
+  scenery = []
+  sceneryGrid.clear()
+  const list = placedSprites()
+  list.forEach((p, i) => {
+    const s = findSprite(p.sprite)
+    if (!s) throw new Error(`maps/${p.map}.json places the sprite "${p.sprite}", but there is no sprites/${p.sprite}.png.`)
+    const b = s.box
+    const item: Scenery = {
+      sprite: s,
+      x: p.x,
+      y: p.y,
+      wall: b && b.width > 0 && b.height > 0 ? { x: p.x + b.x, y: p.y + b.y, width: b.width, height: b.height } : null,
+      // Negative, in the maps' order: behind every actor at the same y, and among themselves
+      // in the same order on every display.
+      order: i - list.length,
+      shownY: p.y,
+      cells: null,
+      seen: 0,
+    }
+    scenery.push(item)
+    const left = p.x - s.origin.x
+    const top = p.y - s.origin.y
+    sceneryGrid.set(item, left, top, left + s.width, top + s.height)
+  })
+}
+
+/** The placed sprites the grid found near a move (kept, not to allocate). */
+const sceneryNearMove: Scenery[] = []
+
 /** The actor moving (its own box is not a wall to it). */
 let mover: Actor | null = null
 
 /**
- * The walls of a move: the solid tiles, everything outside the maps, and every other
- * actor's box. All bodies are solid to each other, with no option: an actor that should
+ * The walls of a move: the solid tiles, everything outside the maps, the boxes of the
+ * sprites placed on the maps, and every other actor's box. All bodies are solid to each other, with no option: an actor that should
  * be walked through (a coin, a trigger) has no box. Only the actors near the move are
  * looked at (see grid.ts).
  */
 function walls(left: number, top: number, right: number, bottom: number, out: Rects) {
   solidsIn(left, top, right, bottom, out)
+  if (scenery.length) {
+    sceneryNearMove.length = 0
+    for (const s of sceneryGrid.near(left, top, right, bottom, sceneryNearMove)) {
+      const w = s.wall
+      if (!w || w.x > right || w.x + w.width < left || w.y > bottom || w.y + w.height < top) continue
+      out.add(w.x, w.y, w.width, w.height)
+    }
+  }
   nearMove.length = 0
   for (const k of grid.near(left, top, right, bottom, nearMove)) {
     const b = k.box
@@ -579,6 +657,8 @@ export function resetWorld() {
   byClass = new Map()
   kindsOf = new Map()
   grid.clear()
+  scenery = []
+  sceneryGrid.clear()
   reach = 0
   lastStep = 0
   frames = 0
@@ -754,7 +834,13 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
     drawMaps(camX, camY, screen.width, screen.height)
 
     beginActors()
-    for (const t of toDraw(camX, camY, alpha)) {
+    for (const d of toDraw(camX, camY, alpha)) {
+      if ('sprite' in d) {
+        setOrigin(Math.round((d.x - camX) * scale), Math.round((d.y - camY) * scale))
+        screen.sprite(d.sprite, 0, 0)
+        continue
+      }
+      const t = d.actor
       const p = shown(t, alpha)
       setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
       const r = reachOf(() => t.draw())
@@ -771,19 +857,22 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
   }
 }
 
-/** The actors to draw on this frame (see "What is drawn"), from the back to the front. */
-function toDraw(camX: number, camY: number, alpha: number): Actor[] {
+/**
+ * What to draw on this frame, from the back to the front: the actors (see "What is drawn")
+ * and the placed sprites on the screen.
+ */
+function toDraw(camX: number, camY: number, alpha: number): (Track | Scenery)[] {
   const frame = ++frames
   drawn.length = 0
   if (frame === 1) {
-    for (const t of actors) if (!t[track].removed) drawn.push(t)
+    for (const t of actors) if (!t[track].removed) drawn.push(t[track])
   } else {
     const m = reach + lastStep + 1
     nearScreen.length = 0
     grid.near(camX - m, camY - m, camX + screen.width + m, camY + screen.height + m, nearScreen)
     for (const k of nearScreen) {
       k.drawnAt = frame
-      drawn.push(k.actor)
+      drawn.push(k)
     }
     const n = actors.length
     const count = Math.min(n, Math.ceil(n / RENEW_FRAMES))
@@ -792,17 +881,25 @@ function toDraw(camX: number, camY: number, alpha: number): Actor[] {
       const k = t[track]
       if (k.removed || k.drawnAt === frame) continue
       k.drawnAt = frame
-      drawn.push(t)
+      drawn.push(k)
     }
     turn = n ? (turn + count) % n : 0
   }
-  for (const t of drawn) t[track].shownY = shown(t, alpha).y
+  for (const d of drawn) (d as Track).shownY = shown((d as Track).actor, alpha).y
+  // The placed sprites: listed over their frames, so the ones the grid finds are the ones
+  // on screen (give or take a cell).
+  if (scenery.length) {
+    sceneryOnScreen.length = 0
+    for (const s of sceneryGrid.near(camX, camY, camX + screen.width, camY + screen.height, sceneryOnScreen)) drawn.push(s)
+  }
   drawn.sort(byDepth)
   return drawn
 }
 
-function byDepth(a: Actor, b: Actor) {
-  return a[track].shownY - b[track].shownY || a[track].order - b[track].order
+/** By `y`, then by creation order: the lower one in front, a placed sprite behind an actor at
+ * the same `y`. */
+function byDepth(a: Track | Scenery, b: Track | Scenery) {
+  return a.shownY - b.shownY || a.order - b.order
 }
 
 const point = { x: 0, y: 0 }

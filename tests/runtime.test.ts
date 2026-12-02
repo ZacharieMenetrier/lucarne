@@ -320,6 +320,7 @@ describe('maps', () => {
     tilesets: ['ground'],
     cells: new Uint32Array(w * h).fill(tileCode(0, 1, 2)),
     actors: [],
+    sprites: [],
   })
 
   it('draws only the tiles on screen, under the actors, on whole display pixels', () => {
@@ -1142,7 +1143,7 @@ describe('walls', () => {
   ]
   function walls(rows: string[], x = 0, y = 0, name = 'a'): MapData {
     const cells = Uint32Array.from(rows.join('').split(''), (c) => tileCode(0, '#v.'.indexOf(c), 0))
-    return { name, x, y, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [] }
+    return { name, x, y, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [], sprites: [] }
   }
   const world = (...maps: MapData[]) => setMaps(16, [{ name: 'ground', sheet, solid }], maps)
 
@@ -1287,7 +1288,7 @@ describe('boxes', () => {
   class Coin extends Actor {}
 
   it('are offset from the feet as drawn', () => {
-    setMaps(16, [], [{ name: 'a', x: 0, y: 0, width: 4, height: 4, tilesets: [], cells: new Uint32Array(16), actors: [] }])
+    setMaps(16, [], [{ name: 'a', x: 0, y: 0, width: 4, height: 4, tilesets: [], cells: new Uint32Array(16), actors: [], sprites: [] }])
     // The box from x - 4 to x + 4: stopped 4 pixels before the right edge of the map.
     const h = spawn(Hero, { x: 32, y: 32 })
     expect(h.move(100, 0)).toBe(false)
@@ -1495,7 +1496,7 @@ describe('placed actors', () => {
   }
   class Chest extends Actor {}
   const empty = (name: string, x: number, y: number, actors: MapData['actors']): MapData => ({
-    name, x, y, width: 2, height: 2, tilesets: [], cells: new Uint32Array(4), actors,
+    name, x, y, width: 2, height: 2, tilesets: [], cells: new Uint32Array(4), actors, sprites: [],
   })
   beforeEach(() => registerActors({ villager: Villager, chest: Chest }))
 
@@ -1551,5 +1552,60 @@ describe('placed actors', () => {
     expect(() => placeActors()).toThrow('maps/town.json: "to" of the door at (8, 16) leads to the map "cave", and there is no maps/cave.json.')
     setMaps(16, [], [empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: 'cave' } }])])
     expect(() => placeActors()).toThrow('maps/town.json: "to" of the door must be a place')
+  })
+})
+
+describe('placed sprites', () => {
+  // A bookshelf: 8 × 8, standing on its bottom middle, its box its bottom half.
+  const shelf = { ...data, name: 'shelf', durations: [100], origin: { x: 4, y: 8 }, box: { x: 0, y: 4, width: 8, height: 4 } }
+  const rug = { ...data, name: 'rug', durations: [100] }
+  const room = (sprites: MapData['sprites'], actors: MapData['actors'] = []): MapData => ({
+    name: 'room', x: 0, y: 0, width: 10, height: 10, tilesets: [], cells: new Uint32Array(100), actors, sprites,
+  })
+  class Walker extends Actor {
+    box: Box | null = { x: -2, y: -2, width: 4, height: 2 }
+    draw() {
+      screen.rect(0, 0, 1, 1, '#fff')
+    }
+  }
+
+  it('stand where the map places them, drawn among the actors by y, behind one at the same y', () => {
+    loadGame({ sprites: [shelf, rug], maps: [room([{ sprite: 'shelf', x: 40, y: 50 }, { sprite: 'rug', x: 20, y: 20 }])] })
+    registerActors({ walker: Walker })
+    const calls = screenAt(160, 160, 1)
+    spawn(Walker, { x: 0, y: 30 })
+    spawn(Walker, { x: 0, y: 50 })
+    placeActors()
+    drawWorld(1)
+    expect(calls.map((c) => (c[0] === 'image' ? `${c[0]} ${c[5]},${c[6]}` : `${c[0]} ${c[2]}`))).toEqual([
+      'image 20,20', // the rug, at y 20 (its origin its top left)
+      'rect 30',
+      'image 36,42', // the shelf, at y 50: its origin (4, 8) on (40, 50)
+      'rect 50',
+    ])
+  })
+
+  it('are no actors: the game does not find them', () => {
+    loadGame({ sprites: [shelf], maps: [room([{ sprite: 'shelf', x: 40, y: 50 }])] })
+    placeActors()
+    expect(worldActors()).toEqual([])
+    expect(actorsIn({ x: 0, y: 0, width: 160, height: 160 })).toEqual([])
+  })
+
+  it('stop the actors by the box drawn on them; without one, the actors walk through', () => {
+    loadGame({ sprites: [shelf, rug], maps: [room([{ sprite: 'shelf', x: 40, y: 50 }, { sprite: 'rug', x: 60, y: 40 }])] })
+    placeActors()
+    // The shelf's box: x 36 to 44, y 46 to 50. The walker's: 2 pixels each side of its feet.
+    const w = spawn(Walker, { x: 20, y: 49 })
+    expect(w.move(30, 0)).toBe(false)
+    expect(w.x).toBe(34)
+    // The rug has no box.
+    w.place(50, 30)
+    expect(w.move(30, 0)).toBe(true)
+  })
+
+  it('say which map places a sprite the game does not have', () => {
+    loadGame({ sprites: [shelf], maps: [room([{ sprite: 'lamp', x: 40, y: 50 }])] })
+    expect(() => placeActors()).toThrow('maps/room.json places the sprite "lamp", but there is no sprites/lamp.png.')
   })
 })

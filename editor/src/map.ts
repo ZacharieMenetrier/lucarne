@@ -12,6 +12,10 @@
 //       { "actor": "villager", "x": 40, "y": 96 },  one line per actor
 //       { "actor": "villager", "x": 72, "y": 96, "lines": ["Nice weather."] },
 //       …
+//     ],
+//     "sprites": [
+//       { "sprite": "bookshelf", "x": 72, "y": 48 },  one line per sprite
+//       …
 //     ]
 //   }
 //
@@ -26,15 +30,19 @@
 // alone: every other field is one of its variables (see runtime/values.ts). They are
 // checked against the actor's code when the game starts, not here: the editor reads maps
 // even when the code does not build. A map without actors has no "actors".
+//
+// A sprite placed on the map is its name (sprites/<name>.png) and where its origin is, in
+// game pixels from the map's top left corner, like an actor's feet: a table, a tree, with no
+// code (see "Placed sprites" in runtime/world.ts). A map without any has no "sprites".
 
-import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type Tile } from '../../runtime/maps'
+import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type SpritePlacement, type Tile } from '../../runtime/maps'
 import { inlineJson } from './actors'
 
-export type { Placement, Tile }
+export type { Placement, SpritePlacement, Tile }
 export type GameMap = MapData
 
 export function newMap(name: string, x: number, y: number, width: number, height: number): GameMap {
-  return { name, x, y, width, height, tilesets: [], cells: new Uint32Array(width * height), actors: [] }
+  return { name, x, y, width, height, tilesets: [], cells: new Uint32Array(width * height), actors: [], sprites: [] }
 }
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
@@ -66,6 +74,12 @@ export function parseMap(name: string, text: string): GameMap {
     const { actor, x, y, ...values } = t
     map.actors.push({ actor, x, y, values })
   }
+  const sprites = Array.isArray(raw.sprites) ? raw.sprites : []
+  for (const s of sprites as Record<string, unknown>[]) {
+    if (!s || typeof s.sprite !== 'string' || !s.sprite || typeof s.x !== 'number' || typeof s.y !== 'number') continue
+    if (!holdsSprite(map, s.x, s.y)) continue
+    map.sprites.push({ sprite: s.sprite, x: s.x, y: s.y })
+  }
   return map
 }
 
@@ -77,6 +91,17 @@ export function insideMap(map: GameMap, x: number, y: number, tileSize = 0) {
   const w = tileSize ? map.width * tileSize : Infinity
   const h = tileSize ? map.height * tileSize : Infinity
   return x >= 0 && y > 0 && x < w && y <= h
+}
+
+/**
+ * Is a sprite placed at (x, y), in pixels from the map's top left, in the map? Its origin is
+ * a pixel of its art, which lands on (x, y): the map holds that pixel. A sprite's origin is
+ * its top left unless set, so a rug at the map's top left corner is at (0, 0).
+ */
+export function holdsSprite(map: GameMap, x: number, y: number, tileSize = 0) {
+  const w = tileSize ? map.width * tileSize : Infinity
+  const h = tileSize ? map.height * tileSize : Infinity
+  return x >= 0 && y >= 0 && x < w && y < h
 }
 
 /** Readable JSON, one line per row, for clean Git diffs. */
@@ -96,20 +121,27 @@ export function serializeMap(map: GameMap): string {
     for (let x = 0; x < map.width; x++) row.push(cell(map.cells[y * map.width + x]))
     rows.push(`    ${row.join(', ')}`)
   }
+  // Each list after the cells only when it holds something, separated by commas.
+  const lists = [
+    ['cells', rows],
+    ['actors', map.actors.map(serializePlacement)],
+    ['sprites', map.sprites.map(serializeSprite)],
+  ] as const
+  const body = lists.filter(([name, items]) => name === 'cells' || items.length).map(([name, items]) => `  "${name}": [\n${items.join(',\n')}\n  ]`)
   return [
     '{',
     '  "version": 1,',
     `  "x": ${map.x}, "y": ${map.y}, "width": ${map.width}, "height": ${map.height},`,
     `  "tilesets": ${JSON.stringify(tilesets)},`,
-    '  "cells": [',
-    rows.join(',\n'),
-    map.actors.length ? '  ],' : '  ]',
-    ...(map.actors.length
-      ? ['  "actors": [', map.actors.map(serializePlacement).join(',\n'), '  ]']
-      : []),
+    body.join(',\n'),
     '}',
     '',
   ].join('\n')
+}
+
+/** One placed sprite, on one line: its name and where its origin is. */
+function serializeSprite(s: SpritePlacement) {
+  return `    { "sprite": ${JSON.stringify(s.sprite)}, "x": ${s.x}, "y": ${s.y} }`
 }
 
 /** One placed actor, on one line: its name, its feet, then its own values by name. */
@@ -138,7 +170,7 @@ export function tilesetsOf(map: GameMap): string[] {
 }
 
 export function cloneMap(map: GameMap): GameMap {
-  return { ...map, tilesets: [...map.tilesets], cells: map.cells.slice(), actors: map.actors.map(clonePlacement) }
+  return { ...map, tilesets: [...map.tilesets], cells: map.cells.slice(), actors: map.actors.map(clonePlacement), sprites: map.sprites.map((s) => ({ ...s })) }
 }
 
 /** The tile of a cell's code, or null for an empty one. */
@@ -193,9 +225,9 @@ export function sameCells(a: GameMap, b: GameMap): boolean {
 }
 
 /**
- * The map moved to a new place and size in the world (in cells): its tiles and actors stay
- * where they are in the world, cells are added or dropped at the edges, and the actors
- * left outside are dropped.
+ * The map moved to a new place and size in the world (in cells): its tiles, actors and
+ * sprites stay where they are in the world, cells are added or dropped at the edges, and
+ * the actors and sprites left outside are dropped.
  */
 export function reframe(map: GameMap, x: number, y: number, width: number, height: number, tileSize: number): GameMap {
   const out = newMap(map.name, x, y, width, height)
@@ -211,6 +243,10 @@ export function reframe(map: GameMap, x: number, y: number, width: number, heigh
     const moved = { ...clonePlacement(t), x: t.x + dx, y: t.y + dy }
     if (insideMap(out, moved.x, moved.y, tileSize)) out.actors.push(moved)
   }
+  for (const s of map.sprites) {
+    const moved = { ...s, x: s.x + dx, y: s.y + dy }
+    if (holdsSprite(out, moved.x, moved.y, tileSize)) out.sprites.push(moved)
+  }
   return out
 }
 
@@ -221,4 +257,15 @@ export function renameTileset(map: GameMap, from: string, to: string): boolean {
   map.tilesets[t] = to
   for (const code of map.cells) if (code && codeTileset(code) === t) return true
   return false
+}
+
+/** Renames a placed sprite in a map. Returns whether the map changed (it places one). */
+export function renameSprite(map: GameMap, from: string, to: string): boolean {
+  let changed = false
+  for (const s of map.sprites) {
+    if (s.sprite !== from) continue
+    s.sprite = to
+    changed = true
+  }
+  return changed
 }

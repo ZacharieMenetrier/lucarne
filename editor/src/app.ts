@@ -59,10 +59,11 @@ export class App {
   private readonly list: SpriteList
   private readonly frames: FramesPanel
   private rememberedSprite: string | null = null
-  /** The maps that use a tileset (by its name, without "tiles/"): it cannot be deleted then. */
-  mapsUsing: (tileset: string) => string[] = () => []
-  /** A tileset was renamed (names without "tiles/"): the maps follow. */
-  onTilesetRenamed: (from: string, to: string) => Promise<void> = async () => {}
+  /** The maps that use a tileset's tiles or place a sprite (by its name on the board): it
+   * cannot be deleted then. */
+  mapsUsing: (name: string) => string[] = () => []
+  /** A tileset or a sprite was renamed (names on the board): the maps follow. */
+  onRenamed: (from: string, to: string) => Promise<void> = async () => {}
   /** Saves the sprites not saved yet (what the game's code draws with). */
   saveSprites() {
     return this.saver.flush()
@@ -107,8 +108,8 @@ export class App {
       flush: () => this.saver.flush(),
       forget: (name) => this.saver.drop(name),
       thumbsChanged: () => this.frames.refreshThumbs(),
-      mapsUsing: (tileset) => this.mapsUsing(tileset),
-      tilesetRenamed: (from, to) => this.onTilesetRenamed(from, to),
+      mapsUsing: (name) => this.mapsUsing(name),
+      renamed: (from, to) => this.onRenamed(from, to),
     })
     session.onSave(() => this.saver.flush())
     this.editor.onEdit = (name) => {

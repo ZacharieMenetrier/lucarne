@@ -8,7 +8,9 @@
 //
 // A map also says which actors stand in it when the game starts (see `placeActors` in
 // world.ts): actors/villager.ts says what a villager is, the map says where each one
-// starts, and what this one does differently (its values).
+// starts, and what this one does differently (its values). And it places sprites: a table,
+// a tree, a bookshelf, with no code. Each stands where it is placed, drawn among the actors
+// and solid by the box drawn on it, as a tile is by its own (see "Placed sprites" in world.ts).
 //
 // A tile is drawn under the actors, or over them when its tileset marks it "above" (see
 // `drawMaps`): a door frame, a roof, that the actors walk under. It is the tile's, not the
@@ -99,6 +101,17 @@ export interface Placement {
   values: Record<string, unknown>
 }
 
+/**
+ * A sprite placed on a map: its name (sprites/<name>.png) and where its origin is, in game
+ * pixels from the map's top left corner, like an actor's feet. It has no code and no values:
+ * what it is, its box among it, is drawn on the sprite.
+ */
+export interface SpritePlacement {
+  sprite: string
+  x: number
+  y: number
+}
+
 /** A map as the editor hands it to the engine. Positions and sizes are in cells. */
 export interface MapData {
   name: string
@@ -113,6 +126,8 @@ export interface MapData {
   cells: Uint32Array
   /** The actors that start in it, in the order they are created. */
   actors: Placement[]
+  /** The sprites placed on it. */
+  sprites: SpritePlacement[]
 }
 
 /**
@@ -291,6 +306,14 @@ export function placements(): (Placement & { map: string })[] {
     .map((m) => m.data)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, x: m.x * size + t.x, y: m.y * size + t.y })))
+}
+
+/** Every sprite placed on the maps, in the world (game pixels), map by map, by name. */
+export function placedSprites(): (SpritePlacement & { map: string })[] {
+  return maps
+    .map((m) => m.data)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .flatMap((m) => m.sprites.map((s) => ({ sprite: s.sprite, map: m.name, x: m.x * size + s.x, y: m.y * size + s.y })))
 }
 
 function rectOf(m: MapData): MapRect {

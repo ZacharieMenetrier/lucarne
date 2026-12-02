@@ -1,7 +1,9 @@
 // The world editor's page (#world): the whole world, every map at its place, and two
 // modes, chosen with the switch on top of the tools: Maps (arrange the world) and Tiles
 // (stamp tiles, picked in the tilesets: they are drawn on the board, with the pixel
-// editor). The mode sets both the tools and the panel; the page remembers it.
+// editor; and place sprites, the scenery with no code). The mode sets both the tools and
+// the panel; the page remembers it. The Tiles panel shows one tileset at a time, or the
+// sprites: the switch in its head picks which, and the tools work on what it shows.
 //
 // The Maps panel reads from the top down, like the Tiles one: what can be added (the
 // game's actors, to place), what is there (each map, its actors listed under it, an actor
@@ -21,7 +23,8 @@ import { attachInput } from './input'
 import { newMap } from './map'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import type { Project } from './project'
-import { TILESET_COLUMNS, isTileset, tilesetKey, tilesetName, type TileCell } from './sprite'
+import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileCell } from './sprite'
+import { makeThumb } from './thumbs'
 import { nameError, uniqueName } from '../../server/names.mjs'
 import { actorThumb, loadActorKinds, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
 import { MODE_TOOLS, World, modeOf, type Brush, type WorldMode, type WorldTool } from './world'
@@ -42,6 +45,8 @@ const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
   remove: { label: 'Eraser', key: 'E', icon: 'eraser' },
   move: { label: 'Move map', key: 'M', icon: 'move' },
 }
+/** The panel switch's choice for the sprites, beside the tilesets: no tileset's name holds a slash. */
+const SPRITES = '/'
 /** Where the page keeps the mode it was in (for this browser). */
 const MODE_KEY = 'lucarne.world.mode'
 /** Whether actors snap to half tiles: remembered by this browser, on until turned off. */
@@ -79,11 +84,15 @@ export class WorldPage {
   /** The names of each actor's place variables: its links (see `World.placeVariables`). */
   private places = new Map<string, string[]>()
   private pictures = new Map<string, ActorPicture | null>()
-  /** Chooses the tileset shown in the panel. */
+  /** Chooses the tileset shown in the panel, or the sprites. */
   private readonly tilesetSelect: HTMLSelectElement
+  private readonly tilesetsTitle: HTMLElement
+  /** What is typed in the sprites' search field: kept while the panel is built again. */
+  private spriteQuery = ''
   private readonly tilesetSwitch: HTMLLabelElement
   private readonly tilesetLabel: HTMLSpanElement
-  /** The tileset shown in the panel: one at a time, so that it gets the panel's whole width. */
+  /** The tileset shown in the panel (one at a time, so that it gets the panel's whole
+   * width), or SPRITES. */
   private shown: string | null = null
   /** Saves the maps, by name. */
   private readonly autosave: Autosave
@@ -114,6 +123,7 @@ export class WorldPage {
       'aria-label': 'Tileset shown',
       onchange: () => {
         this.shown = this.tilesetSelect.value
+        this.world.showSprites(this.shown === SPRITES)
         this.renderPickers()
       },
     })
@@ -173,12 +183,12 @@ export class WorldPage {
           this.stampBar = this.buildStampBar(),
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
             button('Show every map (0)', 'fit', () => this.view.fit()),
-            this.snapButton = button('Snap actors to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
+            this.snapButton = button('Snap actors and sprites to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
             this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }))),
         h('aside', { className: 'world-side' },
           // One panel per mode: what that mode's tools take from, with the whole height.
           this.tilesetsPanel = h('section', { className: 'world-tilesets' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Tilesets'), this.tilesetSwitch),
+            h('div', { className: 'panel-head' }, this.tilesetsTitle = h('h2', {}, 'Tilesets'), this.tilesetSwitch),
             this.pickers),
           this.actorsPanel = h('section', { className: 'world-actors', hidden: true },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Actors')),
@@ -194,7 +204,13 @@ export class WorldPage {
             this.inspector.root))))
     document.body.append(this.root)
 
-    this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor) => this.pictureOf(actor))
+    this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor) => this.pictureOf(actor), (name) => this.spriteBitmap(name))
+    this.world.spriteFrame = (name) => {
+      const meta = isStill(name) ? null : this.app.editor.sprites.get(name)?.sprite.meta
+      if (!meta) return null
+      const o = meta.origin ?? { x: 0, y: 0 }
+      return { x: -o.x, y: -o.y, w: meta.frameWidth, h: meta.frameHeight }
+    }
     this.world.actorBounds = (actor) => {
       const p = this.pictures.get(actor)
       return p ? { x: p.x, y: p.y, w: p.w, h: p.h } : null
@@ -227,9 +243,11 @@ export class WorldPage {
     this.world.showLinks = readLinks()
     this.world.setMode(readMode())
 
-    app.mapsUsing = (tileset) => this.world.mapsUsing(tileset)
-    app.onTilesetRenamed = async (from, to) => {
-      for (const name of this.world.renameTileset(from, to)) this.autosave.edited(name)
+    app.mapsUsing = (name) => (isTileset(name) ? this.world.mapsUsing(tilesetName(name)) : isFont(name) ? [] : this.world.mapsPlacing(name))
+    app.onRenamed = async (from, to) => {
+      if (isFont(from)) return
+      const changed = isTileset(from) ? this.world.renameTileset(tilesetName(from), tilesetName(to)) : this.world.renameSprite(from, to)
+      for (const name of changed) this.autosave.edited(name)
       await this.flush()
     }
     session.onSave(() => this.flush())
@@ -376,6 +394,16 @@ export class WorldPage {
 
   private tilesetBitmap(name: string) {
     return this.app.editor.sprites.get(tilesetKey(name))?.sprite.frames[0] ?? null
+  }
+
+  /** A sprite's first frame, as drawn on the board now: what a placed sprite shows. */
+  private spriteBitmap(name: string) {
+    return isStill(name) ? null : (this.app.editor.sprites.get(name)?.sprite.frames[0] ?? null)
+  }
+
+  /** The game's sprites (not its tilesets or fonts), by name. */
+  private spriteNames() {
+    return [...this.app.editor.sprites.keys()].filter((n) => !isStill(n)).sort()
   }
 
   // --- Saving ---------------------------------------------------------------
@@ -571,13 +599,13 @@ export class WorldPage {
   private toggleSnap() {
     this.world.snap = !this.world.snap
     saveSnap(this.world.snap)
-    toast(this.world.snap ? 'Actors snap to half tiles' : 'Actors go anywhere, by the pixel')
+    toast(this.world.snap ? 'Actors and sprites snap to half tiles' : 'Actors and sprites go anywhere, by the pixel')
     this.world.emit()
   }
 
   private render() {
-    // Only actors snap: the toggle shows in Maps mode.
-    this.snapButton.hidden = this.world.mode !== 'maps'
+    // Actors and sprites snap: the toggle shows in Maps mode, and in Tiles mode on sprites.
+    this.snapButton.hidden = this.world.mode !== 'maps' && !this.world.onSprites
     this.snapButton.classList.toggle('active', this.world.snap)
     this.snapButton.setAttribute('aria-pressed', String(this.world.snap))
     this.linksButton.hidden = this.world.mode !== 'maps'
@@ -614,12 +642,15 @@ export class WorldPage {
     this.renderTree()
     this.renderSelected()
     this.renderStampBar()
-    // Tiles picked from another tileset (eyedropper on the map): show that one.
-    const b = this.world.brush
-    if (b && b.tileset !== this.shown && this.view.sheet(b.tileset)) {
-      this.shown = b.tileset
+    // A sprite or tiles picked from another place (the eyedropper on the map): show it.
+    const want = this.world.onSprites ? SPRITES : this.world.brush?.tileset
+    if (want && want !== this.shown && (want === SPRITES || this.view.sheet(want))) {
+      this.shown = want
       this.renderPickers()
       return
+    }
+    for (const el of this.pickers.querySelectorAll<HTMLElement>('[data-sprite]')) {
+      el.classList.toggle('active', this.world.onSprites && el.dataset.sprite === this.world.sprite)
     }
     this.drawPickerSelections()
   }
@@ -637,7 +668,7 @@ export class WorldPage {
   /** Shows the stamp bar with the Tile tool, its buttons greyed out until tiles are picked. */
   private renderStampBar() {
     const w = this.world
-    this.stampBar.hidden = w.mode !== 'tiles' || w.tool !== 'tile'
+    this.stampBar.hidden = w.mode !== 'tiles' || w.tool !== 'tile' || w.onSprites
     if (this.stampBar.hidden) return
     for (const el of this.stampBar.querySelectorAll<HTMLButtonElement>('[data-needs]')) el.disabled = !w.brush
     const brush = w.brush
@@ -850,24 +881,22 @@ export class WorldPage {
     this.render()
   }
 
-  /** The picture of the tileset shown, at the panel's width, to pick tiles from, and the
-   *  list to switch to another one. */
+  /** The picture of the tileset shown, at the panel's width, to pick tiles from (or the
+   *  sprites, to pick the one to place), and the list to switch to another one. */
   private renderPickers() {
     this.pickers.replaceChildren()
     const names = [...this.app.editor.sprites.keys()].filter(isTileset).map(tilesetName).sort()
-    this.tilesetSelect.replaceChildren(...names.map((n) => h('option', { value: n }, n)))
-    this.tilesetSwitch.hidden = !names.length
-    if (!names.length) {
-      this.shown = null
-      this.pickers.append(h('p', { className: 'muted' }, 'No tilesets yet. Make one on the board, in the Tilesets panel.'))
-      return
-    }
-    // The one shown stays shown; otherwise the brush's, otherwise the first.
+    this.tilesetSelect.replaceChildren(...names.map((n) => h('option', { value: n }, n)), h('option', { value: SPRITES }, 'Sprites'))
+    // The one shown stays shown; otherwise the brush's, otherwise the first (the sprites
+    // when there is no tileset).
     const brush = this.world.brush?.tileset
-    const name = this.shown && names.includes(this.shown) ? this.shown : brush && names.includes(brush) ? brush : names[0]
+    const name = this.shown === SPRITES || (this.shown && names.includes(this.shown)) ? this.shown : brush && names.includes(brush) ? brush : (names[0] ?? SPRITES)
     this.shown = name
+    this.world.showSprites(name === SPRITES)
     this.tilesetSelect.value = name
-    this.tilesetLabel.textContent = name
+    this.tilesetLabel.textContent = name === SPRITES ? 'Sprites' : name
+    this.tilesetsTitle.textContent = name === SPRITES ? 'Place' : 'Tilesets'
+    if (name === SPRITES) return this.renderSpritePicker()
     const sheet = this.view.sheet(name)
     if (!sheet) return
     const t = this.world.tileSize
@@ -903,6 +932,53 @@ export class WorldPage {
     this.fitPickers()
   }
 
+  /** The game's sprites, each with its first frame, to pick the one the pencil places. */
+  private renderSpritePicker() {
+    const names = this.spriteNames()
+    if (!names.length) {
+      this.pickers.append(h('p', { className: 'muted' }, 'No sprites yet. Draw one on the board, in the Sprites panel.'))
+      return
+    }
+    const list = h('div', { className: 'world-list' })
+    const filter = () => {
+      const q = this.spriteQuery.trim().toLowerCase()
+      for (const row of list.querySelectorAll<HTMLElement>('[data-row]')) row.hidden = !row.dataset.row!.includes(q)
+    }
+    const search: HTMLInputElement = h('input', {
+      type: 'search',
+      className: 'world-search',
+      placeholder: 'Search',
+      'aria-label': 'Search sprites',
+      value: this.spriteQuery,
+      autocapitalize: 'off',
+      autocomplete: 'off',
+      spellcheck: false,
+      oninput: () => {
+        this.spriteQuery = search.value
+        filter()
+      },
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return
+        search.value = this.spriteQuery = ''
+        filter()
+        search.blur()
+      },
+    })
+    for (const name of names) {
+      const frame = this.spriteBitmap(name)
+      list.append(
+        h('div', { className: 'sprite-row', 'data-row': name },
+          h('button', {
+            className: `sprite-item${this.world.onSprites && this.world.sprite === name ? ' active' : ''}`,
+            'data-sprite': name,
+            title: `Place ${name} (B)`,
+            onclick: () => this.world.setSprite(name),
+          }, ...(frame ? [makeThumb(frame)] : []), h('span', { className: 'sprite-label' }, name))))
+    }
+    filter()
+    this.pickers.append(search, list)
+  }
+
   /** Sizes the tileset pictures to the panel's whole width, then redraws them. The canvas
    *  is backed by exactly one pixel per screen pixel and drawn without smoothing, so the
    *  pixels stay crisp at any scale: some are one screen pixel wider than others, which
@@ -911,7 +987,7 @@ export class WorldPage {
     const dpr = window.devicePixelRatio || 1
     const width = Math.floor(this.pickers.clientWidth * dpr)
     if (!width) return // Page hidden: fitted when it shows (the panel is observed).
-    for (const canvas of this.pickers.querySelectorAll<HTMLCanvasElement>('canvas')) {
+    for (const canvas of this.pickers.querySelectorAll<HTMLCanvasElement>('canvas.world-picker')) {
       const sheet = this.view.sheet(canvas.dataset.tileset!)
       if (!sheet) continue
       canvas.width = width
@@ -926,7 +1002,7 @@ export class WorldPage {
   private drawPickerSelections() {
     const t = this.world.tileSize
     const b = this.world.brush
-    for (const canvas of this.pickers.querySelectorAll<HTMLCanvasElement>('canvas')) {
+    for (const canvas of this.pickers.querySelectorAll<HTMLCanvasElement>('canvas.world-picker')) {
       const name = canvas.dataset.tileset!
       const sheet = this.view.sheet(name)
       if (!sheet) continue

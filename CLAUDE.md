@@ -46,6 +46,9 @@ a box only when its code takes one (`box = sprite('hero').box`), never by its na
   `lucarne.actors()`, before reasoning from it.
 - Reuse goes through inheritance (`extends` another actor) and plain functions in `code/`.
   There are no components.
+- What only stands there (a table, a tree) is no actor: the map places its sprite, drawn by
+  `y` among the actors and solid by its drawn box (README: "Placing sprites on maps"). Write
+  an actor only for something with behavior.
 
 ## Working with AI
 
