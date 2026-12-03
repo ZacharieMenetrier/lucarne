@@ -26,6 +26,8 @@ let codePage = false
 /** Called before the pages are built: whether the Code page is there. */
 export function enableCodePage(on: boolean) {
   codePage = on
+  // The page shown was read before this was known: #code showed the pixels.
+  document.body.dataset.page = currentPage()
 }
 
 export function currentPage(): Page {
