@@ -2758,6 +2758,11 @@ body[data-page='code'] #code-page {
 .code-host .cm-gutters:hover .cm-foldGutter .cm-gutterElement {
   color: var(--muted);
 }
+.code-host .cm-jumpable {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .code-host .cm-cursor {
   border-left: 2px solid var(--accent);
 }
