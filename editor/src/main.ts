@@ -30,8 +30,12 @@ async function main() {
       app.setTileSize(s.tileSize)
     },
   })
-  // ?play opens straight into the game (what an AI uses to test it).
-  if (new URLSearchParams(location.search).has('play')) session.play()
+  // ?play opens straight into the game (what an AI uses to test it); ?play&seed=42 with that seed.
+  const params = new URLSearchParams(location.search)
+  if (params.has('play')) {
+    const seed = Number(params.get('seed'))
+    session.play(params.has('seed') && Number.isInteger(seed) && seed >= 0 ? { seed } : {})
+  }
 }
 
 main().catch((err: Error) => {

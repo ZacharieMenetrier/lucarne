@@ -326,6 +326,8 @@ export class WorldPage {
       this.world.emit()
     }
     loaded.hold()
+    // Actors placed by hand (another app) get their ids now, as when the maps are first read.
+    if (map && !(map instanceof Error)) for (const n of repairIds(this.world.maps.values())) this.autosave.edited(n)
     if (refused && !(map instanceof Error)) toast(`The map “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
     this.renderMaps()
     return true

@@ -40,9 +40,9 @@ export class Session {
     for (const save of this.saves) await save()
   }
 
-  /** Saves everything, then plays the game. */
-  play() {
-    void this.player.play()
+  /** Saves everything, then plays the game (with that seed, when given). */
+  play(options: { seed?: number } = {}) {
+    void this.player.play(options)
   }
 
   /** The end of a page's bar: Sync (on iPad, once set up) and Play. Every page has them, so
