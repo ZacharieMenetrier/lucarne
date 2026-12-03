@@ -1,23 +1,33 @@
 // Play mode: the game takes over the window, with a thin bar to pause or stop it.
 //
-// The game's code is game.js, in the game folder. On Mac, the local server rebuilds it
-// from actors/ and code/ just before playing; on iPad, it is the file synced from GitHub.
-// It gets the engine through globalThis.__lucarne (see server/build.mjs).
+// The game's code is game.js, in the game folder. On Mac, the local server rebuilds it from
+// actors/, services/ and code/ and type-checks it just before playing (a type error blocks
+// Play, as a build error does); on iPad, it is the file synced from GitHub. It gets the engine
+// through globalThis.__lucarne (see server/build.mjs).
+//
+// A Play starts the engine from scratch (runtime/engine.ts): its saves loaded from IndexedDB
+// (see saves.ts), a fresh seed unless one is given, and game.js imported from a new URL, so
+// that `game.restart()` gets fresh modules too.
 
 import * as engine from '../../runtime/index'
-import { loadGame } from '../../runtime/engine'
-import type { GameConfig } from '../../runtime/game'
+import { describeGameError, loadGame, playGame, type GameData, type GameModule } from '../../runtime/engine'
+import { screenSize } from '../../runtime/game'
 import type { TilesetData } from '../../runtime/maps'
 import type { FontData } from '../../runtime/fonts'
 import type { Button } from '../../runtime/input'
+import { isPaused, pauseHolders, waitingScripts } from '../../runtime/scripts'
 import { Runner } from '../../runtime/runner'
-import { waitingScripts } from '../../runtime/scripts'
+import { freshSeed } from '../../runtime/random'
+import { allSaves, openSaves, savesFromOutside } from '../../runtime/saves'
 import { attachScreen, writtenText } from '../../runtime/screen'
-import type { SpriteData } from '../../runtime/sprites'
+import { serviceNamed, serviceNames } from '../../runtime/services'
+import { Sprite, type SpriteData } from '../../runtime/sprites'
 import { heardSounds } from '../../runtime/sounds'
-import { isPlace, isValue, kindOf } from '../../runtime/values'
+import { isAnimation } from '../../runtime/animation'
+import { Signal } from '../../runtime/scripts'
 import { time } from '../../runtime/time'
-import { actorName, actorVariables, camera, cameraMapName, drawWorld, placeActors, worldActors, type ActorType } from '../../runtime/world'
+import { Actor, actorName, camera, drawWorld, schemaOf, worldActors } from '../../runtime/world'
+import { gameService } from '../../runtime/services'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
 import { h } from './dialog'
@@ -26,9 +36,18 @@ import { currentPage } from './menu'
 import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
+import { IndexedSaves } from './saves'
 import { composeSheet, defaultMeta, fontName, isFont, isTileset, parseMeta, tilesetName, type SpriteMeta } from './sprite'
 import { readText, type Storage } from './storage'
-import { ACTORS_DIR, GAME_CODE_FILE, MAIN_FILE } from '../../server/layout.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE } from '../../server/layout.mjs'
+
+/** A type error found by `tsc` in the game's code (see server/build.mjs). */
+export interface TypeError {
+  file: string
+  line: number
+  col: number
+  message: string
+}
 
 /** Space between the screen and its caption (see .play-screen in style.css). */
 const CAPTION_GAP = 20
@@ -60,11 +79,19 @@ export class Player {
   private readonly caption: HTMLElement
   private readonly pauseButton: HTMLButtonElement
   private readonly timings: HTMLElement
+  private readonly seedLabel: HTMLElement
+  private readonly errorsLabel: HTMLElement
+  private readonly savesButton: HTMLButtonElement
+  private readonly savesMenu: HTMLElement
   private timingsTimer = 0
   private readonly resize = new ResizeObserver(() => this.fit())
-  private loading = false
+  private loading: Promise<void> | null = null
   /** Set by `stop`: a game still loading then never starts (it would run hidden). */
   private cancelled = false
+  /** The type errors of the last build (5.4 of the brief: they block Play). */
+  typeErrors: TypeError[] = []
+  /** What the store could not keep (a save still in memory): shown in the bar. */
+  private saveFailure: string | null = null
 
   constructor(
     private readonly project: Project,
@@ -93,8 +120,18 @@ export class Player {
     this.stage = h('div', { className: 'play-stage' },
       h('div', { className: 'play-screen' }, this.canvas, this.caption), this.message)
     this.timings = h('span', { className: 'play-timings muted', title: 'Time per update and per displayed frame, out of 16.7 ms' })
+    this.seedLabel = h('span', { className: 'play-seed muted', title: 'The seed of this Play: ?play&seed=… plays it again' })
+    this.errorsLabel = h('span', { className: 'play-errors', hidden: true })
+    this.savesMenu = h('div', { className: 'play-saves-menu', hidden: true })
+    this.savesButton = h('button', {
+      type: 'button',
+      className: 'play-saves',
+      title: "The game's saves, kept in this browser",
+      onclick: () => this.toggleSaves(),
+    }, 'Saves')
     this.root = h('div', { id: 'play-mode', hidden: true },
-      h('header', { className: 'page-bar play-bar' }, this.pauseButton, stop, h('span', { className: 'spacer' }), this.timings),
+      h('header', { className: 'page-bar play-bar' }, this.pauseButton, stop, this.errorsLabel, h('span', { className: 'spacer' }),
+        h('span', { className: 'play-saves-wrap' }, this.savesButton, this.savesMenu), this.seedLabel, this.timings),
       this.stage)
     document.body.append(this.root)
     this.resize.observe(this.stage)
@@ -109,10 +146,17 @@ export class Player {
     })
   }
 
-  /** Builds (on Mac), loads and starts the game. */
-  async play() {
-    if (this.loading) return
-    this.loading = true
+  /** Builds (on Mac), loads and starts the game, with `seed` (a fresh one when none is given). */
+  play(options: { seed?: number } = {}): Promise<void> {
+    if (this.loading) return this.loading
+    this.loading = this.start(options).finally(() => {
+      this.loading = null
+      this.renderBar()
+    })
+    return this.loading
+  }
+
+  private async start(options: { seed?: number }) {
     this.cancelled = false
     ;(document.activeElement as HTMLElement | null)?.blur()
     this.runner?.stop()
@@ -124,43 +168,45 @@ export class Player {
       await useEngine(async () => {
         const code = await this.loadCode()
         if (code === null) return
-        // The game's code spawns its actors as it runs, in an empty world. Then come the
-        // actors placed on the maps, whose classes exist once the code has run.
-        await loadGameFrom(this.project)
-        const config = await importGame(code)
-        placeActors()
-        this.run(config)
+        const data = await gameDataFrom(this.project)
+        await openSaves(new IndexedSaves(this.storage.label), (err) => {
+          this.saveFailure = `A save could not be kept (it stays until the editor closes): ${describe(err)}`
+          console.error(err)
+          this.renderBar()
+        })
+        await this.run(data, async () => importGame(code), options.seed)
       })
     } catch (err) {
       this.say(`The game could not start:\n\n${describe(err)}`, true)
-    } finally {
-      this.loading = false
-      this.renderBar()
     }
   }
 
-  private run(config: GameConfig, caption?: HTMLElement) {
+  /** Runs a game: its data, how its code is imported, and the seed (fresh when none). */
+  private async run(data: GameData, load: () => Promise<GameModule>, seed?: number, caption?: HTMLElement) {
     if (this.cancelled) return
-    this.runner = new Runner(config, this.canvas, (err) => {
+    const size = screenSize(data.settings ?? NO_GAME_SETTINGS)
+    const runner = new Runner(this.canvas, (err) => {
+      if (this.runner !== runner) return
       this.runner = null
       this.renderBar()
-      this.say(`The game stopped on an error:\n\n${describe(err)}`, true)
-    })
+      this.say(`The game stopped on an error:\n\n${describeGameError(err, runner.seed)}${stackOf(err)}`, true)
+    }, (s) => playGame(data, load, s), seed ?? freshSeed(), size)
+    this.runner = runner
     this.say(null)
     this.caption.hidden = !caption
     this.caption.replaceChildren(...(caption ? [caption] : []))
     this.fit()
-    this.runner.start()
+    await runner.start()
+    this.renderBar()
   }
 
   /** The game has no code yet: a little scene instead, and how to start one. */
-  private showNoGame() {
+  private async showNoGame() {
     const hint =
       this.storage.kind === 'server'
         ? h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ' in the game folder, then press ▶ again.')
         : h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ' on the Mac, push it, then sync here.')
-    loadGame({ settings: NO_GAME_SETTINGS })
-    this.run(noGame, h('div', {}, h('p', { className: 'play-caption-title' }, 'No game in Lucarne yet.'), hint))
+    await this.run({ settings: NO_GAME_SETTINGS }, async () => noGame, undefined, h('div', {}, h('p', { className: 'play-caption-title' }, 'No game in Lucarne yet.'), hint))
   }
 
   togglePause() {
@@ -187,13 +233,22 @@ export class Player {
     return this.project.storage
   }
 
-  /** Returns game.js, or null after explaining why there is none. */
+  /** Returns game.js, or null after showing why there is none (a build or type error, no code). */
   private async loadCode(): Promise<string | null> {
     const got = await fetchGameCode(this.storage)
+    this.typeErrors = got.typeErrors ?? []
+    if ('error' in got) {
+      this.say(`The game's code does not build:\n\n${got.error}`, true)
+      return null
+    }
+    if (this.typeErrors.length) {
+      const n = this.typeErrors.length
+      this.say(`The game's code has ${n} type error${n === 1 ? '' : 's'}: it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
+      return null
+    }
     if ('code' in got) return got.code
-    if ('error' in got) this.say(`The game's code does not build:\n\n${got.error}`, true)
-    else if (this.storage.kind === 'server' && got.built) this.say('game.js is missing from the game folder.')
-    else this.showNoGame()
+    if (this.storage.kind === 'server' && got.built) this.say('game.js is missing from the game folder.')
+    else await this.showNoGame()
     return null
   }
 
@@ -212,7 +267,8 @@ export class Player {
     if (!isPlaying()) return
     if (e.key === 'Escape') {
       e.preventDefault()
-      if (this.runner) this.togglePause()
+      if (!this.savesMenu.hidden) this.savesMenu.hidden = true
+      else if (this.runner) this.togglePause()
       else this.stop()
     }
   }
@@ -222,6 +278,7 @@ export class Player {
     document.body.dataset.playing = String(on)
     clearInterval(this.timingsTimer)
     if (on) this.timingsTimer = window.setInterval(() => this.renderTimings(), 500)
+    this.savesMenu.hidden = true
   }
 
   /** How long the game takes, against the 16.7 ms an update may take. */
@@ -254,7 +311,7 @@ export class Player {
     if (text !== null) this.caption.hidden = true
   }
 
-  /** Shows whether the game runs or is paused (the AI handle pauses it too). */
+  /** Shows whether the game runs or is paused (the AI handle pauses it too), its seed and its errors. */
   renderBar() {
     const paused = this.runner?.paused ?? false
     this.pauseButton.disabled = !this.runner
@@ -262,6 +319,36 @@ export class Player {
     this.pauseButton.title = paused ? 'Resume (Esc)' : 'Pause (Esc)'
     this.pauseButton.setAttribute('aria-label', paused ? 'Resume' : 'Pause')
     this.root.classList.toggle('paused', paused)
+    this.seedLabel.textContent = this.runner ? `seed ${this.runner.seed}` : ''
+    const n = this.typeErrors.length
+    this.errorsLabel.hidden = n === 0 && !this.saveFailure
+    this.errorsLabel.textContent = n ? `${n} type error${n === 1 ? '' : 's'}` : (this.saveFailure ?? '')
+    this.errorsLabel.title = n ? formatTypeErrors(this.typeErrors) : (this.saveFailure ?? '')
+  }
+
+  /** The Saves menu: every save, each deletable, and Clear all. */
+  private toggleSaves() {
+    if (!this.savesMenu.hidden) {
+      this.savesMenu.hidden = true
+      return
+    }
+    this.renderSaves()
+    this.savesMenu.hidden = false
+  }
+
+  private renderSaves() {
+    const keys = Object.keys(allSaves())
+    const remove = (key: string | null) => async () => {
+      await (key === null ? savesFromOutside.clear() : savesFromOutside.remove(key))
+      this.renderSaves()
+    }
+    this.savesMenu.replaceChildren(
+      ...(keys.length
+        ? keys.map((k) => h('div', { className: 'play-save' }, h('span', {}, k),
+          h('button', { type: 'button', className: 'icon', title: `Delete the save ${k}`, 'aria-label': `Delete ${k}`, html: icon('delete'), onclick: remove(k) })))
+        : [h('div', { className: 'muted' }, 'No saves yet.')]),
+      h('button', { type: 'button', disabled: keys.length === 0, onclick: remove(null) }, 'Clear all'),
+    )
   }
 
   /**
@@ -281,28 +368,43 @@ export class Player {
   }
 }
 
+/** Type errors as `file:line:col message`, one per line. */
+export function formatTypeErrors(errors: readonly TypeError[]): string {
+  return errors.map((e) => `${e.file}:${e.line}:${e.col} ${e.message}`).join('\n')
+}
+
+/** The lines of an error's stack that are the game's own (game.js), to find where it threw. */
+function stackOf(err: unknown): string {
+  const stack = err instanceof Error ? (err.stack ?? '') : ''
+  const lines = stack.split('\n').filter((l) => /\b(blob|data):/.test(l))
+  return lines.length ? `\n\n${lines.map((l) => l.trim()).join('\n')}` : ''
+}
+
 /**
- * game.js, rebuilt from code/ first on Mac (on iPad, the file synced from GitHub), or why
- * there is none: no code yet (`built` when the build said it was fine and the file is
- * still missing), or the error that stops it from building.
+ * game.js, rebuilt from actors/, services/ and code/ first on Mac, with the type errors `tsc`
+ * found (on iPad, the file synced from GitHub, and none), or why there is none: no code yet
+ * (`built` when the build said it was fine and the file is still missing), or the error that
+ * stops it from building.
  */
-export async function fetchGameCode(storage: Storage): Promise<{ code: string } | { error: string } | { missing: true; built: boolean }> {
+export async function fetchGameCode(storage: Storage): Promise<{ code: string; typeErrors: TypeError[] } | { error: string; typeErrors?: TypeError[] } | { missing: true; built: boolean; typeErrors?: TypeError[] }> {
   let built = false
+  let typeErrors: TypeError[] = []
   if (storage.kind === 'server') {
     const res = await fetch('/__lucarne/build', { method: 'POST' })
     if (!res.ok) throw new Error((await res.text()) || `Error ${res.status}`)
-    const result = (await res.json()) as { ok: boolean; error?: string; missing?: boolean }
+    const result = (await res.json()) as { ok: boolean; error?: string; missing?: boolean; typeErrors?: TypeError[] }
     if (result.missing) return { missing: true, built: false }
     if (!result.ok) return { error: result.error ?? '' }
+    typeErrors = result.typeErrors ?? []
     built = true
   }
   const code = await readText(storage, GAME_CODE_FILE)
-  return code === null ? { missing: true, built } : { code }
+  return code === null ? { missing: true, built, typeErrors } : { code, typeErrors }
 }
 
-/** Loads the game into the engine (see `loadGame`): its settings and every sprite, font, sound,
- * tileset and map, as saved, before its code runs. */
-export async function loadGameFrom(project: Project) {
+/** The game's data, as the engine takes it (see `loadGame`): its settings and every sprite, font,
+ * sound, tileset and map, as saved, before its code runs. */
+export async function gameDataFrom(project: Project): Promise<GameData> {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
   const [{ value: settings }, board, sounds, maps] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadMaps()])
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
@@ -311,7 +413,7 @@ export async function loadGameFrom(project: Project) {
     loadFonts(project, items(isFont)),
     loadTilesets(project, items(isTileset)),
   ])
-  loadGame({
+  return {
     settings,
     palette: project.palette,
     sprites,
@@ -319,7 +421,12 @@ export async function loadGameFrom(project: Project) {
     sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),
     tilesets,
     maps: [...maps.values()].map((map) => readOrThrow(map.value)),
-  })
+  }
+}
+
+/** Loads the game into the engine (see `loadGame`), before its code runs. */
+export async function loadGameFrom(project: Project) {
+  loadGame(await gameDataFrom(project))
 }
 
 /** What was read, or the error that stops the game from starting. */
@@ -431,12 +538,18 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  * mode. Everything works with the page hidden: the game only moves when told to.
  *
  *   await lucarne.step(60, ['right'])   // one second with "right" held, then shows the result
- *                                       // → { ticks, actors, sounds: ['jump'] }: the sounds played, not heard
- *   lucarne.actors()              // [{ actor: 'hero', x: 267, y: 120, box: { x, y, width, height }, … }]
- *   lucarne.picture()             // the frame at game resolution, as a PNG data URL
+ *                                       // → { ticks, paused, actors, sounds: ['jump'] }: the sounds played, not heard
+ *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
+ *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
+ *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
+ *   lucarne.pause()               // { paused: true, holders: ['service dialogue'] }
+ *   lucarne.saves()               // { slot1: { … } }; lucarne.saves.set(key, value), .remove(key), .clear()
+ *   lucarne.seed()                // the seed of this Play
+ *   await lucarne.play({ seed })  // the game again from scratch (?play&seed=42 too)
+ *   lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check
  *   lucarne.ui()                  // the text on screen: ['♥ 3', 'Want a sword?']
- *   lucarne.scripts()             // what each script waits on: [{ by: 'npc', waiting: 'press action' }]
  *   lucarne.camera()              // { x, y, map }: where the camera is, and in which map
+ *   lucarne.picture()             // the frame at game resolution, as a PNG data URL
  *   lucarne.timings()             // milliseconds per update, per drawing, per frame
  */
 function installHandle(player: Player) {
@@ -445,27 +558,39 @@ function installHandle(player: Player) {
     if (!r) throw new Error('No game is running: open the editor with ?play, or press ▶.')
     return r
   }
+  /** Play is refused while the code has type errors: step and play say why. */
+  const checkTypes = () => {
+    if (player.typeErrors.length) throw new Error(`The game's code has type errors:\n${formatTypeErrors(player.typeErrors)}`)
+  }
+  const saves = Object.assign(() => allSaves(), {
+    set: (key: string, value: unknown) => savesFromOutside.set(key, value),
+    remove: (key: string) => savesFromOutside.remove(key),
+    clear: () => savesFromOutside.clear(),
+  })
   ;(window as unknown as { lucarne: unknown }).lucarne = {
     async step(count = 1, buttons: Button[] = []) {
+      checkTypes()
       heardSounds()
       const r = runner()
       const done = r.step(count, buttons)
       player.renderBar()
       await done
-      return { ticks: time.ticks, actors: describeActors(), sounds: heardSounds() }
+      return { ticks: time.ticks, paused: isPaused(), actors: describeActors(), sounds: heardSounds() }
     },
-    pause() {
-      runner().pause()
-      player.renderBar()
-    },
-    resume() {
-      runner().resume()
-      player.renderBar()
+    async play(options: { seed?: number } = {}) {
+      await player.play(options)
+      checkTypes()
+      runner()
     },
     actors: describeActors,
-    camera: () => ({ x: camera.x, y: camera.y, map: cameraMapName() }),
+    services: describeServices,
+    camera: () => ({ x: camera.x, y: camera.y, map: camera.map }),
     ui: () => writtenText().map((t) => t.text),
     scripts: waitingScripts,
+    pause: () => ({ paused: isPaused(), holders: pauseHolders() }),
+    saves,
+    seed: () => runner().seed,
+    typeErrors: () => player.typeErrors.map((e) => ({ ...e })),
     timings: () => ({ ...runner().timings }),
     /** The world as shown now, at 1 display pixel per game pixel. */
     async picture() {
@@ -473,7 +598,8 @@ function installHandle(player: Player) {
       const canvas = new OffscreenCanvas(r.width, r.height)
       attachScreen(canvas)
       try {
-        drawWorld(1, r.draw, r.ui)
+        const g = gameService()
+        drawWorld(1, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
       } finally {
         attachScreen(r.canvas, r.scale)
       }
@@ -487,21 +613,46 @@ function installHandle(player: Player) {
   }
 }
 
-/** Each actor's name (its file's, or its class's), position and own simple fields as they
- * are now (numbers, text, booleans, lists of text), and its box where it is in the world, to
- * check walls without a picture. */
+const round = (v: number) => Math.round(v * 1000) / 1000
+
+/**
+ * A value as the AI handle shows it, JSON-safe: an actor as `{ actor, id }`, an animation as
+ * `{ sprite, frame, speed }`, a signal as "signal", a sprite by its name; numbers rounded;
+ * what has no plain form (a function, an object of a class) is left out (undefined).
+ */
+function plain(v: unknown, depth = 0): unknown {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return v
+  if (typeof v === 'number') return Number.isFinite(v) ? round(v) : String(v)
+  if (typeof v !== 'object' || depth > 8) return undefined
+  if (v instanceof Actor) return { actor: actorName(v.constructor) ?? v.constructor.name, id: v.id }
+  if (isAnimation(v)) return { sprite: v.sprite.name, frame: v.frame, speed: v.speed }
+  if (v instanceof Signal) return 'signal'
+  if (v instanceof Sprite) return v.name
+  if (Array.isArray(v)) return v.map((x) => plain(x, depth + 1) ?? null)
+  const proto = Object.getPrototypeOf(v)
+  if (proto !== Object.prototype && proto !== null) return undefined
+  const out: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v)) {
+    const p = plain(x, depth + 1)
+    if (p !== undefined) out[k] = p
+  }
+  return out
+}
+
+/** Each actor's name, id, map and position; its declared values, then its plain fields as they
+ * are now; and its box where it is in the world, to check walls without a picture. */
 function describeActors() {
-  const round = (v: number) => Math.round(v * 1000) / 1000
   return worldActors()
     .filter((t) => !t.removed)
     .map((t) => {
-      const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, x: round(t.x), y: round(t.y) }
-      // The fields of the kinds a variable has (see values.ts), an empty list of lines too.
+      const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, id: t.id, map: t.map, x: round(t.x), y: round(t.y) }
+      const fields = t as unknown as Record<string, unknown>
+      for (const d of schemaOf(t.constructor).declarations) out[d.name] = plain(fields[d.name]) ?? null
       for (const [k, v] of Object.entries(t)) {
-        if (kindOf(v) || isValue('lines', v) || isPlace(v)) out[k] = typeof v === 'number' ? round(v) : v
+        if (k in out) continue
+        const p = plain(v)
+        if (p !== undefined) out[k] = p
       }
-      // A place variable that leads nowhere is null: said too.
-      for (const v of actorVariables(t.constructor as ActorType)) if (v.kind === 'place' && !(v.name in out)) out[v.name] = null
       if (t.box) {
         const { x, y, width, height } = t.box
         out.box = { x: round(t.x + x), y: round(t.y + y), width, height }
@@ -510,27 +661,31 @@ function describeActors() {
     })
 }
 
+/** Each service's plain fields, by name. */
+function describeServices() {
+  const out: Record<string, Record<string, unknown>> = {}
+  for (const name of serviceNames()) {
+    const s = serviceNamed(name)
+    if (!s) continue
+    out[name] = plain(Object.fromEntries(Object.entries(s))) as Record<string, unknown>
+  }
+  return out
+}
+
 /**
- * Runs game.js: it registers the actors (see `actorClasses`), its top-level code runs
- * (spawning its actors), and it gives the game code/main.ts declares.
+ * Imports game.js, from a URL of its own each time (so a restart gets fresh modules): its
+ * modules' top-level code runs, and it gives its actors and services (see server/build.mjs).
  */
-export async function importGame(code: string): Promise<GameConfig> {
+export async function importGame(code: string): Promise<GameModule> {
   ;(globalThis as { __lucarne?: unknown }).__lucarne = engine
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
-  let mod: Record<string, unknown>
   try {
-    mod = (await import(/* @vite-ignore */ url)) as Record<string, unknown>
+    return (await import(/* @vite-ignore */ url)) as GameModule
   } finally {
     URL.revokeObjectURL(url)
   }
-  const config = mod.default
-  if (!config || typeof config !== 'object') {
-    throw new Error(`${MAIN_FILE} must end with \`export default game({ … })\`.`)
-  }
-  return config as GameConfig
 }
 
 export function describe(err: unknown) {
-  if (err instanceof Error) return `${err.name === 'Error' ? '' : `${err.name}: `}${err.message}`
-  return String(err)
+  return describeGameError(err)
 }

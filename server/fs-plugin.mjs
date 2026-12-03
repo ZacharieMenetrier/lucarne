@@ -6,7 +6,9 @@
 //   GET    /__lucarne/fs?path=…         → raw content (404 if missing)
 //   PUT    /__lucarne/fs?path=…         → writes the request body
 //   DELETE /__lucarne/fs?path=…         → deletes the file
-//   POST   /__lucarne/build             → rebuilds game.js from actors/ and code/ → { ok, error?, missing? }
+//   POST   /__lucarne/build             → rebuilds game.js from actors/, services/ and code/, and
+//                                         type-checks it → { ok, error?, missing?, typeErrors? }
+//   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -104,6 +106,12 @@ export function lucarneFs(gameDir) {
 
     if (route === '/build' && req.method === 'POST') {
       return sendJson(res, await builder.build())
+    }
+
+    if (route === '/build/map' && req.method === 'GET') {
+      const map = builder.sourceMap()
+      if (!map) throw httpError(404, 'No game.js built yet')
+      return sendJson(res, map)
     }
 
     if (route === '/fs') {

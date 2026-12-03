@@ -1,16 +1,21 @@
-// The game's actors, as the world editor shows them: one per actors/<name>.ts, with what
-// its code declares.
+// The game's actors, as the world editor shows them: one per actors/<name>.ts, with what its
+// header declares.
 //
-// The classes live in the game's code, so the editor runs it: game.js is built (on Mac), it
-// registers the actors, and its top-level code runs. Each actor is then created once
-// outside the world, with its code's defaults, never updated, and drawn by its own
-// `draw()`: the editor shows exactly what the game's first frame shows, with no picture to
-// choose for the editor.
+// The classes live in the game's code, so the editor runs it: game.js is built (on Mac), and
+// imported. The declarations are read from each class (never from an instance). To draw them,
+// the editor builds instances as the engine would, without the world and without `create()`
+// (steps 1 to 3 of "Construction order" in the README): one per class with its declared
+// defaults for the Objects tab, and one per placed actor with its map values, so a sprite
+// declared per actor shows. In these, links read null, time is 0, and `use()` gives services
+// built without `create()`. Each is drawn by its own `draw()`: the editor shows what the game's
+// first frame shows, with no picture to choose for the editor.
 
 import { spriteFramesOf, type SpriteFrame } from '../../runtime/screen'
-import type { Variable } from '../../runtime/values'
-import { emptyWorld } from '../../runtime/engine'
-import { actorClasses, actorVariables, drawActorOn, probe, type Actor } from '../../runtime/world'
+import { checkValues, type Declaration } from '../../runtime/values'
+import { emptyWorld, importGame as importModule } from '../../runtime/engine'
+import { inPhase } from '../../runtime/phase'
+import { resetPictureServices } from '../../runtime/services'
+import { Actor, actorClasses, drawActorOn, pictureActor, schemaOf } from '../../runtime/world'
 import type { Rect } from './bitmap'
 import { fetchGameCode, importGame, isPlaying, loadGameFrom, useEngine } from './play'
 import type { Project } from './project'
@@ -32,12 +37,16 @@ export interface ActorPicture {
 export interface ActorKind {
   /** Its file's name: what maps place it by. */
   name: string
-  /** What its code declares, with its defaults (see runtime/values.ts). */
-  variables: Variable[]
+  /** What its header declares, with its defaults (see runtime/values.ts). */
+  declarations: Declaration[]
+  /** For each link declared: the names of the actors it may lead to (its class, or extending it). */
+  targets: Record<string, string[]>
   /** Its picture; null when it draws nothing (a spawner, a trigger). */
   picture: ActorPicture | null
-  /** Why it could not be created or drawn. */
+  /** Why it could not be built or drawn. */
   error?: string
+  /** Its class, to draw placed ones with their own values (see `placedPicture`). */
+  type?: typeof Actor
 }
 
 export type ActorKinds =
@@ -51,9 +60,14 @@ export type ActorKinds =
  * is mostly above its feet. What falls outside is cut. */
 const CANVAS = 256
 
+/** What to say when `draw()` fails in the editor's picture. */
+function pictureError(err: unknown) {
+  return `draw() ran with this actor's values and no create(): ${(err as Error)?.message ?? String(err)}. What draw() needs must be declared or set where its field is declared.`
+}
+
 /**
- * The game's actors, with their pictures, as saved (save the sprites first). Null when
- * a game is playing: the engine runs one game at a time, and this runs the game's code.
+ * The game's actors, with their pictures, as saved (save the sprites first). Null when a game
+ * is playing: the engine runs one game at a time, and this runs the game's code.
  */
 export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
   return useEngine(async () => {
@@ -63,15 +77,22 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
     if ('error' in got) return { error: got.error }
     try {
       await loadGameFrom(project)
-      await importGame(got.code)
+      await importModule(() => importGame(got.code))
+      resetPictureServices()
+      placedPictures.clear()
+      const classes = actorClasses()
       const kinds: ActorKind[] = []
-      for (const [name, Type] of actorClasses()) {
-        const kind: ActorKind = { name, variables: [], picture: null }
+      for (const [name, Type] of classes) {
+        const kind: ActorKind = { name, declarations: [], targets: {}, picture: null, type: Type }
         try {
-          kind.variables = actorVariables(Type)
-          kind.picture = pictureOf(probe(Type))
+          kind.declarations = [...schemaOf(Type).declarations]
+          for (const d of kind.declarations) {
+            if (d.kind !== 'link') continue
+            kind.targets[d.name] = [...classes].filter(([, c]) => c === d.target || c.prototype instanceof d.target!).map(([n]) => n).sort()
+          }
+          kind.picture = pictureOf(Type, {}, null)
         } catch (err) {
-          kind.error = (err as Error).message ?? String(err)
+          kind.error = pictureError(err)
         }
         kinds.push(kind)
       }
@@ -79,18 +100,46 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
     } catch (err) {
       return { error: (err as Error).message ?? String(err) }
     } finally {
-      // The game's code created actors as it ran: none of them stay.
+      // Nothing of the game stays in the world.
       emptyWorld()
     }
   })
 }
 
-/** Draws an actor by itself and keeps the pixels it drew. */
-function pictureOf(actor: Actor): ActorPicture | null {
+/** The pictures of placed actors with their own values, by kind and values: drawn once each. */
+const placedPictures = new Map<string, ActorPicture | null | Error>()
+
+/**
+ * The picture of a placed actor with the values its map sets: the class's picture when it sets
+ * none, else built with them once (and kept until the code runs again). An Error when its
+ * `draw()` (or a value) fails with them. Never while a game plays (the engine is the game's).
+ */
+export function placedPicture(kind: ActorKind, values: Record<string, unknown>, id?: string): ActorPicture | null | Error {
+  if (!kind.type || Object.keys(values).length === 0) return kind.picture
+  const key = `${kind.name}\u0000${JSON.stringify(values)}`
+  const known = placedPictures.get(key)
+  if (known !== undefined) return known
+  if (isPlaying()) return kind.picture
+  let p: ActorPicture | null | Error
+  try {
+    const checked = checkValues(values, schemaOf(kind.type), 'the map', kind.name)
+    p = pictureOf(kind.type, checked, id ?? null)
+  } catch (err) {
+    p = new Error(pictureError(err))
+  }
+  placedPictures.set(key, p)
+  return p
+}
+
+/** Builds an actor out of the world (in the picture phase), draws it by itself and keeps the pixels it drew. */
+function pictureOf(Type: typeof Actor, values: Record<string, unknown>, id: string | null): ActorPicture | null {
   const feetX = CANVAS / 2
   const feetY = (CANVAS * 3) / 4
   const canvas = new OffscreenCanvas(CANVAS, CANVAS)
-  const frames = spriteFramesOf(() => drawActorOn(actor, canvas, feetX, feetY))
+  const frames = inPhase('picture', () => {
+    const actor = pictureActor(Type, values, id)
+    return spriteFramesOf(() => drawActorOn(actor, canvas, feetX, feetY))
+  })
   const { data } = canvas.getContext('2d')!.getImageData(0, 0, CANVAS, CANVAS)
   let x0 = CANVAS, y0 = CANVAS, x1 = -1, y1 = -1
   for (let y = 0; y < CANVAS; y++) {

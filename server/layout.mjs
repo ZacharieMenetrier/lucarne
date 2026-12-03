@@ -1,20 +1,23 @@
 // The game folder: every file the engine and the editor know, at its fixed name and place,
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
-//   game.json  palette.json  board.json  game.js
-//   actors/<name>.ts   code/main.ts (and the rest of code/)
+//   game.json  palette.json  board.json  game.js  tsconfig.json  lucarne.d.ts
+//   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)
 //   sprites/  tiles/  fonts/  maps/  instruments/  songs/  sounds/
 
 export const SETTINGS_FILE = 'game.json'
 export const PALETTE_FILE = 'palette.json'
 export const BOARD_FILE = 'board.json'
-/** The game's code, built from actors/ and code/ (see build.mjs): what the editor plays. */
+/** The game's code, built from actors/, services/ and code/ (see build.mjs): what the editor plays. */
 export const GAME_CODE_FILE = 'game.js'
+/** Written by `lucarne dev`, never edited: how the game's code is type-checked (see gametypes.mjs). */
+export const TSCONFIG_FILE = 'tsconfig.json'
+/** Written by `lucarne dev`, never edited: the types of what a game imports from 'lucarne'. */
+export const TYPES_FILE = 'lucarne.d.ts'
 
 export const ACTORS_DIR = 'actors'
+export const SERVICES_DIR = 'services'
 export const CODE_DIR = 'code'
-/** The game itself, optional: it exports `game({ … })`. */
-export const MAIN_FILE = `${CODE_DIR}/main.ts`
 
 export const SPRITES_DIR = 'sprites'
 export const TILES_DIR = 'tiles'
@@ -45,7 +48,7 @@ export function isEditorFile(path) {
   return m !== null && (EDITOR_FOLDERS[m[1]]?.includes(m[2]) ?? false)
 }
 
-/** Is it a file the game's code is built from (actors/<name>.ts, anything in code/)? */
+/** Is it a file the game's code is built from (actors/<name>.ts, services/<name>.ts, anything in code/)? */
 export function isCodeSource(path) {
-  return path.startsWith(`${CODE_DIR}/`) || (path.startsWith(`${ACTORS_DIR}/`) && path.endsWith('.ts'))
+  return path.startsWith(`${CODE_DIR}/`) || ((path.startsWith(`${ACTORS_DIR}/`) || path.startsWith(`${SERVICES_DIR}/`)) && path.endsWith('.ts'))
 }

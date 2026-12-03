@@ -46,7 +46,7 @@ import { History } from './history'
 import { sameValue } from './actors'
 import { isPlace, type Place } from '../../runtime/values'
 import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../../runtime/maps'
-import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, reframe, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
+import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, newActorId, reframe, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
 
 /** What the pencil puts down and the eraser takes away: the palette's tab. */
 export type WorldTab = 'tiles' | 'objects'
@@ -80,14 +80,18 @@ interface SpriteIndex {
   by: Map<SpritePlacement, PlacedSprite>
 }
 
-/** A place variable of a placed actor, set: an arrow from it to where it leads. */
+/**
+ * A place or a link a placed actor declares, set: an arrow from it to where it leads. A
+ * place leads to a point; a link to another placed actor, by its id (see runtime/values.ts).
+ */
 export interface Link {
   from: PlacedActor
   name: string
+  /** A place's value; for a link, where its target stands (in its map). */
   place: Place
-  /** Where it leads in the world, or null when its map is gone. */
+  /** Where it leads in the world, or null when its map (or its target) is gone. */
   to: Point | null
-  /** It leads where the game cannot go: a map that is gone, or outside its map. */
+  /** It leads where the game cannot go: a map that is gone, outside its map, a target deleted. */
   broken: boolean
 }
 
@@ -121,6 +125,8 @@ interface PlacedIndex {
   sorted: boolean
   entries: Map<Placement, Entry>
   grid: Grid<Entry>
+  /** The placed actors by id: what links lead to. */
+  byId: Map<string, Placement>
 }
 
 /**
@@ -209,6 +215,8 @@ export class World extends Model {
   snap = true
   /** The names of an actor's place variables, as its code declares them (the page knows the code). */
   placeVariables: (actor: string) => readonly string[] = () => []
+  /** The links each actor declares, and for each the actors it may lead to (set by the page). */
+  linkVariables: (actor: string) => readonly { name: string; targets: readonly string[] }[] = () => []
   /** The sprite the pencil places on the Sprites tab, by name, and how it is turned. */
   sprite: string | null = null
   spriteTurn: Turn = 0
@@ -341,10 +349,11 @@ export class World extends Model {
     }
     // Stable: actors at the same height keep their maps' order, as the game creates them.
     list.sort((a, b) => a.y - b.y)
-    const index: PlacedIndex = { list, sorted: true, entries: new Map(), grid: new Grid<Entry>() }
+    const index: PlacedIndex = { list, sorted: true, entries: new Map(), grid: new Grid<Entry>(), byId: new Map() }
     list.forEach((placed, depth) => {
       const e: Entry = { placed, depth, cells: null, seen: 0 }
       index.entries.set(placed.placement, e)
+      if (placed.placement.id) index.byId.set(placed.placement.id, placed.placement)
       this.list(index, e)
     })
     return index
@@ -730,14 +739,44 @@ export class World extends Model {
     return null
   }
 
-  /** The links of a placed actor: its place variables that lead somewhere. */
+  /** The links of a placed actor: its places that lead somewhere, and its links that are set. */
   linksOf(p: PlacedActor): Link[] {
     const out: Link[] = []
     for (const name of this.placeVariables(p.placement.actor)) {
       const v = p.placement.values[name]
       if (isPlace(v)) out.push({ from: p, name, place: v, to: this.pointOf(v), broken: this.placeProblem(v) !== null })
     }
+    for (const { name } of this.linkVariables(p.placement.actor)) {
+      const id = p.placement.values[name]
+      if (typeof id !== 'string') continue
+      const target = this.actorById(id)
+      const at = target && this.placed(target)
+      if (at) {
+        const m = this.maps.get(at.map)!
+        out.push({ from: p, name, place: { map: at.map, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize }, to: { x: at.x, y: at.y }, broken: false })
+      } else out.push({ from: p, name, place: { map: p.map, x: 0, y: 0 }, to: null, broken: true })
+    }
     return out
+  }
+
+  /** The placed actor with that id, or null (deleted, or never placed). */
+  actorById(id: string): Placement | null {
+    return this.index.byId.get(id) ?? null
+  }
+
+  /** What a link leads to on the World page: the target's name, its map and its feet; null when its id is no placed actor's. */
+  linkTarget(id: unknown): { actor: string; map: string; at: Place } | null {
+    if (typeof id !== 'string') return null
+    const t = this.actorById(id)
+    const p = t && this.placed(t)
+    if (!t || !p) return null
+    const m = this.maps.get(p.map)!
+    return { actor: t.actor, map: p.map, at: { map: p.map, x: p.x - m.x * this.tileSize, y: p.y - m.y * this.tileSize } }
+  }
+
+  /** Is `name` a link the actor declares (not a place)? Its targets, or null. */
+  private linkTargets(actor: string, name: string): readonly string[] | null {
+    return this.linkVariables(actor).find((l) => l.name === name)?.targets ?? null
   }
 
   /** The links to draw: the selected actors', or with `showLinks`, every one (but while
@@ -754,9 +793,11 @@ export class World extends Model {
     for (const t of this.selection) {
       const p = this.placed(t)
       if (!p) continue
-      this.placeVariables(t.actor).forEach((name, i) => {
+      const names = [...this.placeVariables(t.actor), ...this.linkVariables(t.actor).map((l) => l.name)]
+      names.forEach((name, i) => {
         const v = t.values[name]
-        const to = isPlace(v) ? this.pointOf(v) : null
+        const target = typeof v === 'string' ? this.actorById(v) : null
+        const to = isPlace(v) ? this.pointOf(v) : target ? this.placed(target) : null
         if (to) return out.push({ placement: t, name, at: to, set: true })
         // Beside the actor, at its right, one under the other.
         const r = this.actorRect(p)
@@ -812,6 +853,16 @@ export class World extends Model {
    * same place variable (a door on a door), that one leads back here: one undo for the two.
    */
   private dropLink(placements: readonly Placement[], name: string, p: Point, both: boolean) {
+    const targets = placements.length ? this.linkTargets(placements[0].actor, name) : null
+    if (targets) {
+      // A link: onto an actor of its class, by its id.
+      const hit = this.actorAt(p)
+      if (!hit || placements.includes(hit) || !targets.includes(hit.actor)) {
+        return this.onMessage(`Click ${targets.length ? `a ${targets.join(', a ')}` : 'an actor it can lead to'} on the maps`)
+      }
+      if (!hit.id) return this.onMessage('That actor has no id yet: save the map first')
+      return this.setValues(placements.map((a) => [a, name, hit.id]))
+    }
     const drop = this.linkDrop(p, placements)
     if (!drop) return this.onMessage('A place is on a map: drop it on one')
     const m = this.maps.get(drop.map)!
@@ -924,8 +975,17 @@ export class World extends Model {
       at = { x: this.copiedAt.x + this.pastes * step, y: this.copiedAt.y + this.pastes * step }
     }
     const to = at
+    // A copy is another actor: a new id. One cut and pasted is the same actor, moved: its id
+    // stays, as long as no actor has it (the first paste of a cut).
+    const used = new Set<string>()
+    const taken = (id: string) => used.has(id) || this.actorById(id) !== null
+    const pasted = this.clipboard.actors.map((c) => {
+      const id = c.id && !taken(c.id) ? c.id : newActorId(taken)
+      used.add(id)
+      return { ...clonePlacement(c), id, x: to.x + c.x, y: to.y + c.y }
+    })
     this.add(
-      this.clipboard.actors.map((c) => ({ ...clonePlacement(c), x: to.x + c.x, y: to.y + c.y })),
+      pasted,
       this.clipboard.sprites.map((c) => ({ ...c, x: to.x + c.x, y: to.y + c.y })),
     )
   }
@@ -1069,11 +1129,20 @@ export class World extends Model {
     const spot = this.layout.freeSpot(m.width, m.height, { x: m.x + m.width + 1, y: m.y }, 1)
     copy.x = spot.x
     copy.y = spot.y
+    // Its actors are copies: new ids. A link to an actor of the map itself leads to its copy.
+    const ids = new Map<string, string>()
+    const taken = (id: string) => this.actorById(id) !== null || [...ids.values()].includes(id)
+    for (const t of copy.actors) if (t.id) ids.set(t.id, newActorId(taken))
     // Places are kept from their map's top left: a new name is all they need.
     for (const t of copy.actors) {
+      if (t.id) t.id = ids.get(t.id)!
       for (const v of this.placeVariables(t.actor)) {
         const p = t.values[v]
         if (isPlace(p) && p.map === from) t.values[v] = { ...p, map: to }
+      }
+      for (const { name } of this.linkVariables(t.actor)) {
+        const id = t.values[name]
+        if (typeof id === 'string' && ids.has(id)) t.values[name] = ids.get(id)!
       }
     }
     return copy
@@ -1371,7 +1440,7 @@ export class World extends Model {
       if (!name) return this.onMessage('Actors go inside a map')
       const m = this.maps.get(name)!
       const befores = new Map([[name, cloneMap(m)]])
-      const actor: Placement = { actor: this.placing, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize, values: {} }
+      const actor: Placement = { actor: this.placing, id: newActorId((id) => this.actorById(id) !== null), x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize, values: {} }
       m.actors.push(actor)
       this.actorsChanged()
       this.select([actor])

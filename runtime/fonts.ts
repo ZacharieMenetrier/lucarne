@@ -120,6 +120,7 @@ export class Font {
   private lastColor: string | null = null
   private readonly index = new Map<Glyph, number>()
 
+  /** @internal */
   constructor(data: FontData) {
     this.name = data.name
     this.sheet = data.sheet

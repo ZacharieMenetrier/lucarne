@@ -1,20 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeCanvas as makeCanvas } from './browser'
-import { loadGame } from '../runtime/engine'
+import { loadGame, updateGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
-import { game, parseSettings, screenSize, serializeSettings, settingsError, type GameConfig } from '../runtime/game'
+import { parseSettings, screenSize, serializeSettings, settingsError } from '../runtime/game'
 import { input } from '../runtime/input'
 import { map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedAround, turnedRect, type MapData } from '../runtime/maps'
+import { inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
 import { Sprite, setSprites, sprite } from '../runtime/sprites'
 import { heardSounds, setSounds, sound } from '../runtime/sounds'
 import { emptySound } from '../runtime/sfx'
-import { time } from '../runtime/time'
-import { press, wait, waitingScripts, wakeScripts } from '../runtime/scripts'
-import type { Box } from '../runtime/collision'
-import { place } from '../runtime/values'
-import { Actor, actorClasses, actorsIn, actorVariables, camera, cameraMapName, drawWorld, find, placeActors, probe, registerActors, resetActorClasses, resetWorld, spawn, startUpdate, updateWorld, worldActors } from '../runtime/world'
+import { wait, type Script } from '../runtime/scripts'
+import { text } from '../runtime/values'
+import { Actor, actorsIn, camera, drawWorld, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
 
 const data = {
   name: 'hero',
@@ -37,18 +36,36 @@ function fakeCanvas(width: number, height: number) {
   return { ...makeCanvas(width, height, calls), calls }
 }
 
-/** A runner for a game of `size` game pixels. */
-function runner(config: GameConfig, canvas: HTMLCanvasElement, onError: (err: unknown) => void, size = { width: 320, height: 176 }) {
+/**
+ * A runner for a game of `size` game pixels, on the world as the test set it (its start does
+ * not load another game).
+ */
+function runner(canvas: HTMLCanvasElement, onError: (err: unknown) => void, size = { width: 320, height: 176 }) {
   setScreenSize(size)
-  return new Runner(config, canvas, onError)
+  return new Runner(canvas, onError, async () => {}, 1, size)
 }
 
 beforeEach(() => loadGame({ sprites: [data] }))
 
-/** One update without scripts, as the runner makes it (see `startUpdate`). */
+/** One update, as the runner makes it. */
 function update() {
-  startUpdate()
-  return updateWorld()
+  return updateGame()
+}
+
+/** An actor whose script calls `each` on every update (not when it is created). */
+function every<T extends Actor>(Base: abstract new (...a: any) => T, each: (self: T) => void) {
+  abstract class Every extends (Base as unknown as typeof Actor) {
+    create() {
+      this.start(this.loop())
+    }
+    *loop(): Script {
+      for (;;) {
+        yield wait()
+        each(this as unknown as T)
+      }
+    }
+  }
+  return Every as unknown as abstract new (...a: any) => T
 }
 
 describe('settings', () => {
@@ -130,62 +147,17 @@ describe('screen', () => {
   })
 })
 
-/** An actor that records its updates and draws a 1×1 rectangle where it is. */
-class Dot extends Actor {
-  updates = 0
-  log: string[] = []
-  name = 'dot'
-
-  update() {
-    this.updates++
-    this.log.push(this.name)
-  }
+/** An actor that draws a 1×1 rectangle where it is, in the color of its name. */
+class Dot extends Actor.with({ name: text('dot') }) {
   draw() {
     screen.rect(0, 0, 1, 1, this.name)
   }
 }
 
 describe('actors', () => {
-  it('update in the order they were created; one created meanwhile waits for the next update', () => {
-    const log: string[] = []
-    class Spawner extends Dot {
-      update() {
-        super.update()
-        if (this.updates === 1) spawn(Dot, { x: 0, y: 0, log, name: 'child' })
-      }
-    }
-    spawn(Dot, { x: 0, y: 0, log, name: 'a' })
-    spawn(Spawner, { x: 0, y: 0, log, name: 'spawner' })
-    spawn(Dot, { x: 0, y: 0, log, name: 'b' })
-    update()
-    expect(log).toEqual(['a', 'spawner', 'b'])
-    update()
-    expect(log.slice(3)).toEqual(['a', 'spawner', 'b', 'child'])
-  })
-
-  it('leave the world at the end of the update that removes them', () => {
-    const log: string[] = []
-    const a = spawn(Dot, { x: 0, y: 0, log, name: 'a' })
-    class Remover extends Dot {
-      update() {
-        super.update()
-        a.remove()
-      }
-    }
-    spawn(Remover, { x: 0, y: 0, log, name: 'remover' })
-    update()
-    expect(log).toEqual(['a', 'remover'])
-    expect(worldActors().map((t) => (t as Dot).name)).toEqual(['remover'])
-    expect(a.removed).toBe(true)
-  })
-
   it('are drawn between their last two positions, around themselves', () => {
     const calls = screenAt(100, 100, 10)
-    class Mover extends Dot {
-      update() {
-        this.move(4, 2)
-      }
-    }
+    const Mover = every(Dot, (d) => d.move(4, 2))
     spawn(Mover, { x: 10, y: 10 })
     update()
     update()
@@ -209,9 +181,9 @@ describe('actors', () => {
 
   it('are drawn from the top of the world down, ties in creation order', () => {
     const calls = screenAt(100, 100, 1)
-    spawn(Dot, { x: 0, y: 50, log: [], name: 'low' })
-    spawn(Dot, { x: 1, y: 10, log: [], name: 'high' })
-    spawn(Dot, { x: 2, y: 50, log: [], name: 'low too' })
+    spawn(Dot, { x: 0, y: 50, name: 'low' })
+    spawn(Dot, { x: 1, y: 10, name: 'high' })
+    spawn(Dot, { x: 2, y: 50, name: 'low too' })
     drawWorld(1)
     expect(calls.map((c) => c[1])).toEqual([1, 0, 2])
   })
@@ -231,11 +203,7 @@ describe('actors', () => {
 describe('camera', () => {
   it('keeps the actor it follows still in the middle while the world scrolls', () => {
     const calls = screenAt(100, 60, 5)
-    class Walker extends Dot {
-      update() {
-        this.move(1.3, 0)
-      }
-    }
+    const Walker = every(Dot, (d) => d.move(1.3, 0))
     const hero = spawn(Walker, { x: 30, y: 30 })
     camera.follow(hero)
     update()
@@ -251,11 +219,7 @@ describe('camera', () => {
 
   it('jumps with an actor it follows when the actor is placed', () => {
     const calls = screenAt(100, 60, 1)
-    class Teleporter extends Dot {
-      update() {
-        this.place(500, 500)
-      }
-    }
+    const Teleporter = every(Dot, (d) => d.place(500, 500))
     camera.follow(spawn(Teleporter, { x: 30, y: 30 }))
     update()
     // At once around (500, 500), not halfway from where it was (that would be off screen).
@@ -391,22 +355,18 @@ describe('maps', () => {
     hero.place(150, 100)
     update()
     expect([camera.x, camera.y]).toEqual([100, 70])
-    expect(cameraMapName()).toBe('a')
+    expect(camera.map).toBe('a')
   })
 
   it('snap the camera to the next map, with no in-between', () => {
     const calls = screenAt(100, 60, 1)
     setMaps(10, [], [map('a', 0, 0, 30, 20), map('b', 30, 0, 30, 20)])
-    class Walker extends Dot {
-      update() {
-        this.move(2, 0)
-      }
-    }
+    const Walker = every(Dot, (d) => d.move(2, 0))
     const hero = spawn(Walker, { x: 299, y: 100 })
     camera.follow(hero)
     expect(camera.x).toBe(200)
     update()
-    expect(cameraMapName()).toBe('b')
+    expect(camera.map).toBe('b')
     expect(camera.x).toBe(300)
     drawWorld(0.5)
     // The hero is drawn halfway (x 300), the camera where it is now, not halfway from the
@@ -414,7 +374,7 @@ describe('maps', () => {
     expect(calls.at(-1)!.slice(1, 3)).toEqual([0, 30])
   })
 
-  it('follow from the top level of the game\'s code: the screen has its size from the start', () => {
+  it('follow from the start: the screen has its size once the game is loaded', () => {
     loadGame({ settings: { columns: 10, rows: 6, tileSize: 10 }, maps: [map('a', 0, 0, 30, 20)] })
     camera.follow(spawn(Dot, { x: 20, y: 20 }))
     expect([camera.x, camera.y]).toEqual([0, 0])
@@ -456,44 +416,14 @@ describe('maps', () => {
     const hero = spawn(Dot, { x: 1000, y: 1000 })
     camera.follow(hero)
     expect([camera.x, camera.y]).toEqual([950, 970])
-    expect(cameraMapName()).toBe(null)
-  })
-})
-
-describe('game.paused', () => {
-  it('stops the actors and the world clock, not the UI clock', async () => {
-    const log: string[] = []
-    spawn(Dot, { x: 0, y: 0, log, name: 'world' })
-    game.paused = true
-    expect(update()).toBe(false)
-    expect(log).toEqual([])
-    game.paused = false
-    expect(update()).toBe(true)
-    expect(log).toEqual(['world'])
-
-    loadGame()
-    const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
-    r.start()
-    await r.step(6)
-    game.paused = true
-    await r.step(6)
-    game.paused = false
-    await r.step(6)
-    expect([time.ms, time.uiMs]).toEqual([200, 300])
-    r.stop()
-  })
-
-  it('is false again when a game starts', () => {
-    game.paused = true
-    resetWorld()
-    expect(game.paused).toBe(false)
+    expect(camera.map).toBe(null)
   })
 })
 
 describe('runner', () => {
   it('picks the largest whole scale that fits, at least 1', () => {
     const canvas = { width: 0, height: 0 } as HTMLCanvasElement
-    const r = runner({}, canvas, () => {}, { width: 384, height: 216 })
+    const r = runner(canvas, () => {}, { width: 384, height: 216 })
     r.fit(3024, 1800)
     expect([r.scale, canvas.width, canvas.height]).toEqual([7, 2688, 1512])
     r.fit(1920, 1080)
@@ -504,15 +434,11 @@ describe('runner', () => {
 
   it('steps a given number of updates with buttons held, the same way every time', async () => {
     const run = async () => {
-      resetWorld()
-      class Walker extends Actor {
-        update() {
-          this.move(input.x * 1.25, input.y)
-        }
-      }
+      loadGame()
+      const Walker = every(Actor, (w) => w.move(input.x * 1.25, input.y))
       const w = spawn(Walker, { x: 10, y: 10 })
-      const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
-      r.start()
+      const r = runner(fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
+      await r.start()
       await r.step(60, ['right'])
       await r.step(10, ['down', 'left'])
       expect(r.paused).toBe(true)
@@ -537,11 +463,11 @@ describe('sounds', () => {
     expect(() => sound('jmup')).toThrow('No sound named "jmup" in sounds/ (there are: jump, coin).')
   })
 
-  it('are made when the game starts, not when it loads (the World page runs the code too)', () => {
+  it('are made when the game starts, not when it loads (the World page runs the code too)', async () => {
     setSounds([{ name: 'jump', sound: drawn() }, { name: 'empty', sound: emptySound() }])
     expect(sound('jump').takes.length).toBe(0)
-    const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err })
-    r.start()
+    const r = runner(fakeCanvas(100, 100).canvas, (err) => { throw err })
+    await r.start()
     expect(sound('jump').takes.length).toBe(1)
     expect(sound('empty').takes.length).toBe(0)
     r.stop()
@@ -558,17 +484,15 @@ describe('sounds', () => {
   })
 
   it('are listed, not heard, while a script steps the game', async () => {
-    resetWorld()
+    loadGame({ sprites: [data] })
     setSounds([{ name: 'jump', sound: drawn() }, { name: 'empty', sound: emptySound() }])
-    class Jumper extends Actor {
-      update() {
-        if (input.pressed('action')) sound('jump').play()
-        sound('empty').play()
-      }
-    }
+    const Jumper = every(Actor, () => {
+      if (input.pressed('action')) sound('jump').play()
+      sound('empty').play()
+    })
     spawn(Jumper)
-    const r = runner({}, fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
-    r.start()
+    const r = runner(fakeCanvas(100, 100).canvas, (err) => { throw err }, { width: 100, height: 100 })
+    await r.start()
     heardSounds()
     await r.step(1, ['action'])
     await r.step(1, ['action'])
@@ -582,17 +506,12 @@ describe('runner pacing', () => {
   /** Runs a game on a simulated display; returns how many updates ran on each frame. */
   async function simulate(hz: number, frames: number, jitterMs: number, size?: { width: number; height: number }, canvas?: HTMLCanvasElement) {
     let updates = 0
-    class Counter extends Actor {
-      update() {
-        updates++
-      }
-    }
-    spawn(Counter)
+    spawn(every(Actor, () => updates++))
     canvas ??= fakeCanvas(10, 10).canvas
-    const r = runner({}, canvas, (err) => { throw err }, size)
+    const r = runner(canvas, (err) => { throw err }, size)
     r.fit(canvas.width * 100, canvas.height * 100)
-    r.start()
-    const inside = r as unknown as { loop: (t: number, generation: number) => Promise<void>; generation: number }
+    await r.start()
+    const inside = r as unknown as { loop: (t: number, generation: number) => void; generation: number }
     let seed = 1
     const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1
     const start = (r as unknown as { last: number }).last
@@ -633,16 +552,13 @@ describe('runner pacing', () => {
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
     try {
       let updates = 0
-      class Slow extends Actor {
-        update() {
-          updates++
-          clock += 25
-        }
-      }
-      spawn(Slow)
-      const r = runner({}, fakeCanvas(10, 10).canvas, (err) => { throw err })
-      r.start()
-      const inside = r as unknown as { loop: (t: number, generation: number) => Promise<void>; generation: number }
+      spawn(every(Actor, () => {
+        updates++
+        clock += 25
+      }))
+      const r = runner(fakeCanvas(10, 10).canvas, (err) => { throw err })
+      await r.start()
+      const inside = r as unknown as { loop: (t: number, generation: number) => void; generation: number }
       const perFrame: number[] = []
       // The first frame comes 17 ms after the start, then each one 1 ms after the frame's updates.
       clock += 17
@@ -663,13 +579,10 @@ describe('runner pacing', () => {
 
   /** Display pixels a moving actor goes on each frame, at ×100. */
   async function steps(hz: number, jitterMs: number) {
-    resetWorld()
+    loadGame({ sprites: [data] })
     // Wide enough that it never leaves the screen.
     const fake = fakeCanvas(1000, 10)
-    class Mover extends Actor {
-      update() {
-        this.move(1.5, 0)
-      }
+    class Mover extends every(Actor, (m) => m.move(1.5, 0)) {
       draw() {
         screen.rect(0, 0, 1, 1, '#fff')
       }
@@ -692,13 +605,12 @@ describe('runner pacing', () => {
   })
 
   it('shows the last update as it is on a 60 Hz display, without a frame of delay', async () => {
-    resetWorld()
+    loadGame({ sprites: [data] })
     let x = 0
-    class Mover extends Actor {
-      update() {
-        this.move(1.5, 0)
-        x = this.x
-      }
+    class Mover extends every(Actor, (m) => {
+      m.move(1.5, 0)
+      x = m.x
+    }) {
       draw() {
         screen.rect(0, 0, 1, 1, '#fff')
       }
@@ -786,302 +698,6 @@ describe('text', () => {
   })
 })
 
-describe('scripts', () => {
-  beforeEach(testFont)
-
-  function play(ui?: () => void) {
-    const r = runner({ ui }, fakeCanvas(200, 100).canvas, (err) => { throw err }, { width: 200, height: 100 })
-    r.start()
-    return r
-  }
-
-  it('wait a number of updates, at least one', async () => {
-    const r = play()
-    const log: number[] = []
-    void (async () => {
-      await wait(3)
-      log.push(time.ticks)
-      await wait(0)
-      log.push(time.ticks)
-      await wait()
-      log.push(time.ticks)
-    })()
-    // A wait ends at the start of an update, before the actors (time.ticks counts after).
-    await r.step(10)
-    expect(log).toEqual([2, 3, 4])
-    r.stop()
-  })
-
-  it('move an actor in the update they wake in: drawn on the way, as the actors move', async () => {
-    const calls = screenAt(100, 60, 10)
-    class Walker extends Dot {
-      update() {
-        this.move(1, 0)
-      }
-    }
-    const npc = spawn(Dot, { x: 10, y: 10, name: 'npc' })
-    spawn(Walker, { x: 10, y: 20, name: 'walker' })
-    void (async () => {
-      for (;;) {
-        await wait()
-        npc.move(1, 0)
-      }
-    })()
-    for (let i = 0; i < 3; i++) {
-      startUpdate()
-      await wakeScripts()
-      updateWorld()
-    }
-    calls.length = 0
-    drawWorld(0.5)
-    // Both went from 12 to 13 in the last update: halfway, both at 12.5 (×10).
-    expect(calls.map((c) => c[1])).toEqual([125, 125])
-  })
-
-  it('place the actor the camera follows in the update they wake in: the camera jumps with it', async () => {
-    const calls = screenAt(100, 60, 1)
-    const hero = spawn(Dot, { x: 30, y: 30 })
-    camera.follow(hero)
-    update()
-    void (async () => {
-      await wait()
-      hero.place(500, 500)
-    })()
-    startUpdate()
-    await wakeScripts()
-    updateWorld()
-    calls.length = 0
-    // At once around (500, 500), not halfway from where it was (that would be off screen).
-    drawWorld(0.5, () => screen.rect(500, 500, 1, 1, 'ground'))
-    expect(calls[0].slice(1, 3)).toEqual([50, 30])
-  })
-
-  it('stop a step at the update one of them throws in, which the step rejects with', async () => {
-    // Node reports a promise nobody awaits as the browser does, in a task of its own.
-    const listeners: ((e: { reason: unknown; preventDefault(): void }) => void)[] = []
-    type Listen = (type: string, fn: (typeof listeners)[number]) => void
-    const w = window as unknown as { addEventListener: Listen; removeEventListener: Listen }
-    const { addEventListener, removeEventListener } = w
-    w.addEventListener = (type, fn) => void (type === 'unhandledrejection' && listeners.push(fn))
-    w.removeEventListener = (_, fn) => void (listeners.includes(fn) && listeners.splice(listeners.indexOf(fn), 1))
-    const forward = (reason: unknown) => listeners.forEach((fn) => fn({ reason, preventDefault() {} }))
-    const node = (globalThis as unknown as { process: { on(e: string, f: typeof forward): void; off(e: string, f: typeof forward): void } }).process
-    node.on('unhandledRejection', forward)
-    try {
-      const failed: unknown[] = []
-      const r = runner({}, fakeCanvas(200, 100).canvas, (err) => failed.push(err), { width: 200, height: 100 })
-      r.start()
-      let after = 0
-      let thrown = false
-      class Bomb extends Actor {
-        update() {
-          if (thrown) after++
-        }
-      }
-      spawn(Bomb)
-      // A value thrown that is no Error: only a game's code throws those (see `isGameError`).
-      void (async () => {
-        await wait(5)
-        thrown = true
-        throw 'boom'
-      })()
-      await expect(r.step(100)).rejects.toBe('boom')
-      // The actors updated once after the script threw, in its own update, and never again.
-      expect(after).toBe(1)
-      expect(failed).toEqual(['boom'])
-      await expect(r.step(1)).rejects.toBe('boom')
-    } finally {
-      node.off('unhandledRejection', forward)
-      Object.assign(w, { addEventListener, removeEventListener })
-    }
-  })
-
-  it('say a wait of no number, which would never end', () => {
-    expect(() => wait(NaN)).toThrow('wait(NaN)')
-  })
-
-  it('run through nested async functions to their next wait before the actors update', async () => {
-    const r = play()
-    let said = ''
-    const seen: string[] = []
-    // A conversation, as games write them: each level awaits the one below.
-    async function page(text: string) {
-      await wait()
-      said = text
-    }
-    async function line(text: string, depth: number): Promise<void> {
-      if (depth === 0) return page(text)
-      await line(text, depth - 1)
-    }
-    void (async () => {
-      await line('one', 20)
-      await line('two', 20)
-    })()
-    class Listener extends Actor {
-      update() {
-        seen.push(said)
-      }
-    }
-    spawn(Listener)
-    await r.step(3)
-    // Each word is there on the very update its wait ends.
-    expect(seen).toEqual(['one', 'two', 'two'])
-    r.stop()
-  })
-
-  it('wake one at a time: each runs to its next wait, through hundreds of levels, before the next wakes', async () => {
-    const r = play()
-    const log: string[] = []
-    async function deep(depth: number): Promise<void> {
-      if (depth === 0) return
-      await deep(depth - 1)
-    }
-    // Both wait on the same update; the first goes through 300 levels before writing.
-    void (async () => {
-      await wait()
-      await deep(300)
-      log.push('first')
-      await wait()
-    })()
-    void (async () => {
-      await wait()
-      log.push('second')
-    })()
-    await r.step(1)
-    expect(log).toEqual(['first', 'second'])
-    r.stop()
-  })
-
-  it('never wait for the browser: an update that wakes a script asks for no task', async () => {
-    void (async () => {
-      for (;;) await wait()
-    })()
-    let tasks = 0
-    const count = setInterval(() => tasks++, 0)
-    // 60 updates as the loop makes them, each waking the script, all in promise steps: no
-    // task ran in between. (`step` waits for one after each update, see Runner.step.)
-    for (let i = 0; i < 60; i++) {
-      startUpdate()
-      await wakeScripts()
-      updateWorld()
-    }
-    clearInterval(count)
-    expect(tasks).toBe(0)
-  })
-
-  it('move on every update, even when many run at once', async () => {
-    const r = play()
-    let count = 0
-    void (async () => {
-      for (;;) {
-        count++
-        await wait()
-      }
-    })()
-    await r.step(10)
-    expect(count).toBe(11)
-    r.stop()
-  })
-
-  it('wait for a new press: not the one that started them', async () => {
-    const r = play()
-    const log: string[] = []
-    class Npc extends Actor {
-      update() {
-        if (input.pressed('action')) void this.talk()
-      }
-      async talk() {
-        log.push('hello')
-        await press('action')
-        log.push('bye')
-      }
-    }
-    spawn(Npc)
-    await r.step(1, ['action'])
-    expect(log).toEqual(['hello'])
-    expect(waitingScripts()).toEqual([{ by: 'Npc', waiting: 'press action' }])
-    await r.step(3, ['action']) // still the same press, held
-    expect(log).toEqual(['hello'])
-    await r.step(1)
-    await r.step(1, ['action'])
-    // The script took that press: the actor's update did not see it, so no new conversation.
-    expect(log).toEqual(['hello', 'bye'])
-    await r.step(1)
-    await r.step(1, ['action'])
-    expect(log).toEqual(['hello', 'bye', 'hello'])
-    r.stop()
-  })
-
-  it('take a press: the first waiting for it, and the button is still held', async () => {
-    const r = play()
-    const log: string[] = []
-    const script = async (name: string) => {
-      await press('action')
-      log.push(`${name} ${input.pressed('action')} ${input.down('action')}`)
-    }
-    void script('a')
-    void script('b')
-    await r.step(1, ['action'])
-    expect(log).toEqual(['a false true'])
-    await r.step(1)
-    await r.step(1, ['action'])
-    expect(log).toEqual(['a false true', 'b false true'])
-    r.stop()
-  })
-
-  it('wake in the order they started waiting', async () => {
-    const r = play()
-    const log: string[] = []
-    const script = async (name: string, first: number) => {
-      await wait(first)
-      log.push(name)
-      await wait(2)
-      log.push(name)
-    }
-    void script('a', 2)
-    void script('b', 1)
-    void script('c', 2)
-    await r.step(5)
-    expect(log).toEqual(['b', 'a', 'c', 'b', 'a', 'c'])
-    r.stop()
-  })
-
-  it('run while the game is paused, and show through ui()', async () => {
-    let line = ''
-    let shown = 0
-    const r = play(() => screen.text(line.slice(0, shown), 0, 0, '#fff'))
-    const log: string[] = []
-    spawn(Dot, { x: 0, y: 0, log, name: 'world' })
-    void (async () => {
-      game.paused = true
-      line = 'ab ab'
-      for (shown = 0; shown < line.length; shown++) await wait()
-      await press('action')
-      line = ''
-      game.paused = false
-    })()
-    await r.step(2)
-    expect(writtenText().map((t) => t.text)).toEqual(['ab'])
-    await r.step(10)
-    expect(writtenText().map((t) => t.text)).toEqual(['ab ab'])
-    expect(log).toEqual([])
-    await r.step(1, ['action'])
-    expect(log).toEqual(['world'])
-    r.stop()
-  })
-
-  it('are forgotten when a game starts', async () => {
-    let woke = false
-    void wait().then(() => (woke = true))
-    resetWorld()
-    expect(waitingScripts()).toEqual([])
-    const r = play()
-    await r.step(2)
-    expect(woke).toBe(false)
-    r.stop()
-  })
-})
-
 describe('find', () => {
   it('gives the first actor of a class, its subclasses included, or null', () => {
     class Hero extends Actor {}
@@ -1148,9 +764,7 @@ describe('walls', () => {
   const world = (...maps: MapData[]) => setMaps(16, [{ name: 'ground', sheet, solid }], maps)
 
   /** A 10 × 6 box: its feet, centered on x, its bottom on y (a box the code gives it). */
-  class Walker extends Actor {
-    box: Box | null = { x: -5, y: -6, width: 10, height: 6 }
-  }
+  class Walker extends Actor.with({ box: { x: -5, y: -6, width: 10, height: 6 } }) {}
 
   it('let actors through when the game has no maps, or when the actor has no box', () => {
     const w = spawn(Walker, { x: 8, y: 8 })
@@ -1279,12 +893,8 @@ describe('walls', () => {
 })
 
 describe('boxes', () => {
-  class Hero extends Actor {
-    box: Box | null = { x: -4, y: -4, width: 8, height: 4 }
-  }
-  class Rock extends Actor {
-    box: Box | null = { x: -8, y: -8, width: 16, height: 8 }
-  }
+  class Hero extends Actor.with({ box: { x: -4, y: -4, width: 8, height: 4 } }) {}
+  class Rock extends Actor.with({ box: { x: -8, y: -8, width: 16, height: 8 } }) {}
   class Coin extends Actor {}
 
   it('are offset from the feet as drawn', () => {
@@ -1332,7 +942,7 @@ describe('boxes', () => {
   it('are changed by setting a new one: a box is frozen, so walls always know where it is', () => {
     const a = spawn(Hero)
     expect(() => {
-      ;(a.box as Box).height = 2
+      ;(a.box as { height: number }).height = 2
     }).toThrow(TypeError)
     // A crouching hero is lower: the rock above no longer stops it.
     spawn(Rock, { x: 100, y: 100 })
@@ -1344,12 +954,8 @@ describe('boxes', () => {
 })
 
 describe('actorsIn', () => {
-  class Hero extends Actor {
-    box: Box | null = { x: -4, y: -4, width: 8, height: 4 }
-  }
-  class Cat extends Actor {
-    box: Box | null = { x: -4, y: -2, width: 8, height: 3 }
-  }
+  class Hero extends Actor.with({ box: { x: -4, y: -4, width: 8, height: 4 } }) {}
+  class Cat extends Actor.with({ box: { x: -4, y: -2, width: 8, height: 3 } }) {}
   class Sign extends Actor {}
 
   it('finds the actors whose box overlaps the area, and the ones without a box by their feet', () => {
@@ -1384,7 +990,7 @@ describe('actorsIn', () => {
 
   it('leaves out removed actors, and actors that are not in the world', () => {
     const cat = spawn(Cat, { x: 0, y: 0 })
-    probe(Cat)
+    inPhase('picture', () => pictureActor(Cat))
     cat.remove()
     expect(actorsIn({ x: -10, y: -10, width: 20, height: 20 })).toEqual([])
   })
@@ -1401,157 +1007,12 @@ describe('actorsIn', () => {
 describe('positions', () => {
   it('are numbers: one that is none stops the game, saying which actor', () => {
     const dot = spawn(Dot, { x: 1, y: 1 })
-    expect(() => (dot.x = NaN)).toThrow('Dot.x = NaN: a position is a number.')
-    expect(() => dot.place(0, Infinity)).toThrow('Dot.y = Infinity')
-    expect(() => dot.move(0 / 0, 1)).toThrow('Dot.move(NaN, 1)')
+    expect(() => (dot.x = NaN)).toThrow('Dot (spawned).x = NaN: a position is a number.')
+    expect(() => dot.place(0, Infinity)).toThrow('Dot (spawned).y = Infinity')
+    expect(() => dot.move(0 / 0, 1)).toThrow('Dot (spawned).move(NaN, 1)')
     expect(() => (dot.box = { x: 0, y: 0, width: -1, height: 2 })).toThrow('a box is')
-    expect(() => spawn(Dot, { x: NaN })).toThrow('Dot.x = NaN')
+    expect(() => spawn(Dot, { x: NaN })).toThrow('spawn(Dot): x is a number, not NaN.')
     expect([dot.x, dot.y, dot.box]).toEqual([1, 1, null])
-  })
-})
-
-describe('spawn', () => {
-  it('is the only way to create an actor', () => {
-    class Hero extends Actor {}
-    expect(() => new Hero()).toThrow('Actors are created with spawn(Hero, { x, y }), not with new.')
-  })
-
-  it('sets the values, then calls create(), which sees them', () => {
-    const seen: number[] = []
-    class Hero extends Actor {
-      speed = 1
-      create() {
-        seen.push(this.speed, this.x)
-      }
-    }
-    const h = spawn(Hero, { x: 5, speed: 3 })
-    expect(seen).toEqual([3, 5])
-    expect([h.x, h.y]).toEqual([5, 0])
-  })
-})
-
-describe('actor classes', () => {
-  class Villager extends Actor {
-    speed = 1
-    lines = ['Hello!']
-    shy = false
-    /** Not variables: not of a simple kind, or an empty list (of what?). */
-    home = { x: 0, y: 0 }
-    friends: Actor[] = []
-  }
-
-  it('declare variables in the code: fields of a simple kind, never the box', () => {
-    registerActors({ villager: Villager })
-    expect(actorVariables(Villager)).toEqual([
-      { name: 'speed', kind: 'number', value: 1 },
-      { name: 'lines', kind: 'lines', value: ['Hello!'] },
-      { name: 'shy', kind: 'switch', value: false },
-    ])
-  })
-
-  it('register only classes of actors', () => {
-    expect(() => registerActors({ helper: () => 1 })).toThrow('actors/helper.ts must end with `export default class … extends Actor`')
-    registerActors({ villager: Villager })
-    expect([...actorClasses().keys()]).toEqual(['villager'])
-    resetActorClasses()
-    expect([...actorClasses().keys()]).toEqual([])
-  })
-
-  it('let the editor create an actor outside the world, to draw it', () => {
-    const v = probe(Villager)
-    expect(v.speed).toBe(1)
-    expect(worldActors()).toEqual([])
-  })
-})
-
-describe('sprite boxes', () => {
-  it("are relative to the sprite's origin, frozen, and null when none is drawn", () => {
-    setSprites([
-      { ...data, origin: { x: 4, y: 7 }, box: { x: 1, y: 5, width: 6, height: 3 } },
-      { ...data, name: 'rock' },
-    ])
-    const b = sprite('hero').box!
-    expect(b).toEqual({ x: -3, y: -2, width: 6, height: 3 })
-    expect(Object.isFrozen(b)).toBe(true)
-    expect(sprite('rock').box).toBeNull()
-  })
-
-  it('are an actor\'s only when its code takes one, never by its name', () => {
-    setSprites([{ ...data, box: { x: 0, y: 0, width: 8, height: 8 } }])
-    class Hero extends Actor {}
-    class Boxed extends Actor {
-      box = sprite('hero').box
-    }
-    class Child extends Boxed {}
-    registerActors({ hero: Hero, boxed: Boxed })
-    expect(spawn(Hero).box).toBeNull()
-    expect(spawn(Boxed).box).toEqual({ x: 0, y: 0, width: 8, height: 8 })
-    expect(spawn(Child).box).toEqual({ x: 0, y: 0, width: 8, height: 8 })
-  })
-})
-
-describe('placed actors', () => {
-  class Villager extends Actor {
-    lines = ['Hello!']
-  }
-  class Chest extends Actor {}
-  const empty = (name: string, x: number, y: number, actors: MapData['actors']): MapData => ({
-    name, x, y, width: 2, height: 2, tilesets: [], cells: new Uint32Array(4), actors, sprites: [],
-  })
-  beforeEach(() => registerActors({ villager: Villager, chest: Chest }))
-
-  it('are created at their place in the world, map by map, after the actors already there', () => {
-    const hero = spawn(Actor, { x: 1, y: 1 })
-    setMaps(16, [], [
-      empty('town', 10, 0, [{ actor: 'chest', x: 8, y: 16, values: {} }]),
-      empty('house', 0, 2, [{ actor: 'villager', x: 4, y: 12, values: { lines: ['Hi.'] } }, { actor: 'chest', x: 0, y: 32, values: {} }]),
-    ])
-    placeActors()
-    expect(worldActors().map((t) => [t.constructor.name, t.x, t.y])).toEqual([
-      ['Actor', 1, 1],
-      ['Villager', 4, 44],
-      ['Chest', 0, 64],
-      ['Chest', 168, 16],
-    ])
-    expect(worldActors()[0]).toBe(hero)
-    expect((worldActors()[1] as Villager).lines).toEqual(['Hi.'])
-  })
-
-  it('say which map places an actor the game does not have, or sets what it does not declare', () => {
-    setMaps(16, [], [empty('town', 0, 0, [{ actor: 'ghost', x: 8, y: 16, values: {} }])])
-    expect(() => placeActors()).toThrow('maps/town.json places a ghost, but there is no actors/ghost.ts (the actors: villager, chest).')
-    setMaps(16, [], [empty('town', 0, 0, [{ actor: 'chest', x: 8, y: 16, values: { gold: 3 } }])])
-    expect(() => placeActors()).toThrow('maps/town.json sets "gold", but the chest has no variable named so')
-  })
-
-  it('lead somewhere with a place: from its map\'s top left in the file, in the world in the game', () => {
-    class Door extends Actor {
-      to = place()
-    }
-    registerActors({ door: Door })
-    expect(actorVariables(Door)).toEqual([{ name: 'to', kind: 'place', value: null }])
-    setMaps(16, [], [
-      empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: { map: 'house', x: 8, y: 24 } } }, { actor: 'door', x: 24, y: 16, values: {} }]),
-      empty('house', 10, 2, []),
-    ])
-    placeActors()
-    const [a, b] = worldActors() as Door[]
-    expect(a.to).toEqual({ map: 'house', x: 168, y: 56 })
-    // Left as the code declares it, it leads nowhere: null, in the world and from spawn.
-    expect(b.to).toBeNull()
-    expect(spawn(Door).to).toBeNull()
-    expect(spawn(Door, { to: { map: 'town', x: 1, y: 2 } }).to).toEqual({ map: 'town', x: 1, y: 2 })
-  })
-
-  it('say which door leads to a map that is gone, or holds no place', () => {
-    class Door extends Actor {
-      to = place()
-    }
-    registerActors({ door: Door })
-    setMaps(16, [], [empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: { map: 'cave', x: 8, y: 24 } } }])])
-    expect(() => placeActors()).toThrow('maps/town.json: "to" of the door at (8, 16) leads to the map "cave", and there is no maps/cave.json.')
-    setMaps(16, [], [empty('town', 0, 0, [{ actor: 'door', x: 8, y: 16, values: { to: 'cave' } }])])
-    expect(() => placeActors()).toThrow('maps/town.json: "to" of the door must be a place')
   })
 })
 
@@ -1562,8 +1023,7 @@ describe('placed sprites', () => {
   const room = (sprites: MapData['sprites'], actors: MapData['actors'] = []): MapData => ({
     name: 'room', x: 0, y: 0, width: 10, height: 10, tilesets: [], cells: new Uint32Array(100), actors, sprites,
   })
-  class Walker extends Actor {
-    box: Box | null = { x: -2, y: -2, width: 4, height: 2 }
+  class Walker extends Actor.with({ box: { x: -2, y: -2, width: 4, height: 2 } }) {
     draw() {
       screen.rect(0, 0, 1, 1, '#fff')
     }

@@ -1,5 +1,5 @@
-// The inspector: an actor's variables, one row each, to set their values in the editor. The
-// world page uses it for the actors selected on the maps (each one alone).
+// The inspector: what an actor's header declares, one row each, to set its values in the
+// editor. The world page uses it for the actors selected on the maps (each one alone).
 //
 // Each row shows the value the game will see. A value set here has its name in bold, and ↺
 // next to it to clear it (the code's default comes back): nothing else marks it.
@@ -8,22 +8,34 @@
 // field of it: the row being worked on, lit softly across the panel (fainter on hover).
 // Escape leaves it. Nothing is selected at first.
 //
-// A true-or-false variable is a switch, at the right of its name. ↺ follows the name it
-// clears, so the controls alone keep the right edge, lined up from row to row.
+// Each kind has its control (see runtime/values.ts): a number or a text is a field, a flag a
+// switch at the right of its name, lines a box of text under it, a oneOf a dropdown of its
+// options, a sprite a picker of the game's sprites. ↺ follows the name it clears, so the
+// controls alone keep the right edge, lined up from row to row.
 //
-// A place (see runtime/values.ts) is set on the maps: its row says where it leads, with ↗
-// to show it and Pick to set it with a click on the maps.
+// A place and a link are set on the maps: the row says where it leads (`house · 40, 32`, or
+// the target `door · house`), with ↗ to show it and Pick to set it with a click on the maps.
 //
 // A value the code does not accept stops the game with an error naming it: the inspector
-// shows it too, its name in red, to fix here. A value set for a variable the code no longer
-// declares (renamed, removed) is listed last, struck through, for ↺ to remove.
+// shows it too, its name in red, to fix here (a link whose target was deleted among them). A
+// value set for a name the header no longer declares (renamed, removed) is listed last,
+// struck through, for ↺ to remove.
 
-import { isPlace, isValue, type Place, type Variable } from '../../runtime/values'
+import { isFileValue, isPlace, type Declaration, type Place } from '../../runtime/values'
 import { h } from './dialog'
 import { icon } from './icons'
 
+/** Where a link leads, as the world page finds it: the target's name, its map, its feet. */
+export interface LinkTarget {
+  actor: string
+  map: string
+  at: Place
+}
+
 export interface Row {
-  variable: Variable
+  variable: Declaration
+  /** A link's target, when its id is a placed actor's (null: unset, or no such actor). */
+  target?: LinkTarget | null
   /** The value the game will see (with `mixed`: one of them). */
   value: unknown
   /** Set here: ↺ clears it. Otherwise it is the code's default. */
@@ -50,10 +62,12 @@ export class Inspector {
   readonly root = h('div', { className: 'inspector' })
   /** A value set at this layer, or cleared (undefined). */
   onSet: (name: string, value: unknown) => void = () => {}
-  /** Pick where a place leads, with a click on the maps (again: cancel). */
+  /** Pick where a place or a link leads, with a click on the maps (again: cancel). */
   onPick: (name: string) => void = () => {}
-  /** Show where a place leads. */
+  /** Show where a place or a link leads. */
   onGo: (place: Place) => void = () => {}
+  /** The game's sprites, for a sprite's picker: each name with its thumbnail. */
+  sprites: () => { name: string; thumb: () => HTMLElement }[] = () => []
   /** The place variable being picked, if any: its Pick button is lit. */
   aiming: string | null = null
   /** The row worked on, if any. */
@@ -102,7 +116,7 @@ export class Inspector {
     for (const [n, v] of this.views) v.root.classList.toggle('selected', n === name)
   }
 
-  private build(variable: Variable): RowView {
+  private build(variable: Declaration): RowView {
     const { name, kind } = variable
     const reset = h('button', {
       type: 'button',
@@ -128,7 +142,18 @@ export class Inspector {
     // The name is not the field's <label>: clicking it selects the row without typing.
     const id = `var-${name}`
     label.id = `${id}-name`
-    if (kind === 'place') return this.buildPlace(name, root, label, reset)
+    if (kind === 'place' || kind === 'link') return this.buildPlace(variable, root, label, reset)
+    if (kind === 'sprite') return this.buildSprite(name, head, root, label, reset)
+    if (kind === 'oneOf') {
+      const select = h('select', { id, 'aria-labelledby': label.id, onchange: () => this.onSet(name, select.value) },
+        ...variable.options!.map((o) => h('option', { value: o }, o)))
+      head.append(select)
+      const fill = (r: Row) => {
+        if (document.activeElement === select) return
+        select.value = r.mixed || !variable.options!.includes(r.value as string) ? '' : String(r.value)
+      }
+      return { root, label, reset, fill }
+    }
     let field: Field
     const commit = () => {
       const v = readField(field, kind)
@@ -144,8 +169,8 @@ export class Inspector {
         'aria-labelledby': label.id,
         // A number is typed as text: a number field follows the system's language (a comma
         // in French) and empties itself on a dot. The iPad still shows a number pad.
-        type: kind === 'switch' ? 'checkbox' : 'text',
-        className: kind === 'switch' ? 'switch' : undefined,
+        type: kind === 'flag' ? 'checkbox' : 'text',
+        className: kind === 'flag' ? 'switch' : undefined,
         inputMode: kind === 'number' ? 'decimal' : undefined,
         autocomplete: 'off',
         spellcheck: false,
@@ -172,9 +197,46 @@ export class Inspector {
     return { root, label, reset, fill }
   }
 
-  /** A place's row: where it leads (set on the maps), ↗ to show it, and Pick. */
-  private buildPlace(name: string, root: HTMLElement, label: HTMLLabelElement, reset: HTMLButtonElement): RowView {
-    let shown: unknown = null
+  /** A sprite's row: its thumbnail and name, a click lists the game's sprites to pick another. */
+  private buildSprite(name: string, head: HTMLElement, root: HTMLElement, label: HTMLLabelElement, reset: HTMLButtonElement): RowView {
+    const list = h('div', { className: 'sprite-choices', hidden: true })
+    const shown = h('span', { className: 'sprite-choice-name' })
+    const thumb = h('span', { className: 'sprite-choice-thumb' })
+    const button = h('button', {
+      type: 'button',
+      className: 'sprite-choice',
+      'aria-labelledby': label.id,
+      onclick: () => {
+        if (!list.hidden) {
+          list.hidden = true
+          return
+        }
+        list.replaceChildren(...this.sprites().map((s) => h('button', {
+          type: 'button',
+          className: 'sprite-choice',
+          title: s.name,
+          onclick: () => {
+            list.hidden = true
+            this.onSet(name, s.name)
+          },
+        }, s.thumb(), h('span', {}, s.name))))
+        list.hidden = false
+      },
+    }, thumb, shown)
+    head.append(button)
+    root.append(list)
+    const fill = (r: Row) => {
+      shown.textContent = r.mixed ? '—' : String(r.value)
+      const found = this.sprites().find((s) => s.name === r.value)
+      thumb.replaceChildren(...(found && !r.mixed ? [found.thumb()] : []))
+    }
+    return { root, label, reset, fill }
+  }
+
+  /** A place's or a link's row: where it leads (set on the maps), ↗ to show it, and Pick. */
+  private buildPlace(variable: Declaration, root: HTMLElement, label: HTMLLabelElement, reset: HTMLButtonElement): RowView {
+    const { name, kind } = variable
+    let shown: Place | null = null
     const text = h('span', { className: 'place-text', 'aria-labelledby': label.id })
     const go = h('button', {
       type: 'button',
@@ -183,13 +245,15 @@ export class Inspector {
       'aria-label': `Show where ${name} leads`,
       html: icon('goto'),
       onclick: () => {
-        if (isPlace(shown)) this.onGo(shown)
+        if (shown) this.onGo(shown)
       },
     })
     const pick = h('button', {
       type: 'button',
       className: 'icon inspector-pick',
-      title: 'Pick where it leads: click a spot on the maps, or an actor (Esc: cancel). Or drag the end of its arrow; ⌥ on another of the same kind links both ways.',
+      title: kind === 'link'
+        ? 'Pick what it links to: click an actor on the maps (Esc: cancel).'
+        : 'Pick where it leads: click a spot on the maps, or an actor (Esc: cancel). Or drag the end of its arrow; ⌥ on another of the same kind links both ways.',
       'aria-label': `Pick where ${name} leads`,
       html: icon('origin'),
       onclick: (e: MouseEvent) => {
@@ -200,17 +264,23 @@ export class Inspector {
     })
     root.append(h('div', { className: 'place-field' }, text, go, pick))
     const fill = (r: Row) => {
-      shown = r.mixed ? null : r.value
-      text.textContent = r.mixed ? '—' : isPlace(r.value) ? `${r.value.map} · ${r.value.x}, ${r.value.y}` : 'nowhere'
-      text.classList.toggle('muted', !isPlace(shown))
-      go.disabled = !isPlace(shown)
+      if (kind === 'link') {
+        const t = r.mixed ? null : (r.target ?? null)
+        shown = t?.at ?? null
+        text.textContent = r.mixed ? '—' : t ? `${t.actor} · ${t.map}` : r.value ? `${r.value} (deleted)` : 'none'
+      } else {
+        shown = r.mixed || !isPlace(r.value) ? null : r.value
+        text.textContent = r.mixed ? '—' : isPlace(r.value) ? `${r.value.map} · ${r.value.x}, ${r.value.y}` : 'nowhere'
+      }
+      text.classList.toggle('muted', shown === null)
+      go.disabled = shown === null
     }
     return { root, label, reset, fill, pick }
   }
 
   private update(v: RowView, r: Row) {
     const problem = r.mixed ? null : r.problem
-    const invalid = !r.mixed && (!isValue(r.variable.kind, r.value) || !!problem)
+    const invalid = !r.mixed && (!isFileValue(r.variable, r.value) || !!problem)
     v.root.classList.toggle('own', r.own)
     v.root.classList.toggle('invalid', invalid)
     const where = r.own ? 'set here' : "the code's default"
@@ -222,7 +292,7 @@ export class Inspector {
 
 /** A field's value as its variable's kind, or undefined when it holds none (not a number).
  * A number takes a dot or a comma. A list of lines has one line of text per line of the field. */
-function readField(f: Field, kind: Variable['kind']): unknown {
+function readField(f: Field, kind: Declaration['kind']): unknown {
   if (f instanceof HTMLInputElement && f.type === 'checkbox') return f.checked
   if (kind === 'number') {
     const text = f.value.trim().replace(',', '.')

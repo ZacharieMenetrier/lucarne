@@ -7,13 +7,14 @@
 // actors on the game's pixel grid, fractions move them smoothly between its pixels. The
 // art itself is never resampled: a sprite's pixels are always whole squares.
 //
-// The screen is drawn on only while the world draws (see world.ts): in the game's `draw`
-// (the background, through the camera), in an actor's `draw` (around the actor: (0, 0) is
-// where it is) and in the game's `ui` (on the screen itself, over everything).
+// The screen is drawn on only while the world draws (see world.ts): in the game service's
+// `draw` (the ground, through the camera), in an actor's `draw` (around the actor: (0, 0) is
+// where it is) and in the game service's `ui` (on the screen itself, over everything).
 
 import { font as gameFont, type TextOptions } from './fonts'
 import { darkCss, darkOf, darkerBy, darkerCssBy, gameHasShade, splitOf } from './shade'
 import { MIRRORED, turnedAround, type Turn } from './maps'
+import { isAnimation, type Animation } from './animation'
 import type { Sprite } from './sprites'
 import { time } from './time'
 
@@ -55,7 +56,7 @@ export interface SpriteFrame {
 }
 
 function check() {
-  if (!phase) throw new Error("The screen can only be drawn on in an actor's draw(), or the game's draw() and ui().")
+  if (!phase) throw new Error("The screen can only be drawn on in an actor's draw(), or the game service's draw() and ui().")
   return ctx
 }
 
@@ -83,12 +84,27 @@ export const screen = {
   },
 
   /**
-   * Draws a sprite with its origin pixel on (x, y). By default it plays its animation,
-   * looping, on the game's clock (`time.ms`; in the game's `ui`, the UI's clock, `time.uiMs`).
+   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping,
+   * on the world's clock (`time.ms`; in `ui()`, the real clock, `time.uiMs`). An animation
+   * (see animation.ts) is drawn at its own frame. `frame` picks one: a layer drawn over an
+   * animation passes its frame, `{ frame: this.body.frame }`, and has that many frames.
    */
-  sprite(s: Sprite, x: number, y: number, options: SpriteOptions = {}) {
+  sprite(drawn: Sprite | Animation, x: number, y: number, options: SpriteOptions = {}) {
     if (!check()) return
-    const frame = options.frame === undefined ? s.frameAt(clock()) : wrap(Math.floor(options.frame), s.frames)
+    let s: Sprite
+    let frame: number
+    if (isAnimation(drawn)) {
+      if (options.frame !== undefined) throw new Error(`screen.sprite(): an animation has its frame already (${drawn.sprite.name}): pass its sprite to pick a frame.`)
+      s = drawn.sprite
+      frame = drawn.frame
+    } else {
+      s = drawn
+      if (options.frame === undefined) frame = s.frameAt(clock())
+      else {
+        frame = options.frame
+        if (!Number.isInteger(frame) || frame < 0 || frame >= s.frames) throw new Error(`screen.sprite(): ${s.name} has ${s.frames} frame${s.frames === 1 ? '' : 's'}, frame ${frame} asked.`)
+      }
+    }
     const flipX = options.flipX ?? false
     const { width: w, height: h } = s
     // Mirrored, the origin pixel stays under (x, y): it moves to the other side of the frame.
@@ -158,14 +174,10 @@ export const screen = {
 }
 
 export interface SpriteOptions {
-  /** Frame to show, instead of playing the animation. */
+  /** Frame to show (from 0), instead of playing its frames: never with an animation, which has its own. */
   frame?: number
   /** Mirrors the sprite left to right (a character facing west, drawn facing east). */
   flipX?: boolean
-}
-
-function wrap(i: number, n: number) {
-  return ((i % n) + n) % n
 }
 
 /** The clock animations play on: the world's, or the UI's (which `game.paused` does not stop). */

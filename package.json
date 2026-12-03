@@ -18,20 +18,22 @@
   ],
   "scripts": {
     "dev": "node bin/lucarne.mjs dev",
-    "build": "vite build",
+    "build": "node scripts/dts.mjs && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.mjs",
-    "bench": "LUCARNE_BENCH=1 vitest run --config vitest.config.mjs"
+    "bench": "LUCARNE_BENCH=1 vitest run --config vitest.config.mjs",
+    "dts": "node scripts/dts.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "rolldown": "~1.2.18",
+    "typescript": "^7.0.2",
     "vite": "^8.3.8"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
+    "rolldown-plugin-dts": "^0.30.4",
     "vitest": "^5.1.0"
   }
 }

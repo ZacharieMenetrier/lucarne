@@ -1,23 +1,31 @@
-// Variables: what the editor can set on an actor, and how a value read from a file is checked.
+// Declarations: what the editor can set on an actor, and how a value read from a file is
+// checked.
 //
-// The code declares, the editor sets. A variable is a field of an actor class whose default
-// is of a simple kind, declared in the code like any field:
+// The code declares, the editor sets. An actor declares what the editor may set in its class
+// header, and nothing else is ever editable:
 //
-//   export default class Villager extends Actor {
-//     speed = 0.5                 // a number
-//     lines = ['Hello!']          // a list of lines of text
-//     home = place()              // a place in the world: where a door leads
+//   export default class Guard extends Actor.with({
+//     box: sprite('guard').box,        // the engine's box (not editable)
+//     face: sprite('guard'),           // a sprite, picked per placed guard
+//     speed: number(0.5),
+//     mode: oneOf('idle', 'patrol'),   // 'idle' | 'patrol', a dropdown in the editor
+//     post: place(),                   // Place | null
+//   }) {
+//     #facing = 1                      // a plain field: the actor's own state, never shown
 //   }
 //
-// A value set in the editor is data, on the map, for one placed villager: the code's default
-// holds for every other. A value is the code's default, then the map's, then spawn's: the
+// A value set in the editor is data, on the map, for one placed guard: the declared default
+// holds for every other. A value is the declared default, then the map's, then spawn's: the
 // last set wins (see `spawn` in world.ts).
 //
-// Position (x, y) is where an actor is placed, and its box is the code's (see `Actor`):
-// neither is a variable.
+// The schema is read from the class (`Actor.with` keeps it there), never from an instance:
+// nothing is guessed from what a field happens to hold.
 
-/** What a variable holds, which says how the editor edits it. */
-export type VariableKind = 'number' | 'text' | 'switch' | 'lines' | 'place'
+import type { Box } from './collision'
+import { Sprite, findSprite } from './sprites'
+
+/** What a declaration holds, which says how the editor edits it. */
+export type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite'
 
 /**
  * A place in the world: a map, and a point in it. In a map file (and in the editor) the
@@ -30,77 +38,157 @@ export interface Place {
   y: number
 }
 
-export type Value = number | string | boolean | string[] | Place | null
+/** A declaration in an actor's header, made by `number()`, `text()`… `T` is its value in the code. */
+export interface Decl<T> {
+  /** What it declares. */
+  readonly declares: Kind
+  /** Only for TypeScript: the type of the value the actor gets. Never set. */
+  readonly valueType?: T
+}
 
-/** The default of a place variable, in the code: nowhere until the editor sets one. */
-const NOWHERE: unknown = Object.freeze({ nowhere: true })
+/** A declaration as the engine keeps it. */
+class Declaring<T> implements Decl<T> {
+  constructor(
+    readonly declares: Kind,
+    /** The default: a number, text, true/false, lines, null (place, link), or a Sprite. */
+    readonly fallback: unknown,
+    /** A oneOf's options, in order. */
+    readonly options: readonly string[] | null = null,
+    /** A link's class: only actors of that class (or extending it) may be its target. */
+    readonly target: Function | null = null,
+  ) {}
+}
+
+/** A number: a field in the editor, a number in the map file. */
+export function number(value = 0): Decl<number> {
+  if (!Number.isFinite(value)) throw new Error(`number(${value}): the default is a number.`)
+  return new Declaring('number', value)
+}
+
+/** Text: a field in the editor, a string in the map file. */
+export function text(value = ''): Decl<string> {
+  if (typeof value !== 'string') throw new Error(`text(${JSON.stringify(value)}): the default is text.`)
+  return new Declaring('text', value)
+}
+
+/** True or false: a switch in the editor. (`switch` is a word JavaScript keeps, hence `flag`.) */
+export function flag(value = false): Decl<boolean> {
+  if (typeof value !== 'boolean') throw new Error(`flag(${JSON.stringify(value)}): the default is true or false.`)
+  return new Declaring('flag', value)
+}
+
+/** Lines of text (a sign, a villager's talk): the default is the lines given, maybe none. */
+export function lines(...value: string[]): Decl<string[]> {
+  if (!value.every((v) => typeof v === 'string')) throw new Error('lines(…) takes lines of text.')
+  return new Declaring('lines', value)
+}
 
 /**
- * Declares a place variable: a point in the world, set on the World page by dragging an
- * arrow from the placed actor to where it leads (a door, a respawn point, a patrol's stop).
- * In the game it is `{ map, x, y }`, in world pixels, or null while it leads nowhere.
- *
- *   export default class Door extends Actor {
- *     to = place()
- *     update() { if (this.to && …) hero.place(this.to.x, this.to.y) }
- *   }
+ * A place in the world, set on the World page by dragging an arrow from the placed actor to
+ * where it leads (a door, a respawn point, a patrol's stop). In the game it is `{ map, x, y }`,
+ * in world pixels, or null while it leads nowhere.
  */
-export function place(): Place | null {
-  // A mark only the engine knows, to tell a place variable from any other field: `spawn`
-  // makes it null (see `nowhereToNull`).
-  return NOWHERE as Place | null
+export function place(): Decl<Place | null> {
+  return new Declaring('place', null)
 }
 
-/** Is it the mark `place()` returns? */
-export function isNowhere(v: unknown): boolean {
-  return v === NOWHERE
+/** One of a few words: a dropdown in the editor. The default is the first. */
+export function oneOf<const T extends readonly string[]>(...options: T): Decl<T[number]> {
+  if (options.length === 0 || !options.every((o) => typeof o === 'string')) throw new Error('oneOf(…) takes its options, as text: oneOf(\'idle\', \'patrol\').')
+  if (new Set(options).size !== options.length) throw new Error(`oneOf(${options.map((o) => JSON.stringify(o)).join(', ')}): each option once.`)
+  return new Declaring('oneOf', options[0], options)
 }
 
-export interface Variable {
+/**
+ * A link to one placed actor of that class (or of a class extending it), set on the World
+ * page with Pick. Read in the code, it is that actor, or null: unset, or removed since. The
+ * map holds the target's id, and the link is looked up on every read, so it never holds an
+ * actor that was removed.
+ */
+export function link<T>(Type: abstract new (...a: any) => T): Decl<T | null> {
+  if (typeof Type !== 'function') throw new Error('link(Type) takes a class of actors: link(Door).')
+  return new Declaring('link', null, null, Type)
+}
+
+/** A declaration as the editor and the engine read it from a class (see `schemaOf`). */
+export interface Declaration {
   name: string
-  kind: VariableKind
-  /** Its default: the value the code gives it. */
-  value: Value
+  kind: Kind
+  /** Its default, as data: a sprite's name for a sprite, null for a place or a link. */
+  value: unknown
+  /** A oneOf's options. */
+  options?: readonly string[]
+  /** A link's class. */
+  target?: Function
 }
 
-/** Fields of every actor that are not variables of its kind. */
-const NOT_VARIABLES = new Set(['x', 'y', 'box'])
+/** What a class declares: its declarations in header order (its parents' first), and its box. */
+export interface Schema {
+  declarations: readonly Declaration[]
+  /** The default of each declaration as the actor gets it (a Sprite for a sprite). */
+  defaults: ReadonlyMap<string, unknown>
+  box: Readonly<Box> | null
+}
 
-/**
- * The kind of a default value, or null: a field of another kind is not a variable. A list
- * is a list of lines when its default holds lines: an empty one says nothing of what it
- * will hold (`targets: Actor[] = []` is no list of lines), so it is not a variable.
- */
-export function kindOf(value: unknown): VariableKind | null {
-  if (value === NOWHERE) return 'place'
-  if (typeof value === 'number') return Number.isFinite(value) ? 'number' : null
-  if (typeof value === 'string') return 'text'
-  if (typeof value === 'boolean') return 'switch'
-  if (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string')) return 'lines'
-  return null
+export const EMPTY_SCHEMA: Schema = { declarations: [], defaults: new Map(), box: null }
+
+const KIND_WORDS: Record<Kind, string> = {
+  number: 'a number',
+  text: 'a text',
+  flag: 'a flag',
+  lines: 'lines',
+  place: 'a place',
+  oneOf: 'a oneOf',
+  link: 'a link',
+  sprite: 'a sprite',
 }
 
 /**
- * The variables of an actor, from an instance that has only its code's defaults: its own
- * fields of a simple kind, in the order the code declares them. A field of another kind
- * (an object, a function, a list of numbers) is the code's own business.
+ * The schema of a class whose parent has `parent`, with `header` added: what `Actor.with`
+ * keeps on the class it makes. Throws on a key that is no declaration, or a parent's key
+ * declared again as another kind.
  */
-export function variablesOf(actor: object): Variable[] {
-  const out: Variable[] = []
-  for (const [name, value] of Object.entries(actor)) {
-    if (NOT_VARIABLES.has(name)) continue
-    const kind = kindOf(value)
-    if (kind) out.push({ name, kind, value: kind === 'place' ? null : copyValue(value as Value) })
+export function extendSchema(parent: Schema, header: Record<string, unknown>, parentName: string): Schema {
+  if (!header || typeof header !== 'object') throw new Error(`Actor.with({ … }) takes the declarations: { speed: number(1) }.`)
+  const declarations = [...parent.declarations]
+  const defaults = new Map(parent.defaults)
+  let box = parent.box
+  for (const [name, d] of Object.entries(header)) {
+    if (name === 'box') {
+      box = checkBox(d, `box in the header of a class extending ${parentName}`)
+      continue
+    }
+    let made: Declaration
+    let fallback: unknown
+    if (d instanceof Sprite) {
+      made = { name, kind: 'sprite', value: d.name }
+      fallback = d
+    } else if (d instanceof Declaring) {
+      made = { name, kind: d.declares, value: d.declares === 'lines' ? [...(d.fallback as string[])] : d.fallback }
+      if (d.options) made.options = d.options
+      if (d.target) made.target = d.target
+      fallback = d.fallback
+    } else {
+      throw new Error(`"${name}" in the header of a class extending ${parentName} is not a declaration: use number(), text(), flag(), lines(), place(), oneOf(), link() or sprite().`)
+    }
+    const i = declarations.findIndex((x) => x.name === name)
+    if (i >= 0) {
+      const before = declarations[i]
+      if (before.kind !== made.kind) throw new Error(`${name} is ${KIND_WORDS[before.kind]} in ${parentName}: a class extending it declares it again only as ${KIND_WORDS[before.kind]}, to change its default.`)
+      // Declared again: the default changes, the place in the list stays the parent's.
+      declarations[i] = made
+    } else declarations.push(made)
+    defaults.set(name, fallback)
   }
-  return out
+  return { declarations, defaults, box }
 }
 
-/** Is it a value of that kind? */
-export function isValue(kind: VariableKind, v: unknown): v is Value {
-  // A value set may be an empty list: a sign that says nothing.
-  if (kind === 'lines') return Array.isArray(v) && v.every((x) => typeof x === 'string')
-  if (kind === 'place') return v === null || isPlace(v)
-  return kindOf(v) === kind
+function checkBox(v: unknown, where: string): Readonly<Box> | null {
+  if (v === null || v === undefined) return null
+  const b = v as Box
+  const ok = typeof b === 'object' && [b.x, b.y, b.width, b.height].every((n) => typeof n === 'number' && Number.isFinite(n)) && b.width >= 0 && b.height >= 0
+  if (!ok) throw new Error(`${where}: a box is { x, y, width, height }, numbers, its size not below 0 (or null).`)
+  return Object.freeze({ x: b.x, y: b.y, width: b.width, height: b.height })
 }
 
 /** Is it a place: a map's name and a point, nothing else? */
@@ -110,37 +198,77 @@ export function isPlace(v: unknown): v is Place {
   return Object.keys(p).length === 3 && typeof p.map === 'string' && Number.isFinite(p.x) && Number.isFinite(p.y)
 }
 
-/** A copy that shares nothing: two actors never share a list, or a place. */
-export function copyValue<T extends Value>(v: T): T {
-  if (Array.isArray(v)) return [...v] as T
-  return (v && typeof v === 'object' ? { ...v } : v) as T
+/** Is it a value of that declaration, as a map file holds it? */
+export function isFileValue(d: Declaration, v: unknown): boolean {
+  switch (d.kind) {
+    case 'number':
+      return typeof v === 'number' && Number.isFinite(v)
+    case 'text':
+      return typeof v === 'string'
+    case 'flag':
+      return typeof v === 'boolean'
+    case 'lines':
+      // A value set may be an empty list: a sign that says nothing.
+      return Array.isArray(v) && v.every((x) => typeof x === 'string')
+    case 'place':
+      return v === null || isPlace(v)
+    case 'oneOf':
+      return typeof v === 'string' && d.options!.includes(v)
+    case 'link':
+      return v === null || (typeof v === 'string' && v.length > 0)
+    case 'sprite':
+      return typeof v === 'string'
+  }
 }
 
-const KIND_NAMES: Record<VariableKind, string> = {
-  number: 'a number',
-  text: 'text',
-  switch: 'true or false',
-  lines: 'a list of lines of text',
-  place: 'a place, { "map": …, "x": …, "y": … }, or null',
+/** What a declaration's value must be in a map file, for an error. */
+function shapeOf(d: Declaration): string {
+  switch (d.kind) {
+    case 'number':
+      return 'a number'
+    case 'text':
+      return 'text'
+    case 'flag':
+      return 'true or false'
+    case 'lines':
+      return 'a list of lines of text'
+    case 'place':
+      return 'a place, { "map": …, "x": …, "y": … }, or null'
+    case 'oneOf':
+      return `one of ${d.options!.map((o) => JSON.stringify(o)).join(', ')}`
+    case 'link':
+      return "the id of a placed actor (a text), or null"
+    case 'sprite':
+      return "a sprite's name"
+  }
+}
+
+/** A copy that shares nothing: two actors never share a list, or a place. */
+export function copyValue<T>(v: T): T {
+  if (Array.isArray(v)) return [...v] as T
+  return (v && typeof v === 'object' && !(v instanceof Sprite) ? { ...v } : v) as T
 }
 
 /**
- * Checks values read from a file against an actor's variables, and returns copies of them.
- * Throws on a name that is not a variable, or a value of the wrong kind, saying where:
- * `file` ("maps/village.json") and `actor` ("villager").
+ * Checks values read from a file against a class's schema, and returns them as the actor gets
+ * them (a Sprite for a sprite's name; places and links as in the file). Throws on a name that is
+ * not declared, or a value of the wrong kind, saying where: `file` ("maps/village.json") and
+ * `actor` ("villager").
  */
-export function checkValues(values: Record<string, unknown>, variables: readonly Variable[], file: string, actor: string): Record<string, Value> {
-  const out: Record<string, Value> = {}
+export function checkValues(values: Record<string, unknown>, schema: Schema, file: string, actor: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
   for (const [name, v] of Object.entries(values)) {
-    const variable = variables.find((x) => x.name === name)
-    if (!variable) {
-      const known = variables.map((x) => x.name).join(', ')
-      throw new Error(`${file} sets "${name}", but the ${actor} has no variable named so (its variables: ${known}). Declare it in actors/${actor}.ts, or remove it in the editor.`)
+    const d = schema.declarations.find((x) => x.name === name)
+    if (!d) {
+      const known = schema.declarations.map((x) => x.name).join(', ') || 'none'
+      throw new Error(`${file} sets "${name}", but the ${actor} declares nothing named so (its declarations: ${known}). Declare it in the header of actors/${actor}.ts, or remove it in the editor.`)
     }
-    if (!isValue(variable.kind, v)) {
-      throw new Error(`${file}: "${name}" of the ${actor} must be ${KIND_NAMES[variable.kind]}, not ${JSON.stringify(v)}.`)
-    }
-    out[name] = copyValue(v)
+    if (!isFileValue(d, v)) throw new Error(`${file}: "${name}" of the ${actor} must be ${shapeOf(d)}, not ${JSON.stringify(v)}.`)
+    if (d.kind === 'sprite') {
+      const s = findSprite(v as string)
+      if (!s) throw new Error(`${file}: "${name}" of the ${actor} is the sprite "${v}", and there is no sprites/${v}.png. Pick another in the editor.`)
+      out[name] = s
+    } else out[name] = copyValue(v)
   }
   return out
 }

@@ -1,0 +1,92 @@
+// What the engine is doing now, and so what game code may do.
+//
+// The engine sets one phase around every call into game code: importing game.js, the start
+// sequence, an update, an `until` condition, drawing the world or the UI, or the editor's
+// pictures of actors. Each operation that changes the game checks it here, so a misuse fails
+// at the line that did it, with a message saying what to do instead, rather than as a game
+// that behaves differently depending on how often it is drawn.
+//
+// Outside every phase (`idle`) the engine itself is working: loading a game, a test, the AI
+// handle between steps. Nothing is refused then.
+
+export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'condition' | 'draw' | 'ui' | 'picture'
+
+let phase: Phase = 'idle'
+
+/** The phase now. */
+export function currentPhase(): Phase {
+  return phase
+}
+
+/** Runs `fn` in a phase, and comes back to the one before, whatever happens. */
+export function inPhase<T>(p: Phase, fn: () => T): T {
+  const before = phase
+  phase = p
+  try {
+    return fn()
+  } finally {
+    phase = before
+  }
+}
+
+/** Sets the phase (the runner and the editor around an import, which is asynchronous). */
+export function setPhase(p: Phase) {
+  phase = p
+}
+
+/**
+ * Throws unless the game may change now: in the start sequence, an update, or the engine's
+ * own time. `what` names the operation ("spawn", "remove", "this.x = …").
+ */
+export function checkChange(what: string) {
+  if (phase === 'idle' || phase === 'start' || phase === 'update') return
+  throw new Error(refusal(what))
+}
+
+/** Why `what` cannot run in this phase. */
+export function refusal(what: string): string {
+  switch (phase) {
+    case 'draw':
+    case 'ui':
+      return `${what} during ${phase === 'ui' ? 'ui()' : 'draw'}: draw() and ui() only draw. Change the game in a script.`
+    case 'top-level':
+      return `${what} at the top of a file: do it in a service's create() or a script.`
+    case 'condition':
+      return `${what} in an until() condition: an until() condition only reads.`
+    case 'picture':
+      return `${what} while the editor draws actors: a field initializer only sets the actor's own state. Do it in create().`
+    default:
+      return `${what} cannot run now.`
+  }
+}
+
+/** Is the engine drawing (the world, the UI, or the editor's pictures)? */
+export function drawing() {
+  return phase === 'draw' || phase === 'ui' || phase === 'picture'
+}
+
+// --- Who did it ----------------------------------------------------------------
+//
+// An error stops the game. It names who threw it (`guard k3f9a2x1`, `guard (spawned)`,
+// `service dialogue`) and keeps its own stack, which names the function and the line. The
+// innermost owner is the one named: an actor's create() run by a service's script blames the
+// actor.
+
+const blamed = Symbol('lucarne.blame')
+
+/** Notes who an error comes from, unless something closer noted it first. */
+export function blame(err: unknown, who: string): unknown {
+  if (err && typeof err === 'object' && !(blamed in err)) {
+    try {
+      Object.defineProperty(err, blamed, { value: who, enumerable: false })
+    } catch {
+      // A frozen object thrown by the game: it stays unnamed.
+    }
+  }
+  return err
+}
+
+/** Who an error comes from, if the engine noted it. */
+export function blameOf(err: unknown): string | null {
+  return err && typeof err === 'object' && blamed in err ? String((err as Record<symbol, unknown>)[blamed]) : null
+}

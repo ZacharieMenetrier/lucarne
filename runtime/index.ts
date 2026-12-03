@@ -1,26 +1,33 @@
-// Lucarne's runtime: what a game's code imports.
+// Lucarne's runtime: what a game's code imports, and nothing else (the engine's own parts are
+// imported by the editor from their modules). lucarne.d.ts, written into every game folder,
+// is made from this file's exports (see scripts/dts.mjs).
 //
-//   import { Actor, camera, input, screen, sprite } from 'lucarne'
+//   import { Actor, camera, input, number, screen, sprite, wait, type Script } from 'lucarne'
 //
-//   export default class Hero extends Actor {          // actors/hero.ts
-//     create() { camera.follow(this) }
-//     update() { this.move(input.x, input.y) }         // 60 times per second
-//     draw() { screen.sprite(sprite('hero'), 0, 0) }   // around itself
+//   export default class Hero extends Actor.with({ speed: number(1.25) }) {   // actors/hero.ts
+//     create() { camera.follow(this); this.start(this.control()) }
+//     *control(): Script {
+//       for (;;) {
+//         this.move(input.x * this.speed, input.y * this.speed)
+//         yield wait()
+//       }
+//     }
+//     draw() { screen.sprite(sprite('hero'), 0, 0) }                       // around itself
 //   }
-//
-// code/main.ts, when there is one, exports the game: `export default game({ … })`.
 
-export { game, type GameConfig } from './game'
-export { Actor, actorsIn, camera, find, spawn, type Area, type Values } from './world'
+export { game, type Game } from './game'
+export { Actor, actorsIn, byId, camera, find, spawn, type Area, type SpawnValues, type ValuesOf } from './world'
+export { Service, use } from './services'
 export { type Box } from './collision'
 export { map, mapAt, type MapRect } from './maps'
-export { place, type Place } from './values'
+export { flag, link, lines, number, oneOf, place, text, type Decl, type Kind, type Place } from './values'
 export { input, type Button } from './input'
 export { screen, type SpriteOptions } from './screen'
 export { sprite, type Sprite } from './sprites'
+export { animation, type Animation, type AnimationOptions } from './animation'
 export { sound, type Sound } from './sounds'
 export { font, type Font, type TextOptions } from './fonts'
-export { press, wait } from './scripts'
+export { press, signal, until, wait, type Script, type ScriptHandle, type Signal, type Waitable } from './scripts'
 export { time } from './time'
-// For game.js only (see server/build.mjs): it registers the actors.
-export { registerActors } from './world'
+export { saves } from './saves'
+export { random, type Random } from './random'

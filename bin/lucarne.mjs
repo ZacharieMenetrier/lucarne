@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { lucarneFs } from '../server/fs-plugin.mjs'
+import { writeGameTypes } from '../server/gametypes.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const editorRoot = path.resolve(here, '../editor')
@@ -45,6 +46,8 @@ if (gameDir === engineRoot || gameDir.startsWith(engineRoot + path.sep)) {
   process.exit(1)
 }
 await fs.mkdir(gameDir, { recursive: true })
+// tsconfig.json and lucarne.d.ts, written again at each start: they always match this engine.
+await writeGameTypes(gameDir)
 
 const server = await createServer({
   configFile: false,

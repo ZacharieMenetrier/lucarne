@@ -9,8 +9,8 @@
 //       …
 //     ],
 //     "actors": [
-//       { "actor": "villager", "x": 40, "y": 96 },  one line per actor
-//       { "actor": "villager", "x": 72, "y": 96, "lines": ["Nice weather."] },
+//       { "actor": "villager", "id": "k3f9a2x1", "x": 40, "y": 96 },  one line per actor
+//       { "actor": "villager", "id": "p0q7m2c9", "x": 72, "y": 96, "lines": ["Nice weather."] },
 //       …
 //     ],
 //     "sprites": [
@@ -26,11 +26,16 @@
 // tilesets the map uses. In memory, a cell is a number (see `tileCode` in runtime/maps.ts),
 // and a map's `tilesets` may list more than it uses: the file is written with only those.
 //
-// An actor is its name (actors/<name>.ts), where its feet are, in game pixels from the
-// map's top left corner (actors move with their map), and the values set for this one
-// alone: every other field is one of its variables (see runtime/values.ts). They are
-// checked against the actor's code when the game starts, not here: the editor reads maps
+// An actor is its name (actors/<name>.ts), its permanent id, where its feet are, in game
+// pixels from the map's top left corner (actors move with their map), and the values set for
+// this one alone: every other field is one its header declares (see runtime/values.ts). They
+// are checked against the actor's code when the game starts, not here: the editor reads maps
 // even when the code does not build. A map without actors has no "actors".
+//
+// The id is 8 characters of lowercase base 36, random, unique in the whole game: links
+// between placed actors and saves rely on it. The editor gives one to every actor it places,
+// pastes as a copy or duplicates, and keeps it when an actor moves (dragged, nudged, cut and
+// pasted, into another map) or its map moves. A map read without ids gets them, and is saved.
 //
 // A sprite placed on the map is its name (sprites/<name>.png), where its origin is, in game
 // pixels from the map's top left corner, like an actor's feet, and how it is turned around
@@ -74,8 +79,8 @@ export function parseMap(name: string, text: string): GameMap {
   for (const t of actors as Record<string, unknown>[]) {
     if (!t || typeof t.actor !== 'string' || !t.actor || typeof t.x !== 'number' || typeof t.y !== 'number') continue
     if (!insideMap(map, t.x, t.y)) continue
-    const { actor, x, y, ...values } = t
-    map.actors.push({ actor, x, y, values })
+    const { actor, id, x, y, ...values } = t
+    map.actors.push(typeof id === 'string' && id ? { actor, id, x, y, values } : { actor, x, y, values })
   }
   const sprites = Array.isArray(raw.sprites) ? raw.sprites : []
   for (const s of sprites as Record<string, unknown>[]) {
@@ -150,17 +155,19 @@ function serializeSprite(s: SpritePlacement) {
   return `    { "sprite": ${JSON.stringify(s.sprite)}, "x": ${s.x}, "y": ${s.y}${s.turn ? `, "turn": ${s.turn}` : ''} }`
 }
 
-/** One placed actor, on one line: its name, its feet, then its own values by name. */
+/** One placed actor, on one line: its name, its id, its feet, then its own values by name. */
 function serializePlacement(t: Placement) {
   const values = Object.keys(t.values).sort().map((k) => `, ${JSON.stringify(k)}: ${inlineJson(t.values[k])}`)
-  return `    { "actor": ${JSON.stringify(t.actor)}, "x": ${t.x}, "y": ${t.y}${values.join('')} }`
+  const id = t.id ? `, "id": ${JSON.stringify(t.id)}` : ''
+  return `    { "actor": ${JSON.stringify(t.actor)}${id}, "x": ${t.x}, "y": ${t.y}${values.join('')} }`
 }
 
-/** A placed actor's copy, sharing nothing with it. */
+/** A placed actor's copy, sharing nothing with it: the same actor, its id too (see `newActorId` for a copy that is another actor). */
 export function clonePlacement(t: Placement): Placement {
   // Most placed actors set no value of their own: undo copies every actor of a map changed,
   // and structuredClone of an empty object was most of a nudge of 15,000 actors.
-  return { actor: t.actor, x: t.x, y: t.y, values: hasKeys(t.values) ? structuredClone(t.values) : {} }
+  const values = hasKeys(t.values) ? structuredClone(t.values) : {}
+  return t.id ? { actor: t.actor, id: t.id, x: t.x, y: t.y, values } : { actor: t.actor, x: t.x, y: t.y, values }
 }
 
 function hasKeys(o: object) {
@@ -272,6 +279,45 @@ export function renameSprite(map: GameMap, from: string, to: string): boolean {
     if (s.sprite !== from) continue
     s.sprite = to
     changed = true
+  }
+  return changed
+}
+
+/** A new id for a placed actor: 8 characters of lowercase base 36, not in `taken`. */
+export function newActorId(taken: (id: string) => boolean): string {
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8))
+    // 36 × 7 = 252: bytes from 252 up are drawn again, so each character is as likely.
+    let id = ''
+    for (const b of bytes) {
+      if (b >= 252) break
+      id += (b % 36).toString(36)
+    }
+    if (id.length === 8 && !taken(id)) return id
+  }
+}
+
+/**
+ * Gives an id to every placed actor that has none (a map written by hand, or before ids), and a
+ * new one to the second of two with the same id. Returns the names of the maps changed, to save.
+ */
+export function repairIds(maps: Iterable<GameMap>): string[] {
+  const list = [...maps].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const seen = new Set<string>()
+  const changed: string[] = []
+  const missing: Placement[] = []
+  for (const m of list) {
+    for (const t of m.actors) {
+      if (t.id && !seen.has(t.id)) seen.add(t.id)
+      else {
+        missing.push(t)
+        if (!changed.includes(m.name)) changed.push(m.name)
+      }
+    }
+  }
+  for (const t of missing) {
+    t.id = newActorId((id) => seen.has(id))
+    seen.add(t.id)
   }
   return changed
 }

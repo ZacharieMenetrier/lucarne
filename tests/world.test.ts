@@ -23,6 +23,13 @@ const tiles = (m: GameMap) => [...m.cells].map((code) => tileOf(m, code))
 /** The world pixel in the middle of a cell. */
 const at = (cx: number, cy: number) => ({ x: cx * 16 + 8, y: cy * 16 + 8 })
 
+/** Placed actors without their ids (random), to compare where they are and what they set. */
+function noIds<T extends object>(v: T): T {
+  if (Array.isArray(v)) return v.map((x) => noIds(x)) as T
+  const { id: _, ...rest } = v as T & { id?: string }
+  return rest as T
+}
+
 describe('map files', () => {
   it('keep tiles by tileset, column and row, one line per row', () => {
     const m = newMap('town', 2, 3, 2, 2)
@@ -323,15 +330,15 @@ describe('actors on maps', () => {
     expect([w.tab, w.tool]).toEqual(['objects', 'pencil'])
     w.down({ x: 21, y: 3 })
     w.up({ x: 21, y: 3 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Villager', x: 24, y: 8, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'Villager', x: 24, y: 8, values: {} }])
     // In the second map: from its own top left. The new one is the selection.
     w.down({ x: 70, y: 20 })
     w.up({ x: 70, y: 20 })
-    expect(w.maps.get('b')!.actors).toEqual([{ actor: 'Villager', x: 8, y: 24, values: {} }])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([{ actor: 'Villager', x: 8, y: 24, values: {} }])
     expect([...w.selection]).toEqual(w.maps.get('b')!.actors)
     expect(edited).toEqual(['a', 'b'])
     w.undo()
-    expect(w.maps.get('b')!.actors).toEqual([])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([])
   })
 
   it('are left alone while painting: the tab says what the pencil and the eraser work on', () => {
@@ -356,7 +363,7 @@ describe('actors on maps', () => {
     expect([w.tool, w.painting]).toEqual(['eraser', false])
     w.down({ x: 8, y: 8 })
     w.up({ x: 8, y: 8 })
-    expect(w.maps.get('a')!.actors).toEqual([])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([])
   })
 
   it('are grabbed by the pencil holding an actor, a new one held until let go, and selected', () => {
@@ -368,16 +375,16 @@ describe('actors on maps', () => {
     w.move({ x: 53, y: 24 })
     w.up({ x: 53, y: 24 })
     const [cat] = w.maps.get('a')!.actors
-    expect(cat).toEqual({ actor: 'Cat', x: 56, y: 24, values: {} })
+    expect(noIds(cat)).toEqual({ actor: 'Cat', x: 56, y: 24, values: {} })
     expect([...w.selection]).toEqual([cat])
     // A press on it drags it, rather than putting another down.
     w.down({ x: 56, y: 16 })
     w.move({ x: 24, y: 16 })
     w.up({ x: 24, y: 16 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Cat', x: 24, y: 24, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'Cat', x: 24, y: 24, values: {} }])
     w.undo()
     w.undo()
-    expect(w.maps.get('a')!.actors).toEqual([])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([])
   })
 
   it('never react to the Map tool, which moves the map under them; a map from the list takes it', () => {
@@ -430,17 +437,17 @@ describe('actors on maps', () => {
     // Grabbed by A's picture (a tile above its feet), moved 16 pixels right: still in a.
     w.down({ x: 28, y: 10 })
     w.move({ x: 44, y: 10 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'A', x: 40, y: 16, values: {} }, { actor: 'B', x: 56, y: 16, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'A', x: 40, y: 16, values: {} }, { actor: 'B', x: 56, y: 16, values: {} }])
     // 48 pixels right: both cross into b.
     w.move({ x: 76, y: 10 })
     // Further right, B would leave every map: neither moves.
     w.move({ x: 120, y: 10 })
     w.up({ x: 120, y: 10 })
-    expect(w.maps.get('a')!.actors).toEqual([])
-    expect(w.maps.get('b')!.actors).toEqual([{ actor: 'A', x: 8, y: 16, values: {} }, { actor: 'B', x: 24, y: 16, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([{ actor: 'A', x: 8, y: 16, values: {} }, { actor: 'B', x: 24, y: 16, values: {} }])
     w.undo()
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'A', x: 24, y: 16, values: {} }, { actor: 'B', x: 40, y: 16, values: {} }])
-    expect(w.maps.get('b')!.actors).toEqual([])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'A', x: 24, y: 16, values: {} }, { actor: 'B', x: 40, y: 16, values: {} }])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([])
     w.redo()
     expect(w.maps.get('b')!.actors).toHaveLength(2)
   })
@@ -460,7 +467,7 @@ describe('actors on maps', () => {
     w.down({ x: 17, y: 20 })
     w.up({ x: 17, y: 20 })
     w.deleteSelection()
-    expect(w.maps.get('a')!.actors).toEqual([small])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([small])
     w.undo()
     expect(w.maps.get('a')!.actors).toHaveLength(2)
   })
@@ -495,17 +502,17 @@ describe('actors on maps', () => {
     w.maps.get('a')!.actors.push({ actor: 'A', x: 16, y: 32, values: {} }, { actor: 'B', x: 32, y: 48, values: {} })
     w.selectAll()
     w.nudge(8, -8)
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'A', x: 24, y: 24, values: {} }, { actor: 'B', x: 40, y: 40, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'A', x: 24, y: 24, values: {} }, { actor: 'B', x: 40, y: 40, values: {} }])
     w.copy()
     // At the pointer, in the other map, keeping their places to each other.
     w.move({ x: 160, y: 16 })
     w.paste()
-    expect(w.maps.get('b')!.actors).toEqual([{ actor: 'A', x: 32, y: 16, values: {} }, { actor: 'B', x: 48, y: 32, values: {} }])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([{ actor: 'A', x: 32, y: 16, values: {} }, { actor: 'B', x: 48, y: 32, values: {} }])
     expect(w.selection).toEqual(new Set(w.maps.get('b')!.actors))
     // Duplicated: one step aside, and selected.
     w.leave()
     w.duplicate()
-    expect(w.maps.get('b')!.actors.slice(2)).toEqual([{ actor: 'A', x: 40, y: 24, values: {} }, { actor: 'B', x: 56, y: 40, values: {} }])
+    expect(noIds(w.maps.get('b')!.actors.slice(2))).toEqual([{ actor: 'A', x: 40, y: 24, values: {} }, { actor: 'B', x: 56, y: 40, values: {} }])
     expect(w.selection.size).toBe(2)
     w.undo()
     expect(w.maps.get('b')!.actors).toHaveLength(2)
@@ -550,25 +557,25 @@ describe('actors on maps', () => {
     w.up({ x: 40, y: 24 })
     w.down({ x: 74, y: 42 })
     w.up({ x: 74, y: 42 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 39, y: 30, values: {} }, { actor: 'Hero', x: 71, y: 46, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'Hero', x: 39, y: 30, values: {} }, { actor: 'Hero', x: 71, y: 46, values: {} }])
     // Its frame on half tiles, wherever the pointer holds it.
     w.setPlacing('Boss')
     w.down({ x: 102, y: 30 })
     w.up({ x: 102, y: 30 })
-    expect(w.maps.get('a')!.actors[2]).toEqual({ actor: 'Boss', x: 104, y: 47, values: {} })
+    expect(noIds(w.maps.get('a')!.actors[2])).toEqual({ actor: 'Boss', x: 104, y: 47, values: {} })
     // Dragged, the actor held snaps by its frame, and the others keep their places to it.
     w.setTool('select')
     w.selectAll()
     w.down({ x: 40, y: 25 })
     w.move({ x: 53, y: 22 })
     w.up({ x: 53, y: 22 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 55, y: 30, values: {} }, { actor: 'Hero', x: 87, y: 46, values: {} }, { actor: 'Boss', x: 120, y: 47, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'Hero', x: 55, y: 30, values: {} }, { actor: 'Hero', x: 87, y: 46, values: {} }, { actor: 'Boss', x: 120, y: 47, values: {} }])
     // Pasted: the pointer holds the top one, as when placing it.
     w.select([w.maps.get('a')!.actors[0]])
     w.copy()
     w.move({ x: 10, y: 50 })
     w.paste()
-    expect(w.maps.get('a')!.actors[3]).toEqual({ actor: 'Hero', x: 7, y: 54, values: {} })
+    expect(noIds(w.maps.get('a')!.actors[3])).toEqual({ actor: 'Hero', x: 7, y: 54, values: {} })
   })
 
   it('are removed by the Eraser, a whole stroke undone at once', () => {
@@ -589,12 +596,12 @@ describe('actors on maps', () => {
     w.down({ x: 8, y: 10 })
     w.move({ x: 140, y: 10 })
     w.up({ x: 140, y: 10 })
-    expect(w.maps.get('a')!.actors).toEqual([])
-    expect(w.maps.get('b')!.actors).toEqual([])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([])
     expect(w.selection.size).toBe(0)
     w.undo()
-    expect(w.maps.get('a')!.actors).toEqual([a, b, c])
-    expect(w.maps.get('b')!.actors).toEqual([d])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([a, b, c])
+    expect(noIds(w.maps.get('b')!.actors)).toEqual([d])
   })
 
   it('go anywhere by the pixel with snapping off', () => {
@@ -608,12 +615,12 @@ describe('actors on maps', () => {
     w.setPlacing('Spawner')
     w.down({ x: 13, y: 17.6 })
     w.up({ x: 13, y: 17.6 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 32, y: 23, values: {} }, { actor: 'Spawner', x: 13, y: 18, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'Hero', x: 32, y: 23, values: {} }, { actor: 'Spawner', x: 13, y: 18, values: {} }])
     w.setTool('select')
     w.down({ x: 34, y: 18 })
     w.move({ x: 37, y: 19 })
     w.up({ x: 37, y: 19 })
-    expect(w.maps.get('a')!.actors[0]).toEqual({ actor: 'Hero', x: 35, y: 24, values: {} })
+    expect(noIds(w.maps.get('a')!.actors[0])).toEqual({ actor: 'Hero', x: 35, y: 24, values: {} })
   })
 
   it('with no sprite, have their feet on half tiles', () => {
@@ -622,7 +629,7 @@ describe('actors on maps', () => {
     w.setPlacing('Spawner')
     w.down({ x: 13, y: 17 })
     w.up({ x: 13, y: 17 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Spawner', x: 16, y: 24, values: {} }])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([{ actor: 'Spawner', x: 16, y: 24, values: {} }])
   })
 
   it('count by class, and every one of a class can be selected', () => {
@@ -750,7 +757,7 @@ describe('actors on maps', () => {
     w.setPlacing('A')
     w.down({ x: 200, y: 8 })
     expect(said).toEqual(['Pick an actor or a sprite in the Objects tab first', 'Actors go inside a map'])
-    expect(w.maps.get('a')!.actors).toEqual([])
+    expect(noIds(w.maps.get('a')!.actors)).toEqual([])
   })
 })
 

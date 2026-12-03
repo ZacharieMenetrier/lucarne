@@ -1,21 +1,28 @@
-// The world: the game's actors, the camera, and the order in which they update and draw.
+// The world: the game's actors, the camera, and the order in which they are drawn.
 //
-//   export default class Hero extends Actor {          // actors/hero.ts
-//     speed = 1.25                                     // a variable (see values.ts)
-//     create() { camera.follow(this) }                 // once its values are set
-//     update() { this.move(input.x * this.speed, 0) }  // 60 times per second
+//   export default class Hero extends Actor.with({ box: sprite('hero').box, speed: number(1.25) }) {
+//     create() {                                       // once, in the world, its values set
+//       camera.follow(this)
+//       this.start(this.control())
+//     }
+//     *control(): Script {                             // a script: the only way to run over time
+//       for (;;) {
+//         this.move(input.x * this.speed, input.y * this.speed)
+//         yield wait()                                 // the next update
+//       }
+//     }
 //     draw() { screen.sprite(sprite('hero'), 0, 0) }   // around itself: (0, 0) is where it is
 //   }
 //
 // Actors are created with `spawn(Hero, { x: 100, y: 80 })`, or placed on a map. Either way
-// the engine creates it with its code's defaults, sets the values the map (or `spawn`)
-// gives it, then calls `create()`.
+// the engine builds it with its declared values (the header's defaults, then the map's, then
+// spawn's), puts it in the world, then calls `create()`. Nothing else runs on its own: there
+// is no `update()`. What an actor does over time is a script it starts.
 //
-// Actors update 60 times per second, in the order they were created. Displays refresh at
-// other rates (120 Hz, 144 Hz…), so each displayed frame draws every actor between where it
-// was before its last update and where it is now: motion is smooth on any display, and the
-// game's code never sees it. An actor that `place`s itself, or was just created, is drawn
-// where it is, with no in-between.
+// Displays refresh at other rates (120 Hz, 144 Hz…), so each displayed frame draws every
+// actor between where it was before its last update and where it is now: motion is smooth on
+// any display, and the game's code never sees it. An actor that `place`s itself, or was just
+// created, is drawn where it is, with no in-between.
 //
 // A map also places sprites, with no code (see "Placed sprites" below): drawn among the
 // actors by `y`, and solid by the box drawn on them.
@@ -24,42 +31,58 @@ import { collide, type Box, type Rects } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
 import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
+import { blame, checkChange, currentPhase, inPhase } from './phase'
 import { attachScreen, beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
-import { resetScripts, setRunning } from './scripts'
-import { findSprite, type Sprite } from './sprites'
+import { Signal, asOwner, engineState, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
+import { Sprite, findSprite } from './sprites'
 import { beginUpdate, currentUpdate, endUpdate } from './time'
-import { checkValues, isNowhere, variablesOf, type Place, type Variable } from './values'
+import { EMPTY_SCHEMA, checkValues, copyValue, extendSchema, isPlace, type Decl, type Place, type Schema } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
-const track = Symbol('lucarne')
+const track: typeof engineState = engineState
 
-interface Track extends Listed {
+/** The engine's state of an actor. */
+class Track implements Listed, OwnerState {
+  readonly kind = 'actor'
+  tasks: Task[] | null = null
   /** The actor this is the state of (the grid lists tracks). */
-  readonly actor: Actor
-  /** Creation order: updates follow it, it breaks ties in the depth order, and queries keep it. */
-  order: number
+  actor!: Actor
+  /** Creation order: it breaks ties in the depth order, and queries keep it. */
+  order = 0
   /** Its position and box, behind `x`, `y` and `box`: setting one keeps the grid up to date. */
-  x: number
-  y: number
-  box: Readonly<Box> | null
-  /** In the world (spawned, not removed): listed in the grid. Probes never are. */
-  inWorld: boolean
+  x = 0
+  y = 0
+  box: Readonly<Box> | null = null
+  /** Its permanent id when placed on a map, null when spawned. */
+  id: string | null = null
+  /** In the world (not removed): listed in the grid. The editor's pictures never are. */
+  inWorld = false
+  cells: Listed['cells'] = null
+  seen = 0
   /** Where the actor was before the update it last moved in (see "Motion"). */
-  fromX: number
-  fromY: number
+  fromX = 0
+  fromY = 0
   /** The update it last moved in: drawn between (fromX, fromY) and where it is, in that one. */
-  movedAt: number
+  movedAt = -1
   /** The update it was created or placed in: drawn where it is, without in-between, until the next. */
-  jumpedAt: number
-  removed: boolean
+  jumpedAt = 0
+  removed = false
   /** Where it is shown on the frame being drawn: its depth. */
-  shownY: number
+  shownY = 0
   /** The last frame it was drawn on (see `drawWorld`). */
-  drawnAt: number
+  drawnAt = 0
+
+  constructor(readonly type: Function) {}
+
+  label() {
+    return `${typeName(this.type)} ${this.id ?? '(spawned)'}`
+  }
 }
 
 let actors: Actor[] = []
 let created = 0
+/** The placed actors in the world, by id: what links and `byId` read. */
+let ids = new Map<string, Actor>()
 
 // --- Placed sprites -----------------------------------------------------------
 //
@@ -169,93 +192,167 @@ let anyRemoved = false
 /** The classes of the actors removed in this update: only their lists are filtered. */
 const removedClasses = new Set<Function>()
 
-/**
- * How the actor being constructed is made: by `spawn`, into the world, or by `probe`, to
- * read its code's defaults and leave the world as it is. Null: by `new`, which is refused.
- */
-let constructing: 'world' | 'probe' | null = null
+/** Declared for TypeScript only: the values an actor's header declares, for `spawn`'s values. */
+declare const declared: unique symbol
+
+/** The values a header declares, as the actor has them. */
+export type ValuesOf<S> = {
+  -readonly [K in keyof S as K extends 'box' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never
+}
+
+/** A class's schema, kept on the class by `Actor.with` (inherited like any static). */
+const SCHEMA = Symbol('lucarne.schema')
+
+/** What `new` builds: set by the engine just before, taken by the `Actor` constructor. */
+interface Making {
+  track: Track
+  x: number
+  y: number
+  /** Every declared value, as the actor gets it; a link's is the target's id. */
+  values: Record<string, unknown>
+  /** The editor's picture: never in the world, links read null. */
+  picture: boolean
+}
+let making: Making | null = null
 
 /**
- * Something in the game's world. Extend it, and create one with `spawn`.
+ * Something in the game's world, with a position that means something. Extend it, declare
+ * what the editor may set in its header (`Actor.with({ … })`), place it on maps or `spawn` it.
  *
- * - `create()` runs once, when its values are set: what a constructor would do.
- * - `update()` runs 60 times per second, for every actor, in the order they were created.
- *   An actor created during an update gets its first update on the next one.
- * - `draw()` draws the actor around itself: (0, 0) is its position, where a sprite drawn
- *   at (0, 0) puts its origin pixel. Actors are drawn from the top of the world down (by
- *   `y`), so the lower one is in front.
+ * - `create()` runs once, in the world, with its values set: what a constructor would do.
+ * - `draw()` draws the actor around itself: (0, 0) is its position, where a sprite drawn at
+ *   (0, 0) puts its origin pixel. Actors are drawn from the top of the world down (by `y`), so
+ *   the lower one is in front. Without `draw()` an actor draws nothing.
+ * - What it does over time is a script: `this.start(this.patrol())`.
  *
- * An actor that has nothing to draw (a clock, a spawner) only has an `update()`. The UI is
- * not an actor's: the game draws it, in its `ui()` (see game.ts).
+ * The UI is not an actor's: the game draws it, in `services/game.ts`'s `ui()`.
  */
 export class Actor {
   /** @internal */
-  [track]: Track
+  declare readonly [track]: Track
+  /** Only for TypeScript: what its header declares (see `spawn`). Never set. */
+  declare readonly [declared]?: {}
+  /** Actors have no update(): start a script in create() (a loop with yield wait() runs every update). */
+  declare update?: never
 
-  // x, y and box are accessors (defined after the class): setting one keeps the grid up
-  // to date. Declared as properties, so that a class may give them defaults as fields.
+  /** @internal */
+  static [SCHEMA]: Schema = EMPTY_SCHEMA
 
-  /** Position in the world, in game pixels (fractions are fine). */
-  declare x: number
-  declare y: number
   /**
-   * Its box: `{ x, y, width, height }` in game pixels, (x, y) its top left relative to the
-   * actor's position. Walls stop it, and so do the boxes of other actors. Null (the
-   * default): it goes through everything, and nothing bumps into it. The code gives it one,
-   * usually a sprite's, drawn on the sprite with the Box tool: `box = sprite('hero').box`.
-   * It may change as the game runs (a hero crouching), for this actor alone, by setting a
-   * new one: the box is frozen, so that the engine always knows where it is.
+   * A class with these declarations added: what the editor can set on each placed actor, and
+   * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
+   * `box` is the engine's box (not editable); every other key is a declaration made with
+   * `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a sprite.
    */
-  declare box: Readonly<Box> | null
+  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Readonly<Box> | null>>(
+    this: C,
+    header: S,
+  ): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & { readonly [declared]?: ValuesOf<S> }) {
+    const parent = this as unknown as typeof Actor
+    const schema = extendSchema(parent[SCHEMA], header as Record<string, unknown>, parent.name || 'Actor')
+    const Declared = class extends parent {}
+    Object.defineProperty(Declared, 'name', { value: '' })
+    ;(Declared as unknown as typeof Actor)[SCHEMA] = schema
+    return Declared as never
+  }
 
   /**
-   * Not called by the game: `spawn` creates actors. A constructor runs before the values
-   * set on the map, which would make them lie to it; `create()` runs after them.
+   * Not called by the game: `spawn` creates actors, and maps place them. The engine sets the
+   * position and every declared value here, before the class's own fields, which see them.
    */
   constructor() {
-    if (!constructing) {
-      throw new Error(`Actors are created with spawn(${new.target.name}, { x, y }), not with new.`)
-    }
-    const k: Track = {
-      actor: this,
-      x: 0,
-      y: 0,
-      box: null,
-      inWorld: constructing === 'world',
-      cells: null,
-      seen: 0,
-      fromX: 0,
-      fromY: 0,
-      movedAt: -1,
-      jumpedAt: currentUpdate(),
-      removed: false,
-      order: 0,
-      shownY: 0,
-      drawnAt: 0,
-    }
-    this[track] = k
-    if (k.inWorld) {
-      k.order = created++
-      actors.push(this)
-      const list = byClass.get(new.target)
-      if (list) list.push(this)
-      else {
-        byClass.set(new.target, [this])
-        // A class new to the world: the classes found for `find` may have one more.
-        kindsOf = new Map()
-      }
-      relist(k)
+    const m = making
+    if (!m) throw new Error(`never new: spawn(${new.target.name}, values) or place it on a map.`)
+    making = null
+    const k = m.track
+    k.actor = this
+    Object.defineProperty(this, track, { value: k })
+    k.x = m.x
+    k.y = m.y
+    k.box = schemaOf(new.target).box
+    for (const d of schemaOf(new.target).declarations) {
+      const v = m.values[d.name]
+      if (d.kind === 'link') defineLink(this, d.name, m.picture ? null : (v as string | null))
+      else (this as unknown as Record<string, unknown>)[d.name] = v
     }
   }
 
-  /** Called once, when the actor is created and its values are set. */
-  create(): void {}
-
-  /** Called 60 times per second. */
-  update(): void {}
+  /** Called once, in the world, when its values are set. Scripts start here. */
+  create?(): void
 
   /** Draws the actor, around (0, 0). Only draws: changes nothing in the game. */
-  draw(): void {}
+  draw?(): void
+
+  /** Position in the world, in game pixels (fractions are fine). */
+  get x(): number {
+    return this[track].x
+  }
+  set x(v: number) {
+    checkChange('setting x')
+    checkPosition(this, 'x', v)
+    const k = this[track]
+    moving(k)
+    k.x = v
+    relist(k)
+  }
+
+  get y(): number {
+    return this[track].y
+  }
+  set y(v: number) {
+    checkChange('setting y')
+    checkPosition(this, 'y', v)
+    const k = this[track]
+    moving(k)
+    k.y = v
+    relist(k)
+  }
+
+  /**
+   * Its box: `{ x, y, width, height }` in game pixels, (x, y) its top left relative to the
+   * actor's position. Walls stop it, and so do the boxes of other actors. Null: it goes
+   * through everything, and nothing bumps into it. Its header gives it one, usually a
+   * sprite's: `Actor.with({ box: sprite('hero').box })`. It may change as the game runs (a hero
+   * crouching), for this actor alone, by setting a new one: the box is frozen, so that the
+   * engine always knows where it is.
+   */
+  get box(): Readonly<Box> | null {
+    return this[track].box
+  }
+  set box(v: Box | null) {
+    checkChange('setting box')
+    if (v) checkBox(this, v)
+    const k = this[track]
+    k.box = v ? Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height }) : null
+    // The grid lists an actor by its box: so far from its feet, it is still found to draw.
+    if (v) reach = Math.max(reach, Math.abs(v.x), Math.abs(v.y), Math.abs(v.x + v.width), Math.abs(v.y + v.height))
+    relist(k)
+  }
+
+  /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
+  get id(): string | null {
+    return this[track].id
+  }
+
+  /** The name of the map under its feet now, or null outside every map. */
+  get map(): string | null {
+    const k = this[track]
+    return mapAt(k.x, k.y)?.name ?? null
+  }
+
+  /** Was it removed from the world? */
+  get removed(): boolean {
+    return this[track].removed
+  }
+
+  /**
+   * Starts a script owned by this actor: it runs now, until its first `yield`. Removing the
+   * actor stops it. `this.start(this.patrol())`, with the ().
+   */
+  start(script: Generator<unknown, unknown, unknown>): ScriptHandle {
+    checkLive(this)
+    return startScript(this[track], script)
+  }
 
   /**
    * Moves by (dx, dy), drawn smoothly between its two positions. An actor with a `box`
@@ -264,14 +361,18 @@ export class Actor {
    * instance).
    */
   move(dx: number, dy: number): boolean {
+    checkLive(this)
+    checkChange('move()')
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error(`${nameOf(this)}.move(${dx}, ${dy}): a move is two numbers.`)
-    const box = this.box
+    const k = this[track]
+    const box = k.box
     if (!box) {
-      this.x += dx
-      this.y += dy
+      moving(k)
+      k.x += dx
+      k.y += dy
+      relist(k)
       return true
     }
-    const k = this[track]
     mover = this
     const to = collide(k.x, k.y, box, dx, dy, walls)
     mover = null
@@ -288,69 +389,93 @@ export class Actor {
    * Walls do not stop it (and an actor placed inside a wall can walk out of it).
    */
   place(x: number, y: number) {
+    checkLive(this)
+    checkChange('place()')
     checkPosition(this, 'x', x)
     checkPosition(this, 'y', y)
-    this.x = x
-    this.y = y
-    this[track].jumpedAt = currentUpdate()
+    const k = this[track]
+    moving(k)
+    k.x = x
+    k.y = y
+    relist(k)
+    k.jumpedAt = currentUpdate()
   }
 
-  /** Takes the actor out of the world, at the end of the current update. */
-  remove() {
+  /**
+   * Takes the actor out of the world, now: it leaves every query, its scripts stop (their
+   * finally blocks run before this returns), and it is no longer drawn. Called by its own
+   * script, that script ends here too, as `return` would. Again: nothing happens.
+   */
+  remove(): void {
     const k = this[track]
     if (k.removed) return
+    checkChange('remove()')
     k.removed = true
     k.inWorld = false
     grid.set(k, null)
     removedClasses.add(this.constructor)
     anyRemoved = true
+    if (k.id !== null && ids.get(k.id) === this) ids.delete(k.id)
+    if (target === this) target = null
+    stopScripts(k)
   }
 
-  /** Was it removed from the world? */
-  get removed() {
-    return this[track].removed
+  /**
+   * The actors whose box overlaps this one's (its feet when it has none), in creation order,
+   * itself left out. With a class, only those of that class (or extending it). Whoever moves
+   * does the checking: `for (const coin of this.touching(Coin)) coin.collect()`.
+   */
+  touching<T extends Actor = Actor>(Type?: abstract new (...a: any) => T): T[] {
+    checkLive(this)
+    const k = this[track]
+    const b = k.box
+    const out: Actor[] = []
+    if (b) {
+      for (const a of actorsIn({ x: k.x + b.x, y: k.y + b.y, width: b.width, height: b.height }, Type as never)) if (a !== this) out.push(a)
+      return out as T[]
+    }
+    // Its feet: the boxes around them, and the actors standing on the very same point.
+    for (const o of grid.near(k.x, k.y, k.x, k.y)) {
+      if (o === k || (Type && !(o.actor instanceof Type))) continue
+      const ob = o.box
+      const inside = ob ? k.x >= o.x + ob.x && k.x < o.x + ob.x + ob.width && k.y >= o.y + ob.y && k.y < o.y + ob.y + ob.height : o.x === k.x && o.y === k.y
+      if (inside) out.push(o.actor)
+    }
+    if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
+    return out as T[]
   }
 }
 
-Object.defineProperties(Actor.prototype, {
-  x: {
-    get(this: Actor) {
-      return this[track].x
+/** A link's property: the target, looked up on every read (null once it is removed). */
+function defineLink(actor: Actor, name: string, id: string | null) {
+  let target = id
+  Object.defineProperty(actor, name, {
+    enumerable: true,
+    get: () => (target === null || currentPhase() === 'picture' ? null : (ids.get(target) ?? null)),
+    set: (v: unknown) => {
+      checkChange(`setting ${name}`)
+      target = linkId(v, `${nameOf(actor)}.${name}`)
     },
-    set(this: Actor, v: number) {
-      checkPosition(this, 'x', v)
-      const k = this[track]
-      moving(k)
-      k.x = v
-      relist(k)
-    },
-  },
-  y: {
-    get(this: Actor) {
-      return this[track].y
-    },
-    set(this: Actor, v: number) {
-      checkPosition(this, 'y', v)
-      const k = this[track]
-      moving(k)
-      k.y = v
-      relist(k)
-    },
-  },
-  box: {
-    get(this: Actor) {
-      return this[track].box
-    },
-    set(this: Actor, v: Box | null) {
-      if (v) checkBox(this, v)
-      const k = this[track]
-      k.box = v ? Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height }) : null
-      // The grid lists an actor by its box: so far from its feet, it is still found to draw.
-      if (v) reach = Math.max(reach, Math.abs(v.x), Math.abs(v.y), Math.abs(v.x + v.width), Math.abs(v.y + v.height))
-      relist(k)
-    },
-  },
-})
+  })
+}
+
+/** The id a link keeps for an actor given in the code: only placed actors can be linked. */
+function linkId(v: unknown, where: string): string | null {
+  if (v === null || v === undefined) return null
+  if (!(v instanceof Actor)) throw new Error(`${where}: a link is a placed actor, or null.`)
+  if (v[track].id === null) throw new Error(`${where}: ${nameOf(v)} was spawned, and links are only between placed actors. Keep it in a plain field.`)
+  return v[track].id
+}
+
+/** The schema of a class of actors: what its header declares (see values.ts). */
+export function schemaOf(Type: Function): Schema {
+  return (Type as unknown as { [SCHEMA]?: Schema })[SCHEMA] ?? EMPTY_SCHEMA
+}
+
+/** Throws when the actor was removed: what it is asked to do would be lost. */
+function checkLive(actor: Actor) {
+  if (actor[track].removed) throw new Error(`${nameOf(actor)} was removed: keep its id, or check .removed.`)
+}
 
 // A position or a box that is no number (NaN, from a division by zero) would take the actor
 // out of the grid without a word: no wall would stop it, no query find it, and it would be
@@ -365,92 +490,174 @@ function checkBox(actor: Actor, b: Box) {
   if (!ok) throw new Error(`${nameOf(actor)}.box = ${JSON.stringify(b)}: a box is { x, y, width, height }, numbers, its size not below 0.`)
 }
 
-/** An actor's name, for an error: its file's, or its class's. */
+/** An actor's name, for an error: `guard k3f9a2x1`, `guard (spawned)`. */
 function nameOf(actor: Actor) {
-  return actorName(actor.constructor) ?? actor.constructor.name
+  return actor[track].label()
 }
 
-/** A class of actors: created by `spawn`, never with `new`. */
-export type ActorType<T extends Actor = Actor> = new () => T
+/** A class's name: its file's, or its class's for one in code/. */
+function typeName(Type: Function) {
+  return actorName(Type) ?? Type.name
+}
 
-/** What `spawn` can set on an actor: its position, its box, and its class's own fields. */
-export type Values<T extends Actor> = Partial<Omit<T, keyof Actor>> & { x?: number; y?: number; box?: Box | null }
+/** What `spawn` can set on an actor: its position, and what its header declares. */
+export type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & { x?: number; y?: number }
 
 /**
- * Creates an actor in the world: its code's defaults, then `values`, then its `create()`.
- * Returns it.
+ * Creates an actor in the world: its declared defaults, then `values`, then its `create()`.
+ * Returns it once `create()` is done (the scripts it started have run to their first `yield`).
  *
  *   spawn(Villager, { x: 40, y: 96, lines: ['Nice weather.'] })
  */
-export function spawn<T extends Actor>(Type: ActorType<T>, values?: Values<T>): T {
-  const actor = construct(Type, 'world')
-  if (values) Object.assign(actor, values)
-  nowhereToNull(actor, Type)
-  const k = actor[track]
-  k.shownY = k.y
-  actor.create()
+export function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T {
+  checkChange('spawn()')
+  const schema = schemaOf(Type)
+  const all = defaultsOf(schema)
+  let x = 0
+  let y = 0
+  for (const [name, v] of Object.entries(values ?? {})) {
+    if (name === 'x' || name === 'y') {
+      if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`spawn(${Type.name}): ${name} is a number, not ${String(v)}.`)
+      if (name === 'x') x = v
+      else y = v
+      continue
+    }
+    const d = schema.declarations.find((x) => x.name === name)
+    if (!d) {
+      const known = schema.declarations.map((x) => x.name).join(', ') || 'none'
+      throw new Error(`spawn(${Type.name}): "${name}" is not declared in its header (its declarations: ${known}). Plain fields cannot be set from outside.`)
+    }
+    all[name] = d.kind === 'link' ? linkId(v, `spawn(${Type.name}).${name}`) : checkSpawnValue(Type, d.kind, d.options, name, v)
+  }
+  const actor = make(Type as unknown as typeof Actor, { x, y, id: null, values: all, picture: false })
+  join(actor)
+  createActor(actor)
+  return actor as unknown as T
+}
+
+function checkSpawnValue(Type: Function, kind: string, options: readonly string[] | undefined, name: string, v: unknown): unknown {
+  const ok =
+    kind === 'number' ? typeof v === 'number' && Number.isFinite(v)
+    : kind === 'text' ? typeof v === 'string'
+    : kind === 'flag' ? typeof v === 'boolean'
+    : kind === 'lines' ? Array.isArray(v) && v.every((s) => typeof s === 'string')
+    : kind === 'place' ? v === null || isPlace(v)
+    : kind === 'oneOf' ? options!.includes(v as string)
+    : kind === 'sprite' ? v instanceof Sprite
+    : true
+  if (!ok) throw new Error(`spawn(${Type.name}): "${name}" is declared as ${kind}, not ${JSON.stringify(v) ?? String(v)}.`)
+  return copyValue(v)
+}
+
+/** Every declared default, as an actor gets it: each its own copy (two actors never share a list). */
+function defaultsOf(schema: Schema): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [name, v] of schema.defaults) out[name] = copyValue(v)
+  return out
+}
+
+/**
+ * Builds an actor (steps 1 to 3 of "Construction order" in the README): the `Actor`
+ * constructor sets its position and declared values, then its class's fields run, seeing them.
+ * Not in the world yet.
+ */
+function make(Type: typeof Actor, m: Omit<Making, 'track'> & { id: string | null }): Actor {
+  checkActorClass(Type)
+  const k = new Track(Type)
+  k.id = m.id
+  k.jumpedAt = currentUpdate()
+  making = { ...m, track: k }
+  let actor: Actor
+  try {
+    actor = asOwner(k, () => new (Type as unknown as new () => Actor)())
+  } catch (err) {
+    throw blame(err, k.label())
+  } finally {
+    making = null
+  }
+  // A plain field named like a declaration would hide the value the map or spawn set.
+  for (const d of schemaOf(Type).declarations) {
+    const desc = Object.getOwnPropertyDescriptor(actor, d.name)
+    const hidden = d.kind === 'link' ? !desc?.get : desc?.value !== m.values[d.name]
+    if (hidden) throw new Error(`${k.label()}: ${d.name} is declared in the header, and a field of the class sets it again. Change its default in the header instead.`)
+  }
   return actor
 }
 
-function construct<T extends Actor>(Type: ActorType<T>, how: 'world' | 'probe'): T {
-  const before = constructing
-  constructing = how
-  let actor: T
+/** Puts a built actor in the world (step 4): in the grid and in queries. */
+function join(actor: Actor) {
+  const k = actor[track]
+  k.inWorld = true
+  k.order = created++
+  k.shownY = k.y
+  actors.push(actor)
+  const list = byClass.get(actor.constructor)
+  if (list) list.push(actor)
+  else {
+    byClass.set(actor.constructor, [actor])
+    // A class new to the world: the classes found for `find` may have one more.
+    kindsOf = new Map()
+  }
+  if (k.id !== null) ids.set(k.id, actor)
+  relist(k)
+}
+
+/** Calls an actor's `create()` (step 5), naming the actor if it throws. */
+function createActor(actor: Actor) {
+  const k = actor[track]
+  if (!actor.create) return
   try {
-    actor = new Type()
-  } finally {
-    constructing = before
+    asOwner(k, () => actor.create!())
+  } catch (err) {
+    throw blame(err, k.label())
   }
-  // A class that gives `x`, `y` or `box` a default as a field makes it its own property,
-  // hiding the engine's accessor: the value goes through the accessor instead. Deleting a
-  // property puts the object in V8's slower mode (as redefining it would): measured, about
-  // 10% on an update of 5,000 boxed actors in a crowd, and nothing visible elsewhere. Without
-  // an accessor the engine could miss a box changed by another actor, so it stays.
-  for (const name of ['x', 'y', 'box'] as const) {
-    if (!Object.hasOwn(actor, name)) continue
-    const v = (actor as unknown as Record<string, unknown>)[name]
-    delete (actor as unknown as Record<string, unknown>)[name]
-    ;(actor as unknown as Record<string, unknown>)[name] = v
-  }
-  return actor
 }
 
 // --- Actor classes ----------------------------------------------------------
 //
-// An actor is actors/<name>.ts, exporting its class: its behavior, and each variable's
-// default. The name is the file's: maps place an actor by it, with its own values. game.js
-// registers the classes before the game's other code runs. Reuse goes through `extends`.
+// An actor is actors/<name>.ts, exporting its class: its header, its behavior. The name is
+// the file's: maps place an actor by it, with its own values. The engine registers the
+// classes once game.js is imported. Reuse goes through `extends`.
 
 /** The classes of actors/*.ts, by name, and the other way round. */
-let classes = new Map<string, ActorType>()
+let classes = new Map<string, typeof Actor>()
 let names = new WeakMap<Function, string>()
-/** Worked out on first use: a class's variables. */
-let variablesCache = new WeakMap<Function, Variable[]>()
+/** Classes checked already (see `checkActorClass`). */
+let checked = new WeakSet<Function>()
 
 /** Called by `loadGame`, before the game's code runs: no class of an earlier run stays. */
 export function resetActorClasses() {
   classes = new Map()
   names = new WeakMap()
-  variablesCache = new WeakMap()
-  placesCache = new WeakMap()
+  checked = new WeakSet()
 }
 
 /**
- * Called by game.js (see server/build.mjs) with the default export of each actors/*.ts,
- * by file name, before the game's other code runs.
+ * Registers the default export of each actors/*.ts, by file name (see engine.ts), checking
+ * each: an actor class, with no update().
  */
 export function registerActors(found: Record<string, unknown>) {
   for (const [name, Type] of Object.entries(found)) {
     if (typeof Type !== 'function' || !(Type.prototype instanceof Actor)) {
       throw new Error(`actors/${name}.ts must end with \`export default class … extends Actor\` (or a class extending one).`)
     }
-    classes.set(name, Type as ActorType)
+    classes.set(name, Type as typeof Actor)
     names.set(Type, name)
+    checkActorClass(Type)
   }
 }
 
+/** Throws for a class with an update(): actors run over time through scripts. */
+function checkActorClass(Type: Function) {
+  if (checked.has(Type)) return
+  if ('update' in Type.prototype) {
+    throw new Error(`${typeName(Type)}: Actors have no update(): start a script in create() (a loop with yield wait() runs every update).`)
+  }
+  checked.add(Type)
+}
+
 /** The classes of actors/*.ts, by name: what maps place. */
-export function actorClasses(): ReadonlyMap<string, ActorType> {
+export function actorClasses(): ReadonlyMap<string, typeof Actor> {
   return classes
 }
 
@@ -460,67 +667,63 @@ export function actorName(Type: Function): string | null {
 }
 
 /**
- * Creates an actor outside the world, with its code's defaults only: to read its variables,
- * or for the editor to draw it.
+ * Builds an actor outside the world, for the editor to draw it (steps 1 to 3, with no
+ * create()): with its declared defaults, then `values` (a placed actor's, checked already).
+ * Links read null. Run it in the `picture` phase.
  */
-export function probe<T extends Actor>(Type: ActorType<T>): T {
-  return construct(Type, 'probe')
-}
-
-/** Worked out on first use: the names of a class's place variables. */
-let placesCache = new WeakMap<Function, string[]>()
-
-/**
- * A place variable left as the code declared it (`place()`) leads nowhere: the game sees
- * null. The mark `place()` returns is only for telling place variables from other fields.
- */
-function nowhereToNull(actor: Actor, Type: ActorType) {
-  let names = placesCache.get(Type)
-  if (!names) {
-    names = actorVariables(Type).filter((v) => v.kind === 'place').map((v) => v.name)
-    placesCache.set(Type, names)
-  }
-  const fields = actor as unknown as Record<string, unknown>
-  for (const name of names) if (isNowhere(fields[name])) fields[name] = null
-}
-
-/** A class's variables, with its code's defaults (see values.ts). */
-export function actorVariables(Type: ActorType): Variable[] {
-  let v = variablesCache.get(Type)
-  if (!v) {
-    v = variablesOf(probe(Type))
-    variablesCache.set(Type, v)
-  }
-  return v
+export function pictureActor(Type: typeof Actor, values: Record<string, unknown> = {}, id: string | null = null): Actor {
+  return make(Type, { x: 0, y: 0, id, values: { ...defaultsOf(schemaOf(Type)), ...values }, picture: true })
 }
 
 /**
- * Creates every actor placed on the maps, map by map, with its values from the map, and puts
- * the sprites the maps place in the world. Called once the game's code has run, before
- * `start()`: the actors code/main.ts spawns at its top level come first. A map that sets what
- * a class does not declare, or places an actor with no actors/<name>.ts or a sprite with no
- * sprites/<name>.png, is an error to fix, rather than a value or a thing silently missing.
+ * Creates every actor placed on the maps and puts the sprites the maps place in the world:
+ * steps 6 and 7 of a game's start. Every placed actor is built and in the world first, map by
+ * map (by name), in each map's order; ids and links are checked; then each one's `create()`
+ * runs in the same order, so every link resolves inside `create()`. A map that sets what a
+ * class does not declare, places an actor with no actors/<name>.ts or a sprite with no
+ * sprites/<name>.png, or an actor without an id, is an error to fix, rather than a value or a
+ * thing silently missing.
  */
 export function placeActors() {
   placeSprites()
+  const made: Actor[] = []
+  const links: { file: string; actor: Actor; name: string; id: string; target: Function }[] = []
+  const at = new Map<string, string>()
   for (const p of placements()) {
     const Type = classes.get(p.actor)
+    const file = `maps/${p.map}.json`
     if (!Type) {
       const known = [...classes.keys()].join(', ') || 'none'
-      throw new Error(`maps/${p.map}.json places a ${p.actor}, but there is no actors/${p.actor}.ts (the actors: ${known}).`)
+      throw new Error(`${file} places a ${p.actor}, but there is no actors/${p.actor}.ts (the actors: ${known}).`)
     }
-    const variables = actorVariables(Type)
-    const values = checkValues(p.values, variables, `maps/${p.map}.json`, p.actor)
+    const where = `the ${p.actor} at (${p.localX}, ${p.localY})`
+    if (typeof p.id !== 'string' || !p.id) throw new Error(`${file}: ${where} has no id. Open the game in the editor once.`)
+    const twin = at.get(p.id)
+    if (twin) throw new Error(`${twin} and ${file}: ${where} have the same id, ${p.id}. Delete one and place it again in the editor.`)
+    at.set(p.id, `${file}: ${where}`)
+    const schema = schemaOf(Type)
+    const values = checkValues(p.values, schema, file, p.actor)
     // A place is kept from its map's top left, as placed actors are: the game has it in the world.
-    for (const v of variables) {
-      const at = values[v.name] as Place | null | undefined
-      if (v.kind !== 'place' || !at) continue
-      const m = maybeMap(at.map)
-      if (!m) throw new Error(`maps/${p.map}.json: "${v.name}" of the ${p.actor} at (${p.x}, ${p.y}) leads to the map "${at.map}", and there is no maps/${at.map}.json. Set it again in the editor.`)
-      values[v.name] = { map: at.map, x: m.x + at.x, y: m.y + at.y }
+    for (const d of schema.declarations) {
+      const v = values[d.name]
+      if (d.kind === 'place' && v) {
+        const to = v as Place
+        const m = maybeMap(to.map)
+        if (!m) throw new Error(`${file}: "${d.name}" of ${where} leads to the map "${to.map}", and there is no maps/${to.map}.json. Set it again in the editor.`)
+        values[d.name] = { map: to.map, x: m.x + to.x, y: m.y + to.y }
+      }
     }
-    spawn(Type, { ...values, x: p.x, y: p.y } as Values<Actor>)
+    const actor = make(Type, { x: p.x, y: p.y, id: p.id, values: { ...defaultsOf(schema), ...values }, picture: false })
+    join(actor)
+    made.push(actor)
+    for (const d of schema.declarations) if (d.kind === 'link' && values[d.name]) links.push({ file, actor, name: d.name, id: values[d.name] as string, target: d.target! })
   }
+  for (const l of links) {
+    const to = ids.get(l.id)
+    if (!to) throw new Error(`${l.file}: the link "${l.name}" of ${nameOf(l.actor)} leads to ${l.id}, and no placed actor has that id. Pick it again in the editor.`)
+    if (!(to instanceof l.target)) throw new Error(`${l.file}: the link "${l.name}" of ${nameOf(l.actor)} leads to ${nameOf(to)}, which is no ${typeName(l.target)}. Pick it again in the editor.`)
+  }
+  for (const a of made) if (!a[track].removed) createActor(a)
 }
 
 /** Puts the sprites the maps place in the world: before the actors, so that their walls
@@ -594,6 +797,9 @@ let cameraFromY = 0
 let cameraJumped = true
 /** The map the followed actor is in: the camera stays inside it. */
 let cameraMap: string | null = null
+/** The map the camera was in at the end of the last update (see `camera.moved`). */
+let lastCameraMap: string | null = null
+let cameraMoved = new Signal()
 
 /**
  * What part of the world the screen shows: (x, y) is the world position at the top left
@@ -603,6 +809,17 @@ export const camera = {
   x: 0,
   y: 0,
   /**
+   * The name of the map the camera is in: the map of the actor it follows, so the room the
+   * player is in. Null when it follows nothing, or its actor is outside every map.
+   */
+  get map(): string | null {
+    return cameraMap
+  },
+  /** Emitted when `camera.map` changes (not when a game starts): the player went into another room. */
+  get moved(): Signal {
+    return cameraMoved
+  },
+  /**
    * Keeps an actor in the middle of the screen (or stops following, with null). The camera
    * moves after every actor has updated, so it always shows where the actor ended up.
    *
@@ -611,6 +828,7 @@ export const camera = {
    * screen, so the maps around the one shown never appear.
    */
   follow(actor: Actor | null) {
+    if (actor && actor.removed) throw new Error(`camera.follow(${nameOf(actor)}): it was removed.`)
     target = actor
     cameraJumped = true
     centerOn(actor)
@@ -640,14 +858,14 @@ function within(v: number, lo: number, hi: number) {
 /**
  * Draws one actor by itself on a canvas, one canvas pixel per game pixel, its position at
  * (x, y): the editor's picture of an actor. Draws nothing else, and leaves the screen
- * detached.
+ * detached. Run it in the `picture` phase.
  */
 export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
   attachScreen(canvas)
   beginDraw('world')
   try {
     setOrigin(x, y)
-    actor.draw()
+    actor.draw?.()
   } finally {
     endDraw()
     attachScreen(null)
@@ -657,6 +875,7 @@ export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenC
 /** Empties the world: called by `loadGame`, before a game's code runs. */
 export function resetWorld() {
   actors = []
+  ids = new Map()
   byClass = new Map()
   kindsOf = new Map()
   grid.clear()
@@ -673,31 +892,26 @@ export function resetWorld() {
   removedClasses.clear()
   target = null
   cameraMap = null
+  lastCameraMap = null
+  cameraMoved = new Signal()
   camera.x = 0
   camera.y = 0
   cameraJumped = true
-  game.paused = false
   game.darkness = 0
-  resetScripts()
 }
 
-/** The map the camera stays in (the followed actor's), or null. */
-export function cameraMapName(): string | null {
-  return cameraMap
-}
-
-/** The actors in the world, in creation order. */
+/** The actors in the world, in creation order (removed ones may still be listed until the update ends). */
 export function worldActors(): readonly Actor[] {
   return actors
 }
 
 /**
  * The first actor of that class in the world (of a class that extends it too), in creation
- * order, or null: to read the hero from anywhere, the game's `ui()` among them.
+ * order, or null: to read the hero from anywhere.
  *
  *   const hero = find(Hero)
  */
-export function find<T extends Actor>(Type: abstract new () => T): T | null {
+export function find<T extends Actor>(Type: abstract new (...a: any) => T): T | null {
   let kinds = kindsOf.get(Type)
   if (!kinds) {
     kinds = [...byClass.keys()].filter((c) => c === Type || c.prototype instanceof Type)
@@ -712,6 +926,19 @@ export function find<T extends Actor>(Type: abstract new () => T): T | null {
     }
   }
   return first as T | null
+}
+
+/**
+ * The placed actor with that id, in the world, or null (removed, or no such id). With a
+ * class, throws when that actor is not one: `byId(id, Chest)` is a `Chest | null`.
+ */
+export function byId(id: string): Actor | null
+export function byId<T extends Actor>(id: string, Type: abstract new (...a: any) => T): T | null
+export function byId(id: string, Type?: abstract new (...a: any) => Actor): Actor | null {
+  if (currentPhase() === 'picture') return null
+  const a = ids.get(id) ?? null
+  if (a && Type && !(a instanceof Type)) throw new Error(`byId(${JSON.stringify(id)}, ${Type.name}): that is ${nameOf(a)}, no ${typeName(Type)}.`)
+  return a
 }
 
 /** A rectangle of the world, in game pixels: (x, y) its top left. */
@@ -754,13 +981,11 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
 }
 
 /**
- * Starts an update, before the scripts it wakes (see scripts.ts): what moves from here on,
- * scripts included, moves in this update. `updateWorld` ends it.
- *
- *   startUpdate(); await wakeScripts(); updateWorld()   // one update, as the runner makes it
+ * Starts an update (step 1, see engine.ts), before the scripts it wakes: what moves from here
+ * on, scripts included, moves in this update. `world` is false when a pause is held.
  */
-export function startUpdate() {
-  beginUpdate()
+export function startUpdate(world: boolean) {
+  beginUpdate(world)
   moved.length = 0
   cameraFromX = camera.x
   cameraFromY = camera.y
@@ -768,30 +993,19 @@ export function startUpdate() {
 }
 
 /**
- * The world's part of the update `startUpdate` started: every actor updates, then the
- * camera follows. Ends the update. Returns whether the world ran (`game.paused` did not
- * stop it).
+ * Ends the update (steps 4 and 5): the camera follows its actor when the world ran, and says
+ * when it went into another map (`camera.moved`); then how far actors moved is noted for the
+ * frames until the next update, the removed actors leave the lists, and the world's clock
+ * advances when the world ran.
  */
-export function updateWorld(): boolean {
+export function endWorldUpdate(world: boolean) {
   const updates = currentUpdate()
-  const paused = game.paused
-  if (!paused) {
-    // Actors created during this update wait for the next one.
-    const count = actors.length
-    try {
-      for (let i = 0; i < count; i++) {
-        const t = actors[i]
-        if (t[track].removed) continue
-        // A script the actor starts is its own (see `lucarne.scripts()`).
-        setRunning(t.constructor)
-        t.update()
-      }
-    } finally {
-      setRunning('game')
-    }
-    if (target && !target[track].removed) {
-      if (centerOn(target) || target[track].jumpedAt === updates) cameraJumped = true
-    }
+  if (world && target && !target[track].removed) {
+    if (centerOn(target) || target[track].jumpedAt === updates) cameraJumped = true
+  }
+  if (cameraMap !== lastCameraMap) {
+    lastCameraMap = cameraMap
+    cameraMoved.emit()
   }
   // How far the actors moved: the frames drawn until the next update show them on the way.
   lastStep = 0
@@ -806,57 +1020,70 @@ export function updateWorld(): boolean {
       if (list) byClass.set(c, list.filter((t) => !t[track].removed))
     }
     removedClasses.clear()
-    if (target?.[track].removed) target = null
     anyRemoved = false
   }
-  endUpdate(!paused)
-  return !paused
+  endUpdate(world)
 }
 
+/** The game has started (its first frame is next): `camera.moved` counts from here. */
+export function settleCamera() {
+  lastCameraMap = cameraMap
+}
 
 /**
  * Draws the world on the screen, `alpha` (0 to 1) of the way between the update before
- * and the last one: first `background` (the game's own draw, through the camera), then the
+ * and the last one: first `ground` (the game service's draw, through the camera), then the
  * maps, then the actors from the top of the world down, then the maps' tiles that go over
  * them (a door frame, see maps.ts), then `ui` (the game's UI, on the screen itself). The
- * background and the maps under the actors are the ground, where shadows fall (see
- * shade.ts).
+ * ground and the maps under the actors are where shadows fall (see shade.ts).
  *
  * Positions are rounded to display pixels only once, relative to the camera: an actor the
  * camera follows stays perfectly still on screen while the world scrolls behind it.
  */
-export function drawWorld(alpha: number, background?: () => void, ui?: () => void) {
+export function drawWorld(alpha: number, ground?: () => void, ui?: () => void) {
   const scale = screenScale()
   const camX = cameraJumped ? camera.x : lerp(cameraFromX, camera.x, alpha)
   const camY = cameraJumped ? camera.y : lerp(cameraFromY, camera.y, alpha)
   beginDraw('world', game.darkness)
   try {
-    beginGround()
-    setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-    background?.()
-    drawMaps(camX, camY, screen.width, screen.height)
+    inPhase('draw', () => {
+      beginGround()
+      setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
+      if (ground) blamed('service game', ground)
+      drawMaps(camX, camY, screen.width, screen.height)
 
-    beginActors()
-    for (const d of toDraw(camX, camY, alpha)) {
-      if ('sprite' in d) {
-        setOrigin(Math.round((d.x - camX) * scale), Math.round((d.y - camY) * scale))
-        drawPlacedSprite(d.sprite, 0, 0, d.turn)
-        continue
+      beginActors()
+      for (const d of toDraw(camX, camY, alpha)) {
+        if ('sprite' in d) {
+          setOrigin(Math.round((d.x - camX) * scale), Math.round((d.y - camY) * scale))
+          drawPlacedSprite(d.sprite, 0, 0, d.turn)
+          continue
+        }
+        const t = d.actor
+        if (!t.draw) continue
+        const p = shown(t, alpha)
+        setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
+        const r = reachOf(() => blamed(d.label(), () => t.draw!()))
+        if (r > reach) reach = r
       }
-      const t = d.actor
-      const p = shown(t, alpha)
-      setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
-      const r = reachOf(() => t.draw())
-      if (r > reach) reach = r
-    }
-    setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-    drawMaps(camX, camY, screen.width, screen.height, true)
+      setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
+      drawMaps(camX, camY, screen.width, screen.height, true)
+    })
 
     beginDraw('ui')
     setOrigin(0, 0)
-    ui?.()
+    if (ui) inPhase('ui', () => blamed('service game', ui))
   } finally {
     endDraw()
+  }
+}
+
+/** Runs a piece of game code, naming `who` if it throws. */
+function blamed(who: string, fn: () => void) {
+  try {
+    fn()
+  } catch (err) {
+    throw blame(err, who)
   }
 }
 

@@ -10,18 +10,15 @@ import { fakeGame } from '../scripts/fake-game.mjs'
 import { buildGameCode } from './gamecode.mjs'
 import { parseMap } from '../editor/src/map'
 import * as engine from '../runtime/index'
-import { loadGame } from '../runtime/engine'
-import type { GameConfig } from '../runtime/game'
+import { drawGame, playGame, updateGame, type GameModule } from '../runtime/engine'
 import type { SpriteData } from '../runtime/sprites'
 import { attachScreen } from '../runtime/screen'
 import { sampleInput } from '../runtime/input'
-import { wakeScripts } from '../runtime/scripts'
-import { drawWorld, placeActors, startUpdate, updateWorld } from '../runtime/world'
 
 const sheet = {} as CanvasImageSource
 
-/** Loads the big game and starts it (its actors placed, the camera on the hero). */
-export async function loadBigGame(options: Record<string, number> = {}): Promise<GameConfig> {
+/** Loads the big game and starts it (its services and actors placed, the camera on the hero). */
+export async function loadBigGame(options: Record<string, number> = {}): Promise<void> {
   const files = fakeGame(options) as Map<string, string | Uint8Array>
   const text = (p: string) => files.get(p) as string
 
@@ -42,28 +39,24 @@ export async function loadBigGame(options: Record<string, number> = {}): Promise
     })
   }
   const maps = [...files.keys()].filter((p) => p.startsWith('maps/')).map((p) => parseMap(p.slice(5, -5), text(p)))
-  loadGame({
+  ;(globalThis as { __lucarne?: unknown }).__lucarne = engine
+  const data = {
     settings: JSON.parse(text('game.json')),
     sprites,
     tilesets: [{ name: 'ground', sheet, solid: JSON.parse(text('tiles/ground.json')).solid }],
     maps,
-  })
-  ;(globalThis as { __lucarne?: unknown }).__lucarne = engine
-  const mod = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`)
-  placeActors()
+  }
+  await playGame(data, async () => (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`)) as GameModule, 1)
   attachScreen(fakeCanvas(320 * 6, 176 * 6).canvas, 6)
-  return mod.default as GameConfig
 }
 
 /** One update, as the runner makes it. */
-export async function update() {
+export function update() {
   sampleInput()
-  startUpdate()
-  await wakeScripts()
-  updateWorld()
+  updateGame()
 }
 
 /** One frame, as the runner draws it. */
-export function draw(config: GameConfig) {
-  drawWorld(1, () => config.draw?.(), () => config.ui?.())
+export function draw() {
+  drawGame(1)
 }

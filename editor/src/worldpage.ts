@@ -21,13 +21,13 @@ import { Inspector, type Row } from './inspector'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
 import { attachInput } from './input'
-import { newMap, type Placement, type SpritePlacement } from './map'
+import { newMap, repairIds, type Placement, type SpritePlacement } from './map'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import type { Project } from './project'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileCell } from './sprite'
 import { makeThumb } from './thumbs'
 import { nameError, uniqueName } from '../../server/names.mjs'
-import { actorThumb, loadActorKinds, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
+import { actorThumb, loadActorKinds, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
 import { TABS, World, type Thing, type WorldTab, type WorldTool } from './world'
 import { drawTurned } from '../../runtime/screen'
 import type { Bitmap } from './bitmap'
@@ -85,8 +85,10 @@ export class WorldPage {
   /** The game's actors, as its code was when last read. */
   private kinds: ActorKinds | null = null
   private byName = new Map<string, ActorKind>()
-  /** The names of each actor's place variables: its links (see `World.placeVariables`). */
+  /** The names of each actor's places (see `World.placeVariables`). */
   private places = new Map<string, string[]>()
+  /** Each actor's links, and the actors each may lead to (see `World.linkVariables`). */
+  private linkDecls = new Map<string, { name: string; targets: string[] }[]>()
   private pictures = new Map<string, ActorPicture | null>()
   /** Chooses the tileset shown in the Tiles tab. */
   private readonly tilesetSelect: HTMLSelectElement
@@ -240,7 +242,7 @@ export class WorldPage {
             this.mapList))))
     document.body.append(this.root)
 
-    this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor) => this.pictureOf(actor), (name) => this.spriteBitmap(name))
+    this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name))
     this.world.spriteFrame = (name) => {
       const meta = isStill(name) ? null : this.app.editor.sprites.get(name)?.sprite.meta
       if (!meta) return null
@@ -263,6 +265,8 @@ export class WorldPage {
       if (p) this.view.centerAt(p)
     }
     this.world.placeVariables = (actor) => this.places.get(actor) ?? []
+    this.world.linkVariables = (actor) => this.linkDecls.get(actor) ?? []
+    this.inspector.sprites = () => this.spriteChoices()
     this.autosave = new Autosave({
       save: (name) => () => {
         const map = this.world.maps.get(name)
@@ -327,11 +331,32 @@ export class WorldPage {
     return true
   }
 
-  /** An actor's picture: undefined when the game has no such actor (or its code does not run). */
-  private pictureOf(actor: string) {
+  /** The game's sprites, for the inspector's sprite picker, each with its thumbnail. */
+  private spriteChoices() {
+    return [...this.app.editor.sprites.keys()]
+      .filter((name) => !isTileset(name) && !isFont(name))
+      .sort()
+      .map((name) => ({
+        name,
+        thumb: () => {
+          const frame = this.spriteBitmap(name)
+          return frame ? makeThumb(frame) : h('span', { className: 'thumb' })
+        },
+      }))
+  }
+
+  /**
+   * An actor's picture: undefined when the game has no such actor (or its code does not run);
+   * for a placed actor that sets values of its own, drawn with them (an Error when its draw()
+   * fails with them).
+   */
+  private pictureOf(actor: string, placement?: Placement): ActorPicture | null | undefined | Error {
     // Not read yet: no picture, but not missing either (a red frame would flash).
     if (!this.kinds) return null
-    return this.pictures.has(actor) ? this.pictures.get(actor)! : undefined
+    const kind = this.byName.get(actor)
+    if (!kind) return undefined
+    if (placement && Object.keys(placement.values).length) return placedPicture(kind, placement.values, placement.id)
+    return this.pictures.get(actor) ?? null
   }
 
   private reading = false
@@ -363,7 +388,8 @@ export class WorldPage {
       this.kinds = kinds
       this.byName = new Map('kinds' in kinds ? kinds.kinds.map((k) => [k.name, k]) : [])
       this.pictures = new Map([...this.byName].map(([name, k]) => [name, k.picture]))
-      this.places = new Map([...this.byName].map(([name, k]) => [name, k.variables.filter((v) => v.kind === 'place').map((v) => v.name)]))
+      this.places = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((v) => v.kind === 'place').map((v) => v.name)]))
+      this.linkDecls = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((v) => v.kind === 'link').map((v) => ({ name: v.name, targets: k.targets[v.name] ?? [] }))]))
       // The list of maps shows their pictures: built again with them.
       this.treeKey = ''
       this.renderActors()
@@ -375,6 +401,7 @@ export class WorldPage {
       this.kinds = { error: (err as Error).message }
       this.byName = new Map()
       this.places = new Map()
+      this.linkDecls = new Map()
       this.renderActors()
     } finally {
       this.reading = false
@@ -396,6 +423,8 @@ export class WorldPage {
       }
     }
     this.autosave.start()
+    // Placed actors without an id (a map written by hand) get one, saved: links and saves need it.
+    for (const name of repairIds(this.world.maps.values())) this.autosave.edited(name)
     this.renderMaps()
     onPage((page) => {
       if (page !== 'world') return
@@ -974,19 +1003,25 @@ export class WorldPage {
     if (kinds.size > 1 || sprites.length) return info('Select actors of one kind to set their values.')
     if (!kind) return info(`The game has no actors/${name}.ts.`)
     if (kind.error) return info(kind.error)
-    const variables = kind.variables
-    const stale = [...new Set(actors.flatMap((t) => staleNames(t.values, kind.variables)))].sort()
-    if (!variables.length && !stale.length) return info('No variables')
+    const declarations = kind.declarations
+    const stale = [...new Set(actors.flatMap((t) => staleNames(t.values, kind.declarations)))].sort()
+    if (!declarations.length && !stale.length) return info('Nothing declared to set')
     this.cardInfo.textContent = ''
     this.inspector.aiming = w.aiming
-    this.inspector.show(variables.map((variable): Row => {
+    this.inspector.show(declarations.map((variable): Row => {
       const each = actors.map((t) => (variable.name in t.values ? t.values[variable.name] : variable.value))
+      const target = variable.kind === 'link' ? w.linkTarget(each[0]) : undefined
       return {
         variable,
         value: each[0],
+        target,
         own: actors.some((t) => variable.name in t.values),
         mixed: each.some((v) => !sameValue(v, each[0])),
-        problem: variable.kind === 'place' && isPlace(each[0]) ? w.placeProblem(each[0]) : null,
+        problem: variable.kind === 'place' && isPlace(each[0]) ? w.placeProblem(each[0])
+          : variable.kind === 'link' && each[0] !== null && !target ? `It links to ${String(each[0])}, an actor deleted since: pick another, or clear it.`
+          : variable.kind === 'link' && target && !kind.targets[variable.name]?.includes(target.actor) ? `It links to a ${target.actor}: pick another.`
+          : variable.kind === 'sprite' && typeof each[0] === 'string' && !this.spriteBitmap(each[0]) ? `There is no sprite “${each[0]}”: pick another.`
+          : null,
       }
     }), stale)
   }

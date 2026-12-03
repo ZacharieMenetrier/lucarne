@@ -1,47 +1,61 @@
-/** What a game's code declares: what it does. All parts are optional. Its settings (its
- * resolution, its tile size) are in game.json, which the editor writes (see `GameSettings`). */
-export interface GameConfig {
+// The game itself, as its code sees it (`game`), and its settings (game.json).
+//
+// `game` is the engine's: game code asks it to pause the world, to start again from scratch,
+// or to darken the world. What the game is (its title, its menus) is the game's own code, in
+// services/ (see services.ts).
+
+import { askRestart, holdPause, isPaused, releasePause } from './scripts'
+
+export interface Game {
   /**
-   * Called once when the game starts, before the first update. The actors placed on the
-   * maps are in the world then, after the ones `code/main.ts` created at its top level
-   * (which also runs anew each time the game starts).
+   * Stops the world: actors freeze, the world's clock (`time.ms`) and the camera stop;
+   * services keep running, on the real clock. Only a service's script pauses: the pause is
+   * held by that script, and lasts until it ends, however it ends. Calling it again in the
+   * same script changes nothing.
    */
-  start?(): void
+  pause(): void
+  /** Lets go of the calling script's pause before it ends (nothing when it holds none). */
+  resume(): void
+  /** True while a script holds the pause. Read-only: pause with `game.pause()` in a service's script. */
+  readonly paused: boolean
   /**
-   * Draws the world's background, through the camera, under the actors: on every
-   * displayed frame. Only draw: change nothing in the game. What moves is an actor (see
-   * `Actor`), drawn smoothly between its updates.
+   * Starts the game again from scratch, as ■ then ▶ would: every actor, service and script is
+   * thrown away (without their finally blocks), and the game starts as at first. Saves stay.
+   * The calling script ends here. Works in a script, once the game has started.
    */
-  draw?(): void
+  restart(): never
   /**
-   * Draws the game's UI on the screen itself, over the world, in screen pixels (the camera
-   * does not move it): on every displayed frame. Only draw: read the actors (`find`) and
-   * the game's own values, change nothing. A dialogue, a menu or a HUD is the game's own
-   * code: a script (see scripts.ts) changes values, and `ui` shows them.
+   * How many palette steps darker the world is drawn: 0, as drawn. Each step, every color of
+   * the world (the ground, the maps, the actors, their shadows) takes its next darker color
+   * of the palette, as under a shadow; the darkest color stays. The UI is not darkened: a menu
+   * stays bright over a dimmed world. A fade to black steps it up, a whole number at a time,
+   * until the lightest color has reached the darkest (7 steps for a ramp of 8 colors).
    */
-  ui?(): void
+  darkness: number
 }
 
-/** Declares the game. `code/main.ts` exports its result: `export default game({ … })`. */
-export function game(config: GameConfig): GameConfig {
-  return config
+export const game: Game = {
+  pause() {
+    holdPause()
+  },
+  resume() {
+    releasePause()
+  },
+  get paused() {
+    return isPaused()
+  },
+  restart() {
+    return askRestart()
+  },
+  darkness: 0,
 }
-
-/**
- * While true, the world stops: actors do not update, and the camera and the world's clock
- * (`time.ms`) stop. Everything is still drawn, and scripts still run (a conversation goes on).
- * The game sets it, for as long as it wants (a dialogue, a menu): the engine never does.
- */
-game.paused = false
-
-/**
- * How many palette steps darker the world is drawn: 0, as drawn. Each step, every color of
- * the world (the background, the maps, the actors, their shadows) takes its next darker color
- * of the palette, as under a shadow; the darkest color stays. The UI is not darkened: a menu
- * stays bright over a dimmed world. A fade to black steps it up, a whole number at a time,
- * until the lightest color has reached the darkest (7 steps for a ramp of 8 colors).
- */
-game.darkness = 0
+// A setter that says what to do: assigning a getter alone would only say "read-only".
+Object.defineProperty(game, 'paused', {
+  get: isPaused,
+  set() {
+    throw new Error('game.paused is read-only: call game.pause() in a service\'s script.')
+  },
+})
 
 /**
  * The settings of the whole game, in game.json at the root of the game folder:

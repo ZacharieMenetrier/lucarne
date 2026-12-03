@@ -1,23 +1,24 @@
-// Runs a game: a fixed-step loop (60 updates per second of the world's actors) and, on
-// each displayed frame, the world drawn between its last two updates (see world.ts). Used
-// by the editor, not by games. Only one game runs at a time.
+// Runs a game: a fixed-step loop (60 updates per second) and, on each displayed frame, the
+// world drawn between its last two updates (see world.ts). Used by the editor, not by games.
+// Only one game runs at a time.
 //
 // The game shows the same world everywhere: its width × height in game pixels (the screen's,
-// set by `loadGame`). The runner scales it up by the largest whole number that fits the space it is given (see
-// `fit`), and the canvas gets the display's own pixels. What is left around is the
-// editor's black bars.
+// set by `loadGame`). The runner scales it up by the largest whole number that fits the space
+// it is given (see `fit`), and the canvas gets the display's own pixels. What is left around
+// is the editor's black bars.
 //
-// An update waits for the scripts it wakes (see scripts.ts), so updates are async: they run
-// one after the other, never two at once, whoever asks for them (the loop, `step`).
-//
-//   startUpdate(); await wakeScripts(); updateWorld()   // one update (see world.ts)
+// Updates are synchronous: scripts wake and run to their next wait inside the update (see
+// scripts.ts), and an error is thrown where it happens. The one asynchronous step is a
+// restart (`game.restart()`): between two updates, the runner starts the game again, which
+// imports its code anew.
 
-import { TICK_RATE, type GameConfig } from './game'
+import { TICK_RATE } from './game'
+import { drawGame, updateGame } from './engine'
 import { forceInput, listenInput, sampleInput, type Button } from './input'
-import { attachScreen, screen } from './screen'
+import { nextSeed } from './random'
+import { attachScreen } from './screen'
+import { restartWanted } from './scripts'
 import { makeSounds, quietSounds, stopSounds } from './sounds'
-import { wakeScripts } from './scripts'
-import { drawWorld, startUpdate, updateWorld } from './world'
 
 const STEP = 1000 / TICK_RATE
 /** After a long stall (hidden tab, breakpoint), catch up at most this many updates. */
@@ -51,8 +52,10 @@ export class Runner {
   private frame = 0
   /** Changes whenever the loop is paused, resumed or stopped: a frame of an older loop stops. */
   private generation = 0
-  /** The updates asked for, one after the other. */
-  private work: Promise<unknown> = Promise.resolve()
+  /** The game starting again (`game.restart()`), until it has. */
+  private restarting: Promise<void> | null = null
+  /** The seed the game runs with now (see random.ts). */
+  private _seed: number
   private last = 0
   private lag = 0
   private _paused = false
@@ -72,25 +75,25 @@ export class Runner {
   readonly timings = { update: 0, draw: 0, frame: 0 }
 
   constructor(
-    private readonly config: GameConfig,
     readonly canvas: HTMLCanvasElement,
     /** Called when the game's code throws; the game is stopped. */
     private readonly onError: (err: unknown) => void,
+    /** Starts the game from scratch with a seed: steps 1 to 7 of engine.ts (`playGame`). */
+    private readonly boot: (seed: number) => Promise<void>,
+    seed: number,
+    /** The game's screen, in game pixels (`screenSize` of its settings). */
+    size: { width: number; height: number },
   ) {
-    this.width = screen.width
-    this.height = screen.height
+    this._seed = seed >>> 0
+    this.width = size.width
+    this.height = size.height
     canvas.width = this.width
     canvas.height = this.height
   }
 
-  /** The game's own draw (its background), for whoever draws the world again. */
-  get draw() {
-    return () => this.config.draw?.()
-  }
-
-  /** The game's UI, for whoever draws the world again. */
-  get ui() {
-    return () => this.config.ui?.()
+  /** The seed the game runs with now. */
+  get seed() {
+    return this._seed
   }
 
   get paused() {
@@ -118,17 +121,23 @@ export class Runner {
     this.present()
   }
 
-  start() {
+  /** Starts the game (steps 1 to 8): resolves once its first frame is drawn, or it failed. */
+  async start(): Promise<void> {
     this.started = true
+    try {
+      await this.boot(this._seed)
+    } catch (err) {
+      this.fail(err)
+      return
+    }
+    if (this.stopped) return
     attachScreen(this.canvas, this._scale)
-    listenInput(true)
-    if (typeof window !== 'undefined') window.addEventListener('unhandledrejection', this.onRejection)
+    listenInput(!this._paused)
     makeSounds()
-    if (!this.guard(() => this.config.start?.())) return
     // A first frame right away, so the screen is never blank (even if paused at once).
     if (!this.present()) return
     this.last = performance.now()
-    this.schedule()
+    if (!this._paused) this.schedule()
   }
 
   pause() {
@@ -147,7 +156,7 @@ export class Runner {
     this.last = performance.now()
     this.lag = 0
     this.generation++
-    this.schedule()
+    if (this.started && !this.restarting) this.schedule()
   }
 
   stop() {
@@ -155,7 +164,6 @@ export class Runner {
     this.stopped = true
     this.generation++
     cancelAnimationFrame(this.frame)
-    if (typeof window !== 'undefined') window.removeEventListener('unhandledrejection', this.onRejection)
     listenInput(false)
     stopSounds()
     attachScreen(null)
@@ -166,51 +174,66 @@ export class Runner {
    * shows the result. The game stays paused: a script drives it, update by update, the
    * same way every time (the AI handle, tests). Its sounds are not heard, only listed
    * (`heardSounds`): played all at once, they would be noise. Rejects with the game's error
-   * when it fails, and runs no update after that one.
-   *
-   * A script that throws rejects a promise nobody awaits, which the browser reports only in
-   * a task of its own (`onRejection`), never between two promise steps: run one after the
-   * other, every update of a step would run before it. So each update waits for the
-   * browser's next task, which also lets the browser report the error.
+   * when it fails, and runs no update after that one. A `game.restart()` counts as the update
+   * it happened in; the next ones run on the game started again.
    */
-  step(count: number, buttons: Iterable<Button> = []): Promise<void> {
-    if (this.stopped) return this.failure ? Promise.reject(this.failure.error) : Promise.resolve()
+  async step(count: number, buttons: Iterable<Button> = []): Promise<void> {
     this.pause()
-    return this.queue(async () => {
-      if (!this.stopped) {
-        forceInput(buttons)
-        quietSounds(true)
-        try {
-          for (let i = 0; i < count && !this.stopped; i++) {
-            if (await this.update()) await nextTask()
-          }
-        } finally {
-          forceInput(null)
-          quietSounds(false)
+    await this.restarting
+    if (!this.stopped) {
+      forceInput(buttons)
+      quietSounds(true)
+      try {
+        for (let i = 0; i < count && !this.stopped; i++) {
+          await this.restarting
+          if (!this.update()) break
         }
-        if (!this.stopped) {
-          this.alpha = 1
-          this.present()
-        }
+        await this.restarting
+      } finally {
+        forceInput(null)
+        quietSounds(false)
       }
-      if (this.failure) throw this.failure.error
-    })
+      if (!this.stopped) {
+        this.alpha = 1
+        this.present()
+      }
+    }
+    if (this.failure) throw this.failure.error
   }
 
-  /** Runs `fn` once the work asked for before it is done. */
-  private queue(fn: () => Promise<void>): Promise<void> {
-    const done = this.work.then(fn)
-    this.work = done.catch(() => {})
-    return done
+  /** Starts the game again, as asked by `game.restart()`: what ■ then ▶ do, in place. */
+  private restart() {
+    const run = async () => {
+      stopSounds()
+      this._seed = nextSeed(this._seed)
+      try {
+        await this.boot(this._seed)
+      } catch (err) {
+        this.fail(err)
+        return
+      }
+      if (this.stopped) return
+      attachScreen(this.canvas, this._scale)
+      makeSounds()
+      this.present()
+    }
+    this.restarting = run().finally(() => {
+      this.restarting = null
+      if (!this.stopped && !this._paused) {
+        this.last = performance.now()
+        this.lag = 0
+        this.schedule()
+      }
+    })
   }
 
   /** Asks for the next displayed frame, in the loop as it is now. */
   private schedule() {
     const generation = this.generation
-    this.frame = requestAnimationFrame((time) => void this.queue(() => this.loop(time, generation)))
+    this.frame = requestAnimationFrame((time) => this.loop(time, generation))
   }
 
-  private async loop(time: number, generation: number) {
+  private loop(time: number, generation: number) {
     // Paused, resumed or stopped since: that loop is over.
     const current = () => generation === this.generation
     if (!current()) return
@@ -226,7 +249,8 @@ export class Runner {
         break
       }
       this.lag -= STEP
-      if (!(await this.update()) || !current()) return
+      if (!this.update() || !current()) return
+      if (this.restarting) return
     }
     // On a 60 Hz display each frame shows exactly one update: show it as it is, rather
     // than between it and the one before (which only adds a frame of delay).
@@ -235,26 +259,20 @@ export class Runner {
     this.schedule()
   }
 
-  /** One update: the scripts it wakes, then the world. False if the game failed. */
-  private async update() {
+  /** One update (see engine.ts). False if the game failed. After a `game.restart()`, `restarting` is set. */
+  private update() {
     const start = performance.now()
     sampleInput()
-    startUpdate()
-    try {
-      await wakeScripts()
-    } catch (err) {
-      this.fail(err)
-      return false
-    }
-    if (!this.guard(updateWorld)) return false
+    if (!this.guard(updateGame)) return false
     average(this.timings, 'update', performance.now() - start)
+    if (restartWanted()) this.restart()
     return true
   }
 
   /** Draws the world as it is shown on this frame. False if the game failed. */
   private present() {
     const start = performance.now()
-    const ok = this.guard(() => drawWorld(this.alpha, this.draw, this.ui))
+    const ok = this.guard(() => drawGame(this.alpha))
     average(this.timings, 'draw', performance.now() - start)
     return ok
   }
@@ -314,43 +332,6 @@ export class Runner {
     this.onError(err)
   }
 
-  /**
-   * A script that throws rejects its promise, which nobody awaits (an actor starts a script
-   * and goes on): the browser reports it here, and the game stops on it like any error.
-   * The page is the editor's too: a rejection of its own is left to the browser.
-   */
-  private onRejection = (e: PromiseRejectionEvent) => {
-    if (!isGameError(e.reason)) return
-    e.preventDefault()
-    this.fail(e.reason)
-  }
-}
-
-/**
- * Is it an error of the game's code? That code runs as a module of its own, at a blob: URL
- * (the editor imports game.js so, see editor/src/play.ts) or a data: one (the benchmarks), and
- * an error thrown in it has it in its stack, even when the engine threw it for the game (a
- * sprite with no such name). A value thrown that is no Error has no stack: only a game throws
- * those.
- */
-function isGameError(reason: unknown) {
-  if (!(reason instanceof Error) || !reason.stack) return true
-  return /\b(blob|data):/.test(reason.stack)
-}
-
-/**
- * Resolves in the browser's next task, also with the page hidden, where timers slow down to
- * one a second and a message does not (see `step`).
- */
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel()
-    port1.onmessage = () => {
-      port1.close()
-      resolve()
-    }
-    port2.postMessage(null)
-  })
 }
 
 function byValue(a: number, b: number) {

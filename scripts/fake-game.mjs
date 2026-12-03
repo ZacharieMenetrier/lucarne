@@ -82,56 +82,73 @@ function blob(w, h, frames, color, rnd) {
 }
 
 const ACTORS = {
-  hero: `import { Actor, camera, input, screen, sprite } from 'lucarne'
+  hero: `import { Actor, camera, input, number, screen, sprite, wait, type Script } from 'lucarne'
+import Coin from './coin'
 
-export default class Hero extends Actor {
-  speed = 1.5
-  box = sprite('hero').box
-  create() { camera.follow(this) }
-  update() { this.move(input.x * this.speed, input.y * this.speed) }
+export default class Hero extends Actor.with({ box: sprite('hero').box, speed: number(1.5) }) {
+  create() {
+    camera.follow(this)
+    this.start(this.control())
+  }
+
+  *control(): Script {
+    for (;;) {
+      yield wait()
+      this.move(input.x * this.speed, input.y * this.speed)
+      for (const coin of this.touching(Coin)) coin.remove()
+    }
+  }
+
   draw() { screen.sprite(sprite('hero'), 0, 0) }
 }
 `,
-  villager: `import { Actor, screen, sprite, time } from 'lucarne'
+  villager: `import { Actor, lines, number, screen, sprite, time, wait, type Script } from 'lucarne'
 
-export default class Villager extends Actor {
-  speed = 0.5
-  lines = ['Hello!']
-  box = sprite('villager').box
+export default class Villager extends Actor.with({ box: sprite('villager').box, speed: number(0.5), lines: lines('Hello!') }) {
   #turn = 0
-  update() {
-    if (!this.move(Math.cos(this.#turn) * this.speed, Math.sin(this.#turn) * this.speed) || time.ticks % 120 === 0) this.#turn += 1.3
+
+  create() { this.start(this.wander()) }
+
+  *wander(): Script {
+    for (;;) {
+      yield wait()
+      if (!this.move(Math.cos(this.#turn) * this.speed, Math.sin(this.#turn) * this.speed) || time.ticks % 120 === 0) this.#turn += 1.3
+    }
   }
+
   draw() { screen.sprite(sprite('villager'), 0, 0) }
 }
 `,
   tree: `import { Actor, screen, sprite } from 'lucarne'
 
-export default class Tree extends Actor {
-  box = sprite('tree').box
+export default class Tree extends Actor.with({ box: sprite('tree').box }) {
   draw() { screen.sprite(sprite('tree'), 0, 0) }
 }
 `,
-  coin: `import { Actor, find, screen, sprite } from 'lucarne'
-import Hero from './hero'
+  // No script: whoever moves does the checking (the hero).
+  coin: `import { Actor, number, screen, sprite } from 'lucarne'
 
-export default class Coin extends Actor {
-  value = 1
-  update() {
-    const hero = find(Hero)
-    if (hero && Math.abs(hero.x - this.x) < 8 && Math.abs(hero.y - this.y) < 8) this.remove()
-  }
+export default class Coin extends Actor.with({ value: number(1) }) {
   draw() { screen.sprite(sprite('coin'), 0, 0) }
 }
 `,
 }
 
-const MAIN = `import { game, screen } from 'lucarne'
+const SERVICES = {
+  game: `import { Service, screen } from 'lucarne'
 
-export default game({
-  draw() { screen.clear('#1a1c2c') },
-})
-`
+export default class Game extends Service {
+  draw() { screen.clear('#1a1c2c') }
+}
+`,
+}
+
+/** A placed actor's id, made up from the game's random numbers: 8 characters of base 36. */
+function actorId(rnd) {
+  let id = ''
+  for (let i = 0; i < 8; i++) id += Math.floor(rnd() * 36).toString(36)
+  return id
+}
 
 /** A sound drawn with a few pixels. */
 function soundFile(rnd) {
@@ -200,7 +217,7 @@ export function fakeGame(options = {}) {
       const kind = m === 0 && i === 0 ? 'hero' : kinds[Math.floor(rnd() * kinds.length)]
       const x = t * 2 + Math.floor(rnd() * (MAP_COLUMNS - 4) * t)
       const y = t * 2 + Math.floor(rnd() * (MAP_ROWS - 4) * t)
-      actors.push(`    { "actor": "${kind}", "x": ${x}, "y": ${y} }`)
+      actors.push(`    { "actor": "${kind}", "id": "${actorId(rnd)}", "x": ${x}, "y": ${y} }`)
     }
     placed += count
     const name = `map-${String(m).padStart(4, '0')}`
@@ -211,7 +228,7 @@ export function fakeGame(options = {}) {
   }
 
   for (const [name, code] of Object.entries(ACTORS)) files.set(`actors/${name}.ts`, code)
-  files.set('code/main.ts', MAIN)
+  for (const [name, code] of Object.entries(SERVICES)) files.set(`services/${name}.ts`, code)
   for (let i = 0; i < o.sounds; i++) files.set(`sounds/sound-${i}.json`, soundFile(rnd))
   for (let i = 0; i < o.songs; i++) files.set(`songs/song-${i}.json`, songFile(rnd))
   return files

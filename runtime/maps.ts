@@ -110,6 +110,12 @@ export function turnedAround<R extends { x: number; y: number; width: number; he
  */
 export interface Placement {
   actor: string
+  /**
+   * Its permanent id: 8 characters of lowercase base 36, unique in the whole game, written by
+   * the editor when the actor is placed. Links between placed actors and saves use it. A map
+   * written by hand may lack it until the editor opens it (see editor/src/map.ts).
+   */
+  id?: string
   x: number
   y: number
   values: Record<string, unknown>
@@ -318,11 +324,11 @@ export function maybeMap(name: string): MapRect | null {
  * Every actor placed on the maps, in the world (game pixels): map by map, by name, then in
  * each map's order. The same order every time, so updates run in the same order too.
  */
-export function placements(): (Placement & { map: string })[] {
+export function placements(): (Placement & { map: string; localX: number; localY: number })[] {
   return maps
     .map((m) => m.data)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, x: m.x * size + t.x, y: m.y * size + t.y })))
+    .flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, localX: t.x, localY: t.y, x: m.x * size + t.x, y: m.y * size + t.y })))
 }
 
 /** Every sprite placed on the maps, in the world (game pixels), map by map, by name. */

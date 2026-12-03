@@ -1,0 +1,914 @@
+// The engine as games use it: declarations, actors, services, scripts, the pause, animations,
+// saves, randomness and restarts. Each test builds a small game from classes and plays it
+// update by update, as the runner does.
+
+import { beforeEach, describe, expect, it } from 'vitest'
+import { fakeCanvas } from './browser'
+import { describeGameError, drawGame, loadGame, playGame, startGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
+import { game } from '../runtime/game'
+import { forceInput, input, sampleInput } from '../runtime/input'
+import { setMaps, type MapData } from '../runtime/maps'
+import { blameOf, inPhase } from '../runtime/phase'
+import { Runner } from '../runtime/runner'
+import { attachScreen, screen } from '../runtime/screen'
+import { Service, registerServices, serviceNamed, use } from '../runtime/services'
+import { sprite, type SpriteData } from '../runtime/sprites'
+import { press, signal, until, wait, waitingScripts, type Script, type ScriptHandle } from '../runtime/scripts'
+import { time } from '../runtime/time'
+import { animation } from '../runtime/animation'
+import { MemoryStore, allSaves, openSaves, saves } from '../runtime/saves'
+import { random, seedRandom } from '../runtime/random'
+import { flag, lines, link, number, oneOf, place, text } from '../runtime/values'
+import { Actor, actorsIn, byId, camera, find, pictureActor, placeActors, registerActors, schemaOf, spawn, worldActors } from '../runtime/world'
+
+const sheet = {} as CanvasImageSource
+const spriteData = (name: string, durations = [100], extra: Partial<SpriteData> = {}): SpriteData => ({ name, frameWidth: 8, frameHeight: 8, durations, sheet, ...extra })
+
+beforeEach(() => loadGame({ sprites: [spriteData('hero'), spriteData('walk', [50, 50, 50, 50]), spriteData('guard')] }))
+
+/** Updates the game `n` times with these buttons held, as the runner does. */
+function step(n = 1, buttons: string[] = []) {
+  forceInput(buttons as never)
+  try {
+    for (let i = 0; i < n; i++) {
+      sampleInput()
+      updateGame()
+    }
+  } finally {
+    forceInput(null)
+  }
+}
+
+/** A map placing actors, for the start sequence. */
+function room(actors: MapData['actors'], name = 'room', x = 0): MapData {
+  return { name, x, y: 0, width: 20, height: 12, tilesets: [], cells: new Uint32Array(240), actors, sprites: [] }
+}
+
+/** Starts a game made of these classes and data, as the runner does (steps 1 to 7). */
+async function play(mod: GameModule, data: GameData = {}, seed = 1) {
+  await playGame({ sprites: [spriteData('hero'), spriteData('walk', [50, 50, 50, 50]), spriteData('guard')], ...data }, async () => mod, seed)
+}
+
+describe('declarations', () => {
+  it('are read from the class header, in order, the parent\'s first', () => {
+    class Guard extends Actor.with({ speed: number(0.5), mode: oneOf('idle', 'patrol'), post: place(), face: sprite('guard') }) {}
+    class Boss extends Guard.with({ phase: number(1), speed: number(2) }) {}
+    expect(schemaOf(Boss).declarations.map((d) => [d.name, d.kind, d.value])).toEqual([
+      ['speed', 'number', 2],
+      ['mode', 'oneOf', 'idle'],
+      ['post', 'place', null],
+      ['face', 'sprite', 'guard'],
+      ['phase', 'number', 1],
+    ])
+    expect(schemaOf(Guard).declarations.find((d) => d.name === 'mode')!.options).toEqual(['idle', 'patrol'])
+    const b = spawn(Boss)
+    expect([b.speed, b.mode, b.post, b.face.name, b.phase]).toEqual([2, 'idle', null, 'guard', 1])
+  })
+
+  it('refuse what is no declaration, and a key declared again as another kind', () => {
+    expect(() => Actor.with({ speed: 3 } as never)).toThrow('"speed" in the header of a class extending Actor is not a declaration: use number(), text(), flag(), lines(), place(), oneOf(), link() or sprite().')
+    class Guard extends Actor.with({ speed: number(1) }) {}
+    expect(() => Guard.with({ speed: text('fast') })).toThrow('speed is a number in Guard: a class extending it declares it again only as a number')
+  })
+
+  it('check map values against the schema, oneOf included, naming the map and the variable', () => {
+    class Guard extends Actor.with({ mode: oneOf('idle', 'patrol'), shy: flag() }) {}
+    registerActors({ guard: Guard })
+    setMaps(16, [], [room([{ actor: 'guard', id: 'aaaaaaaa', x: 8, y: 16, values: { mode: 'run' } }])])
+    expect(() => placeActors()).toThrow('maps/room.json: "mode" of the guard must be one of "idle", "patrol", not "run".')
+    setMaps(16, [], [room([{ actor: 'guard', id: 'aaaaaaaa', x: 8, y: 16, values: { gold: 3 } }])])
+    expect(() => placeActors()).toThrow('maps/room.json sets "gold", but the guard declares nothing named so')
+  })
+
+  it('give each actor its own copy of a default: two never share a list', () => {
+    class Sign extends Actor.with({ says: lines('Hello!') }) {}
+    const a = spawn(Sign)
+    a.says.push('again')
+    expect(spawn(Sign).says).toEqual(['Hello!'])
+  })
+
+  it('refuse a plain field that hides a declared value', () => {
+    class Guard extends Actor.with({ speed: number(1) }) {
+      speed = 2
+    }
+    expect(() => spawn(Guard)).toThrow('speed is declared in the header, and a field of the class sets it again')
+  })
+
+  it('let spawn set only what the header declares, and the position', () => {
+    class Guard extends Actor.with({ speed: number(1) }) {
+      mood = 'calm'
+    }
+    // @ts-expect-error: a plain field cannot be set from outside
+    expect(() => spawn(Guard, { mood: 'angry' })).toThrow('spawn(Guard): "mood" is not declared in its header (its declarations: speed). Plain fields cannot be set from outside.')
+    const g = spawn(Guard, { speed: 3, x: 5 })
+    expect([g.speed, g.x, g.y]).toEqual([3, 5, 0])
+  })
+})
+
+describe('construction', () => {
+  it('lets field initializers see the values set on the map and by spawn', () => {
+    class Guard extends Actor.with({ face: sprite('guard'), speed: number(1) }) {
+      body = animation(this.face)
+      twice = this.speed * 2
+    }
+    const g = spawn(Guard, { face: sprite('hero'), speed: 4 })
+    expect([g.body.sprite.name, g.twice]).toEqual(['hero', 8])
+  })
+
+  it('puts every placed actor in the world before any create(), so links resolve there', async () => {
+    const seen: unknown[] = []
+    class Door extends Actor {}
+    class Lever extends Actor.with({ door: link(Door) }) {
+      create() {
+        seen.push(worldActors().length, this.door?.id)
+      }
+    }
+    await play({ actors: { lever: Lever, door: Door } }, {
+      maps: [room([{ actor: 'lever', id: 'lever001', x: 8, y: 8, values: { door: 'door0001' } }, { actor: 'door', id: 'door0001', x: 40, y: 8, values: {} }])],
+    })
+    expect(seen).toEqual([2, 'door0001'])
+  })
+
+  it('never builds an actor with new', () => {
+    class Hero extends Actor {}
+    expect(() => new Hero()).toThrow('never new: spawn(Hero, values) or place it on a map.')
+  })
+
+  it('refuses an actor class with an update()', () => {
+    class Old extends Actor {
+      // @ts-expect-error: actors have no update()
+      update() {}
+    }
+    expect(() => registerActors({ old: Old })).toThrow('Actors have no update(): start a script in create()')
+  })
+})
+
+describe('spawn and remove', () => {
+  it('runs create() before spawn returns, and a script it starts to its first yield', () => {
+    const log: string[] = []
+    class Hero extends Actor {
+      create() {
+        this.start(this.go())
+        log.push('created')
+      }
+      *go(): Script {
+        log.push('started')
+        yield wait()
+        log.push('woke')
+      }
+    }
+    spawn(Hero)
+    expect(log).toEqual(['started', 'created'])
+    step()
+    expect(log).toEqual(['started', 'created', 'woke'])
+  })
+
+  it('takes a removed actor out of every query at once, runs its finally blocks, and refuses what it is asked after', () => {
+    const log: string[] = []
+    class Coin extends Actor {
+      create() {
+        this.start(this.spin())
+      }
+      *spin(): Script {
+        try {
+          for (;;) yield wait()
+        } finally {
+          log.push('finally')
+        }
+      }
+    }
+    const c = spawn(Coin, { x: 5, y: 5 })
+    c.remove()
+    expect(log).toEqual(['finally'])
+    expect(find(Coin)).toBe(null)
+    expect(actorsIn({ x: 0, y: 0, width: 10, height: 10 })).toEqual([])
+    expect(() => c.move(1, 0)).toThrow('Coin (spawned) was removed: keep its id, or check .removed.')
+    expect(() => c.touching()).toThrow('was removed')
+    expect(c.x).toBe(5)
+    c.remove()
+  })
+
+  it('ends the script of an actor that removes itself, at once', () => {
+    const log: string[] = []
+    class Bomb extends Actor {
+      create() {
+        this.start(this.tick())
+      }
+      *tick(): Script {
+        try {
+          yield wait(2)
+          this.remove()
+          log.push('after')
+        } finally {
+          log.push('finally')
+        }
+      }
+    }
+    spawn(Bomb)
+    step(3)
+    expect(log).toEqual(['finally'])
+    expect(waitingScripts()).toEqual([])
+  })
+
+  it('finds what an actor touches: boxes that overlap, feet inside a box', () => {
+    class Hero extends Actor.with({ box: { x: -4, y: -4, width: 8, height: 4 } }) {}
+    class Coin extends Actor {}
+    const h = spawn(Hero, { x: 50, y: 50 })
+    const c = spawn(Coin, { x: 52, y: 48 })
+    spawn(Coin, { x: 80, y: 48 })
+    expect(h.touching(Coin)).toEqual([c])
+    expect(c.touching()).toEqual([h])
+    expect(h.touching(Hero)).toEqual([])
+  })
+})
+
+describe('scripts', () => {
+  it('wake in the order they started waiting', () => {
+    const log: string[] = []
+    class Talker extends Actor.with({ name: text() }) {
+      create() {
+        this.start(this.talk())
+      }
+      *talk(): Script {
+        for (;;) {
+          yield wait()
+          log.push(this.name)
+        }
+      }
+    }
+    spawn(Talker, { name: 'a' })
+    spawn(Talker, { name: 'b' })
+    step(2)
+    expect(log).toEqual(['a', 'b', 'a', 'b'])
+  })
+
+  it('wait whole numbers of updates, at least one', () => {
+    class Hero extends Actor {}
+    const h = spawn(Hero)
+    const log: number[] = []
+    h.start(
+      (function* (): Script {
+        yield wait(3)
+        log.push(time.ticks)
+        yield wait()
+        log.push(time.ticks)
+      })(),
+    )
+    step(5)
+    // A wait ends at the start of an update (time.ticks counts the updates done).
+    expect(log).toEqual([2, 3])
+    expect(() => h.start((function* () { yield wait(0) })())).toThrow('wait(n) takes a whole number of updates, 1 or more')
+    expect(() => h.start((function* () { yield wait(1.5) })())).toThrow('wait(n) takes a whole number')
+    expect(() => wait()).toThrow('wait() only works in a script: yield wait(30) inside a function* started with start().')
+  })
+
+  it('give a press to the press() waiters first, and take it', () => {
+    const log: string[] = []
+    let seen: boolean[] = []
+    class Hero extends Actor {
+      create() {
+        this.start(this.look())
+        this.start(this.talk())
+      }
+      *look(): Script {
+        for (;;) {
+          yield wait()
+          seen.push(input.pressed('action'), input.down('action'))
+        }
+      }
+      *talk(): Script {
+        yield press('action')
+        log.push('talked')
+      }
+    }
+    spawn(Hero)
+    step(1, ['action'])
+    expect(log).toEqual(['talked'])
+    // The script took the press: the other one sees the button held, not pressed.
+    expect(seen).toEqual([false, true])
+    seen = []
+  })
+
+  it('check until() from the next update on, even when it is already true', () => {
+    const log: number[] = []
+    class Hero extends Actor {
+      create() {
+        this.start(this.go())
+      }
+      *go(): Script {
+        yield until(() => true)
+        log.push(time.ticks)
+      }
+    }
+    spawn(Hero)
+    expect(log).toEqual([])
+    step()
+    expect(log).toEqual([0])
+  })
+
+  it('refuse a change of the game in an until() condition', () => {
+    class Hero extends Actor {}
+    const h = spawn(Hero)
+    h.start((function* (): Script { yield until(() => { h.x = 3; return true }) })())
+    expect(() => step()).toThrow('setting x in an until() condition: an until() condition only reads.')
+  })
+
+  it('wake on a signal once, at the update after it was emitted', () => {
+    const rang = signal()
+    const log: number[] = []
+    class Bell extends Actor {
+      create() {
+        this.start(this.listen())
+      }
+      *listen(): Script {
+        for (;;) {
+          yield rang
+          log.push(time.ticks)
+        }
+      }
+    }
+    spawn(Bell)
+    rang.emit()
+    rang.emit()
+    expect(log).toEqual([])
+    step()
+    expect(log).toEqual([0])
+    step(2)
+    expect(log).toEqual([0])
+  })
+
+  it('wait for another script through its handle, and run yield sub() as yield* sub()', () => {
+    const log: unknown[] = []
+    class Hero extends Actor {
+      create() {
+        this.start(this.main())
+      }
+      *count(): Script<number> {
+        yield wait(2)
+        return 7
+      }
+      *main(): Script {
+        const n = yield this.count()
+        log.push(n)
+        const h: ScriptHandle = this.start(this.count())
+        yield h
+        log.push(h.done)
+      }
+    }
+    spawn(Hero)
+    step(2)
+    expect(log).toEqual([7])
+    step(3)
+    expect(log).toEqual([7, true])
+  })
+
+  it('refuse a wrong yield, a function given to start(), and a finally block that waits', () => {
+    class Hero extends Actor {}
+    const h = spawn(Hero)
+    expect(() => h.start((function* () { yield 5 })() as never)).toThrow('A script yields wait(), press(), until(), a signal, a script handle, an animation\'s play() or shows(), or another script — got 5.')
+    function* patrol(): Script {
+      yield wait()
+    }
+    expect(() => h.start(patrol as never)).toThrow('start() takes a running script: this.start(this.patrol()), with the ().')
+    const stuck = h.start((function* (): Script {
+      try {
+        yield wait(10)
+      } finally {
+        yield wait()
+      }
+    })())
+    expect(() => stuck.stop()).toThrow('A finally block cannot wait')
+  })
+
+  it('stop the game on an error, naming the owner, and the seed', () => {
+    class Guard extends Actor {
+      create() {
+        this.start(this.fail())
+      }
+      *fail(): Script {
+        yield wait()
+        throw new Error('oops')
+      }
+    }
+    registerActors({ guard: Guard })
+    setMaps(16, [], [room([{ actor: 'guard', id: 'k3f9a2x1', x: 8, y: 8, values: {} }])])
+    placeActors()
+    let err: unknown
+    try {
+      step()
+    } catch (e) {
+      err = e
+    }
+    expect(blameOf(err)).toBe('guard k3f9a2x1')
+    expect(describeGameError(err, 1234567)).toBe('guard k3f9a2x1: oops\n\nseed 1234567')
+  })
+})
+
+describe('the pause', () => {
+  class Menu extends Service {
+    // A field before a function*: its semicolon keeps `false * show()` from being read.
+    open = false;
+    *show(): Script {
+      game.pause()
+      this.open = true
+      try {
+        yield press('action')
+      } finally {
+        this.open = false
+      }
+    }
+  }
+  class Walker extends Actor {
+    steps = 0
+    create() {
+      this.start(this.walk())
+    }
+    *walk(): Script {
+      for (;;) {
+        yield wait()
+        this.steps++
+      }
+    }
+  }
+
+  it('is held by a service\'s script until it ends, and freezes the actors and the world\'s clock', async () => {
+    await play({ services: { menu: Menu }, actors: { walker: Walker } })
+    const w = spawn(Walker)
+    step(2)
+    expect(w.steps).toBe(2)
+    const menu = use(Menu)
+    menu.start(menu.show())
+    expect(game.paused).toBe(true)
+    step(5)
+    expect([w.steps, time.ticks]).toEqual([2, 2])
+    expect(time.uiMs).toBeCloseTo((7 * 1000) / 60)
+    // The press that closes the menu does not reach the actors before the next update.
+    step(1, ['action'])
+    expect([game.paused, menu.open, w.steps]).toEqual([false, false, 2])
+    step()
+    expect(w.steps).toBe(3)
+  })
+
+  it('lasts while any of its holders runs', async () => {
+    class Two extends Service {
+      *hold(n: number): Script {
+        game.pause()
+        yield wait(n)
+      }
+    }
+    await play({ services: { two: Two } })
+    const s = use(Two)
+    s.start(s.hold(2))
+    s.start(s.hold(4))
+    step(2)
+    expect(game.paused).toBe(true)
+    step(2)
+    expect(game.paused).toBe(false)
+  })
+
+  it('counts frozen actors\' waits in world updates only', async () => {
+    const log: number[] = []
+    class Clock extends Actor {
+      create() {
+        this.start(this.tick())
+      }
+      *tick(): Script {
+        yield wait(3)
+        log.push(time.uiMs)
+      }
+    }
+    await play({ services: { menu: Menu } })
+    spawn(Clock)
+    step(1)
+    const menu = use(Menu)
+    menu.start(menu.show())
+    step(10)
+    step(1, ['action'])
+    step(2)
+    // Waited updates 1, 13 and 14: woken at the start of the 14th.
+    expect(log).toEqual([(13 * 1000) / 60])
+  })
+
+  it('is refused to actors, and outside a script', async () => {
+    class Hero extends Actor {
+      *try(): Script {
+        game.pause()
+        yield wait()
+      }
+    }
+    const h = spawn(Hero)
+    expect(() => h.start(h.try())).toThrow('only a service can pause')
+    expect(() => game.pause()).toThrow("game.pause() works in a service's script")
+    expect(() => {
+      ;(game as { paused: boolean }).paused = true
+    }).toThrow("game.paused is read-only: call game.pause() in a service's script.")
+  })
+
+  it('lets services move actors while the world is paused', async () => {
+    class Cutscene extends Service {
+      *run(hero: Actor): Script {
+        game.pause()
+        for (let i = 0; i < 3; i++) {
+          hero.move(1, 0)
+          yield wait()
+        }
+      }
+    }
+    await play({ services: { cutscene: Cutscene } })
+    const hero = spawn(Walker)
+    const c = use(Cutscene)
+    c.start(c.run(hero))
+    step(3)
+    expect([hero.x, hero.steps, time.ticks]).toEqual([3, 0, 0])
+  })
+})
+
+describe('services', () => {
+  it('are built in file-name order, on demand when used while building, then created', async () => {
+    const log: string[] = []
+    class A extends Service {
+      b = use(B)
+      constructor() {
+        super()
+        log.push('a')
+      }
+      create() {
+        log.push('create a')
+      }
+    }
+    class B extends Service {
+      constructor() {
+        super()
+        log.push('b')
+      }
+      create() {
+        log.push('create b')
+      }
+    }
+    await play({ services: { b: B, a: A } })
+    expect(log).toEqual(['b', 'a', 'create a', 'create b'])
+    expect(use(A).b).toBe(use(B))
+  })
+
+  it('say which use each other while being built', async () => {
+    class A extends Service {
+      b: Service = use(B)
+    }
+    class B extends Service {
+      a = use(A)
+    }
+    await expect(play({ services: { a: A, b: B } })).rejects.toThrow('services/a.ts and services/b.ts use each other while being constructed: call use() inside a method.')
+  })
+
+  it('are refused an update(), and draw() or ui() unless they are the game service', () => {
+    class Old extends Service {
+      // @ts-expect-error: services have no update()
+      update() {}
+    }
+    expect(() => registerServices({ old: Old })).toThrow('Services have no update()')
+    class Hud extends Service {
+      ui() {}
+    }
+    expect(() => registerServices({ hud: Hud })).toThrow('only services/game.ts draws: add this to its ui()')
+    class Game extends Service {
+      ui() {}
+    }
+    expect(() => registerServices({ game: Game })).not.toThrow()
+  })
+
+  it('are refused at the top of a file, and for a class that is no service', () => {
+    class Lost extends Service {}
+    expect(() => use(Lost)).toThrow('not a service of the game')
+    expect(() => inPhase('top-level', () => use(Lost))).toThrow('use() at the top of a file: call it in a field or a method.')
+    expect(() => new (Lost as unknown as new () => Service)()).toThrow('never new: use(Lost)')
+  })
+
+  it('draw the ground and the UI from the game service only', async () => {
+    class Game extends Service {
+      draw() {
+        screen.rect(0, 0, 1, 1, 'ground')
+      }
+      ui() {
+        screen.rect(0, 0, 1, 1, 'ui')
+      }
+    }
+    await play({ services: { game: Game } })
+    const calls: unknown[][] = []
+    attachScreen(fakeCanvas(320, 176, calls).canvas)
+    drawGame(1)
+    expect(calls.map((c) => c[0])).toEqual(['rect', 'rect'])
+    expect(() => inPhase('draw', () => game.pause())).toThrow()
+  })
+})
+
+describe('animations', () => {
+  it('compute their frame from how long they played, from the sprite\'s durations', () => {
+    class Hero extends Actor {
+      body = animation(sprite('walk'))
+    }
+    const h = spawn(Hero)
+    expect(h.body.frame).toBe(0)
+    step(4)
+    // 4 updates: 66.7 ms, in the second frame of 50 ms.
+    expect(h.body.frame).toBe(1)
+  })
+
+  it('restart only when another sprite plays, and wait for one pass, or for the next update when replaced', () => {
+    const log: string[] = []
+    class Hero extends Actor {
+      body = animation(sprite('hero'))
+      create() {
+        this.start(this.attack())
+      }
+      *attack(): Script {
+        yield this.body.play(sprite('walk'))
+        log.push(`done ${time.ticks}`)
+        const w = this.body.play(sprite('hero'))
+        this.body.play(sprite('walk'))
+        yield w
+        log.push(`replaced ${time.ticks}`)
+      }
+    }
+    spawn(Hero)
+    // 200 ms: 12 updates. It has played once at the start of the 13th.
+    step(12)
+    expect(log).toEqual([])
+    step(1)
+    expect(log).toEqual(['done 12'])
+    step(1)
+    expect(log).toEqual(['done 12', 'replaced 13'])
+  })
+
+  it('never miss a frame shorter than an update, and never jump when the speed changes', () => {
+    loadGame({ sprites: [spriteData('quick', [5, 5, 5, 5, 200])] })
+    const log: number[] = []
+    class Hero extends Actor {
+      body = animation(sprite('quick'))
+      create() {
+        this.start(this.step())
+      }
+      *step(): Script {
+        yield this.body.shows(2)
+        log.push(time.ticks)
+      }
+    }
+    const h = spawn(Hero)
+    // Frame 2 lasts 5 ms, from 10 ms: within the first update, found at the start of the second.
+    step(1)
+    expect(log).toEqual([])
+    step(1)
+    expect(log).toEqual([1])
+    const before = h.body.frame
+    h.body.speed = 0
+    step(10)
+    expect(h.body.frame).toBe(before)
+    h.body.speed = 2
+    expect(h.body.frame).toBe(before)
+    expect(() => (h.body.speed = -1)).toThrow("An animation's speed is a number, 0 or more")
+    expect(() => h.body.shows(5)).toThrow('quick has 5 frames, from 0')
+  })
+
+  it('play on the world\'s clock for actors, the real one for services', async () => {
+    class Menu extends Service {
+      cursor = animation(sprite('walk'));
+      *hold(): Script {
+        game.pause()
+        yield wait(100)
+      }
+    }
+    class Hero extends Actor {
+      body = animation(sprite('walk'))
+    }
+    await play({ services: { menu: Menu } })
+    const h = spawn(Hero)
+    const m = use(Menu)
+    m.start(m.hold())
+    step(4)
+    expect([h.body.frame, m.cursor.frame]).toEqual([0, 1])
+  })
+
+  it('draw with their frame, and refuse a frame option or a layer without that frame', () => {
+    class Hero extends Actor {
+      body = animation(sprite('walk'))
+      draw() {
+        screen.sprite(this.body, 0, 0, { frame: 1 } as never)
+      }
+    }
+    spawn(Hero)
+    attachScreen(fakeCanvas(320, 176).canvas)
+    expect(() => drawGame(1)).toThrow('an animation has its frame already')
+    loadGame({ sprites: [spriteData('hero')] })
+    class Hat extends Actor {
+      draw() {
+        screen.sprite(sprite('hero'), 0, 0, { frame: 3 })
+      }
+    }
+    spawn(Hat)
+    expect(() => drawGame(1)).toThrow('hero has 1 frame, frame 3 asked')
+    expect(() => inPhase('top-level', () => animation(sprite('hero')))).toThrow('create an animation in a field or a method')
+  })
+})
+
+describe('saves', () => {
+  beforeEach(() => openSaves(new MemoryStore()))
+
+  it('give back a copy of what was written, at once', () => {
+    saves.write('slot1', { coins: 12, at: { x: 1, y: 2 }, opened: ['k3f9a2x1'] })
+    const s = saves.read('slot1') as { coins: number }
+    s.coins = 0
+    expect(saves.read('slot1')).toEqual({ coins: 12, at: { x: 1, y: 2 }, opened: ['k3f9a2x1'] })
+    expect(saves.list()).toEqual(['slot1'])
+    saves.remove('slot1')
+    expect(saves.read('slot1')).toBe(null)
+  })
+
+  it('take only what comes back the same from JSON', () => {
+    class Hero extends Actor {}
+    const h = spawn(Hero)
+    const loop: Record<string, unknown> = {}
+    loop.self = loop
+    expect(() => saves.write('a', { f: () => 1 })).toThrow('saves.write("a").f: a function cannot be saved')
+    expect(() => saves.write('a', { n: undefined })).toThrow('undefined would not come back')
+    expect(() => saves.write('a', [NaN])).toThrow('NaN would not come back')
+    expect(() => saves.write('a', loop)).toThrow('it contains itself')
+    expect(() => saves.write('a', new Date(0))).toThrow('a Date cannot be saved')
+    expect(() => saves.write('a', { hero: h })).toThrow("save the actor's id, not the actor")
+    expect(() => saves.write('a', 'x'.repeat(1024 * 1024 + 1))).toThrow('1 MB at most')
+    expect(() => saves.write('', 1)).toThrow("A save's key is text, 1 to 64 characters")
+    expect(() => inPhase('draw', () => saves.write('a', 1))).toThrow('during draw')
+  })
+
+  it('stay through a restart and a new Play, in their store', async () => {
+    const store = new MemoryStore()
+    await openSaves(store)
+    saves.write('slot1', { coins: 3 })
+    await Promise.resolve()
+    expect(store.data.get('slot1')).toBe('{"coins":3}')
+    loadGame()
+    await openSaves(store)
+    expect(allSaves()).toEqual({ slot1: { coins: 3 } })
+  })
+})
+
+describe('randomness', () => {
+  it('gives the same numbers from the same seed, and its state can be saved and set back', () => {
+    seedRandom(42)
+    const a = [random(), random(), random()]
+    seedRandom(42)
+    expect([random(), random(), random()]).toEqual(a)
+    const state = random.state
+    const next = random()
+    random.state = state
+    expect(random()).toBe(next)
+    expect(() => (random.state = [1, 2, 3] as never)).toThrow('random.state is four whole numbers from 0 to 2^32 − 1.')
+    expect(() => inPhase('draw', () => random())).toThrow('random() while drawing would change the game')
+  })
+
+  it('plays a game the same from the same seed', async () => {
+    class Wanderer extends Actor {
+      create() {
+        this.start(this.go())
+      }
+      *go(): Script {
+        for (;;) {
+          this.move(random() * 2 - 1, random() * 2 - 1)
+          yield wait()
+        }
+      }
+    }
+    const run = async () => {
+      await play({ actors: { wanderer: Wanderer } }, { maps: [room([{ actor: 'wanderer', id: 'w0000001', x: 50, y: 50, values: {} }])] }, 99)
+      step(30)
+      return worldActors().map((a) => [a.x, a.y])
+    }
+    expect(await run()).toEqual(await run())
+  })
+})
+
+describe('restart', () => {
+  it('builds the world again from scratch, a fresh module included, and step counts across it', async () => {
+    let imports = 0
+    class Title extends Service {
+      create() {
+        this.start(this.go())
+      }
+      *go(): Script {
+        yield wait(3)
+        game.restart()
+      }
+    }
+    const canvas = fakeCanvas(320, 176).canvas
+    const r = new Runner(canvas, (e) => { throw e }, async (seed) => {
+      imports++
+      await playGame({}, async () => ({ services: { title: Title } }), seed)
+    }, 5, { width: 320, height: 176 })
+    await r.start()
+    await r.step(5)
+    expect(imports).toBe(2)
+    // The restart happened in the third update; two more ran on the new game.
+    expect(time.ticks).toBe(2)
+    expect(r.seed).not.toBe(5)
+    r.stop()
+  })
+
+  it('is refused outside a script and during the start', () => {
+    expect(() => game.restart()).toThrow('game.restart() works in a script')
+  })
+})
+
+describe('ids and links', () => {
+  class Door extends Actor {
+    open = false
+  }
+  class Lever extends Actor.with({ door: link(Door) }) {}
+
+  it('find a placed actor by id, and read a link as its target, null once removed', async () => {
+    await play({ actors: { door: Door, lever: Lever } }, {
+      maps: [room([{ actor: 'door', id: 'p0q7m2c9', x: 8, y: 8, values: {} }, { actor: 'lever', id: 'lever001', x: 40, y: 8, values: { door: 'p0q7m2c9' } }])],
+    })
+    const lever = find(Lever)!
+    const door = byId('p0q7m2c9', Door)!
+    expect(lever.door).toBe(door)
+    expect(lever.id).toBe('lever001')
+    expect(spawn(Door).id).toBe(null)
+    expect(() => byId('p0q7m2c9', Lever)).toThrow('that is door p0q7m2c9, no lever')
+    door.remove()
+    expect(lever.door).toBe(null)
+    expect(byId('p0q7m2c9')).toBe(null)
+  })
+
+  it('stop the game on a placed actor without an id, two with the same, or a broken link', async () => {
+    const mod = { actors: { door: Door, lever: Lever } }
+    await expect(play(mod, { maps: [room([{ actor: 'door', x: 40, y: 96, values: {} }])] })).rejects.toThrow('maps/room.json: the door at (40, 96) has no id. Open the game in the editor once.')
+    await expect(play(mod, { maps: [room([{ actor: 'door', id: 'aaaaaaaa', x: 1, y: 1, values: {} }, { actor: 'door', id: 'aaaaaaaa', x: 2, y: 2, values: {} }])] })).rejects.toThrow('have the same id, aaaaaaaa')
+    await expect(play(mod, { maps: [room([{ actor: 'lever', id: 'aaaaaaaa', x: 1, y: 1, values: { door: 'gone0000' } }])] })).rejects.toThrow('the link "door" of lever aaaaaaaa leads to gone0000, and no placed actor has that id')
+    await expect(play(mod, {
+      maps: [room([{ actor: 'lever', id: 'aaaaaaaa', x: 1, y: 1, values: { door: 'bbbbbbbb' } }, { actor: 'lever', id: 'bbbbbbbb', x: 1, y: 1, values: {} }])],
+    })).rejects.toThrow('leads to lever bbbbbbbb, which is no door')
+  })
+
+  it('read null in the editor\'s pictures', async () => {
+    await play({ actors: { door: Door, lever: Lever } })
+    const l = inPhase('picture', () => pictureActor(Lever, { door: 'p0q7m2c9' }))
+    expect(inPhase('picture', () => (l as Lever).door)).toBe(null)
+  })
+})
+
+describe('the camera', () => {
+  it('says which map it is in, and when it moves into another', async () => {
+    const log: (string | null)[] = []
+    class Hero extends Actor {
+      create() {
+        camera.follow(this)
+        this.start(this.watch())
+      }
+      *watch(): Script {
+        for (;;) {
+          yield camera.moved
+          log.push(camera.map)
+        }
+      }
+    }
+    await play({ actors: { hero: Hero } }, {
+      settings: { columns: 20, rows: 12, tileSize: 16 },
+      maps: [room([{ actor: 'hero', id: 'hero0001', x: 8, y: 8, values: {} }], 'a', 0), room([], 'b', 20)],
+    })
+    expect(camera.map).toBe('a')
+    step()
+    find(Hero)!.place(400, 8)
+    step()
+    expect(log).toEqual([])
+    step()
+    expect(log).toEqual(['b'])
+    expect(find(Hero)!.map).toBe('b')
+  })
+})
+
+describe('module top level', () => {
+  it('cannot change the world', () => {
+    class Hero extends Actor {}
+    expect(() => inPhase('top-level', () => spawn(Hero))).toThrow('spawn() at the top of a file: do it in a service\'s create() or a script.')
+  })
+})
+
+describe('a whole start', () => {
+  it('builds services, creates them, then places actors', async () => {
+    const log: string[] = []
+    class Boot extends Service {
+      create() {
+        log.push(`service sees ${worldActors().length} actors`)
+      }
+    }
+    class Hero extends Actor {
+      create() {
+        log.push(`hero sees ${serviceNamed('boot') ? 'boot' : 'nothing'}`)
+      }
+    }
+    loadGame({ maps: [room([{ actor: 'hero', id: 'hero0001', x: 8, y: 8, values: {} }])] })
+    registerServices({ boot: Boot })
+    registerActors({ hero: Hero })
+    startGame()
+    expect(log).toEqual(['service sees 0 actors', 'hero sees boot'])
+    expect(flag(true).declares).toBe('flag')
+  })
+})

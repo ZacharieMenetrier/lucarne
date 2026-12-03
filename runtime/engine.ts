@@ -1,28 +1,44 @@
-// The engine's one way in: `loadGame` empties it and gives it a game, before the game's code
-// runs. Every part of the engine keeps its own state (the world in world.ts, the sprites in
-// sprites.ts…), and this is the only place that sets them all, so a game never starts on
-// pieces of an older one. The editor plays a game, draws its actors on the World page and
-// shows the night scene through it; the tests start from it too.
+// The engine's one way in: it empties the engine, gives it a game, starts it, and runs its
+// updates and frames. Every part of the engine keeps its own state (the world in world.ts, the
+// sprites in sprites.ts…), and this is the only place that sets them all, so a game never
+// starts on pieces of an older one. The editor plays a game, draws its actors on the World
+// page and shows the night scene through it; the tests start from it too.
 //
-//   loadGame({ settings, palette, sprites, fonts, sounds, tilesets, maps })   // every part optional
-//   const config = await import(game.js)                                      // the game's code runs
-//   placeActors()                                                             // the maps' actors
-//   new Runner(config, canvas, onError).start()
+// A game starts in this order (`playGame`), and `game.restart()` does it all again:
+//
+//   1. loadGame: settings, palette, sprites, tiles, fonts, sounds and maps; the clocks at 0,
+//      the camera, `game.darkness` at 0, `random` seeded. (The saves are loaded before, once
+//      per Play: see saves.ts.)
+//   2. game.js is imported: the modules' top-level code runs, and may not change the world.
+//   3. The actors and services are registered, with their checks.
+//   4. Every service is built, in file-name order.
+//   5. Each service's create() runs, in file-name order.
+//   6. Every placed actor is built and put in the world, map by map; ids and links checked.
+//   7. Each placed actor's create() runs, in the same order.
+//   8. The first frame is drawn (by the runner).
+//
+// One update (`updateGame`): it begins; whether a pause is held is noted (the world's clock
+// counts this update only if not); the waiting scripts wake (see scripts.ts); the camera
+// follows if the world ran; removed actors leave the lists, and the update ends. There is no
+// actor loop: what actors do each update is their scripts, woken.
 //
 // `emptyWorld` takes the actors out and keeps the rest: the World page runs the game's code to
-// draw its actors, then lets them go (a large game's thousands), and the sounds already made
-// stay for the next game (see `setSounds`).
+// draw its actors, then lets them go (a large game's thousands).
 
 import { DEFAULT_SETTINGS, screenSize, type GameSettings } from './game'
 import { setFonts, type FontData } from './fonts'
 import { resetInput } from './input'
 import { setMaps, type MapData, type TilesetData } from './maps'
+import { blameOf, inPhase, setPhase } from './phase'
+import { seedRandom } from './random'
 import { setScreenSize } from './screen'
+import { buildServices, createServices, gameService, registerServices, resetServices } from './services'
 import { setShade } from './shade'
 import { setSounds, type SoundData } from './sounds'
 import { setSprites, type SpriteData } from './sprites'
+import { isPaused, resetScripts, wakeScripts } from './scripts'
 import { resetTime } from './time'
-import { resetActorClasses, resetWorld } from './world'
+import { drawWorld, endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, settleCamera, startUpdate } from './world'
 
 /** Everything a game is besides its code, as the editor reads it from the game folder. */
 export interface GameData {
@@ -36,17 +52,27 @@ export interface GameData {
   maps?: MapData[]
 }
 
+/** What game.js exports (see server/build.mjs): the default export of each file, by name. */
+export interface GameModule {
+  actors?: Record<string, unknown>
+  services?: Record<string, unknown>
+}
+
 /**
- * Empties the engine (no actor, no class, no script, the clocks at zero, the camera at
- * (0, 0)) and gives it the game's data. The screen has the game's size from here on, so the
- * game's code may use `screen.width` and `camera.follow` at its top level.
+ * Empties the engine (no actor, no class, no service, no script, the clocks at zero, the
+ * camera at (0, 0)) and gives it the game's data, `random` seeded with `seed`. The screen has
+ * the game's size from here on, so the game's code may use `screen.width` at its top level.
  */
-export function loadGame(data: GameData = {}) {
+export function loadGame(data: GameData = {}, seed = 0) {
   const settings = data.settings ?? DEFAULT_SETTINGS
+  setPhase('idle')
+  resetScripts()
   resetWorld()
   resetActorClasses()
+  resetServices()
   resetTime()
   resetInput()
+  seedRandom(seed)
   setScreenSize(screenSize(settings))
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
@@ -55,8 +81,70 @@ export function loadGame(data: GameData = {}) {
   setShade(data.palette ?? [], [...(data.sprites ?? []), ...(data.tilesets ?? [])].map((d) => d.sheet))
 }
 
+/**
+ * Steps 2 and 3: imports game.js with `load` (its modules' top level runs in the `top-level`
+ * phase, where the world cannot change), then registers its actors and services.
+ */
+export async function importGame(load: () => Promise<GameModule>): Promise<void> {
+  setPhase('top-level')
+  let mod: GameModule
+  try {
+    mod = await load()
+  } finally {
+    setPhase('idle')
+  }
+  if (!mod || typeof mod !== 'object') throw new Error('game.js exports no game: build it again with `lucarne dev`.')
+  registerActors(mod.actors ?? {})
+  registerServices(mod.services ?? {})
+}
+
+/** Steps 4 to 7: the services built and created, then the placed actors, in the `start` phase. */
+export function startGame() {
+  inPhase('start', () => {
+    buildServices()
+    createServices()
+    placeActors()
+  })
+  settleCamera()
+}
+
+/** A whole start: steps 1 to 7. What the runner calls to start, and to start again. */
+export async function playGame(data: GameData, load: () => Promise<GameModule>, seed: number) {
+  loadGame(data, seed)
+  await importGame(load)
+  startGame()
+}
+
+/** One update (see the top of this file). Returns false when `game.restart()` ended it. */
+export function updateGame(): boolean {
+  const world = !isPaused()
+  startUpdate(world)
+  return inPhase('update', () => {
+    if (!wakeScripts(!world)) return false
+    endWorldUpdate(world)
+    return true
+  })
+}
+
+/** Draws a frame, `alpha` of the way between the last two updates: the game service's ground and UI around the world. */
+export function drawGame(alpha: number) {
+  const g = gameService()
+  drawWorld(alpha, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
+}
+
 /** Takes every actor out of the world (and every script, the camera back at (0, 0)), and keeps
  * the game's data and classes. */
 export function emptyWorld() {
+  resetScripts()
   resetWorld()
+}
+
+/**
+ * A game's error for a person to read: who threw it (`guard k3f9a2x1`, `service dialogue`),
+ * what it says, and the seed it happened with, to play it again (`?play&seed=…`).
+ */
+export function describeGameError(err: unknown, seed?: number): string {
+  const who = blameOf(err)
+  const what = err instanceof Error ? `${err.name === 'Error' ? '' : `${err.name}: `}${err.message}` : String(err)
+  return `${who ? `${who}: ` : ''}${what}${seed === undefined ? '' : `\n\nseed ${seed}`}`
 }

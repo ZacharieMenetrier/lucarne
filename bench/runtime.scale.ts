@@ -10,8 +10,9 @@ import { Rects } from '../runtime/collision'
 import { mapAt, solidsIn, tileCode, type MapData } from '../runtime/maps'
 import { attachScreen } from '../runtime/screen'
 import { sprite } from '../runtime/sprites'
-import { wait, wakeScripts } from '../runtime/scripts'
-import { Actor, camera, drawWorld, find, spawn, startUpdate, updateWorld } from '../runtime/world'
+import { wait, type Script } from '../runtime/scripts'
+import { updateGame } from '../runtime/engine'
+import { Actor, camera, drawWorld, find, spawn } from '../runtime/world'
 import { screen } from '../runtime/screen'
 
 const T = 16
@@ -47,11 +48,16 @@ class Thing extends Actor {
   }
 }
 
-class Walker extends Actor {
-  box = sprite('body').box
+class Walker extends Actor.with({ box: { x: -4, y: -3, width: 8, height: 4 } }) {
   #a = 0
-  update() {
-    if (!this.move(Math.cos(this.#a) * 0.5, Math.sin(this.#a) * 0.5)) this.#a += 1.3
+  create() {
+    this.start(this.walk())
+  }
+  *walk(): Script {
+    for (;;) {
+      yield wait()
+      if (!this.move(Math.cos(this.#a) * 0.5, Math.sin(this.#a) * 0.5)) this.#a += 1.3
+    }
   }
   draw() {
     screen.sprite(sprite('body'), 0, 0)
@@ -60,8 +66,14 @@ class Walker extends Actor {
 
 class Hero extends Actor {}
 class Seeker extends Actor {
-  update() {
-    find(Hero)
+  create() {
+    this.start(this.seek())
+  }
+  *seek(): Script {
+    for (;;) {
+      yield wait()
+      find(Hero)
+    }
   }
 }
 
@@ -80,10 +92,7 @@ describe('#4 drawing 15,000 actors over 150 maps, the camera on one', () => {
 describe('#5 find() in every update, 20,000 actors', () => {
   measure(
     'one update',
-    () => {
-      startUpdate()
-      updateWorld()
-    },
+    updateGame,
     {
       prepare() {
         world(1)
@@ -98,10 +107,7 @@ describe('#5 find() in every update, 20,000 actors', () => {
 describe('#10 collisions, 5,000 walkers on one map', () => {
   measure(
     'one update',
-    () => {
-      startUpdate()
-      updateWorld()
-    },
+    updateGame,
     {
       prepare() {
         world(1)
@@ -114,17 +120,17 @@ describe('#10 collisions, 5,000 walkers on one map', () => {
 describe('#16 5,000 scripts waiting on the next update', () => {
   measure(
     'one update',
-    async () => {
-      startUpdate()
-      await wakeScripts()
-    },
+    updateGame,
     {
       prepare() {
         world(1)
+        const host = spawn(Hero)
         for (let i = 0; i < 5000; i++) {
-          void (async () => {
-            for (;;) await wait()
-          })()
+          host.start(
+            (function* (): Script {
+              for (;;) yield wait()
+            })(),
+          )
         }
       },
     },

@@ -9,6 +9,7 @@ import { drawTurned } from '../../runtime/screen'
 import type { Bitmap } from './bitmap'
 import { toImageData } from './png'
 import type { ActorPicture } from './actortypes'
+import type { Placement } from './map'
 import { Viewport, isLight } from './viewport'
 import type { GameMap } from './map'
 import type { Point } from './bitmap'
@@ -35,7 +36,7 @@ export class WorldView extends Viewport {
     private readonly background: () => string,
     /** An actor's picture; null when it draws nothing, undefined when the game has no
      * such actor (or its code could not be run). */
-    private readonly picture: (actor: string) => ActorPicture | null | undefined,
+    private readonly picture: (actor: string, placement?: Placement) => ActorPicture | null | undefined | Error,
     /** A sprite's first frame, by its name, as drawn on the board now; null when the game
      * has none. */
     private readonly spriteBitmap: (name: string) => Bitmap | null,
@@ -149,7 +150,7 @@ export class WorldView extends Viewport {
       if (j < sprites.length && (i === actors.length || sprites[j].y <= actors[i].y)) this.drawSprite(sprites[j++])
       else {
         const t: PlacedActor = actors[i++]
-        this.drawActor(t.placement.actor, t.x, t.y, ink)
+        this.drawActor(t.placement.actor, t.x, t.y, ink, t.placement)
       }
     }
     ctx.globalAlpha = 1
@@ -411,21 +412,23 @@ export class WorldView extends Viewport {
    * Draws an actor with its feet at (x, y), in world pixels: its picture, or a dashed frame
    * when it draws nothing, or a red one when the game has no such actor.
    */
-  private drawActor(actor: string, x: number, y: number, ink: typeof ON_DARK) {
+  private drawActor(actor: string, x: number, y: number, ink: typeof ON_DARK, placement?: Placement) {
     const { ctx, world } = this
     const z = this.zoom
     const lw = Math.max(1, Math.round(this.dpr))
-    const p = this.picture(actor)
-    const b = world.boundsOf(actor)
+    const p = this.picture(actor, placement)
+    // A placed actor drawn with its own values has its own picture: drawn where it falls.
+    const b = p && !(p instanceof Error) && placement && Object.keys(placement.values).length ? p : world.boundsOf(actor)
     const left = Math.round(this.ox + (x + b.x) * z)
     const top = Math.round(this.oy + (y + b.y) * z)
     const w = Math.round(b.w * z)
     const h = Math.round(b.h * z)
-    if (p) {
+    if (p && !(p instanceof Error)) {
       ctx.drawImage(p.image, left, top, w, h)
       return
     }
-    ctx.strokeStyle = p === undefined ? DANGER : ink.active
+    // A red frame: no such actor, or its draw() fails with these values (its card says why).
+    ctx.strokeStyle = p === undefined || p instanceof Error ? DANGER : ink.active
     ctx.lineWidth = lw
     ctx.setLineDash([3 * lw, 3 * lw])
     ctx.strokeRect(left + lw / 2, top + lw / 2, w - lw, h - lw)

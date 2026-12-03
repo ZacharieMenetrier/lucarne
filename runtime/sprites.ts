@@ -45,6 +45,7 @@ export class Sprite {
   /** @internal */
   readonly sheet: CanvasImageSource
 
+  /** @internal */
   constructor(data: SpriteData) {
     this.name = data.name
     this.width = data.frameWidth

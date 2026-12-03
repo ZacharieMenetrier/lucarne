@@ -10,55 +10,148 @@ import { changeFeed, lucarneFs } from '../server/fs-plugin.mjs'
 import { versionOf } from '../server/version.mjs'
 import { unpackFiles } from '../editor/src/storage.ts'
 import * as engine from '../runtime/index.ts'
-import { loadGame } from '../runtime/engine.ts'
-import { actorClasses, actorName, worldActors } from '../runtime/world.ts'
+import { importGame, loadGame } from '../runtime/engine.ts'
+import { actorClasses } from '../runtime/world.ts'
+import { serviceNames } from '../runtime/services.ts'
+import { writeGameTypes } from '../server/gametypes.mjs'
 
 const quiet = { info() {}, error() {} }
 let dir = ''
 
-/** A game folder with these files, built into game.js. */
+/** A game folder with these files (and the engine's tsconfig.json and lucarne.d.ts), built into game.js. */
 async function build(files) {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-build-'))
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
     fs.writeFileSync(path.join(dir, file), text)
   }
+  await writeGameTypes(dir)
   return await gameBuilder(dir, quiet).build()
 }
 
-/** Runs game.js as the editor does, with the engine as `lucarne`. */
+/** Imports game.js as the editor does, with the engine as `lucarne`, and registers what it gives. */
 async function run() {
   globalThis.__lucarne = engine
   loadGame()
-  const mod = await import(pathToFileURL(path.join(dir, 'game.js')).href)
-  return mod.default
+  await importGame(() => import(pathToFileURL(path.join(dir, 'game.js')).href))
+}
+
+/** The rule errors of a build of these files, as `file:line:col message` lines. */
+async function broken(files) {
+  const r = await build(files)
+  expect(r.ok).toBe(false)
+  return r.error.split('\n')
 }
 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 describe('building game.js', () => {
-  it('registers the actor files by name before code/main.ts runs', async () => {
+  it('gives every actor and service file by name, registered once imported', async () => {
     const result = await build({
-      'actors/hero.ts': "import { Actor } from 'lucarne'\nexport default class Hero extends Actor { speed = 1 }\n",
+      'actors/hero.ts': "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n",
       'actors/big-hero.ts': "import Hero from './hero'\nexport default class BigHero extends Hero {}\n",
-      'code/main.ts': "import { game, spawn } from 'lucarne'\nimport Hero from '../actors/hero'\nspawn(Hero, { x: 3 })\nexport default game({})\n",
+      'services/inventory.ts': "import { Service } from 'lucarne'\nexport default class Inventory extends Service { coins = 0 }\n",
+      'code/helpers.ts': 'export const TWO = 2\n',
     })
-    expect(result).toEqual({ ok: true })
-    const config = await run()
-    expect(config).toEqual({})
+    expect(result).toEqual({ ok: true, typeErrors: [] })
+    await run()
     expect([...actorClasses().keys()]).toEqual(['big-hero', 'hero'])
-    // Spawned at the top level of main.ts, it already knew its file.
-    expect(worldActors().map((a) => [actorName(a.constructor), a.x])).toEqual([['hero', 3]])
+    expect(serviceNames()).toEqual(['inventory'])
   })
 
-  it('needs no code/main.ts: a game can be actors on maps', async () => {
-    expect(await build({ 'actors/hero.ts': "import { Actor } from 'lucarne'\nexport default class extends Actor {}\n" })).toEqual({ ok: true })
-    expect(await run()).toEqual({})
+  it('needs no actor: a game can be services alone, or code alone', async () => {
+    expect(await build({ 'services/game.ts': "import { Service } from 'lucarne'\nexport default class Game extends Service {}\n" })).toEqual({ ok: true, typeErrors: [] })
   })
 
-  it('says when there is no code at all, or an actor file name maps could not use', async () => {
+  it('says when there is no code at all, or a file name maps could not use', async () => {
     expect(await build({})).toMatchObject({ ok: false, missing: true })
-    expect(await build({ 'actors/Hero.ts': 'export default 1\n' })).toMatchObject({ ok: false, error: expect.stringContaining('actors/Hero.ts: an actor') })
+    expect(await build({ 'actors/Hero.ts': 'export default 1\n' })).toMatchObject({ ok: false, error: expect.stringContaining('actors/Hero.ts: the file name of an actor') })
+  })
+
+  it('lists type errors without failing the build: they block Play', async () => {
+    const r = await build({ 'actors/hero.ts': "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {\n  x = 3\n}\n" })
+    expect(r.ok).toBe(true)
+    expect(r.typeErrors).toEqual([expect.objectContaining({ file: 'actors/hero.ts', line: 3, col: 3, message: expect.stringContaining('TS2610') })])
+  })
+
+  it('keeps the source map in memory, its sources relative to the game folder', async () => {
+    fs.rmSync(dir, { recursive: true, force: true })
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-build-'))
+    fs.mkdirSync(path.join(dir, 'actors'))
+    fs.writeFileSync(path.join(dir, 'actors/hero.ts'), "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n")
+    await writeGameTypes(dir)
+    const b = gameBuilder(dir, quiet)
+    await b.build()
+    expect(b.sourceMap().sources).toContain('actors/hero.ts')
+    expect(fs.readFileSync(path.join(dir, 'game.js'), 'utf8')).not.toContain('sourceMappingURL')
+  })
+})
+
+describe('the rules of game code', () => {
+  const actor = (body, name = 'Hero', head = "import { Actor, wait, type Script } from 'lucarne'") => `${head}\nexport default class ${name} extends Actor {\n${body}\n}\n`
+
+  it('refuse async, await and for await, at their place', async () => {
+    expect(await broken({ 'actors/hero.ts': actor('  async go() {\n    await 1\n  }') })).toEqual([
+      'actors/hero.ts:3:3 Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.',
+      'actors/hero.ts:4:5 Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.',
+    ])
+  })
+
+  it('refuse the time, randomness, storage and screen the engine owns, unless the file declares its own', async () => {
+    expect(await broken({ 'code/a.ts': 'export const r = Math.random()\nexport const t = Date.now()\nsetTimeout(() => {}, 1)\n' })).toEqual([
+      'code/a.ts:1:18 Math.random breaks replays: use random() from lucarne.',
+      'code/a.ts:2:18 Date is not available to games: the engine owns time, storage and the screen.',
+      'code/a.ts:3:1 setTimeout is not available to games: the engine owns time, storage and the screen.',
+    ])
+    // A name of its own, a property named so, a type: fine.
+    const ok = await build({ 'code/a.ts': 'const Date = 3\nexport const o = { window: 1, fetch: Date }\nexport const p = o.window\nexport type T = Promise<number>\n' })
+    expect(ok.ok).toBe(true)
+  })
+
+  it('refuse an endless loop that never yields, and let those that leave or wait through', async () => {
+    expect(await broken({ 'actors/hero.ts': actor('  *go(): Script {\n    for (;;) {\n      this.x++\n    }\n  }') })).toEqual([
+      'actors/hero.ts:4:5 This loop never yields and would freeze the game: add yield wait() inside it.',
+    ])
+    const ok = await build({
+      'actors/hero.ts': actor([
+        '  *a(): Script { for (;;) { for (let i = 0; i < 3; i++) yield wait() } }',
+        '  b() { while (true) { if (this.x > 3) break } }',
+        '  c() { outer: for (;;) { for (;;) { break outer } } }',
+        '  d() { do { return } while (true) }',
+      ].join('\n')),
+    })
+    expect(ok.ok).toBe(true)
+  })
+
+  it('count neither a break that only leaves an inner loop, nor a yield in a function inside', async () => {
+    const lines = await broken({ 'code/a.ts': 'export function f() {\n  while (true) {\n    for (;;) { break }\n    const g = function* () { yield 1 }\n  }\n}\n' })
+    expect(lines).toEqual(['code/a.ts:2:3 This loop never yields and would freeze the game: add yield wait() inside it.'])
+  })
+
+  it('keep services in services/, each its default export extending Service', async () => {
+    expect(await broken({ 'code/a.ts': "import { Service } from 'lucarne'\nexport class Lost extends Service {}\n" })).toEqual([
+      'code/a.ts:2:8 A service is services/<name>.ts, its default export extending Service: services live in services/.',
+    ])
+    expect(await broken({ 'services/hud.ts': 'export const x = 1\n' })).toEqual([
+      'services/hud.ts:1:1 A service is services/<name>.ts, its default export extending Service: `export default class Hud extends Service`.',
+    ])
+  })
+
+  it('name classes after their files', async () => {
+    expect(await broken({ 'actors/hero.ts': actor('', 'Villager') })).toEqual([
+      'actors/hero.ts:2:22 actors/hero.ts exports class Villager: name it Hero (the class is named after its file).',
+    ])
+    expect(await broken({
+      'actors/big-slime.ts': actor('', 'BigSlime'),
+      'actors/big_slime.ts': actor('', 'BigSlime'),
+    })).toEqual(['actors/big_slime.ts:2:22 actors/big_slime.ts and actors/big-slime.ts both give the class BigSlime: rename one of the files.'])
+    expect(await broken({ 'actors/2d.ts': actor('', 'Hero') })).toContain('actors/2d.ts:1:1 actors/2d.ts: the file name of an actor starts with a letter (it is the name of its class, in PascalCase).')
+  })
+
+  it('say plainly that a field before a function* needs a semicolon', async () => {
+    expect(await broken({ 'actors/hero.ts': actor('  pick = 0\n\n  *go(): Script {\n    yield wait()\n  }') })).toEqual([
+      'actors/hero.ts:5:3 This field is followed by a function*, whose * multiplies it: end the field with a ; (or move the function* above it).',
+    ])
   })
 })
 

@@ -1,8 +1,10 @@
 // What ▶ shows when the game has no code yet: a skylight at night, with a cat on the sill.
-// It is itself a small Lucarne game, drawn with the engine's own `screen` and `input`.
-// The arrows make the cat look around; the action key sends a shooting star.
+// It is itself a small Lucarne game, a game service with a script, drawn with the engine's own
+// `screen` and `input`. The arrows make the cat look around; the action key sends a shooting
+// star. It is the editor's code, not a game's: it may use Math.random.
 
-import { Actor, game, input, screen, spawn } from '../../runtime/index'
+import { Service, input, screen, wait, type Script } from '../../runtime/index'
+import type { GameModule } from '../../runtime/engine'
 
 const C = {
   ink: '#1a1c2c',
@@ -106,37 +108,36 @@ function disc(cx: number, cy: number, r: number, color: (x: number, y: number) =
   }
 }
 
-/** What moves in the scene: the cat's eyes, the shooting stars. */
-class Night extends Actor {
-  update() {
-    tick++
-    if (input.x !== 0) lookTarget = Math.sign(input.x)
-    else if (tick % 150 === 0) lookTarget = [-1, 0, 1, 0][Math.floor(tick / 150) % 4]
-    if (tick % 6 === 0) look += Math.sign(lookTarget - look)
-
-    if (input.pressed('action') || (!shooting && tick >= nextShooting)) {
-      shooting = { x: CX - 10 + Math.floor(Math.random() * 50), y: AY - 36 }
-      nextShooting = tick + 240 + Math.floor(Math.random() * 300)
-    }
-    if (shooting) {
-      shooting.x -= 2
-      shooting.y += 1
-      if (shooting.y > BOTTOM) shooting = null
-    }
-  }
-}
-
-/** The scene's own resolution, whatever the game's settings. */
-/** Its screen, W × H: whole tiles of 4 pixels. */
-export const NO_GAME_SETTINGS = { columns: W / 4, rows: H / 4, tileSize: 4 }
-
-export const noGame = game({
-  start() {
+/** The scene: what moves in it (the cat's eyes, the shooting stars), and how it is drawn. */
+class Night extends Service {
+  create() {
     tick = 0
+    look = 0
+    lookTarget = 0
     shooting = null
     nextShooting = 180
-    spawn(Night)
-  },
+    this.start(this.run())
+  }
+
+  *run(): Script {
+    for (;;) {
+      yield wait()
+      tick++
+      if (input.x !== 0) lookTarget = Math.sign(input.x)
+      else if (tick % 150 === 0) lookTarget = [-1, 0, 1, 0][Math.floor(tick / 150) % 4]
+      if (tick % 6 === 0) look += Math.sign(lookTarget - look)
+
+      if (input.pressed('action') || (!shooting && tick >= nextShooting)) {
+        shooting = { x: CX - 10 + Math.floor(Math.random() * 50), y: AY - 36 }
+        nextShooting = tick + 240 + Math.floor(Math.random() * 300)
+      }
+      if (shooting) {
+        shooting.x -= 2
+        shooting.y += 1
+        if (shooting.y > BOTTOM) shooting = null
+      }
+    }
+  }
 
   draw() {
     screen.clear(C.wall)
@@ -190,5 +191,11 @@ export const noGame = game({
       screen.rect(CAT_X + 2 + look, CAT_Y + 3, 1, 1, C.eye)
       screen.rect(CAT_X + 6 + look, CAT_Y + 3, 1, 1, C.eye)
     }
-  },
-})
+  }
+}
+
+/** The scene's own resolution, whatever the game's settings: W × H, whole tiles of 4 pixels. */
+export const NO_GAME_SETTINGS = { columns: W / 4, rows: H / 4, tileSize: 4 }
+
+/** The scene as game.js would give it. */
+export const noGame: GameModule = { services: { game: Night } }

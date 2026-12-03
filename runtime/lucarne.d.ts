@@ -1,0 +1,506 @@
+// The types of Lucarne's runtime, as a game imports it ('lucarne'). Written by `lucarne dev`:
+// do not edit, it is written again each time it starts (made by scripts/dts.mjs in the engine).
+interface Game {
+  /**
+   * Stops the world: actors freeze, the world's clock (`time.ms`) and the camera stop;
+   * services keep running, on the real clock. Only a service's script pauses: the pause is
+   * held by that script, and lasts until it ends, however it ends. Calling it again in the
+   * same script changes nothing.
+   */
+  pause(): void;
+  /** Lets go of the calling script's pause before it ends (nothing when it holds none). */
+  resume(): void;
+  /** True while a script holds the pause. Read-only: pause with `game.pause()` in a service's script. */
+  readonly paused: boolean;
+  /**
+   * Starts the game again from scratch, as ■ then ▶ would: every actor, service and script is
+   * thrown away (without their finally blocks), and the game starts as at first. Saves stay.
+   * The calling script ends here. Works in a script, once the game has started.
+   */
+  restart(): never;
+  /**
+   * How many palette steps darker the world is drawn: 0, as drawn. Each step, every color of
+   * the world (the ground, the maps, the actors, their shadows) takes its next darker color
+   * of the palette, as under a shadow; the darkest color stays. The UI is not darkened: a menu
+   * stays bright over a dimmed world. A fade to black steps it up, a whole number at a time,
+   * until the lightest color has reached the darkest (7 steps for a ramp of 8 colors).
+   */
+  darkness: number;
+}
+export declare const game: Game;
+/** An actor's box: a rectangle in game pixels, (x, y) its top left relative to the feet. */
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+type Button = 'left' | 'right' | 'up' | 'down' | 'action';
+export declare const input: {
+  /** Horizontal direction, from -1 (left) to 1 (right). */
+  x: number;
+  /** Vertical direction, from -1 (up) to 1 (down). */
+  y: number;
+  /** Is the button held? */
+  down(button: Button): boolean;
+  /**
+   * Was the button pressed just now (true for one update only)? Not when a script waiting
+   * for that press took it (`await press(button)`): one press does one thing.
+   */
+  pressed(button: Button): boolean;
+};
+/** Declared for TypeScript only: what makes a value something a script can yield. */
+declare const waitable: unique symbol;
+/** What a script yields: `wait()`, `press()`, `until()`, a signal, a script's handle, an animation's `play()` or `shows()`. */
+interface Waitable {
+  readonly [waitable]: true;
+}
+/** A script: what a `function*` started with `start()` is. `R` is what it returns to `yield*`. */
+type Script<R = void> = Generator<Waitable | Script<unknown>, R, unknown>;
+/** What `start()` returns: yield it to wait until that script ends. */
+interface ScriptHandle extends Waitable {
+  /** It ended: returned, stopped, threw, or its owner was removed. */
+  readonly done: boolean;
+  /** Stops it: its `finally` blocks run, now. */
+  stop(): void;
+}
+/** What a script yields. Subclasses say when it is over (`ready`), checked at the start of updates. */
+declare abstract class Waiting implements Waitable {
+  readonly [waitable]: true;
+}
+/**
+ * Waits `count` updates (60 per second); `wait()` waits for the next one. An actor's script
+ * counts only the updates in which the world ran (the pause stops it); a service's counts
+ * every update.
+ */
+export declare function wait(count?: number): Waitable;
+/**
+ * Waits until the button is pressed: a new press, after the wait started (the press that
+ * started a conversation never also skips its first line). The script takes the press: the
+ * actors don't see it (`input.pressed` is false), and neither does another script waiting for
+ * that button. One press does one thing.
+ */
+export declare function press(button: Button): Waitable;
+/**
+ * Waits until `condition()` is true, checked at the start of each later update, at the
+ * script's turn. The condition only reads: changing the game in it throws.
+ */
+export declare function until(condition: () => boolean): Waitable;
+/** Something that happens: `emit()` it, and the scripts that yield it wake at the next update. */
+declare class Signal extends Waiting {
+  /** The scripts waiting on it (their `n` is the update it was emitted in, or -1). */
+  private readonly waiters;
+  /**
+   * Says it happened: the scripts waiting on it wake at the start of the next update, never
+   * during this one. It carries no value: events say that something happened, the state says what.
+   */
+  emit(): void;
+}
+/** A new signal: usually a field of a service or an actor. */
+export declare function signal(): Signal;
+declare class Sprite {
+  readonly name: string;
+  /** Size of one frame, in pixels. */
+  readonly width: number;
+  readonly height: number;
+  /** The pixel placed on the position given to `screen.sprite` (top left if not set). */
+  readonly origin: {
+    readonly x: number;
+    readonly y: number;
+  };
+  /**
+   * Its box, relative to its origin (where an actor drawing it at (0, 0) stands), as an
+   * actor's `box` is; null if none is drawn. Frozen, like an actor's.
+   */
+  readonly box: Readonly<Box> | null;
+  /** Duration of each frame, in milliseconds. */
+  readonly durations: readonly number[];
+  /** Duration of the whole animation, in milliseconds. */
+  readonly duration: number;
+  /** Number of animation frames. */
+  get frames(): number;
+  /** The frame shown `ms` milliseconds into the animation, looping. */
+  frameAt(ms: number): number;
+}
+/** The sprite named `name` (sprites/<name>.png). */
+export declare function sprite(name: string): Sprite;
+/** What a declaration holds, which says how the editor edits it. */
+type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite';
+/**
+ * A place in the world: a map, and a point in it. In a map file (and in the editor) the
+ * point is in game pixels from the map's top left corner, as a placed actor's feet are, so
+ * it moves with its map; in the game it is in the world, like every position.
+ */
+interface Place {
+  map: string;
+  x: number;
+  y: number;
+}
+/** A declaration in an actor's header, made by `number()`, `text()`… `T` is its value in the code. */
+interface Decl<T> {
+  /** What it declares. */
+  readonly declares: Kind;
+  /** Only for TypeScript: the type of the value the actor gets. Never set. */
+  readonly valueType?: T;
+}
+/** A number: a field in the editor, a number in the map file. */
+export declare function number(value?: number): Decl<number>;
+/** Text: a field in the editor, a string in the map file. */
+export declare function text(value?: string): Decl<string>;
+/** True or false: a switch in the editor. (`switch` is a word JavaScript keeps, hence `flag`.) */
+export declare function flag(value?: boolean): Decl<boolean>;
+/** Lines of text (a sign, a villager's talk): the default is the lines given, maybe none. */
+export declare function lines(...value: string[]): Decl<string[]>;
+/**
+ * A place in the world, set on the World page by dragging an arrow from the placed actor to
+ * where it leads (a door, a respawn point, a patrol's stop). In the game it is `{ map, x, y }`,
+ * in world pixels, or null while it leads nowhere.
+ */
+export declare function place(): Decl<Place | null>;
+/** One of a few words: a dropdown in the editor. The default is the first. */
+export declare function oneOf<const T extends readonly string[]>(...options: T): Decl<T[number]>;
+/**
+ * A link to one placed actor of that class (or of a class extending it), set on the World
+ * page with Pick. Read in the code, it is that actor, or null: unset, or removed since. The
+ * map holds the target's id, and the link is looked up on every read, so it never holds an
+ * actor that was removed.
+ */
+export declare function link<T>(Type: abstract new (...a: any) => T): Decl<T | null>;
+/** Declared for TypeScript only: the values an actor's header declares, for `spawn`'s values. */
+declare const declared: unique symbol;
+/** The values a header declares, as the actor has them. */
+type ValuesOf<S> = { -readonly [K in keyof S as K extends 'box' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never; };
+/**
+ * Something in the game's world, with a position that means something. Extend it, declare
+ * what the editor may set in its header (`Actor.with({ … })`), place it on maps or `spawn` it.
+ *
+ * - `create()` runs once, in the world, with its values set: what a constructor would do.
+ * - `draw()` draws the actor around itself: (0, 0) is its position, where a sprite drawn at
+ *   (0, 0) puts its origin pixel. Actors are drawn from the top of the world down (by `y`), so
+ *   the lower one is in front. Without `draw()` an actor draws nothing.
+ * - What it does over time is a script: `this.start(this.patrol())`.
+ *
+ * The UI is not an actor's: the game draws it, in `services/game.ts`'s `ui()`.
+ */
+export declare class Actor {
+  /** Only for TypeScript: what its header declares (see `spawn`). Never set. */
+  readonly [declared]?: {};
+  /** Actors have no update(): start a script in create() (a loop with yield wait() runs every update). */
+  update?: never;
+  /**
+   * A class with these declarations added: what the editor can set on each placed actor, and
+   * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
+   * `box` is the engine's box (not editable); every other key is a declaration made with
+   * `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a sprite.
+   */
+  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Readonly<Box> | null>>(this: C, header: S): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & {
+    readonly [declared]?: ValuesOf<S>;
+  });
+  /**
+   * Not called by the game: `spawn` creates actors, and maps place them. The engine sets the
+   * position and every declared value here, before the class's own fields, which see them.
+   */
+  constructor();
+  /** Called once, in the world, when its values are set. Scripts start here. */
+  create?(): void;
+  /** Draws the actor, around (0, 0). Only draws: changes nothing in the game. */
+  draw?(): void;
+  /** Position in the world, in game pixels (fractions are fine). */
+  get x(): number;
+  set x(v: number);
+  get y(): number;
+  set y(v: number);
+  /**
+   * Its box: `{ x, y, width, height }` in game pixels, (x, y) its top left relative to the
+   * actor's position. Walls stop it, and so do the boxes of other actors. Null: it goes
+   * through everything, and nothing bumps into it. Its header gives it one, usually a
+   * sprite's: `Actor.with({ box: sprite('hero').box })`. It may change as the game runs (a hero
+   * crouching), for this actor alone, by setting a new one: the box is frozen, so that the
+   * engine always knows where it is.
+   */
+  get box(): Readonly<Box> | null;
+  set box(v: Box | null);
+  /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
+  get id(): string | null;
+  /** The name of the map under its feet now, or null outside every map. */
+  get map(): string | null;
+  /** Was it removed from the world? */
+  get removed(): boolean;
+  /**
+   * Starts a script owned by this actor: it runs now, until its first `yield`. Removing the
+   * actor stops it. `this.start(this.patrol())`, with the ().
+   */
+  start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
+  /**
+   * Moves by (dx, dy), drawn smoothly between its two positions. An actor with a `box`
+   * slides along walls and other actors' boxes, and around the corners it only clips.
+   * Returns whether it went the whole way (false: something stopped it, to turn around for
+   * instance).
+   */
+  move(dx: number, dy: number): boolean;
+  /**
+   * Moves straight to (x, y), with no in-between: a teleport, a door to another room.
+   * Walls do not stop it (and an actor placed inside a wall can walk out of it).
+   */
+  place(x: number, y: number): void;
+  /**
+   * Takes the actor out of the world, now: it leaves every query, its scripts stop (their
+   * finally blocks run before this returns), and it is no longer drawn. Called by its own
+   * script, that script ends here too, as `return` would. Again: nothing happens.
+   */
+  remove(): void;
+  /**
+   * The actors whose box overlaps this one's (its feet when it has none), in creation order,
+   * itself left out. With a class, only those of that class (or extending it). Whoever moves
+   * does the checking: `for (const coin of this.touching(Coin)) coin.collect()`.
+   */
+  touching<T extends Actor = Actor>(Type?: abstract new (...a: any) => T): T[];
+}
+/** What `spawn` can set on an actor: its position, and what its header declares. */
+type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
+  x?: number;
+  y?: number;
+};
+/**
+ * Creates an actor in the world: its declared defaults, then `values`, then its `create()`.
+ * Returns it once `create()` is done (the scripts it started have run to their first `yield`).
+ *
+ *   spawn(Villager, { x: 40, y: 96, lines: ['Nice weather.'] })
+ */
+export declare function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T;
+/**
+ * What part of the world the screen shows: (x, y) is the world position at the top left
+ * of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
+ */
+export declare const camera: {
+  x: number;
+  y: number;
+  /**
+   * The name of the map the camera is in: the map of the actor it follows, so the room the
+   * player is in. Null when it follows nothing, or its actor is outside every map.
+   */
+  readonly map: string | null;
+  /** Emitted when `camera.map` changes (not when a game starts): the player went into another room. */
+  readonly moved: Signal;
+  /**
+   * Keeps an actor in the middle of the screen (or stops following, with null). The camera
+   * moves after every actor has updated, so it always shows where the actor ended up.
+   *
+   * It stays inside the map the actor is in, stopping at its edges. When the actor goes
+   * into another map, the camera snaps to it at once: maps are never smaller than the
+   * screen, so the maps around the one shown never appear.
+   */
+  follow(actor: Actor | null): void;
+};
+/**
+ * The first actor of that class in the world (of a class that extends it too), in creation
+ * order, or null: to read the hero from anywhere.
+ *
+ *   const hero = find(Hero)
+ */
+export declare function find<T extends Actor>(Type: abstract new (...a: any) => T): T | null;
+/**
+ * The placed actor with that id, in the world, or null (removed, or no such id). With a
+ * class, throws when that actor is not one: `byId(id, Chest)` is a `Chest | null`.
+ */
+export declare function byId(id: string): Actor | null;
+export declare function byId<T extends Actor>(id: string, Type: abstract new (...a: any) => T): T | null;
+/** A rectangle of the world, in game pixels: (x, y) its top left. */
+interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/**
+ * The actors in a part of the world, in creation order: the ones whose box overlaps it,
+ * and the ones without a box whose feet are in it. With a class, only actors of that class
+ * (or of a class that extends it). Edges that only touch do not count.
+ *
+ *   // what stands just in front of the hero, facing east
+ *   const ahead = actorsIn({ x: this.x + 6, y: this.y - 4, width: 8, height: 8 })
+ *
+ * The engine looks only near the area, however many actors the world holds.
+ */
+export declare function actorsIn(area: Area): Actor[];
+export declare function actorsIn<T extends Actor>(area: Area, Type: abstract new () => T): T[];
+/**
+ * A singleton of the game: extend it in services/<name>.ts, and reach it with `use()`. Its
+ * `create()` runs once all services are built, before any placed actor exists.
+ */
+export declare abstract class Service {
+  /** Services have no update(): start a script in create() (a loop with yield wait() runs every update). */
+  update?: never;
+  /** Not called by the game: the engine builds every service when the game starts. */
+  constructor();
+  /** Called once when the game starts, after every service is built and before the placed actors. */
+  create?(): void;
+  /**
+   * Starts a script owned by this service: it runs now, until its first `yield`. Services live
+   * in real time: their scripts run while the world is paused.
+   */
+  start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
+}
+/**
+ * The one instance of that service, built if needed. Throws for a class that is not a
+ * service of the game, and at the top of a file (call it in a field or a method).
+ *
+ *   inventory = use(Inventory)
+ */
+export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
+/** A map's place in the world, in game pixels. */
+interface MapRect {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
+export declare function mapAt(x: number, y: number): MapRect | null;
+/**
+ * A map's place in the world (game pixels), by its name (its file name, without `.json`):
+ * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
+ */
+export declare function map(name: string): MapRect;
+interface TextOptions {
+  /** The font to write with (the game's font by default). */
+  font?: Font;
+  /** Wraps lines at this width, in pixels, between words. */
+  width?: number;
+}
+declare class Font {
+  readonly name: string;
+  /** Height of a line, in pixels. */
+  readonly lineHeight: number;
+  private readonly glyphs;
+  private readonly spaceAdvance;
+  private readonly sheet;
+  private readonly sheetWidth;
+  private readonly sheetHeight;
+  /** By color, the one used last at the end (see MAX_TINTS). */
+  private readonly tints;
+  private lastColor;
+  private readonly index;
+  /** Does the font have this character? */
+  has(ch: string): boolean;
+  /** How far the next character starts after this one, in pixels. */
+  advance(ch: string): number;
+  /** The lines a text is written on: at its line breaks, and between words to fit `width`. */
+  lines(text: string, width?: number): string[];
+  /** Width of one line, in pixels. */
+  lineWidth(line: string): number;
+  /** Size of a text as written, wrapped at `width` if given. */
+  measure(text: string, width?: number): {
+    width: number;
+    height: number;
+  };
+  /** Takes the tint used the longest ago out, emptied, for another color. */
+  private reuseOldest;
+}
+/**
+ * The font named `name` (fonts/<name>.png). Without a name, the game's font: the only one
+ * in fonts/ (with several, name the one you want).
+ */
+export declare function font(name?: string): Font;
+interface AnimationOptions {
+  /** 1 normal, 2 twice as fast, 0 holds the frame. */
+  speed?: number;
+}
+interface Animation {
+  /** What it plays now. */
+  readonly sprite: Sprite;
+  /** The frame to show now, from 0. */
+  readonly frame: number;
+  /** 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the animation jump. */
+  speed: number;
+  /**
+   * Plays `s` from its first frame (nothing changes when it plays already, so calling it every
+   * update is fine). Yield it to wait until `s` has played once from here: the animation keeps
+   * looping after that, until something else plays.
+   */
+  play(s: Sprite, options?: AnimationOptions): Waitable;
+  /** Yield it to wait until frame `frame` (of `s`, else of what plays) begins. */
+  shows(frame: number, s?: Sprite): Waitable;
+}
+/**
+ * An animation playing `s`, on the world's clock when an actor makes it (a field, create(), a
+ * script), on the real clock when a service does. Make it in a field or a method.
+ */
+export declare function animation(s: Sprite, options?: AnimationOptions): Animation;
+export declare const screen: {
+  /** Width of the screen, in game pixels. */
+  width: number;
+  /** Height of the screen, in game pixels. */
+  height: number;
+  /** Fills the whole screen with a color ("#1a1c2c"). */
+  clear(color: string): void;
+  /** Fills a rectangle. */
+  rect(x: number, y: number, width: number, height: number, color: string): void;
+  /**
+   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping,
+   * on the world's clock (`time.ms`; in `ui()`, the real clock, `time.uiMs`). An animation
+   * (see animation.ts) is drawn at its own frame. `frame` picks one: a layer drawn over an
+   * animation passes its frame, `{ frame: this.body.frame }`, and has that many frames.
+   */
+  sprite(drawn: Sprite | Animation, x: number, y: number, options?: SpriteOptions): void;
+  /**
+   * Draws a sprite as a box of any size, its top left on (x, y): its middle row and middle
+   * column stretch, its edges and corners stay as drawn. A window frame is drawn once and
+   * fits any text.
+   */
+  panel(s: Sprite, x: number, y: number, width: number, height: number): void;
+  /**
+   * Writes text with its top left on (x, y), in the game's font (see fonts.ts). Lines
+   * break at "\n", and between words to fit `options.width`.
+   */
+  text(text: string, x: number, y: number, color: string, options?: TextOptions): void;
+};
+interface SpriteOptions {
+  /** Frame to show (from 0), instead of playing its frames: never with an animation, which has its own. */
+  frame?: number;
+  /** Mirrors the sprite left to right (a character facing west, drawn facing east). */
+  flipX?: boolean;
+}
+declare class Sound {
+  readonly name: string;
+  private buffers;
+  private last;
+  private playing;
+  /** Plays the sound from its start (if it was still ringing, it starts over). */
+  play(): void;
+  /** Any take but the last one played. */
+  private pick;
+}
+/** The sound named `name` (sounds/<name>.json). */
+export declare function sound(name: string): Sound;
+export declare const time: {
+  /** Updates of the world since the game started (60 per second): it stops during a pause. */
+  readonly ticks: number;
+  /** Milliseconds of the world's time since the game started: it stops during a pause. */
+  readonly ms: number;
+  /** Milliseconds since the game started, pauses included: the real clock. */
+  readonly uiMs: number;
+};
+export declare const saves: {
+  /** The value saved under `key` (a copy: changing it changes no save), or null. */
+  read(key: string): unknown;
+  /**
+   * Saves a value under `key`, replacing what was there. Only plain JSON goes in (objects,
+   * lists, text, finite numbers, true and false, null): anything that would not come back the
+   * same throws. Save an actor's id, not the actor.
+   */
+  write(key: string, value: unknown): void;
+  /** Every key saved, sorted. */
+  list(): string[];
+  /** Removes the save under `key` (nothing when there is none). */
+  remove(key: string): void;
+};
+interface Random {
+  /** A number from 0 to 1 (never 1), from the game's seeded generator. */
+  (): number;
+  /** The generator's state: four whole numbers from 0 to 2^32 − 1. Set it back to repeat what follows. */
+  state: [number, number, number, number];
+}
+export declare const random: Random;
+export type { Animation, AnimationOptions, Area, Box, Button, Decl, Font, Game, Kind, MapRect, Place, Random, Script, ScriptHandle, Signal, Sound, SpawnValues, Sprite, SpriteOptions, TextOptions, ValuesOf, Waitable };

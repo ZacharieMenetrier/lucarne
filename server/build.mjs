@@ -1,27 +1,34 @@
-// Builds the game's code: actors/*.ts and code/main.ts (TypeScript) → game.js (JavaScript),
-// in the game folder.
+// Builds the game's code: actors/*.ts, services/*.ts and code/ (TypeScript) → game.js
+// (JavaScript), in the game folder, then type-checks it.
 //
 // The browser cannot run TypeScript. On Mac, `lucarne dev` rebuilds game.js whenever a
-// TypeScript file in actors/ or code/ changes; game.js is committed with the game, and the
-// iPad, which has no server, plays that file.
+// TypeScript file in actors/, services/ or code/ changes; game.js is committed with the game,
+// and the iPad, which has no server, plays that file.
 //
-// The entry is made here, not written by the game: it registers every actors/<name>.ts by
-// its file name, then runs code/main.ts (optional: a game can be only actors on maps) and
-// exports its game. Registering comes first so that the actors main.ts spawns at its top
-// level already know their names (see "Actor classes" in runtime/world.ts).
+// A build has three layers of checks, each blocking:
+//   1. the rules of rules.mjs (no async, no Math.random, no endless loop without a yield…),
+//   2. the bundle itself (rolldown: imports that resolve, syntax),
+//   3. tsc (gametypes.mjs): a game with a type error is built, but never plays.
 //
-// game.js contains only the game's code. `import … from 'lucarne'` reads the engine the
-// editor provides when it starts the game (globalThis.__lucarne), so a game always runs
-// on the engine of the editor that plays it.
+// The entry is made here, not written by the game: it imports the default export of every
+// actors/<name>.ts and services/<name>.ts and exports them by file name, `actors` and
+// `services`. The engine registers them once game.js is imported (runtime/engine.ts).
+//
+// game.js contains only the game's code. `import … from 'lucarne'` reads the engine the editor
+// provides when it starts the game (globalThis.__lucarne), so a game always runs on the engine
+// of the editor that plays it. Its source map is kept in memory, never written: the editor
+// asks for it to show where an error happened (GET /__lucarne/build/map).
 
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
-import { ACTORS_DIR, GAME_CODE_FILE, MAIN_FILE, isCodeSource } from './layout.mjs'
+import { typeCheck, writeGameTypes } from './gametypes.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, TSCONFIG_FILE } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
+import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
-const HEADER = `// Built by \`lucarne dev\` from actors/ and code/. Do not edit: changes are overwritten.\n`
+const HEADER = `// Built by \`lucarne dev\` from actors/, services/ and code/. Do not edit: changes are overwritten.`
 
 const engineGlobal = {
   name: 'lucarne-engine',
@@ -33,41 +40,38 @@ const engineGlobal = {
   },
 }
 
-/** The two modules game.js starts from: they exist only in the build. */
+/** The module game.js starts from: it exists only in the build. */
 const ENTRY_ID = '\0lucarne-entry'
-const REGISTER_ID = '\0lucarne-actors'
 
-/** The actor files' names (actors/<name>.ts), sorted; throws on a name maps could not use. */
-function actorNames(gameDir) {
-  const dir = path.join(gameDir, ACTORS_DIR)
-  if (!fs.existsSync(dir)) return []
-  const names = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts')).map((f) => f.slice(0, -3)).sort()
+/** The file names of a folder of classes (actors/, services/), sorted; throws on a name maps could not use. */
+function classFiles(gameDir, dir) {
+  const abs = path.join(gameDir, dir)
+  if (!fs.existsSync(abs)) return []
+  const names = fs.readdirSync(abs).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts')).map((f) => f.slice(0, -3)).sort()
   for (const n of names) {
-    if (!NAME_RE.test(n)) throw new Error(`${ACTORS_DIR}/${n}.ts: an actor's file name is ${NAME_RULE} (it is the name maps place it by).`)
+    if (!NAME_RE.test(n)) throw new Error(`${dir}/${n}.ts: the file name of ${dir === ACTORS_DIR ? 'an actor' : 'a service'} is ${NAME_RULE} (it is the name maps and errors know it by).`)
   }
   return names
 }
 
-/** The entry: registers the actors, then exports code/main.ts's game (or none). */
-function gameEntry(gameDir, names) {
-  const main = path.join(gameDir, MAIN_FILE)
+/** The entry: every actor and service, by file name. */
+function gameEntry(gameDir, actors, services) {
   return {
     name: 'lucarne-entry',
     resolveId(id) {
-      if (id === ENTRY_ID || id === REGISTER_ID) return id
+      if (id === ENTRY_ID) return id
     },
     load(id) {
-      if (id === ENTRY_ID) {
-        // Two modules, because imports run before the body of the module that holds them:
-        // the registering module runs whole before main.ts starts.
-        const game = fs.existsSync(main) ? `export { default } from ${JSON.stringify(main)}` : 'export default {}'
-        return `import ${JSON.stringify(REGISTER_ID)}\n${game}\n`
+      if (id !== ENTRY_ID) return
+      const lines = []
+      const list = (dir, names, prefix) => {
+        names.forEach((n, i) => lines.push(`import ${prefix}${i} from ${JSON.stringify(path.join(gameDir, dir, `${n}.ts`))}`))
+        return names.map((n, i) => `${JSON.stringify(n)}: ${prefix}${i}`).join(', ')
       }
-      if (id === REGISTER_ID) {
-        const imports = names.map((n, i) => `import a${i} from ${JSON.stringify(path.join(gameDir, ACTORS_DIR, `${n}.ts`))}`)
-        const found = names.map((n, i) => `${JSON.stringify(n)}: a${i}`).join(', ')
-        return `import { registerActors } from 'lucarne'\n${imports.join('\n')}\nregisterActors({ ${found} })\n`
-      }
+      const a = list(ACTORS_DIR, actors, 'a')
+      const s = list(SERVICES_DIR, services, 's')
+      lines.push(`export const actors = { ${a} }`, `export const services = { ${s} }`)
+      return `${lines.join('\n')}\n`
     },
   }
 }
@@ -76,27 +80,39 @@ function gameEntry(gameDir, names) {
  * @param {string} gameDir
  * @param {{ info(msg: string): void, error(msg: string): void }} logger
  */
-export function gameBuilder(gameDir, logger) {
+export function gameBuilder(folder, logger) {
+  // Absolute and real: the entry imports each file by its path (a relative one would be left
+  // unresolved), and the source map names files relative to it (a link, /var for /private/var
+  // on macOS, would make every path climb out and back).
+  const gameDir = fs.existsSync(folder) ? fs.realpathSync(path.resolve(folder)) : path.resolve(folder)
   let running = null
   let again = false
   let lastError = null
+  let lastTypes = ''
+  /** The source map of the last game.js built, kept in memory. */
+  let map = null
 
   async function buildOnce() {
     try {
-      const names = actorNames(gameDir)
-      if (!names.length && !fs.existsSync(path.join(gameDir, MAIN_FILE))) {
-        return { ok: false, missing: true, error: `No ${ACTORS_DIR}/*.ts nor ${MAIN_FILE} in the game folder.` }
+      const actors = classFiles(gameDir, ACTORS_DIR)
+      const services = classFiles(gameDir, SERVICES_DIR)
+      if (!gameSources(gameDir).length) {
+        return { ok: false, missing: true, error: `No ${ACTORS_DIR}/, ${SERVICES_DIR}/ or code/ file in the game folder.` }
       }
+      const broken = checkRules(gameDir)
+      if (broken.length) throw new Error(formatErrors(broken))
       const bundle = await rolldown({
         input: ENTRY_ID,
         cwd: gameDir,
-        plugins: [engineGlobal, gameEntry(gameDir, names)],
+        plugins: [engineGlobal, gameEntry(gameDir, actors, services)],
         logLevel: 'silent',
         platform: 'browser',
       })
       try {
-        const { output } = await bundle.generate({ format: 'esm', sourcemap: false })
-        const code = HEADER + output[0].code
+        // The header as a banner, so that the source map counts its line.
+        const { output } = await bundle.generate({ format: 'esm', sourcemap: 'hidden', banner: HEADER, file: path.join(gameDir, GAME_CODE_FILE) })
+        const code = output[0].code
+        map = output[0].map ? { ...JSON.parse(output[0].map.toString()), sources: output[0].map.sources.map((s) => relative(gameDir, s)) } : null
         const out = path.join(gameDir, GAME_CODE_FILE)
         const previous = await fsp.readFile(out, 'utf8').catch(() => null)
         // Same content: leave the file alone (no needless change for git).
@@ -111,7 +127,15 @@ export function gameBuilder(gameDir, logger) {
       }
       if (lastError) logger.info(`[lucarne] game code fixed`)
       lastError = null
-      return { ok: true }
+      if (!fs.existsSync(path.join(gameDir, TSCONFIG_FILE))) await writeGameTypes(gameDir)
+      const typeErrors = await typeCheck(gameDir)
+      const types = formatErrors(typeErrors)
+      if (types !== lastTypes) {
+        if (typeErrors.length) logger.error(`[lucarne] the game's code has ${typeErrors.length} type error${typeErrors.length === 1 ? '' : 's'} (it plays once there are none):\n${types}`)
+        else if (lastTypes) logger.info('[lucarne] type errors fixed')
+      }
+      lastTypes = types
+      return { ok: true, typeErrors }
     } catch (err) {
       const error = cleanError(err, gameDir)
       if (error !== lastError) logger.error(`[lucarne] the game's code does not build:\n${error}`)
@@ -143,12 +167,28 @@ export function gameBuilder(gameDir, logger) {
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
    * when it is code. */
   function changed(rel) {
-    if (!isCodeSource(rel)) return
+    if (!isSource(rel)) return
     clearTimeout(timer)
     timer = setTimeout(() => void build(), 80)
   }
 
-  return { build, changed }
+  /** The source map of the last game.js built (its sources relative to the game folder), or null. */
+  function sourceMap() {
+    return map
+  }
+
+  return { build, changed, sourceMap }
+}
+
+/** Is it a file the game's code is built or checked from? */
+function isSource(rel) {
+  return /^(actors|services|code)\//.test(rel) && rel.endsWith('.ts')
+}
+
+/** A path of the source map, relative to the game folder ("actors/hero.ts"). */
+function relative(gameDir, source) {
+  const abs = path.isAbsolute(source) ? source : path.resolve(gameDir, source)
+  return path.relative(gameDir, abs).split(path.sep).join('/')
 }
 
 function cleanError(err, gameDir) {
