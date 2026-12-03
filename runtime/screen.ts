@@ -13,7 +13,7 @@
 
 import { font as gameFont, type TextOptions } from './fonts'
 import { darkCss, darkOf, darkerBy, darkerCssBy, gameHasShade, splitOf } from './shade'
-import { MIRRORED, type Turn } from './maps'
+import { MIRRORED, turnedAround, type Turn } from './maps'
 import type { Sprite } from './sprites'
 import { time } from './time'
 
@@ -196,6 +196,25 @@ export function reachOf(draw: () => void): number {
 /** A position in game pixels, in display pixels, from an origin in display pixels. */
 function px(v: number, origin: number) {
   return origin + Math.round(v * pixelScale)
+}
+
+/**
+ * Draws a sprite with its origin pixel on (x, y), turned around that pixel (see `turnedAround`
+ * in maps.ts), playing its animation: a sprite placed on a map.
+ */
+export function drawPlacedSprite(s: Sprite, x: number, y: number, turn: Turn) {
+  if (!check()) return
+  const f = turnedAround({ x: -s.origin.x, y: -s.origin.y, width: s.width, height: s.height }, turn)
+  const left = px(x, originX) + f.x * pixelScale
+  const top = px(y, originY) + f.y * pixelScale
+  const w = f.width * pixelScale
+  const h = f.height * pixelScale
+  if (outside(left, top, w, h)) return
+  // `drawTurned` turns the picture inside the rectangle it is given, around its middle: the
+  // picture's own size, centered where the turned frame goes.
+  const dw = s.width * pixelScale
+  const dh = s.height * pixelScale
+  paint(s.sheet, s.frameAt(clock()) * s.width, 0, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn)
 }
 
 /**

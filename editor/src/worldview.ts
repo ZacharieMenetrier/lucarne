@@ -88,12 +88,18 @@ export class WorldView extends Viewport {
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
     const tool = world.tool
+    const tab = world.tab
+    const painting = world.painting
     const hv = world.hover
     const under = hv ? world.hitTest(hv) : null
-    canvas.classList.toggle('tool-move', tool === 'move')
-    canvas.classList.toggle('tool-draw', tool !== 'move' && tool !== 'select')
+    const resizable = world.resizable()
+    // What a press would take with Select: an actor or a sprite.
+    const thing = hv && tool === 'select' && !world.dragging ? world.thingAt(hv) : null
+    canvas.classList.toggle('tool-draw', tool !== 'select' && tool !== 'map')
     canvas.classList.toggle('on-active', under !== null)
-    const corner = tool === 'move' ? (world.resizeCorner ?? this.hoverHandle?.corner ?? null) : null
+    // The Map tool grabs any map.
+    canvas.classList.toggle('on-map', under !== null && tool === 'map')
+    const corner = resizable.length ? (world.resizeCorner ?? this.hoverHandle?.corner ?? null) : null
     canvas.classList.toggle('resize-nwse', corner === 'nw' || corner === 'se')
     canvas.classList.toggle('resize-nesw', corner === 'ne' || corner === 'sw')
 
@@ -132,71 +138,74 @@ export class WorldView extends Viewport {
     }
 
     // The actors and the placed sprites, from the back to the front, as the game draws them:
-    // by y, a sprite behind an actor at the same y. Painting tiles, the actors fade a
-    // little: they are there, but out of the way.
-    const mode = world.mode
+    // by y, a sprite behind an actor at the same y. Painting, they fade: they are there, but
+    // out of the way.
     // Only those on screen: the index finds them without going through every actor.
     const seen = { x: -this.ox / z, y: -this.oy / z, w: canvas.width / z, h: canvas.height / z }
     const actors = world.actorsIn(seen)
     const sprites = world.spritesIn(seen)
+    ctx.globalAlpha = painting ? 0.4 : 1
     for (let i = 0, j = 0; i < actors.length || j < sprites.length; ) {
       if (j < sprites.length && (i === actors.length || sprites[j].y <= actors[i].y)) this.drawSprite(sprites[j++])
       else {
         const t: PlacedActor = actors[i++]
-        ctx.globalAlpha = mode === 'tiles' ? 0.45 : 1
         this.drawActor(t.placement.actor, t.x, t.y, ink)
-        ctx.globalAlpha = 1
       }
     }
+    ctx.globalAlpha = 1
     // The tiles drawn above the actors, over them, as in the game.
     for (const { map, x, y } of visible) this.drawTiles(map, x, y, true)
-    if (mode === 'maps') {
-      for (const t of world.selection) {
-        const p = world.placed(t)
-        if (p) this.outline(world.actorRect(p), SELECTED)
-      }
-      // The Eraser: the actor a click would remove.
-      if (hv && tool === 'remove') {
-        const hit = world.actorAt(hv)
-        const p = hit && world.placed(hit)
-        if (p) this.outline(world.actorRect(p), ink.cursor)
-      }
-      const box = world.selectBox
-      if (box) {
-        ctx.fillStyle = 'rgba(65, 166, 246, 0.12)'
-        ctx.fillRect(this.ox + box.x * z, this.oy + box.y * z, box.w * z, box.h * z)
-        ctx.strokeStyle = '#41a6f6'
-        ctx.lineWidth = lw
-        ctx.strokeRect(Math.round(this.ox + box.x * z) + lw / 2, Math.round(this.oy + box.y * z) + lw / 2, Math.round(box.w * z), Math.round(box.h * z))
-      }
+    for (const t of world.selection) {
+      const p = world.placed(t)
+      if (p) this.outline(world.actorRect(p), SELECTED)
+    }
+    for (const s of world.spriteSelection) {
+      const p = world.placedSprite(s)
+      if (p) this.outline(world.spriteRect(p), SELECTED)
+    }
+    const box = world.selectBox
+    if (box) {
+      ctx.fillStyle = 'rgba(65, 166, 246, 0.12)'
+      ctx.fillRect(this.ox + box.x * z, this.oy + box.y * z, box.w * z, box.h * z)
+      ctx.strokeStyle = SELECTED
+      ctx.lineWidth = lw
+      ctx.strokeRect(Math.round(this.ox + box.x * z) + lw / 2, Math.round(this.oy + box.y * z) + lw / 2, Math.round(box.w * z), Math.round(box.h * z))
     }
 
-    // The actor about to be placed, under the pointer: where it would stand.
-    if (hv && tool === 'place' && world.placing && !world.dragging) {
-      const at = world.placeAt(world.placing, hv)
-      if (world.mapForActor(at)) {
-        ctx.globalAlpha = 0.6
-        this.drawActor(world.placing, at.x, at.y, ink)
-        ctx.globalAlpha = 1
-      }
-    }
-
-    // On sprites: the one a click would take (the pencil drags it, the eraser removes it, the
-    // eyedropper picks it), else the one the pencil would place.
-    const onSprite = hv && mode === 'tiles' && !world.dragging && (world.onSprites || tool === 'picker') ? world.spriteAt(hv) : null
-    if (onSprite) this.outline(world.spriteRect(onSprite), ink.cursor)
-    else if (hv && mode === 'tiles' && world.onSprites && tool === 'tile' && world.sprite && !world.dragging) {
-      const at = world.placeSpriteAt(world.sprite, hv)
-      if (world.mapForSprite(at)) {
-        ctx.globalAlpha = 0.6
-        this.drawSprite({ placement: { sprite: world.sprite, ...at }, map: '', ...at })
-        ctx.globalAlpha = 1
+    // What a press would take: with Select or the eyedropper, the thing in front; with the
+    // pencil or the eraser, the actor or sprite of the tab (the pencil drags it, the eraser
+    // removes it); with the Map tool, only the map. The pencil elsewhere shows what it would put down.
+    if (hv && !world.dragging && !world.linking) {
+      const hit = tool === 'select' ? thing
+        : tool === 'map' ? null
+        : tool === 'picker' ? (painting ? null : world.thingAt(hv))
+        : tab === 'actors' ? (world.actorAt(hv) ? { actor: world.actorAt(hv)! } : null)
+        : tab === 'sprites' ? (world.spriteAt(hv) ? { sprite: world.spriteAt(hv)!.placement } : null)
+        : null
+      const selected = hit && (hit.actor ? world.selection.has(hit.actor) : world.spriteSelection.has(hit.sprite!))
+      if (hit && !selected) {
+        const r = hit.actor ? world.actorRect(world.placed(hit.actor)!) : world.spriteRect(world.placedSprite(hit.sprite!)!)
+        this.outline(r, ink.cursor)
+      } else if (!hit && tool === 'pencil' && tab === 'actors' && world.placing) {
+        const at = world.placeAt(world.placing, hv)
+        if (world.mapForActor(at)) {
+          ctx.globalAlpha = 0.6
+          this.drawActor(world.placing, at.x, at.y, ink)
+          ctx.globalAlpha = 1
+        }
+      } else if (!hit && tool === 'pencil' && tab === 'sprites' && world.sprite) {
+        const at = world.placeSpriteAt(world.sprite, hv)
+        if (world.mapForSprite(at)) {
+          ctx.globalAlpha = 0.6
+          this.drawSprite({ placement: { sprite: world.sprite, ...at, turn: world.spriteTurn }, map: '', ...at })
+          ctx.globalAlpha = 1
+        }
       }
     }
 
     // The block about to be stamped, under the pointer.
-    const onTiles = !world.onSprites && !onSprite
-    if (onTiles && hv && under && tool === 'tile' && world.brush) {
+    const onTiles = painting || (tool === 'picker' && !(hv && world.thingAt(hv)))
+    if (painting && hv && under && tool === 'pencil' && world.brush) {
       const sheet = this.sheet(world.brush.tileset)
       const map = world.maps.get(under)!
       const c = world.cellOf(hv)
@@ -220,7 +229,7 @@ export class WorldView extends Viewport {
     }
 
     // One screen of the game around the pointer, kept inside the map as the camera is.
-    if (hv && under && mode === 'tiles') {
+    if (hv && under && painting) {
       const r = world.rectOf(under)!
       const sw = world.screen.columns * world.tileSize
       const sh = world.screen.rows * world.tileSize
@@ -234,9 +243,9 @@ export class WorldView extends Viewport {
       ctx.setLineDash([])
     }
 
-    if (mode === 'maps') this.drawLinks(ink)
+    this.drawLinks(ink)
 
-    if (tool === 'move') this.drawHandles(visible.map((v) => v.name), world.active, world.resizeCorner, ink)
+    if (resizable.length) this.drawHandles(resizable, world.selectedMap, world.resizeCorner, ink)
   }
 
   /**
@@ -424,8 +433,8 @@ export class WorldView extends Viewport {
     ctx.setLineDash([])
   }
 
-  /** Draws a placed sprite at its place: its first frame, or a red frame when the game has
-   * no such sprite. */
+  /** Draws a placed sprite at its place, turned: its first frame, or a red frame when the
+   * game has no such sprite. */
   private drawSprite(p: PlacedSprite) {
     const { ctx } = this
     const z = this.zoom
@@ -434,7 +443,13 @@ export class WorldView extends Viewport {
     const top = Math.round(this.oy + r.y * z)
     const image = this.canvasOf(this.spriteBitmap(p.placement.sprite))
     if (image) {
-      ctx.drawImage(image, left, top, Math.round(r.w * z), Math.round(r.h * z))
+      // Turned inside the rectangle it is given, around its middle: the picture's own size,
+      // centered on the turned frame (as the game draws it, see `drawPlacedSprite`).
+      const w = Math.round(r.w * z)
+      const h = Math.round(r.h * z)
+      const iw = image.width * z
+      const ih = image.height * z
+      drawTurned(ctx, image, 0, 0, image.width, image.height, left + (w - iw) / 2, top + (h - ih) / 2, iw, ih, p.placement.turn ?? 0)
       return
     }
     const lw = Math.max(1, Math.round(this.dpr))

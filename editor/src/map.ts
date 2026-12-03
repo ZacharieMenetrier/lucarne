@@ -15,6 +15,7 @@
 //     ],
 //     "sprites": [
 //       { "sprite": "bookshelf", "x": 72, "y": 48 },  one line per sprite
+//       { "sprite": "bench", "x": 40, "y": 96, "turn": 4 },
 //       …
 //     ]
 //   }
@@ -31,9 +32,11 @@
 // checked against the actor's code when the game starts, not here: the editor reads maps
 // even when the code does not build. A map without actors has no "actors".
 //
-// A sprite placed on the map is its name (sprites/<name>.png) and where its origin is, in
-// game pixels from the map's top left corner, like an actor's feet: a table, a tree, with no
-// code (see "Placed sprites" in runtime/world.ts). A map without any has no "sprites".
+// A sprite placed on the map is its name (sprites/<name>.png), where its origin is, in game
+// pixels from the map's top left corner, like an actor's feet, and how it is turned around
+// it when it is (the same numbers as a tile's, see `turnedAround` in runtime/maps.ts): a
+// table, a tree, with no code (see "Placed sprites" in runtime/world.ts). A map without any
+// has no "sprites".
 
 import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type SpritePlacement, type Tile } from '../../runtime/maps'
 import { inlineJson } from './actors'
@@ -78,7 +81,10 @@ export function parseMap(name: string, text: string): GameMap {
   for (const s of sprites as Record<string, unknown>[]) {
     if (!s || typeof s.sprite !== 'string' || !s.sprite || typeof s.x !== 'number' || typeof s.y !== 'number') continue
     if (!holdsSprite(map, s.x, s.y)) continue
-    map.sprites.push({ sprite: s.sprite, x: s.x, y: s.y })
+    const placed: SpritePlacement = { sprite: s.sprite, x: s.x, y: s.y }
+    // A turn that is no turn is left out, as in the file.
+    if (isInt(s.turn) && s.turn > 0 && s.turn <= 7) placed.turn = s.turn
+    map.sprites.push(placed)
   }
   return map
 }
@@ -139,9 +145,9 @@ export function serializeMap(map: GameMap): string {
   ].join('\n')
 }
 
-/** One placed sprite, on one line: its name and where its origin is. */
+/** One placed sprite, on one line: its name, where its origin is, and its turn when it has one. */
 function serializeSprite(s: SpritePlacement) {
-  return `    { "sprite": ${JSON.stringify(s.sprite)}, "x": ${s.x}, "y": ${s.y} }`
+  return `    { "sprite": ${JSON.stringify(s.sprite)}, "x": ${s.x}, "y": ${s.y}${s.turn ? `, "turn": ${s.turn}` : ''} }`
 }
 
 /** One placed actor, on one line: its name, its feet, then its own values by name. */

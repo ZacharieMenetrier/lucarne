@@ -20,6 +20,9 @@ export interface Surface {
   readonly tool: string
   hitTest(p: Point): string | null
   startResize(name: string, corner: Corner, p: Point): void
+  /** The items whose corners can be grabbed to resize them; without it, every one with the
+   * Move tool (the board). */
+  resizable?(): string[]
   down(p: PointerInput): void
   move(p: PointerInput): void
   up(p: PointerInput): void
@@ -58,6 +61,12 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
   let spaceDown = false
 
   let lastTap = { name: '', time: 0, x: 0, y: 0 }
+
+  /** The resize handle under a screen point, of the items that can be resized now. */
+  const handleAt = (clientX: number, clientY: number) => {
+    const names = editor.resizable ? editor.resizable() : editor.tool === 'move' ? undefined : []
+    return names?.length === 0 ? null : view.handleAt(clientX, clientY, names)
+  }
 
   // One finger held still: eyedropper. Once it fires, sliding keeps picking.
   let press: { id: number; x0: number; y0: number; x: number; y: number; timer: ReturnType<typeof setTimeout>; active: boolean; last: string } | null = null
@@ -224,7 +233,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     }
     if (e.button !== 0 || drawingId !== null) return
     const p = toInput(e)
-    const handle = editor.tool === 'move' ? view.handleAt(e.clientX, e.clientY) : null
+    const handle = handleAt(e.clientX, e.clientY)
     const target = editor.tool === 'move' && !handle ? editor.hitTest(p) : null
     if (target && isDoubleTap(target, e)) {
       view.focus(target, true)
@@ -257,7 +266,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
       const events = e.getCoalescedEvents?.() ?? []
       for (const ce of events.length ? events : [e]) editor.move(toInput(ce))
     } else {
-      view.hoverHandle = editor.tool === 'move' && !panning ? view.handleAt(e.clientX, e.clientY) : null
+      view.hoverHandle = !panning ? handleAt(e.clientX, e.clientY) : null
       editor.move(toInput(e))
     }
   })

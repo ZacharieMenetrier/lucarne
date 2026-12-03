@@ -158,7 +158,7 @@ button.active {
   border-color: var(--accent);
   filter: brightness(1.08);
 }
-/* Pixels | World, next to the menu: the same quiet pill as the world's mode switch. */
+/* Pixels | World, next to the menu: the same quiet pill as the world's palette tabs. */
 .editor-switch {
   display: flex;
   gap: 2px;
@@ -1365,17 +1365,114 @@ input[type='checkbox'].switch:indeterminate::before {
   resize: vertical;
   line-height: 1.4;
 }
-.world-selected {
-  flex: 0 1 auto;
-  max-height: 45%;
-  overflow-y: auto;
-  gap: 8px;
-}
 .world-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 60px 1fr 240px;
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+/* The tools, floating over the maps at the top left: no bar of their own. */
+.world-float-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.world-float-tools .tool {
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.world-float-tools .tool.active {
+  background: var(--accent);
+}
+/* What is selected, over the maps at the bottom right, only while something is: out of the
+   way of the pencil's bar at the top, and it grows up from the corner. */
+.world-card {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 280px;
+  max-height: calc(100% - 70px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+.world-card[hidden],
+.world-card [hidden] {
+  display: none;
+}
+.world-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.world-card-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.world-card-head button.icon,
+.world-card-turns button.icon {
+  width: 32px;
+  height: 32px;
+}
+.world-card-head button.icon {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.world-card-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.world-card-note:empty {
+  display: none;
+}
+.world-card-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.world-card-counts:empty {
+  display: none;
+}
+.world-card-count {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.world-card-turns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.world-card-turns > span {
+  flex: 1;
+}
+.world-card-actions {
+  display: flex;
+  gap: 8px;
+}
+.world-card-actions button {
+  flex: 1;
 }
 .world-tools {
   display: flex;
@@ -1393,6 +1490,21 @@ input[type='checkbox'].switch:indeterminate::before {
 }
 .world-stampbar {
   align-items: center;
+}
+.stamp-turns {
+  display: flex;
+  gap: 4px;
+}
+.stamp-turns[hidden],
+.stamp-actor[hidden] {
+  display: none;
+}
+.stamp-actor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 2px;
+  font-size: 13px;
 }
 .stamp-preview {
   display: block;
@@ -1414,7 +1526,7 @@ input[type='checkbox'].switch:indeterminate::before {
 .world-canvas.tool-draw.on-active {
   cursor: var(--crosshair), default;
 }
-.world-canvas.tool-move {
+.world-canvas.on-map {
   cursor: grab;
 }
 /* Setting where a link leads: aiming. On a link's handle: it can be dragged. */
@@ -1424,10 +1536,10 @@ input[type='checkbox'].switch:indeterminate::before {
 .world-canvas.on-link {
   cursor: grab;
 }
-.world-canvas.tool-move.resize-nwse {
+.world-canvas.resize-nwse {
   cursor: nwse-resize;
 }
-.world-canvas.tool-move.resize-nesw {
+.world-canvas.resize-nesw {
   cursor: nesw-resize;
 }
 .world-side {
@@ -1444,14 +1556,55 @@ input[type='checkbox'].switch:indeterminate::before {
   flex-direction: column;
   min-height: 0;
 }
-/* The tileset on top, as tall as it is (it scrolls past 65% of the panel); the maps below
-   get the rest. */
-.world-tilesets {
-  flex: 0 1 auto;
+/* The palette's tabs, on top of it: what the pencil puts down. */
+.palette-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  margin: 10px 10px 0;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
+.palette-tabs button {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  transition: background-color 0.12s, color 0.12s;
+}
+.palette-tabs button:hover:not(.active) {
+  color: var(--text);
+}
+.palette-tabs button.active {
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+}
+/* Each tab's panel takes the height under the tabs that the maps leave, and scrolls. */
+.world-palette section {
+  flex: 1;
+}
+/* The maps, at the bottom: a fixed height, whatever they list, so that opening one never
+   moves the palette; they scroll. */
+.world-palette .world-maps {
+  flex: none;
+  height: 40%;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.world-palette .world-list,
+.world-palette .world-pickers {
+  flex: 1;
+  min-height: 0;
+}
+.world-sprites,
 .world-actors {
-  flex: 0 1 auto;
-  max-height: 35%;
   gap: 8px;
 }
 /* Sized like the panel's own text, not like a form field: the viewport's maximum-scale
@@ -1463,11 +1616,11 @@ input[type='checkbox'].switch:indeterminate::before {
   font-size: 13px;
 }
 .world-actors .sprite-item,
-.world-tilesets .sprite-item {
+.world-sprites .sprite-item {
   font-size: 13px;
 }
-/* The sprites to place, in the Tiles panel: the search field, then the list. */
-.world-tilesets .world-search {
+.world-sprites .world-search,
+.world-actors .world-search {
   flex: none;
 }
 /* How many of a class are placed, at the right of its row: a click selects them all. */
@@ -1492,42 +1645,6 @@ input[type='checkbox'].switch:indeterminate::before {
 .world-actors .sprite-row .sprite-item {
   padding-right: 44px;
 }
-/* The mode switch, on top of the tools: three icons in one quiet pill, the mode on a
-   raised segment. It says what the tools below work on. */
-.mode-switch {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 3px;
-  margin-bottom: 8px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.mode-switch button {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted);
-  transition: background-color 0.12s, color 0.12s;
-}
-.mode-switch button svg {
-  width: 18px;
-  height: 18px;
-}
-.mode-switch button:hover:not(.active) {
-  color: var(--text);
-}
-.mode-switch button.active {
-  background: var(--panel-2);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
-}
 .world-tools .tool[hidden] {
   display: none;
 }
@@ -1539,11 +1656,8 @@ input[type='checkbox'].switch:indeterminate::before {
   font-size: 12px;
   margin: 0;
 }
-.world-maps {
-  flex: 1;
-}
 /* The maps, each with its actors under it: plain rows, the selected one lit like the
-   inspector's, the map's ⋮ shown on hover (always on a touch screen, where there is none). */
+   inspector's. */
 .tree-row {
   position: relative;
   display: flex;
@@ -1617,34 +1731,34 @@ input[type='checkbox'].switch:indeterminate::before {
 .tree-fold.folded svg {
   transform: rotate(-90deg);
 }
-/* An actor under its map: indented past the arrow, a small picture. */
-.tree-actor {
-  flex: none;
-  width: 100%;
-  padding-left: 28px;
+/* An actor or a sprite under its map: indented past the arrow, a small picture. */
+.tree-thing {
+  padding-left: 22px;
 }
-.tree-actor .thumb {
-  width: 18px !important;
-  height: 18px !important;
-}
-.tree-map > .menu > button {
+/* A row's ⋮ (rename, duplicate, delete) shows on hover, on the selected row on a touch
+   screen, and while its menu is open or it has keyboard focus. */
+.tree-row > .menu > button {
   background: transparent;
   border-color: transparent;
   visibility: hidden;
 }
-.tree-map:focus-within > .menu > button,
-.tree-map > .menu > button.active {
+.tree-row:focus-within > .menu > button,
+.tree-row > .menu > button.active {
   visibility: visible;
 }
 @media (hover: hover) {
-  .tree-map:hover > .menu > button {
+  .tree-row:hover > .menu > button {
     visibility: visible;
   }
 }
 @media (hover: none) {
-  .tree-map.active > .menu > button {
+  .tree-row.active > .menu > button {
     visibility: visible;
   }
+}
+.tree-thing .thumb {
+  width: 18px !important;
+  height: 18px !important;
 }
 .chip-select {
   position: relative;
@@ -1981,9 +2095,6 @@ body[data-page='settings'] #settings-page {
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-}
-.world-selected .actors-info:empty {
-  display: none;
 }
 .view-controls button.icon[hidden] {
   display: none;

@@ -21,7 +21,8 @@ function bigWorld() {
   }
   w.actorBounds = () => ({ x: -8, y: -15, w: 16, h: 16 })
   w.actorFrame = () => ({ x: -8, y: -15, w: 16, h: 16 })
-  w.setMode('maps')
+  w.setTab('actors')
+  w.setTool('select')
   return w
 }
 
@@ -43,7 +44,7 @@ describe('#6 the World page with 150 maps and 15,000 actors', () => {
     w.nudge(8, 0)
   }, { runs: 5 })
   measure('an eraser stroke of 64 pixels', () => {
-    w.setTool('remove')
+    w.setTool('eraser')
     w.down({ x: 300, y: 300 })
     w.move({ x: 364, y: 300 })
     w.up({ x: 364, y: 300 })

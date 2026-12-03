@@ -220,7 +220,7 @@ export default class Door extends Actor {
 
 - In the game, `this.to` is `{ map, x, y }`, in world pixels, or `null` while it leads
   nowhere.
-- On the World page (Maps mode, Select), a selected actor shows an **arrow** from it to
+- On the World page (with Select), a selected actor shows an **arrow** from it to
   where each of its places leads, however far in the world. Dragging the end of the arrow
   sets it again; an actor leading nowhere yet has a ⊕ handle beside it, to drag the same
   way. Dropped on a spot, it snaps like an actor's feet (half tiles, or by the pixel with the
@@ -354,65 +354,81 @@ turns with it.
 
 ### The world page
 
-The world page shows the whole world, every map at its place. It works in one of two
-modes, chosen with the switch on top of its tools (or 1, 2). The mode sets both the tools
-on the left and the panel on the right, and only what it is about reacts to the pointer:
-painting under a villager never grabs it. The page remembers the mode it was in.
+The world page shows the whole world, every map at its place, with the tools over the maps,
+and on the right the palette, then the maps listed under it.
 
-- **Maps** arranges the world: the maps and the actors on them. Its panel reads from the
-  top down: the game's actors, to place; the maps, to create, rename, duplicate, delete or
-  select one, each with how many actors it holds (▸ lists them under it); and what is
-  selected. Each tool
-  does one thing on the maps: Select (V) takes actors, Place (P) drops them, the Eraser
-  (E) removes them, and **Move map** (M) moves a map and resizes it by its corners, so a
-  map is never dragged by accident. A click on a row of the list selects that map or actor
-  whatever the tool, and an actor that draws nothing (a spawner) is found there. A map
-  selected shows its name, to rename it, and its size; Delete deletes it (asked first).
-  Duplicate (in its menu, or ⌘D on the map selected) copies it with its tiles and actors,
-  one tile away from it on its right: touching, the game would walk from one into the
-  other. Places leading into the map itself lead into the copy.
-- **Tiles**: the pencil (B), eraser (E) and eyedropper (I), and the tilesets to pick tiles
-  from, or the sprites to place (see "Placing sprites on maps"). Actors fade a little, out of the way; the tiles above them are drawn over them, as
-  in the game, and marked with a blue ▲ in the tilesets. With the pencil, a bar over the
-  maps shows the tiles picked as they will be stamped, and flips or turns them (⇧H, ⇧V,
-  ⇧T, as a selection on the board): a block turns whole. Picking tiles in a tileset starts
-  them upright; the eyedropper picks a tile as it is turned.
+- **The maps**, at the bottom right, as the other pages list theirs, at a fixed height
+  that scrolls: one row each, with how many actors and sprites it holds; ▸ lists them
+  under it, an actor that draws nothing (a spawner) included. A click on a map's row
+  selects that map (the Map tool takes over), a click on an actor's or a sprite's row that
+  one (Select takes over; Shift adds it). What is selected on the maps is lit in the list
+  too: its map opens and the list scrolls to it. A map's ⋮ renames, duplicates or deletes
+  it; an actor's or a sprite's ⋮ duplicates or deletes it. **+** makes a map one screen
+  big, in free space.
+- **The tools** float over the maps, top left, always the same five: Select (V), the
+  pencil (B), the eraser (E), the eyedropper (I) and the Map tool (M).
+- **The palette**, on the right, has three tabs (or 1, 2, 3): **Tiles**, **Sprites** and
+  **Actors**. Its tab is what the pencil puts down and what the eraser takes away; Select
+  and the eyedropper work on everything. The page remembers the tab.
+- **Tiles** is painting: only the tiles react, and the actors and sprites fade, out of the
+  way; painting under a villager never grabs it. The tab shows one tileset at a time, at
+  the panel's width (the list in its head switches to another). The tiles above the actors
+  are drawn over them, as in the game, and marked with a blue ▲ in the tileset. The pencil
+  stamps the tiles picked (drag over several to pick a block); a bar over the maps shows
+  them as they will be stamped, and flips or turns them (⇧H, ⇧V, ⇧T, as a selection on the
+  board): a block turns whole. Picking tiles in a tileset starts them upright. Painting, the
+  eyedropper picks the tile under it, as it is turned.
+- Out of the Tiles tab, the eyedropper picks what is in front: an actor, a sprite (as it is
+  turned), else the tile. The palette shows it, and the pencil takes it.
+- **The actors and sprites selected** show in a card over the maps, bottom right, only while
+  some are: the actors' values, the sprites' turns. Duplicate and Delete there do what ⌘D
+  and Delete do; × (or Esc) selects nothing.
+- **The Map tool** moves maps: a press on a map selects it and a drag moves it, whatever
+  is on it; the corners of the map selected resize it. With the other tools a map never
+  moves, so it is never dragged by accident. A map selected has no card: it has nothing to
+  set. Delete deletes it (asked first). Duplicate (⌘D) copies it with its tiles, actors and
+  sprites, one tile away from it on its right: touching, the game would walk from one into
+  the other. Places leading into the map itself lead into the copy. Maps snap to whole
+  tiles, stop against each other, and never get smaller than one screen.
 
 ### Placing actors on maps
 
 `actors/villager.ts` says what a villager is; the map says where each one starts, and what
-this one does differently. Every actor can be placed on the maps, in the **Maps** mode of
-the world page.
+this one does differently. Every actor can be placed on the maps, from the **Actors** tab
+of the world page.
 
-- The Actors panel lists the actors, each drawn by its own `draw()`: the editor runs the
+- The Actors tab lists the actors, each drawn by its own `draw()`: the editor runs the
   game's code, creates one of each outside the world, with its code's defaults, and draws it,
   without ever updating it. What it shows is the game's first frame. It runs the code again
   when what it runs with changed (the code, a sprite, a tileset, a font, a sound, the
   settings), here or in another app: on the page, or once it opens. An actor that
   draws nothing (a spawner) shows as a dashed frame; one with no `actors/<name>.ts`, as a
   red one.
-- The panel has one row per actor, with a search field to filter them by name. The number
+- The tab has one row per actor, with a search field to filter them by name. The number
   at the right of a row says how many are placed; a click on it selects them all.
-- At the bottom, the panel shows the variables of the actors selected, to set for them
+- The card of what is selected shows the variables of the actors selected, to set for them
   alone (several of the same kind at once; a value they do not share shows as `—`). ↺
   clears a value: the actor takes its file's again.
-- Picking a row switches to Place: each click drops one, the pointer holding it by the
-  middle of its sprite. Esc goes back to Select.
+- Picking a row gives it to the pencil: a press puts one down, the pointer holding it by
+  the middle of its sprite, and dragging before letting go puts it where it goes. It is
+  then selected, its values in the card. A press on an actor already placed drags it
+  instead.
 - Actors snap to half tiles by their **sprite's frame**: the frame's top left goes on a
   half tile, and the feet follow wherever they are in it. Draw a character in a 16 × 16
   sprite where it should stand in its cell, and it fills a cell exactly (or stands between
   two), whatever its origin or its box. An actor drawn with several sprites snaps by its
   largest one, its body. One that draws no sprite has its feet on half tiles. The magnet
-  at the bottom left of the map (in Maps mode) turns snapping off: actors then go
-  anywhere, by the pixel. This browser remembers it.
-- Select: a click selects an actor, Shift adds or removes one, and dragging on the ground
-  draws a box that selects what it touches (⌘A: every actor). Dragging the selection moves
-  it, into another map too, the actor held snapping and the others following; the arrows
-  nudge it by half a tile (a pixel with snapping off; Shift: a whole tile).
-  ⌘C, ⌘X and ⌘V copy, cut and paste (at the pointer, or beside the copied actors), ⌘D
-  duplicates, Delete removes. Undo covers it all.
-- Eraser (E): a click removes the actor under the pointer, and a stroke every actor it
-  crosses; one undo brings the whole stroke back. Esc goes back to Select.
+  at the bottom left of the maps (out of the Tiles tab) turns snapping off: actors and
+  sprites then go anywhere, by the pixel. This browser remembers it.
+- Select (V) takes actors and placed sprites alike: a click selects one, Shift adds or
+  removes one, and dragging on the ground draws a box that selects what it touches (⌘A:
+  everything). Dragging the selection moves it, into another map too, the one held
+  snapping and the others following; the arrows nudge it by half a tile (a pixel with
+  snapping off; Shift: a whole tile). ⌘C, ⌘X and ⌘V copy, cut and paste (at the pointer,
+  or beside the copied ones), ⌘D duplicates, Delete removes. Undo covers it all.
+- The eraser (E), on the Actors tab: a click removes the actor under the pointer, and a
+  stroke every actor it crosses, leaving the tiles and sprites; one undo brings the whole
+  stroke back.
 - When the game starts, the engine spawns every placed actor, map by map (by name), after
   the actors the code spawns at its top level and before `start()`. From then on it is an
   actor like any other: it moves however its `update()` says, from map to map if it walks
@@ -441,29 +457,35 @@ needs no code: everything it is belongs to its art, as a tile's does.
   animated sprite plays, its shadow falls on the ground.
 - Its **box**, drawn on the sprite with the Box tool (X), is a wall, like a solid tile's:
   actors stop against it. A sprite without one (a rug) is walked over.
+- Like a tile, it can be **turned**: mirrored, and by quarter turns, around its origin pixel.
+  Its box turns with it: one chair drawn once faces both ways.
 - It is not an actor: it has no `update` and no variables, and `find`, `actorsIn` and
   `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens,
-  a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it in the
-  Maps mode instead.
-- They are placed in the **Tiles** mode, as the scenery they are: the list next to
-  "Tilesets" switches the panel to **Sprites**, every sprite of the game with a search field,
-  and the tools then work on sprites. The pencil (B) places the sprite picked, held by the
-  middle of its frame and snapped like an actor (the magnet turns snapping off); a press on a
-  sprite already placed drags it, into another map too, and dragging just after placing puts
-  the new one where it goes. The eraser (E) takes away every sprite its stroke crosses, and
-  leaves the tiles. The eyedropper (I) picks the sprite under it before the tile, and shows
-  the sprites. Undo covers it all.
+  a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it from the
+  Actors tab instead.
+- They are placed from the **Sprites** tab of the world page, every sprite of the game with
+  a search field. The pencil (B) places the sprite picked, held by the middle of its frame
+  and snapped like an actor (the magnet turns snapping off), and selected; a press on a
+  sprite already placed drags it, into another map too, and dragging just after placing
+  puts the new one where it goes. The bar over the maps shows the sprite as it will land.
+  The sprites selected flip and turn from their card (or ⇧H, ⇧V, ⇧T, as tiles), in their
+  place, and the next ones are placed that way. Picking a sprite in the list starts it
+  upright. The eraser (E) takes away every
+  sprite its stroke crosses, and leaves the tiles and actors. Select takes them with the
+  actors (see "Placing actors on maps"). Undo covers it all.
 - A sprite belongs to the map that holds its origin pixel, and moves with it.
 - Renaming a sprite renames it in every map; a sprite placed on a map cannot be deleted
   until it is erased from it. A map that places a sprite the game does not have stops the
   game with an error naming the map and the sprite.
 
 In the map file, after the actors, a placed sprite is its name and where its origin is, in
-game pixels from the map's top left corner:
+game pixels from the map's top left corner, then its turn when it has one (the same numbers
+as a tile's 4th, see "Maps": `5` is mirrored, then a quarter turn):
 
 ```json
   "sprites": [
-    { "sprite": "bookshelf", "x": 72, "y": 48 }
+    { "sprite": "bookshelf", "x": 72, "y": 48 },
+    { "sprite": "chair", "x": 96, "y": 48, "turn": 4 }
   ]
 ```
 
@@ -885,21 +907,19 @@ The switch at the left of the top bar goes between the editors, in the order a g
 made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **Music** and
 **Sounds**. An actor is its code: there is no page for it.
 
-The **world editor** (World, in the switch at the left of the top bar) shows every map at its place. Zoom, pan and undo work
-as on the board. In the Tiles mode, its side panel shows one tileset at a time, at the
-panel's width; the list next to "Tilesets" switches to another one, or to the sprites to place.
+The **world editor** (World, in the switch at the left of the top bar) shows every map at
+its place (see "The world page"). Zoom, pan and undo work as on the board.
 
 | Action | Keyboard / mouse |
 | --- | --- |
-| Stamp the tiles picked in a tileset panel (drag over several to pick a block) | B |
-| Flip the tiles to stamp horizontally, vertically; rotate them 90° clockwise (also in the bar over the maps) | ⇧H, ⇧V, ⇧T |
-| Eraser, eyedropper (picks the tile under it) | E, I |
-| Move a map (drag it), resize it from any corner | V |
+| Palette tab: Tiles (painting), Sprites, Actors | 1, 2, 3 |
+| Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds) | V, B, E |
+| Eyedropper (painting: the tile; otherwise the actor, sprite or tile in front) | I |
+| Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar over the maps), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |
+| Map tool: move a map (drag it), resize the map selected from any corner | M |
+| Copy, cut, paste, duplicate, select all, delete | ⌘C, ⌘X, ⌘V, ⌘D, ⌘A, Delete |
 | Show every map | 0 |
-| Back to the board | Esc |
-
-**+** next to Maps makes a map one screen big, in free space. Maps snap to whole tiles,
-stop against each other, and never get smaller than one screen.
+| Select nothing; then back to the board | Esc |
 
 ## Development
 

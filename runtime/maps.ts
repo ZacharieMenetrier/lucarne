@@ -90,6 +90,20 @@ export function turnedRect<R extends { x: number; y: number; width: number; heig
 }
 
 /**
+ * A rectangle relative to a pixel's top left (an origin pixel), where it goes once turned
+ * around that pixel: mirrored, the pixel stays where it is, and so it does turned. A placed
+ * sprite turns this way, its frame and its box with it.
+ */
+export function turnedAround<R extends { x: number; y: number; width: number; height: number }>(r: R, turn: Turn): R {
+  let { x, y, width, height } = r
+  // Around the pixel's middle, (0.5, 0.5): mirrored, x becomes 1 - x; turned clockwise, (x, y)
+  // becomes (1 - y, x).
+  if (turn & MIRRORED) x = 1 - x - width
+  for (let i = 0; i < (turn & 3); i++) [x, y, width, height] = [1 - y - height, x, height, width]
+  return { ...r, x, y, width, height }
+}
+
+/**
  * An actor placed on a map: its name (its file in actors/), where it starts (its feet), in
  * game pixels from the map's top left corner, and the values set for this one alone (see
  * values.ts). Placed actors move with their map.
@@ -102,14 +116,17 @@ export interface Placement {
 }
 
 /**
- * A sprite placed on a map: its name (sprites/<name>.png) and where its origin is, in game
- * pixels from the map's top left corner, like an actor's feet. It has no code and no values:
- * what it is, its box among it, is drawn on the sprite.
+ * A sprite placed on a map: its name (sprites/<name>.png), where its origin is, in game
+ * pixels from the map's top left corner, like an actor's feet, and how it is turned around
+ * its origin (see `turnedAround`; 0 if left out), as a tile is: a table facing the other way,
+ * a fence turned along a wall. It has no code and no values: what it is, its box among it,
+ * is drawn on the sprite, and turns with it.
  */
 export interface SpritePlacement {
   sprite: string
   x: number
   y: number
+  turn?: Turn
 }
 
 /** A map as the editor hands it to the engine. Positions and sizes are in cells. */
@@ -309,11 +326,11 @@ export function placements(): (Placement & { map: string })[] {
 }
 
 /** Every sprite placed on the maps, in the world (game pixels), map by map, by name. */
-export function placedSprites(): (SpritePlacement & { map: string })[] {
+export function placedSprites(): (SpritePlacement & { map: string; turn: Turn })[] {
   return maps
     .map((m) => m.data)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .flatMap((m) => m.sprites.map((s) => ({ sprite: s.sprite, map: m.name, x: m.x * size + s.x, y: m.y * size + s.y })))
+    .flatMap((m) => m.sprites.map((s) => ({ sprite: s.sprite, map: m.name, x: m.x * size + s.x, y: m.y * size + s.y, turn: s.turn ?? 0 })))
 }
 
 function rectOf(m: MapData): MapRect {

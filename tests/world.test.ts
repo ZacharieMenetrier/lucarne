@@ -161,15 +161,24 @@ describe('world editor', () => {
     w.down(at(1, 1))
     w.up(at(1, 1))
     expect(w.brush).toEqual({ tileset: 't', col: 7, row: 1, w: 1, h: 1, turn: 0 })
-    expect(w.tool).toBe('tile')
+    expect([w.tab, w.tool]).toEqual(['tiles', 'pencil'])
   })
 
-  it('moves maps by whole cells, never onto another one', () => {
+  it('moves maps with the Map tool, by whole cells, never onto another one', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))
     w.addMap(newMap('b', 10, 0, 4, 2))
-    w.setTool('move')
+    // With Select, a drag inside it only draws a box.
+    w.setTool('select')
     w.down(at(0, 0))
+    w.move(at(2, 0))
+    w.up(at(2, 0))
+    expect(w.maps.get('a')!.x).toBe(0)
+    // With the Map tool, a press selects the map under it (its corners show) and drags it.
+    w.setTool('map')
+    w.down(at(0, 0))
+    expect([w.selectedMap, w.resizable()]).toEqual(['a', ['a']])
+    w.move({ x: at(0, 0).x + 37, y: at(0, 0).y })
     w.move({ x: at(0, 0).x + 37, y: at(0, 0).y })
     expect(w.maps.get('a')!.x).toBe(2)
     // Dropped on b: pushed to the closest free place, touching it (just above it).
@@ -180,6 +189,10 @@ describe('world editor', () => {
     expect([a.x, a.y]).toEqual([10, -2])
     w.undo()
     expect(w.maps.get('a')!.x).toBe(0)
+    // A press on no map selects nothing.
+    w.down(at(30, 30))
+    w.up(at(30, 30))
+    expect(w.selectedMap).toBeNull()
   })
 
   it('resizes maps from any corner, never below one screen, the tiles staying in place', () => {
@@ -187,7 +200,7 @@ describe('world editor', () => {
     const m = newMap('a', 0, 0, 6, 3)
     put(m, 0, { tileset: 't', col: 0, row: 0 })
     w.addMap(m)
-    w.setTool('move')
+    w.selectMap('a')
     // The north-west corner, 2 cells up and left: the map grows that way.
     w.startResize('a', 'nw', { x: 0, y: 0 })
     w.move({ x: -32, y: -32 })
@@ -271,7 +284,6 @@ describe('actors on maps', () => {
   it('keep their own values, set with undo, and each copy its own', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))
-    w.setMode('maps')
     const v = { actor: 'villager', x: 24, y: 16, values: { lines: ['Hi.'] } as Record<string, unknown> }
     w.maps.get('a')!.actors.push(v)
     w.selection = new Set([v])
@@ -308,7 +320,7 @@ describe('actors on maps', () => {
     const edited: string[] = []
     w.onEdit = (n) => edited.push(n)
     w.setPlacing('Villager')
-    expect([w.mode, w.tool]).toEqual(['maps', 'place'])
+    expect([w.tab, w.tool]).toEqual(['actors', 'pencil'])
     w.down({ x: 21, y: 3 })
     w.up({ x: 21, y: 3 })
     expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Villager', x: 24, y: 8, values: {} }])
@@ -322,60 +334,82 @@ describe('actors on maps', () => {
     expect(w.maps.get('b')!.actors).toEqual([])
   })
 
-  it('belong to a mode: tiles are painted under them, and each mode keeps its last tool', () => {
+  it('are left alone while painting: the tab says what the pencil and the eraser work on', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))
-    w.maps.get('a')!.actors.push({ actor: 'A', x: 8, y: 16, values: {} })
+    const t = { actor: 'A', x: 8, y: 16, values: {} }
+    w.maps.get('a')!.actors.push(t)
     w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0 })
-    expect(w.mode).toBe('tiles')
+    expect([w.tab, w.tool, w.painting]).toEqual(['tiles', 'pencil', true])
+    // Painted under the actor: it is not grabbed, nor selected.
     w.down(at(0, 0))
     w.up(at(0, 0))
     expect(cellAt(w.maps.get('a')!, 0, 0)).toEqual({ tileset: 't', col: 0, row: 0 })
     expect(w.selection.size).toBe(0)
+    // The eraser takes the tile, and leaves the actor.
     w.setTool('eraser')
-    w.setMode('maps')
-    expect(w.tool).toBe('select')
-    w.setTool('move')
-    w.setMode('tiles')
-    expect(w.tool).toBe('eraser')
-    w.setMode('maps')
-    expect(w.tool).toBe('move')
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect([cellAt(w.maps.get('a')!, 0, 0), w.maps.get('a')!.actors]).toEqual([null, [t]])
+    // On the Actors tab, the same eraser takes the actor, and leaves the tiles.
+    w.setTab('actors')
+    expect([w.tool, w.painting]).toEqual(['eraser', false])
+    w.down({ x: 8, y: 8 })
+    w.up({ x: 8, y: 8 })
+    expect(w.maps.get('a')!.actors).toEqual([])
   })
 
-  it('share the Maps mode with the maps: each tool does one thing, one selection holds either', () => {
+  it('are grabbed by the pencil holding an actor, a new one held until let go, and selected', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 8, 4))
+    w.setPlacing('Cat')
+    // Put down and dragged at once: it lands where let go, selected, in one undo.
+    w.down({ x: 21, y: 8 })
+    w.move({ x: 53, y: 24 })
+    w.up({ x: 53, y: 24 })
+    const [cat] = w.maps.get('a')!.actors
+    expect(cat).toEqual({ actor: 'Cat', x: 56, y: 24, values: {} })
+    expect([...w.selection]).toEqual([cat])
+    // A press on it drags it, rather than putting another down.
+    w.down({ x: 56, y: 16 })
+    w.move({ x: 24, y: 16 })
+    w.up({ x: 24, y: 16 })
+    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Cat', x: 24, y: 24, values: {} }])
+    w.undo()
+    w.undo()
+    expect(w.maps.get('a')!.actors).toEqual([])
+  })
+
+  it('never react to the Map tool, which moves the map under them; a map from the list takes it', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 4, 2))
     const t = { actor: 'A', x: 24, y: 16, values: {} }
     w.maps.get('a')!.actors.push(t)
-    w.setMode('maps')
-    // Select: a drag on the ground draws a box, it never moves the map.
+    w.setTool('select')
+    // A drag on the ground draws a box, it never moves the map.
     w.down(at(3, 0))
     w.move(at(3, 1))
     w.up(at(3, 1))
     expect([w.maps.get('a')!.x, w.maps.get('a')!.y]).toEqual([0, 0])
-    // Move map: the map moves, and is the one selected.
+    // Selected from the list, the Map tool takes over: a drag, even on the actor, moves it.
     w.select([t])
-    w.setTool('move')
-    expect(w.selection.size).toBe(1)
-    w.down(at(3, 0))
-    w.move(at(5, 1))
-    w.up(at(5, 1))
+    w.selectMap('a')
+    expect([w.tool, w.selection.size]).toEqual(['map', 0])
+    w.down({ x: 24, y: 16 + 8 })
+    w.move({ x: 24 + 32, y: 16 + 8 + 16 })
+    w.up({ x: 24 + 32, y: 16 + 8 + 16 })
     expect([w.maps.get('a')!.x, w.maps.get('a')!.y]).toEqual([2, 1])
     expect([w.selectedMap, w.selection.size]).toEqual(['a', 0])
-    // Selecting actors (from the list, whatever the tool) leaves the map, and back.
-    w.select([t])
-    expect([w.selectedMap, w.tool]).toEqual([null, 'move'])
+    // With Select, a press on the actor selects it instead.
+    w.setTool('select')
+    w.down({ x: 2 * 16 + 24, y: 16 + 8 })
+    w.up({ x: 2 * 16 + 24, y: 16 + 8 })
+    expect([w.selectedMap, [...w.selection]]).toEqual([null, [t]])
     w.selectMap('a')
-    expect(w.selection.size).toBe(0)
     w.renameMap('a', 'b')
     expect(w.selectedMap).toBe('b')
     w.removeMap('b')
     expect(w.selectedMap).toBeNull()
-    // Tiles has no selection.
-    w.select([])
-    w.selectMap(null)
-    w.setMode('tiles')
-    expect([w.selectedMap, w.selection.size]).toEqual([null, 0])
   })
 
   it('are dragged together, into another map too, in one undo', () => {
@@ -385,7 +419,7 @@ describe('actors on maps', () => {
     const a = { actor: 'A', x: 24, y: 16, values: {} }
     const b = { actor: 'B', x: 40, y: 16, values: {} }
     w.maps.get('a')!.actors.push(a, b)
-    w.setMode('maps')
+    w.setTool('select')
     w.down({ x: 28, y: 10 })
     w.up({ x: 28, y: 10 })
     w.shift = true
@@ -422,7 +456,7 @@ describe('actors on maps', () => {
     expect(w.actorAt({ x: 17, y: 10 })).toBe(tall)
     expect(w.actorAt({ x: 10, y: 10 })).toBe(small)
     expect(w.actorAt({ x: 40, y: 20 })).toBe(null)
-    w.setMode('maps')
+    w.setTool('select')
     w.down({ x: 17, y: 20 })
     w.up({ x: 17, y: 20 })
     w.deleteSelection()
@@ -436,7 +470,7 @@ describe('actors on maps', () => {
     w.addMap(newMap('a', 0, 0, 8, 2))
     const [a, b, c] = [8, 40, 100].map((x) => ({ actor: 'A', x, y: 16, values: {} }))
     w.maps.get('a')!.actors.push(a, b, c)
-    w.setMode('maps')
+    w.setTool('select')
     w.down({ x: 0, y: 30 })
     w.move({ x: 34, y: 5 })
     expect(w.selectBox).toEqual({ x: 0, y: 5, w: 34, h: 25 })
@@ -459,7 +493,6 @@ describe('actors on maps', () => {
     w.addMap(newMap('a', 0, 0, 8, 4))
     w.addMap(newMap('b', 8, 0, 8, 4))
     w.maps.get('a')!.actors.push({ actor: 'A', x: 16, y: 32, values: {} }, { actor: 'B', x: 32, y: 48, values: {} })
-    w.setMode('maps')
     w.selectAll()
     w.nudge(8, -8)
     expect(w.maps.get('a')!.actors).toEqual([{ actor: 'A', x: 24, y: 24, values: {} }, { actor: 'B', x: 40, y: 40, values: {} }])
@@ -487,7 +520,6 @@ describe('actors on maps', () => {
       for (let i = 0; i < 8000; i++) map.actors.push({ actor: 'A', x: 8 + (i % 120) * 8, y: 8 + Math.floor(i / 120) * 8, values: {} })
       w.addMap(map)
     }
-    w.setMode('maps')
     w.selectAll()
     expect(w.selection.size).toBe(160000)
     w.copy()
@@ -511,28 +543,28 @@ describe('actors on maps', () => {
     w.addMap(newMap('a', 0, 0, 8, 4))
     // A 16 × 16 sprite with its origin at (7, 14): the feet are not on any grid line.
     w.actorFrame = (type) => (type === 'Hero' ? { x: -7, y: -14, w: 16, h: 16 } : type === 'Boss' ? { x: -16, y: -31, w: 32, h: 32 } : null)
-    w.setMode('maps')
+    w.actorBounds = w.actorFrame
     w.setPlacing('Hero')
     // The pointer holds the frame by the middle: near a cell's middle, it fills that cell.
     w.down({ x: 40, y: 24 })
     w.up({ x: 40, y: 24 })
-    w.down({ x: 42, y: 26 })
-    w.up({ x: 42, y: 26 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 39, y: 30, values: {} }, { actor: 'Hero', x: 39, y: 30, values: {} }])
+    w.down({ x: 74, y: 42 })
+    w.up({ x: 74, y: 42 })
+    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 39, y: 30, values: {} }, { actor: 'Hero', x: 71, y: 46, values: {} }])
     // Its frame on half tiles, wherever the pointer holds it.
     w.setPlacing('Boss')
-    w.down({ x: 70, y: 30 })
-    w.up({ x: 70, y: 30 })
-    expect(w.maps.get('a')!.actors[2]).toEqual({ actor: 'Boss', x: 72, y: 47, values: {} })
+    w.down({ x: 102, y: 30 })
+    w.up({ x: 102, y: 30 })
+    expect(w.maps.get('a')!.actors[2]).toEqual({ actor: 'Boss', x: 104, y: 47, values: {} })
     // Dragged, the actor held snaps by its frame, and the others keep their places to it.
     w.setTool('select')
     w.selectAll()
     w.down({ x: 40, y: 25 })
-    w.move({ x: 61, y: 30 })
-    w.up({ x: 61, y: 30 })
-    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 63, y: 38, values: {} }, { actor: 'Hero', x: 63, y: 38, values: {} }, { actor: 'Boss', x: 96, y: 55, values: {} }])
+    w.move({ x: 53, y: 22 })
+    w.up({ x: 53, y: 22 })
+    expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Hero', x: 55, y: 30, values: {} }, { actor: 'Hero', x: 87, y: 46, values: {} }, { actor: 'Boss', x: 120, y: 47, values: {} }])
     // Pasted: the pointer holds the top one, as when placing it.
-    w.selection = new Set([w.maps.get('a')!.actors[0]])
+    w.select([w.maps.get('a')!.actors[0]])
     w.copy()
     w.move({ x: 10, y: 50 })
     w.paste()
@@ -547,9 +579,9 @@ describe('actors on maps', () => {
     const d = { actor: 'A', x: 12, y: 16, values: {} } // 140 in the world
     w.maps.get('a')!.actors.push(a, b, c)
     w.maps.get('b')!.actors.push(d)
-    w.setMode('maps')
     w.selectAll()
-    w.setTool('remove')
+    w.setTab('actors')
+    w.setTool('eraser')
     // A click on the ground removes nothing; a stroke, every actor it crosses, in any map.
     w.down({ x: 60, y: 30 })
     w.up({ x: 60, y: 30 })
@@ -570,7 +602,6 @@ describe('actors on maps', () => {
     w.addMap(newMap('a', 0, 0, 8, 4))
     w.actorFrame = (type) => (type === 'Hero' ? { x: -7, y: -14, w: 16, h: 16 } : null)
     w.snap = false
-    w.setMode('maps')
     w.setPlacing('Hero')
     w.down({ x: 33.4, y: 17 })
     w.up({ x: 33.4, y: 17 })
@@ -588,7 +619,6 @@ describe('actors on maps', () => {
   it('with no sprite, have their feet on half tiles', () => {
     const w = world()
     w.addMap(newMap('a', 0, 0, 8, 4))
-    w.setMode('maps')
     w.setPlacing('Spawner')
     w.down({ x: 13, y: 17 })
     w.up({ x: 13, y: 17 })
@@ -603,7 +633,7 @@ describe('actors on maps', () => {
     w.maps.get('b')!.actors.push({ actor: 'Chest', x: 8, y: 16, values: {} })
     expect(w.counts().get('Chest')).toBe(2)
     w.selectAllOf('Chest')
-    expect(w.mode).toBe('maps')
+    expect(w.tool).toBe('select')
     expect([...w.selection].map((t) => t.actor)).toEqual(['Chest', 'Chest'])
   })
 
@@ -616,7 +646,7 @@ describe('actors on maps', () => {
     const b = { actor: 'door', x: 40, y: 32, values: {} as Record<string, unknown> }
     w.maps.get('town')!.actors.push(a)
     w.maps.get('house')!.actors.push(b)
-    w.setMode('maps')
+    w.setTool('select')
     w.select([a])
     w.handleReach = 4
     // Leading nowhere: a handle beside the door, dragged to a spot of the house, snapped.
@@ -644,7 +674,6 @@ describe('actors on maps', () => {
     expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'home', x: 24, y: 16 })
     w.redo()
     // Grown from its top left corner, its places stay where they were in the world.
-    w.setTool('move')
     w.startResize('home', 'nw', { x: 160, y: 0 })
     w.move({ x: 144, y: 0 })
     w.up({ x: 144, y: 0 })
@@ -716,7 +745,7 @@ describe('actors on maps', () => {
     w.addMap(newMap('a', 0, 0, 4, 2))
     const said: string[] = []
     w.onMessage = (t) => said.push(t)
-    w.setTool('place')
+    w.setTab('actors')
     w.down({ x: 8, y: 8 })
     w.setPlacing('A')
     w.down({ x: 200, y: 8 })
@@ -754,23 +783,23 @@ describe('sprites placed on maps', () => {
     expect(reframe(m, 1, 0, 3, 2, 16).sprites).toEqual([{ sprite: 'table', x: 40, y: 16 }])
   })
 
-  it('are placed by the pencil in the Tiles mode, on sprites, snapped by their frame, and dragged', () => {
+  it('are placed by the pencil on the Sprites tab, snapped by their frame, selected, and dragged', () => {
     const w = world()
     w.spriteFrame = frames
     w.addMap(newMap('a', 0, 0, 8, 4))
     w.addMap(newMap('b', 8, 0, 8, 4))
-    w.setMode('tiles')
     // Nothing picked: nothing placed.
-    w.showSprites(true)
+    w.setTab('sprites')
     w.down({ x: 40, y: 24 })
     w.up({ x: 40, y: 24 })
     expect(w.maps.get('a')!.sprites).toEqual([])
     w.setSprite('table')
-    expect([w.onSprites, w.tool]).toEqual([true, 'tile'])
+    expect([w.tab, w.tool]).toEqual(['sprites', 'pencil'])
     // Held by the middle of its frame: it fills the cell under the pointer.
     w.down({ x: 40, y: 24 })
     w.up({ x: 40, y: 24 })
     expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'table', x: 40, y: 31 }])
+    expect([...w.spriteSelection]).toEqual(w.maps.get('a')!.sprites)
     // A press on one takes it: dragged into the other map, snapped, in one undo.
     w.down({ x: 40, y: 24 })
     w.move({ x: 150, y: 41 })
@@ -791,29 +820,25 @@ describe('sprites placed on maps', () => {
     expect(w.maps.get('a')!.cells.every((c) => c === 0)).toBe(true)
   })
 
-  it('are erased by a stroke on sprites, and picked by the eyedropper before the tile', () => {
+  it('are erased by a stroke on the Sprites tab, and picked by the eyedropper before the tile', () => {
     const w = world()
     w.spriteFrame = frames
     const m = newMap('a', 0, 0, 8, 4)
     put(m, 2, { tileset: 'floor', col: 1, row: 0 })
     m.sprites.push({ sprite: 'table', x: 8, y: 15 }, { sprite: 'rug', x: 32, y: 0 })
     w.addMap(m)
-    w.setMode('tiles')
-    // On tiles, the eyedropper still picks the sprite under it, and shows the sprites.
+    // Out of the Tiles tab, the eyedropper picks the sprite in front, and the pencil takes it.
+    w.setTab('sprites')
     w.setTool('picker')
     w.down({ x: 40, y: 8 })
     w.up({ x: 40, y: 8 })
-    expect([w.sprite, w.onSprites, w.tool]).toEqual(['rug', true, 'tile'])
-    // Where no sprite is, the tile: the tiles again.
+    expect([w.sprite, w.tab, w.tool]).toEqual(['rug', 'sprites', 'pencil'])
+    // Where nothing is, nothing is picked.
     w.setTool('picker')
     w.down({ x: 40, y: 40 })
     w.up({ x: 40, y: 40 })
-    expect(w.onSprites).toBe(true)
-    w.down({ x: 70, y: 8 })
-    w.up({ x: 70, y: 8 })
-    expect(w.onSprites).toBe(true)
-    // An empty cell picks nothing; the floor's cell (2, 0) is under the rug: erase the rug.
-    w.showSprites(true)
+    expect(w.tab).toBe('sprites')
+    // The floor's cell (2, 0) is under the rug: erase the rug, then the tile is picked.
     w.setTool('eraser')
     w.down({ x: 40, y: 8 })
     w.up({ x: 40, y: 8 })
@@ -822,10 +847,17 @@ describe('sprites placed on maps', () => {
     w.down({ x: 40, y: 8 })
     w.up({ x: 40, y: 8 })
     expect(w.brush).toMatchObject({ tileset: 'floor', col: 1, row: 0 })
-    expect(w.onSprites).toBe(false)
+    expect(w.tab).toBe('tiles')
     w.undo()
-    // The eraser on sprites: a stroke takes every sprite it crosses, the tiles stay.
-    w.showSprites(true)
+    expect(w.maps.get('a')!.sprites).toHaveLength(2)
+    // Painting, the eyedropper sees only the tiles: the floor under the rug.
+    w.setBrush(null)
+    w.setTool('picker')
+    w.down({ x: 40, y: 8 })
+    w.up({ x: 40, y: 8 })
+    expect([w.brush?.tileset, w.tab]).toEqual(['floor', 'tiles'])
+    // The eraser on the Sprites tab: a stroke takes every sprite it crosses, the tiles stay.
+    w.setTab('sprites')
     w.setTool('eraser')
     w.down({ x: 2, y: 10 })
     w.move({ x: 50, y: 10 })
@@ -834,6 +866,102 @@ describe('sprites placed on maps', () => {
     expect(tileOf(m, w.maps.get('a')!.cells[2])).toEqual({ tileset: 'floor', col: 1, row: 0 })
     w.undo()
     expect(w.maps.get('a')!.sprites).toHaveLength(2)
+  })
+
+  it('are selected with the actors, by a click or a box, and dragged, copied and deleted with them', () => {
+    const w = world()
+    w.spriteFrame = frames
+    w.addMap(newMap('a', 0, 0, 8, 4))
+    w.addMap(newMap('b', 8, 0, 8, 4))
+    const table = { sprite: 'table', x: 24, y: 31 }
+    const cat = { actor: 'cat', x: 56, y: 32, values: {} }
+    w.maps.get('a')!.sprites.push(table)
+    w.maps.get('a')!.actors.push(cat)
+    w.setTool('select')
+    // A click takes the sprite; Shift adds the actor.
+    w.down({ x: 24, y: 24 })
+    w.up({ x: 24, y: 24 })
+    expect([[...w.spriteSelection], w.selection.size]).toEqual([[table], 0])
+    w.shift = true
+    w.down({ x: 56, y: 24 })
+    w.up({ x: 56, y: 24 })
+    w.shift = false
+    expect([w.spriteSelection.size, w.selection.size]).toEqual([1, 1])
+    // A box catches both too.
+    w.deselect()
+    w.down({ x: 0, y: 60 })
+    w.move({ x: 60, y: 0 })
+    w.up({ x: 60, y: 0 })
+    expect([[...w.spriteSelection], [...w.selection]]).toEqual([[table], [cat]])
+    // Dragged by the table, into the other map: both go, in one undo.
+    w.down({ x: 24, y: 24 })
+    w.move({ x: 24 + 128, y: 24 })
+    w.up({ x: 24 + 128, y: 24 })
+    expect([w.maps.get('a')!.sprites, w.maps.get('a')!.actors]).toEqual([[], []])
+    expect([w.maps.get('b')!.sprites, w.maps.get('b')!.actors]).toEqual([[{ sprite: 'table', x: 24, y: 31 }], [{ actor: 'cat', x: 56, y: 32, values: {} }]])
+    w.undo()
+    expect(w.maps.get('a')!.sprites).toHaveLength(1)
+    // Copied and pasted beside, then deleted: the selection is what was pasted.
+    w.selectAll()
+    w.copy()
+    w.leave()
+    w.paste()
+    expect([w.maps.get('a')!.sprites.length, w.maps.get('a')!.actors.length]).toEqual([2, 2])
+    w.deleteSelection()
+    expect([w.maps.get('a')!.sprites.length, w.maps.get('a')!.actors.length]).toEqual([1, 1])
+    // In front: the actor before a sprite at the same height or above it.
+    expect(w.thingAt({ x: 24, y: 24 })).toEqual({ sprite: w.maps.get('a')!.sprites[0] })
+  })
+
+  it('keep their turn in the file, only when they have one', () => {
+    const m = newMap('room', 0, 0, 2, 1)
+    m.sprites.push({ sprite: 'bench', x: 8, y: 15, turn: 5 }, { sprite: 'rug', x: 0, y: 0 })
+    const text = serializeMap(m)
+    expect(text).toContain(['    { "sprite": "bench", "x": 8, "y": 15, "turn": 5 },', '    { "sprite": "rug", "x": 0, "y": 0 }'].join('\n'))
+    expect(parseMap('room', text).sprites).toEqual(m.sprites)
+    // A turn that is none, or no turn at all, is left out.
+    const odd = parseMap('a', '{ "width": 2, "height": 1, "sprites": [{ "sprite": "a", "x": 0, "y": 0, "turn": 0 }, { "sprite": "a", "x": 0, "y": 0, "turn": 9 }] }')
+    expect(odd.sprites).toEqual([{ sprite: 'a', x: 0, y: 0 }, { sprite: 'a', x: 0, y: 0 }])
+  })
+
+  it('turn and flip: the pencil\'s sprite, and the ones selected, in their place', () => {
+    const w = world()
+    // A bench 32 × 16, standing on its bottom left pixel.
+    w.spriteFrame = (name) => (name === 'bench' ? { x: 0, y: -15, w: 32, h: 16 } : null)
+    w.addMap(newMap('a', 0, 0, 8, 6))
+    w.setSprite('bench')
+    w.down({ x: 40, y: 40 })
+    w.up({ x: 40, y: 40 })
+    const bench = w.maps.get('a')!.sprites[0]
+    expect(bench).toEqual({ sprite: 'bench', x: 24, y: 47 })
+    expect(w.spriteRect(w.placedSprite(bench)!)).toEqual({ x: 24, y: 32, w: 32, h: 16 })
+    // Turned a quarter: 16 wide and 32 high, around the same middle (snapped), one undo.
+    w.turnSprite()
+    expect(w.spriteTurn).toBe(1)
+    expect(bench.turn).toBe(1)
+    expect(w.spriteRect(w.placedSprite(bench)!)).toEqual({ x: 32, y: 24, w: 16, h: 32 })
+    w.undo()
+    expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'bench', x: 24, y: 47 }])
+    // The next one is placed turned as the pencil's, held by the middle of its turned frame.
+    w.down({ x: 100, y: 48 })
+    w.up({ x: 100, y: 48 })
+    const next = w.maps.get('a')!.sprites[1]
+    expect(next.turn).toBe(1)
+    expect(w.spriteRect(w.placedSprite(next)!)).toEqual({ x: 96, y: 32, w: 16, h: 32 })
+    // Flipped, then flipped back.
+    w.mirrorSprite(false)
+    expect(next.turn).toBe(7)
+    w.mirrorSprite(false)
+    expect(next.turn).toBe(1)
+    // Grabbing the first one selects it: it is the one turned; the eyedropper picks a turn.
+    w.down({ x: 30, y: 40 })
+    w.up({ x: 30, y: 40 })
+    w.mirrorSprite(false)
+    expect([w.maps.get('a')!.sprites[0].turn, next.turn]).toEqual([4, 1])
+    w.setTool('picker')
+    w.down({ x: 100, y: 40 })
+    w.up({ x: 100, y: 40 })
+    expect([w.sprite, w.spriteTurn, w.tab]).toEqual(['bench', 1, 'sprites'])
   })
 
   it('follow a sprite renamed, and say which maps place one', () => {

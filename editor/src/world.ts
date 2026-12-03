@@ -5,14 +5,18 @@
 // cells of the game's tile size. Maps are moved and resized like sprites on the board, and
 // never overlap. Undo covers every map.
 //
-// The page works in one of two modes, each with its own tools: Tiles (paint the maps, and
-// furnish them with sprites) and Maps (arrange the world: the game's actors on the maps,
-// and the maps themselves). Only what the mode is about reacts to the pointer: painting
-// under a villager never grabs it.
-// In Maps, each tool does one thing: Select takes actors (a drag on the ground draws a box
-// around them), Place drops them, the Eraser removes them, and Move map moves and resizes
-// the maps; a map cannot be dragged by accident while selecting actors. One selection holds
-// either actors or a map, whatever the tool: the page's list selects both.
+// Four tools, always the same: Select, the pencil, the eraser and the eyedropper. The tab
+// of the page's palette (Tiles, Sprites, Actors) says what the pencil puts down and what
+// the eraser takes away. The Tiles tab is the one mode: painting, where only the tiles
+// react and the actors and sprites fade, out of the way; painting under a villager never
+// grabs it. Select and the eyedropper work on everything.
+// - Select takes actors and placed sprites alike (a drag on the ground draws a box around
+//   them), to drag, nudge, copy, paste, turn or delete them. A map is selected from the
+//   page's list of maps: with Select, a drag inside it moves it and its corners resize it,
+//   so a map is never dragged by accident. One selection holds either things or a map.
+// - The pencil, holding a sprite or an actor, puts one down where pressed, held until let
+//   go (dragging puts it where it goes) and then selected; a press on one already placed
+//   of that kind drags it instead. Holding tiles, it paints.
 //
 // Actors (instances of the game's actors, actors/<name>.ts) are kept by the map they
 // start in, in pixels from its top left, so they move with it, with the values set for
@@ -28,10 +32,9 @@
 // keeps every arrow into it, renaming one follows, and resizing it from a corner too.
 //
 // Sprites placed on the maps (a table, a tree: art with no code, see "Placed sprites" in
-// runtime/world.ts) are scenery, made in the Tiles mode with its own tools: the panel shows
-// either a tileset or the sprites, and the tools work on what it shows. The pencil places
-// the sprite picked, snapped like an actor, and drags one already placed; the eraser takes
-// them away; the eyedropper picks the sprite under it, before the tile.
+// runtime/world.ts) are scenery, snapped like actors. The pencil's sprite turns like the
+// tiles' block (mirrored, quarter turns), and so do the sprites selected, in their place:
+// place a chair (it is selected), flip it.
 //
 // (runtime/world.ts is the game's world of actors: a different file in a different folder.)
 
@@ -42,21 +45,18 @@ import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
 import { isPlace, type Place } from '../../runtime/values'
-import { MIRRORED, turnMirrored, turnRight, type Turn } from '../../runtime/maps'
+import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../../runtime/maps'
 import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, reframe, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
 
-export type WorldMode = 'tiles' | 'maps'
-export type WorldTool = 'tile' | 'eraser' | 'picker' | 'select' | 'place' | 'remove' | 'move'
+/** What the pencil puts down and the eraser takes away: the palette's tab. */
+export type WorldTab = 'tiles' | 'sprites' | 'actors'
+export type WorldTool = 'select' | 'pencil' | 'eraser' | 'picker' | 'map'
 
-/** The tools of each mode, in the order the toolbar shows them; the first is its default. */
-export const MODE_TOOLS: Record<WorldMode, WorldTool[]> = {
-  tiles: ['tile', 'eraser', 'picker'],
-  maps: ['select', 'place', 'remove', 'move'],
-}
+/** The palette's tabs, in the order a map is made: painted, furnished, peopled. */
+export const TABS: WorldTab[] = ['tiles', 'sprites', 'actors']
 
-export function modeOf(tool: WorldTool): WorldMode {
-  return (Object.keys(MODE_TOOLS) as WorldMode[]).find((m) => MODE_TOOLS[m].includes(tool))!
-}
+/** What is under a point: the actor or the placed sprite in front. */
+export type Thing = { actor: Placement; sprite?: undefined } | { sprite: SpritePlacement; actor?: undefined }
 
 /** A placed actor, where it is in the world (game pixels), and the map that keeps it. */
 export interface PlacedActor {
@@ -154,25 +154,27 @@ interface Change {
 
 type Drag =
   | { kind: 'paint'; name: string; before: GameMap; start: Point; last: Point }
-  | { kind: 'place'; name: string; start: Point; origin: Point; before: GameMap }
+  /** The map selected, moved by a drag inside it. */
+  | { kind: 'map'; name: string; start: Point; origin: Point; before: GameMap }
   | { kind: 'resize'; name: string; corner: Corner; start: Point; origin: Rect; rect: Rect; before: GameMap }
-  /** The selected actors being dragged, from where each was (world pixels). Every map
-   * they have been in keeps its state from before the drag. */
-  | { kind: 'actors'; start: Point; from: Map<Placement, Point>; befores: Map<string, GameMap>; held: Placement }
-  /** The Eraser of actors going over the maps, removing every actor it passes over. */
+  /** The selected actors and sprites being dragged, from where each was (world pixels),
+   * the one held snapping. Every map they have been in keeps its state from before the
+   * drag (and from before the one held was put down, when the pencil just placed it). */
+  | { kind: 'things'; start: Point; actors: Map<Placement, Point>; sprites: Map<SpritePlacement, Point>; befores: Map<string, GameMap>; held: Thing }
+  /** The eraser going over the maps on the Actors tab, removing every actor it passes over. */
   | { kind: 'remove'; last: Point; befores: Map<string, GameMap> }
-  /** A placed sprite held by the pencil (one just placed, or one grabbed), from where it was. */
-  | { kind: 'sprite'; held: SpritePlacement; start: Point; from: Point; befores: Map<string, GameMap> }
-  /** The eraser going over the maps, on the sprites: removes every sprite it passes over. */
+  /** The eraser going over the maps on the Sprites tab: removes every sprite it passes over. */
   | { kind: 'unplace'; last: Point; befores: Map<string, GameMap> }
-  /** A box drawn to select the actors it touches, added to `base` (Shift held). */
-  | { kind: 'box'; start: Point; end: Point; base: Set<Placement> }
+  /** A box drawn to select the actors and sprites it touches, added to the base ones (Shift held). */
+  | { kind: 'box'; start: Point; end: Point; base: Set<Placement>; baseSprites: Set<SpritePlacement> }
   /** Where the place variable `name` of these actors leads, being dropped. */
   | { kind: 'link'; placements: Placement[]; name: string }
 
 export class World extends Model {
   readonly maps = new Map<string, GameMap>()
-  tool: WorldTool = 'tile'
+  tool: WorldTool = 'pencil'
+  /** The palette's tab: what the pencil puts down and the eraser takes away. */
+  tab: WorldTab = 'tiles'
   brush: Brush | null = null
   /** The game's tile size, and its screen in tiles (game.json). */
   tileSize = 16
@@ -181,17 +183,16 @@ export class World extends Model {
   active: string | null = null
   /** Pointer position, in world pixels. */
   hover: Point | null = null
-  mode: WorldMode = 'tiles'
-  /** The tool last used in each mode: coming back to a mode picks it again. */
-  private lastTool: Record<WorldMode, WorldTool> = { tiles: 'tile', maps: 'select' }
-  /** The actor the Place tool places (by name). */
+  /** The actor the pencil places on the Actors tab (by name). */
   placing: string | null = null
-  /** The actors selected (Maps mode). The very objects in the maps' lists. */
+  /** The actors selected. The very objects in the maps' lists. */
   selection = new Set<Placement>()
-  /** The map selected (Maps mode), instead of actors: its name and size are shown. */
+  /** The placed sprites selected, with the actors. */
+  spriteSelection = new Set<SpritePlacement>()
+  /** The map selected, instead of actors and sprites: its corners show, to resize it. */
   selectedMap: string | null = null
-  /** Actors copied (⌘C), from the top left of their feet, in world pixels. */
-  private clipboard: Placement[] = []
+  /** Actors and sprites copied (⌘C), from the top left of all of them, in world pixels. */
+  private clipboard: { actors: Placement[]; sprites: SpritePlacement[] } = { actors: [], sprites: [] }
   /** Where they were copied from, and how many times pasted there (each paste steps aside). */
   private copiedAt: Point = { x: 0, y: 0 }
   private pastes = 0
@@ -209,11 +210,9 @@ export class World extends Model {
   snap = true
   /** The names of an actor's place variables, as its code declares them (the page knows the code). */
   placeVariables: (actor: string) => readonly string[] = () => []
-  /** The Tiles mode works on the sprites placed on the maps, not on the tiles: the panel
-   * shows the sprites instead of a tileset. */
-  onSprites = false
-  /** The sprite the pencil places (Tiles mode, on sprites), by name. */
+  /** The sprite the pencil places on the Sprites tab, by name, and how it is turned. */
   sprite: string | null = null
+  spriteTurn: Turn = 0
   /** A sprite's frame around its origin, which it stands on, or null when the game has no
    * such sprite (the page knows the board). */
   spriteFrame: (name: string) => Rect | null = () => null
@@ -287,11 +286,21 @@ export class World extends Model {
   /** True while a map being moved sits on another one (it will be pushed aside). */
   get placeBlocked(): boolean {
     const d = this.drag
-    return d?.kind === 'place' && this.layout.blocked(d.name)
+    return d?.kind === 'map' && this.layout.blocked(d.name)
   }
 
   get dragging() {
     return this.drag !== null
+  }
+
+  /** Painting: only the tiles react, the actors and sprites fade (the Tiles tab). */
+  get painting() {
+    return this.tab === 'tiles'
+  }
+
+  /** Something is selected on the maps: actors or sprites. */
+  get hasSelection() {
+    return this.selection.size > 0 || this.spriteSelection.size > 0
   }
 
   /** The maps that use a tileset (it cannot be deleted then). */
@@ -406,9 +415,20 @@ export class World extends Model {
     this.select(this.index.list.filter((p) => p.placement.actor === actor).map((p) => p.placement))
   }
 
-  /** Selects every placed actor. */
+  /** Selects every placed actor and sprite. */
   selectAll() {
-    this.select(this.index.list.map((p) => p.placement))
+    this.select(this.index.list.map((p) => p.placement), this.sprites.list.map((p) => p.placement))
+  }
+
+  /**
+   * The actor or placed sprite in front under a world point, as the game draws them: by y,
+   * the actor in front of a sprite at the same y.
+   */
+  thingAt(p: Point): Thing | null {
+    const actor = this.actorAt(p)
+    const sprite = this.spriteAt(p)
+    if (actor && (!sprite || this.placed(actor)!.y >= sprite.y)) return { actor }
+    return sprite ? { sprite: sprite.placement } : null
   }
 
   // -------------------------------------------------------------------------
@@ -433,16 +453,22 @@ export class World extends Model {
     return this.sprites.list
   }
 
-  /** What a sprite covers around its origin: its frame, or one tile standing on it when the
-   * game has no such sprite. */
-  spriteBounds(name: string): Rect {
+  /** What a sprite covers around its origin, turned: its frame, or one tile standing on it
+   * when the game has no such sprite. */
+  spriteBounds(name: string, turn: Turn = 0): Rect {
     const t = this.tileSize
-    return this.spriteFrame(name) ?? { x: -t / 2, y: -t, w: t, h: t }
+    return turnedFrame(this.spriteFrame(name) ?? { x: -t / 2, y: -t, w: t, h: t }, turn)
+  }
+
+  /** A sprite's frame around its origin, turned, or null when the game has no such sprite. */
+  private turnedFrameOf(name: string, turn: Turn): Rect | null {
+    const f = this.spriteFrame(name)
+    return f && turnedFrame(f, turn)
   }
 
   /** The rectangle a placed sprite covers, in world pixels. */
   spriteRect(p: PlacedSprite): Rect {
-    const b = this.spriteBounds(p.placement.sprite)
+    const b = this.spriteBounds(p.placement.sprite, p.placement.turn)
     return { x: p.x + b.x, y: p.y + b.y, w: b.w, h: b.h }
   }
 
@@ -471,67 +497,63 @@ export class World extends Model {
     return [...this.maps.values()].filter((m) => m.sprites.some((s) => s.sprite === sprite)).map((m) => m.name).sort()
   }
 
-  /** Picks the sprite the pencil places: the Tiles mode works on sprites. */
-  setSprite(name: string | null) {
+  /** Picks the sprite the pencil places, upright unless a turn is given: the pencil takes it,
+   * on the Sprites tab. */
+  setSprite(name: string | null, turn: Turn = 0) {
+    if (this.drag) return
     this.sprite = name
-    this.onSprites = true
-    if (this.tool !== 'tile') this.setTool('tile')
-    else this.emit()
+    this.spriteTurn = turn
+    this.tab = 'sprites'
+    this.setTool('pencil')
   }
 
-  /** The panel shows the sprites (true) or a tileset: the Tiles mode's tools work on that. */
-  showSprites(on: boolean) {
-    if (this.drag || this.onSprites === on) return
-    this.onSprites = on
+  /** Shows a tab of the palette: the pencil and the eraser work on what it holds. */
+  setTab(tab: WorldTab) {
+    if (this.drag || this.tab === tab) return
+    this.tab = tab
+    this.aiming = null
     this.emit()
   }
 
-  /** Where a sprite stands with the pointer at `p`: held by the middle of its frame, as an
-   * actor is (see `placeAt`). */
+  /** Where a sprite stands with the pointer at `p`, turned as the pencil's: held by the middle
+   * of its frame, as an actor is (see `placeAt`). */
   placeSpriteAt(name: string, p: Point): Point {
-    return this.placeBy(this.spriteFrame(name), p)
+    return this.placeBy(this.turnedFrameOf(name, this.spriteTurn), p)
+  }
+
+  /** Turns a quarter turn clockwise the pencil's sprite and the sprites selected. */
+  turnSprite() {
+    this.turnSprites(turnRight)
+  }
+
+  /** Mirrors, left to right or top to bottom, the pencil's sprite and the sprites selected. */
+  mirrorSprite(vertical: boolean) {
+    this.turnSprites((t) => turnMirrored(t, vertical))
   }
 
   /**
-   * The Tiles mode, on sprites (or the eyedropper on one). Returns whether it was about
-   * sprites: false lets the eyedropper pick the tile under the pointer instead.
+   * Turns the pencil's sprite (holding one), and each sprite selected in its place: its
+   * frame keeps its middle (snapped again), as a tile turns in its cell. One undo.
    */
-  private downSprites(p: Point): boolean {
-    const hit = this.spriteAt(p)
-    if (this.tool === 'picker') {
-      if (!hit) return false
-      this.setSprite(hit.placement.sprite)
-      return true
+  private turnSprites(change: (turn: Turn) => Turn) {
+    if (this.drag) return
+    if (this.tool === 'pencil' && this.tab === 'sprites') this.spriteTurn = change(this.spriteTurn)
+    const befores = new Map<string, GameMap>()
+    for (const s of this.spriteSelection) {
+      const p = this.placedSprite(s)
+      if (!p) continue
+      const before = this.spriteRect(p)
+      if (!befores.has(p.map)) befores.set(p.map, cloneMap(this.maps.get(p.map)!))
+      const turn = change(s.turn ?? 0)
+      if (turn) s.turn = turn
+      else delete s.turn
+      const after = this.spriteBounds(s.sprite, turn)
+      const feet = { x: Math.round(before.x + before.w / 2 - after.x - after.w / 2), y: Math.round(before.y + before.h / 2 - after.y - after.h / 2) }
+      this.spritesMoved()
+      this.moveSprite(s, this.snapBy(this.turnedFrameOf(s.sprite, turn), feet), befores)
     }
-    if (this.tool === 'eraser') {
-      this.drag = { kind: 'unplace', last: { x: p.x, y: p.y }, befores: new Map() }
-      this.unplaceAt(p, this.drag.befores)
-      return true
-    }
-    if (hit) {
-      this.active = hit.map
-      this.drag = { kind: 'sprite', held: hit.placement, start: { x: p.x, y: p.y }, from: { x: hit.x, y: hit.y }, befores: new Map() }
-      return true
-    }
-    if (!this.sprite) {
-      this.onMessage('Pick a sprite in the Sprites panel first')
-      return true
-    }
-    const at = this.placeSpriteAt(this.sprite, p)
-    const name = this.mapForSprite(at)
-    if (!name) {
-      this.onMessage('Sprites go inside a map')
-      return true
-    }
-    const m = this.maps.get(name)!
-    const befores = new Map([[name, cloneMap(m)]])
-    const placement: SpritePlacement = { sprite: this.sprite, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize }
-    m.sprites.push(placement)
-    this.actorsChanged()
-    this.active = name
-    // Held as it lands: dragging puts it where it goes, one undo for both.
-    this.drag = { kind: 'sprite', held: placement, start: { x: p.x, y: p.y }, from: at, befores }
-    return true
+    this.record(befores)
+    this.emit()
   }
 
   /** Removes the sprite in front under a point (the eraser), keeping its map as it was before. */
@@ -541,7 +563,8 @@ export class World extends Model {
     const m = this.maps.get(hit.map)!
     if (!befores.has(hit.map)) befores.set(hit.map, cloneMap(m))
     m.sprites = m.sprites.filter((s) => s !== hit.placement)
-    this.actorsChanged()
+    this.spriteSelection.delete(hit.placement)
+    this.spritesMoved()
   }
 
   /** Puts a placed sprite at a world point, in the map it then stands in; it stays where it
@@ -560,7 +583,13 @@ export class World extends Model {
       old.sprites = old.sprites.filter((x) => x !== s)
       m.sprites.push(s)
     }
-    this.actorsChanged()
+    this.spritesMoved()
+  }
+
+  /** The placed sprites came, went or moved: their index is built again when next needed
+   * (the actors' stays: dragging sprites and actors together moves both every step). */
+  private spritesMoved() {
+    this.spriteIndex = null
   }
 
   /** A sprite was renamed: every map placing it follows (undo keeps working). Returns the maps changed. */
@@ -646,10 +675,12 @@ export class World extends Model {
     return null
   }
 
-  /** Chooses the actor to place: the Place tool takes over. */
+  /** Chooses the actor to place: the pencil takes it, on the Actors tab. */
   setPlacing(actor: string | null) {
+    if (this.drag) return
     this.placing = actor
-    if (actor) this.setTool('place')
+    this.tab = 'actors'
+    if (actor) this.setTool('pencil')
     else this.emit()
   }
 
@@ -707,15 +738,16 @@ export class World extends Model {
     return out
   }
 
-  /** The links to draw: the selected actors', or with `showLinks`, every one. */
+  /** The links to draw: the selected actors', or with `showLinks`, every one (but while
+   * painting, where they would be in the way). */
   links(): Link[] {
-    const from = this.showLinks ? this.index.list : [...this.selection].flatMap((t) => this.placed(t) ?? [])
+    const from = this.showLinks && !this.painting ? this.index.list : [...this.selection].flatMap((t) => this.placed(t) ?? [])
     return from.flatMap((p) => this.linksOf(p))
   }
 
   /** The handles of the selected actors' links, with the Select tool. */
   linkHandles(): LinkHandle[] {
-    if (this.mode !== 'maps' || this.tool !== 'select') return []
+    if (this.tool !== 'select') return []
     const out: LinkHandle[] = []
     for (const t of this.selection) {
       const p = this.placed(t)
@@ -813,77 +845,92 @@ export class World extends Model {
     return changed
   }
 
-  /** Removes the selected actors. */
+  /** Removes the selected actors and sprites. */
   deleteSelection() {
-    if (this.drag || !this.selection.size) return
+    if (this.drag || !this.hasSelection) return
     const befores = new Map<string, GameMap>()
     for (const [name, m] of this.maps) {
-      if (!m.actors.some((t) => this.selection.has(t))) continue
+      const actors = m.actors.some((t) => this.selection.has(t))
+      const sprites = m.sprites.some((s) => this.spriteSelection.has(s))
+      if (!actors && !sprites) continue
       befores.set(name, cloneMap(m))
       m.actors = m.actors.filter((t) => !this.selection.has(t))
+      m.sprites = m.sprites.filter((s) => !this.spriteSelection.has(s))
       this.actorsChanged()
     }
     this.selection = new Set()
+    this.spriteSelection = new Set()
     this.record(befores)
     this.emit()
   }
 
-  /** Moves the selected actors by (dx, dy) world pixels, with arrow keys. */
+  /** Moves the selected actors and sprites by (dx, dy) world pixels, with arrow keys. */
   nudge(dx: number, dy: number) {
-    if (this.drag || !this.selection.size) return
-    const from = this.selectedFrom()
+    if (this.drag || !this.hasSelection) return
     const befores = new Map<string, GameMap>()
-    if (this.moveActors(from, { x: dx, y: dy }, befores)) this.record(befores)
+    if (this.moveThings(this.selectedFrom(), this.selectedSpritesFrom(), { x: dx, y: dy }, befores)) this.record(befores)
     this.emit()
   }
 
-  /** Copies the selected actors. */
+  /** Copies the selected actors and sprites. */
   copy() {
-    const placed = [...this.selection].map((t) => this.placed(t)).filter((p): p is PlacedActor => p !== null)
-    if (!placed.length) return
+    const actors = [...this.selection].map((t) => this.placed(t)).filter((p): p is PlacedActor => p !== null)
+    const sprites = [...this.spriteSelection].map((s) => this.placedSprite(s)).filter((p): p is PlacedSprite => p !== null)
+    if (!actors.length && !sprites.length) return
     // A loop, not Math.min(...list): a spread passes each item as an argument, and browsers
     // allow 65,536 to a few hundred thousand of them (⌘C of every actor of a large game threw).
     let left = Infinity
     let top = Infinity
-    for (const p of placed) {
+    for (const p of [actors, sprites].flat()) {
       if (p.x < left) left = p.x
       if (p.y < top) top = p.y
     }
-    this.clipboard = placed.sort((a, b) => a.y - b.y).map((p) => ({ ...clonePlacement(p.placement), x: p.x - left, y: p.y - top }))
+    this.clipboard = {
+      actors: actors.sort((a, b) => a.y - b.y).map((p) => ({ ...clonePlacement(p.placement), x: p.x - left, y: p.y - top })),
+      sprites: sprites.sort((a, b) => a.y - b.y).map((p) => ({ ...p.placement, x: p.x - left, y: p.y - top })),
+    }
     this.copiedAt = { x: left, y: top }
     this.pastes = 0
   }
 
   get canPaste() {
-    return this.clipboard.length > 0
+    return this.clipboard.actors.length + this.clipboard.sprites.length > 0
   }
 
   /**
-   * Pastes the actors copied: at the pointer when it is on a map (it holds the top one, as
-   * when placing it), else next to where they were copied (one step further at each
-   * paste). The ones that would fall outside every map are left out. The actors pasted
-   * become the selection.
+   * Pastes the actors and sprites copied: at the pointer when it is on a map (it holds the
+   * top one, as when placing it), else next to where they were copied (one step further at
+   * each paste). The ones that would fall outside every map are left out. What is pasted
+   * becomes the selection.
    */
   paste() {
-    if (this.drag || !this.clipboard.length) return
+    if (this.drag || !this.canPaste) return
     const step = this.actorStep
     let at: Point | null = null
     const hv = this.hover
     if (hv) {
-      const top = this.clipboard[0]
-      const feet = this.placeAt(top.actor, hv)
-      if (this.mapForActor(feet)) at = { x: feet.x - top.x, y: feet.y - top.y }
+      const a = this.clipboard.actors[0]
+      const s = this.clipboard.sprites[0]
+      // The top one: the actor, or the sprite above it.
+      const feet = a && (!s || a.y <= s.y) ? this.placeAt(a.actor, hv) : this.placeBy(this.turnedFrameOf(s.sprite, s.turn ?? 0), hv)
+      const top = a && (!s || a.y <= s.y) ? a : s
+      const inside = top === a ? this.mapForActor(feet) : this.mapForSprite(feet)
+      if (inside) at = { x: feet.x - top.x, y: feet.y - top.y }
     }
     if (!at) {
       this.pastes++
       at = { x: this.copiedAt.x + this.pastes * step, y: this.copiedAt.y + this.pastes * step }
     }
-    this.add(this.clipboard.map((c) => ({ ...clonePlacement(c), x: at.x + c.x, y: at.y + c.y })))
+    const to = at
+    this.add(
+      this.clipboard.actors.map((c) => ({ ...clonePlacement(c), x: to.x + c.x, y: to.y + c.y })),
+      this.clipboard.sprites.map((c) => ({ ...c, x: to.x + c.x, y: to.y + c.y })),
+    )
   }
 
-  /** Copies the selected actors and pastes them one step aside. */
+  /** Copies the selected actors and sprites and pastes them one step aside. */
   duplicate() {
-    if (this.drag || !this.selection.size) return
+    if (this.drag || !this.hasSelection) return
     const hover = this.hover
     this.copy()
     this.hover = null
@@ -891,27 +938,38 @@ export class World extends Model {
     this.hover = hover
   }
 
-  /** Adds actors at world positions, in the maps they stand in, and selects them. */
-  private add(list: Placement[]) {
+  /** Adds actors and sprites at world positions, in the maps they stand in, and selects them. */
+  private add(actors: Placement[], sprites: SpritePlacement[] = []) {
     const befores = new Map<string, GameMap>()
     const added = new Set<Placement>()
-    for (const c of list) {
+    const addedSprites = new Set<SpritePlacement>()
+    const t = this.tileSize
+    for (const c of actors) {
       const name = this.mapForActor(c)
       if (!name) continue
       const m = this.maps.get(name)!
       if (!befores.has(name)) befores.set(name, cloneMap(m))
-      const t = { ...c, x: c.x - m.x * this.tileSize, y: c.y - m.y * this.tileSize }
-      m.actors.push(t)
-      added.add(t)
-      this.actorsChanged()
+      const a = { ...c, x: c.x - m.x * t, y: c.y - m.y * t }
+      m.actors.push(a)
+      added.add(a)
     }
-    if (!added.size) {
-      this.onMessage('Actors go inside a map')
+    for (const c of sprites) {
+      const name = this.mapForSprite(c)
+      if (!name) continue
+      const m = this.maps.get(name)!
+      if (!befores.has(name)) befores.set(name, cloneMap(m))
+      const s = { ...c, x: c.x - m.x * t, y: c.y - m.y * t }
+      m.sprites.push(s)
+      addedSprites.add(s)
+    }
+    if (!added.size && !addedSprites.size) {
+      this.onMessage('Actors and sprites go inside a map')
       return
     }
-    this.setTool(this.mode === 'maps' && this.tool !== 'move' ? this.tool : 'select')
+    this.actorsChanged()
     this.selectedMap = null
     this.selection = added
+    this.spriteSelection = addedSprites
     this.record(befores)
     this.emit()
   }
@@ -924,6 +982,30 @@ export class World extends Model {
       if (p) from.set(t, { x: p.x, y: p.y })
     }
     return from
+  }
+
+  /** Where each selected sprite is, in world pixels. */
+  private selectedSpritesFrom(): Map<SpritePlacement, Point> {
+    const from = new Map<SpritePlacement, Point>()
+    for (const s of this.spriteSelection) {
+      const p = this.placedSprite(s)
+      if (p) from.set(s, { x: p.x, y: p.y })
+    }
+    return from
+  }
+
+  /**
+   * Puts actors and sprites at their place in `actors` and `sprites` moved by `delta`, each
+   * in the map it then stands in. All or nothing: when one would leave every map, none
+   * moves, and it returns false.
+   */
+  private moveThings(actors: Map<Placement, Point>, sprites: Map<SpritePlacement, Point>, delta: Point, befores: Map<string, GameMap>): boolean {
+    for (const [s, p] of sprites) {
+      if (!this.mapForSprite({ x: p.x + delta.x, y: p.y + delta.y }, this.placedSprite(s)?.map)) return false
+    }
+    if (!this.moveActors(actors, delta, befores)) return false
+    for (const [s, p] of sprites) this.moveSprite(s, { x: p.x + delta.x, y: p.y + delta.y }, befores)
+    return true
   }
 
   /**
@@ -1002,15 +1084,18 @@ export class World extends Model {
     if (!current || sameMap(current, map)) return
     this.history.push({ maps: [{ name: map.name, before: cloneMap(current), after: cloneMap(map) }] })
     const selected = current.actors.flatMap((t, i) => (this.selection.delete(t) ? [i] : []))
+    const selectedSprites = current.sprites.flatMap((s, i) => (this.spriteSelection.delete(s) ? [i] : []))
     this.maps.set(map.name, map)
     this.actorsChanged()
     for (const i of selected) if (map.actors[i]) this.selection.add(map.actors[i])
+    for (const i of selectedSprites) if (map.sprites[i]) this.spriteSelection.add(map.sprites[i])
     this.emit()
   }
 
   removeMap(name: string) {
     if (this.drag) this.drag = null
     this.selection = new Set([...this.selection].filter((t) => !this.maps.get(name)?.actors.includes(t)))
+    this.spriteSelection = new Set([...this.spriteSelection].filter((s) => !this.maps.get(name)?.sprites.includes(s)))
     this.maps.delete(name)
     this.actorsChanged()
     if (this.active === name) this.active = null
@@ -1077,30 +1162,31 @@ export class World extends Model {
     if (this.drag) return
     this.aiming = null
     this.tool = tool
-    this.mode = modeOf(tool)
-    this.lastTool[this.mode] = tool
-    if (this.mode !== 'maps') {
-      this.selection = new Set()
-      this.selectedMap = null
+    this.emit()
+  }
+
+  /**
+   * Selects a map, in place of the actors and sprites selected: the Map tool takes over, its
+   * corners show, and a drag inside it moves it. Null selects nothing.
+   */
+  selectMap(name: string | null) {
+    if (this.drag || (name !== null && !this.maps.has(name))) return
+    this.aiming = null
+    this.selection = new Set()
+    this.spriteSelection = new Set()
+    this.selectedMap = name
+    if (name) {
+      this.active = name
+      this.tool = 'map'
     }
     this.emit()
   }
 
-  /** Selects a map (Maps mode): the actors selected are left. */
-  selectMap(name: string | null) {
-    if (name !== null && !this.maps.has(name)) return
-    if (this.mode !== 'maps') this.setMode('maps')
-    this.selection = new Set()
-    this.selectedMap = name
-    if (name) this.active = name
-    this.emit()
-  }
-
-  /** Selects actors (Maps mode), in place of the map or actors selected. */
-  select(actors: Iterable<Placement>) {
-    if (this.mode !== 'maps') this.setMode('maps')
+  /** Selects actors and sprites, in place of the map or things selected. */
+  select(actors: Iterable<Placement>, sprites: Iterable<SpritePlacement> = []) {
     this.aiming = null
     this.selection = new Set(actors)
+    this.spriteSelection = new Set(sprites)
     this.selectedMap = null
     this.emit()
   }
@@ -1109,20 +1195,17 @@ export class World extends Model {
   deselect() {
     this.aiming = null
     this.selection = new Set()
+    this.spriteSelection = new Set()
     this.selectedMap = null
     this.emit()
   }
 
-  /** Switches to a mode, with the tool last used in it. */
-  setMode(mode: WorldMode) {
-    this.setTool(this.lastTool[mode])
-  }
-
-  /** Picks tiles in a tileset to stamp (the Tile tool): the Tiles mode works on tiles. */
+  /** Picks tiles in a tileset to stamp: the pencil takes them, on the Tiles tab. */
   setBrush(brush: Brush | null) {
+    if (this.drag) return
     this.brush = brush
-    if (brush) this.onSprites = false
-    if (brush && this.tool !== 'tile') this.setTool('tile')
+    this.tab = 'tiles'
+    if (brush) this.setTool('pencil')
     else this.emit()
   }
 
@@ -1171,87 +1254,154 @@ export class World extends Model {
 
   down(p: Point) {
     if (this.drag) return
-    if (this.mode === 'maps' && this.tool !== 'move') {
-      this.downActors(p)
-      this.emit()
-      return
-    }
-    if (this.mode === 'tiles' && (this.onSprites || this.tool === 'picker') && this.downSprites(p)) {
-      this.emit()
-      return
-    }
-    const name = this.hitTest(p)
-    if (!name) return
-    this.active = name
-    const map = this.maps.get(name)!
-    const c = this.cellOf(p)
-    switch (this.tool) {
-      case 'move':
-        // The map moved is the one selected.
-        this.selection = new Set()
-        this.selectedMap = name
-        this.drag = { kind: 'place', name, start: { x: p.x, y: p.y }, origin: { x: map.x, y: map.y }, before: cloneMap(map) }
-        break
-      case 'tile':
-      case 'eraser':
-        if (this.tool === 'tile' && !this.brush) {
-          this.onMessage('Pick a tile in a tileset first')
-          break
-        }
-        this.drag = { kind: 'paint', name, before: cloneMap(map), start: c, last: c }
-        this.paint(map, c, c)
-        break
-      case 'picker': {
-        const t = cellAt(map, c.x, c.y)
-        if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0 })
-        break
-      }
-    }
-    this.emit()
-  }
-
-  /**
-   * Maps mode, but Move map. Place: a click drops the class picked, in the cell under the pointer (see
-   * `placeAt`). Select: a click on an actor selects it (Shift: adds or removes it) and
-   * dragging moves the whole selection; dragging on the ground draws a box that selects
-   * what it touches.
-   */
-  private downActors(p: Point) {
-    // Pick (the inspector), or a link's handle: where it leads is set where it is let go.
+    // Pick (the inspector), or a link's handle with Select: where it leads is set where it
+    // is let go.
     const handle = this.linking ? null : this.tool === 'select' ? this.linkHandleAt(p) : null
     const link = this.linking ?? (handle && { placements: [handle.placement], name: handle.name })
     if (link) {
       this.aiming = null
       this.drag = { kind: 'link', placements: [...link.placements], name: link.name }
-      return
+    } else if (this.tool === 'select') this.downSelect(p)
+    else if (this.tool === 'map') this.downMap(p)
+    else if (this.tool === 'picker') this.pick(p)
+    else if (this.tab === 'actors') {
+      if (this.tool === 'eraser') {
+        this.drag = { kind: 'remove', last: { x: p.x, y: p.y }, befores: new Map() }
+        this.removeAt(p, this.drag.befores)
+      } else this.downPencilActor(p)
+    } else if (this.tab === 'sprites') {
+      if (this.tool === 'eraser') {
+        this.drag = { kind: 'unplace', last: { x: p.x, y: p.y }, befores: new Map() }
+        this.unplaceAt(p, this.drag.befores)
+      } else this.downPencilSprite(p)
+    } else {
+      const name = this.hitTest(p)
+      if (!name) return
+      if (this.tool === 'pencil' && !this.brush) {
+        this.onMessage('Pick a tile in a tileset first')
+        return
+      }
+      this.active = name
+      const map = this.maps.get(name)!
+      const c = this.cellOf(p)
+      this.drag = { kind: 'paint', name, before: cloneMap(map), start: c, last: c }
+      this.paint(map, c, c)
     }
-    if (this.tool === 'place') {
-      if (!this.placing) return this.onMessage('Pick an actor in the Actors panel first')
-      const at = this.placeAt(this.placing, p)
-      this.add([{ actor: this.placing, ...at, values: {} }])
-      return
-    }
-    if (this.tool === 'remove') {
-      this.drag = { kind: 'remove', last: { x: p.x, y: p.y }, befores: new Map() }
-      this.removeAt(p, this.drag.befores)
-      return
-    }
-    const hit = this.actorAt(p)
-    this.selectedMap = null
+    this.emit()
+  }
+
+  /**
+   * The eyedropper. Painting, it picks the tile under it; otherwise what is in front: an
+   * actor, a sprite (with its turn), else the tile. The palette shows what it picked, and
+   * the pencil takes it.
+   */
+  private pick(p: Point) {
+    const thing = this.painting ? null : this.thingAt(p)
+    if (thing?.actor) return this.setPlacing(thing.actor.actor)
+    if (thing?.sprite) return this.setSprite(thing.sprite.sprite, thing.sprite.turn ?? 0)
+    const name = this.hitTest(p)
+    const c = this.cellOf(p)
+    const t = name ? cellAt(this.maps.get(name)!, c.x, c.y) : null
+    if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0 })
+  }
+
+  /**
+   * The Map tool: a press on a map selects it and dragging moves it (its corners resize
+   * it); on nothing, selects nothing. What is on the maps never reacts: a map is moved by
+   * grabbing it anywhere, without first finding it in the list.
+   */
+  private downMap(p: Point) {
+    const name = this.hitTest(p)
+    this.selection = new Set()
+    this.spriteSelection = new Set()
+    this.selectedMap = name
+    if (!name) return
+    this.active = name
+    const map = this.maps.get(name)!
+    this.drag = { kind: 'map', name, start: { x: p.x, y: p.y }, origin: { x: map.x, y: map.y }, before: cloneMap(map) }
+  }
+
+  /**
+   * Select. A click on an actor or a sprite selects it (Shift: adds or removes it) and
+   * dragging moves the whole selection; dragging on the ground draws a box that selects
+   * what it touches.
+   */
+  private downSelect(p: Point) {
+    const hit = this.thingAt(p)
     if (!hit) {
+      this.selectedMap = null
       const base = this.shift ? new Set(this.selection) : new Set<Placement>()
+      const baseSprites = this.shift ? new Set(this.spriteSelection) : new Set<SpritePlacement>()
       this.selection = new Set(base)
-      this.drag = { kind: 'box', start: { x: p.x, y: p.y }, end: { x: p.x, y: p.y }, base }
+      this.spriteSelection = new Set(baseSprites)
+      this.drag = { kind: 'box', start: { x: p.x, y: p.y }, end: { x: p.x, y: p.y }, base, baseSprites }
       return
     }
+    this.selectedMap = null
+    const selected = hit.actor ? this.selection.has(hit.actor) : this.spriteSelection.has(hit.sprite!)
     if (this.shift) {
-      if (this.selection.has(hit)) this.selection.delete(hit)
-      else this.selection.add(hit)
+      if (hit.actor) selected ? this.selection.delete(hit.actor) : this.selection.add(hit.actor)
+      else selected ? this.spriteSelection.delete(hit.sprite!) : this.spriteSelection.add(hit.sprite!)
       return
     }
-    if (!this.selection.has(hit)) this.selection = new Set([hit])
-    this.active = this.placed(hit)!.map
-    this.drag = { kind: 'actors', start: { x: p.x, y: p.y }, from: this.selectedFrom(), befores: new Map(), held: hit }
+    if (!selected) {
+      this.selection = new Set(hit.actor ? [hit.actor] : [])
+      this.spriteSelection = new Set(hit.sprite ? [hit.sprite] : [])
+    }
+    this.hold(hit, p, new Map())
+  }
+
+  /** Starts dragging the things selected, `held` snapping (see `snapActor`). */
+  private hold(held: Thing, p: Point, befores: Map<string, GameMap>) {
+    this.active = held.actor ? this.placed(held.actor)!.map : this.placedSprite(held.sprite!)!.map
+    this.drag = { kind: 'things', start: { x: p.x, y: p.y }, actors: this.selectedFrom(), sprites: this.selectedSpritesFrom(), befores, held }
+  }
+
+  /**
+   * The pencil on the Actors tab: a press on an actor drags it (selected); elsewhere, the
+   * actor picked is put down (see `placeAt`), held until let go, and selected. One undo.
+   */
+  private downPencilActor(p: Point) {
+    const hit = this.actorAt(p)
+    if (hit) {
+      this.select([hit])
+      return this.hold({ actor: hit }, p, new Map())
+    }
+    if (!this.placing) return this.onMessage('Pick an actor in the Actors panel first')
+    const at = this.placeAt(this.placing, p)
+    const name = this.mapForActor(at)
+    if (!name) return this.onMessage('Actors go inside a map')
+    const m = this.maps.get(name)!
+    const befores = new Map([[name, cloneMap(m)]])
+    const actor: Placement = { actor: this.placing, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize, values: {} }
+    m.actors.push(actor)
+    this.actorsChanged()
+    this.select([actor])
+    this.hold({ actor }, p, befores)
+  }
+
+  /**
+   * The pencil on the Sprites tab: a press on a sprite drags it (selected); elsewhere, the
+   * sprite picked is put down turned as the pencil's, held until let go, and selected.
+   */
+  private downPencilSprite(p: Point) {
+    const hit = this.spriteAt(p)
+    if (hit) {
+      this.select([], [hit.placement])
+      return this.hold({ sprite: hit.placement }, p, new Map())
+    }
+    if (!this.sprite) return this.onMessage('Pick a sprite in the Sprites panel first')
+    const at = this.placeSpriteAt(this.sprite, p)
+    const name = this.mapForSprite(at)
+    if (!name) return this.onMessage('Sprites go inside a map')
+    const m = this.maps.get(name)!
+    const befores = new Map([[name, cloneMap(m)]])
+    const sprite: SpritePlacement = { sprite: this.sprite, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize }
+    if (this.spriteTurn) sprite.turn = this.spriteTurn
+    m.sprites.push(sprite)
+    this.spritesMoved()
+    this.select([], [sprite])
+    this.hold({ sprite }, p, befores)
   }
 
   /** Removes the actor in front under a point (Eraser), keeping its map as it was before. */
@@ -1269,19 +1419,26 @@ export class World extends Model {
   /** Shift held (set by the page): adds to the selection instead of replacing it. */
   shift = false
 
-  /** The box being drawn to select actors, in world pixels. */
+  /** The box being drawn to select actors and sprites, in world pixels. */
   get selectBox(): Rect | null {
     const d = this.drag
     if (d?.kind !== 'box') return null
     return { x: Math.min(d.start.x, d.end.x), y: Math.min(d.start.y, d.end.y), w: Math.abs(d.end.x - d.start.x), h: Math.abs(d.end.y - d.start.y) }
   }
 
-  /** Starts resizing a map by one of its corners (Move tool): the opposite corner stays,
-   * and the tiles stay where they are in the world. */
+  /** The maps whose corners can be grabbed to resize them: the one selected, with the Map
+   * tool. */
+  resizable(): string[] {
+    return this.tool === 'map' && this.selectedMap ? [this.selectedMap] : []
+  }
+
+  /** Starts resizing a map by one of its corners: the opposite corner stays, and the tiles
+   * stay where they are in the world. */
   startResize(name: string, corner: Corner, p: Point) {
     if (this.drag || !this.maps.has(name)) return
     this.active = name
     this.selection = new Set()
+    this.spriteSelection = new Set()
     this.selectedMap = name
     const origin = this.cellRect(name)!
     this.drag = { kind: 'resize', name, corner, start: { x: p.x, y: p.y }, origin, rect: origin, before: cloneMap(this.maps.get(name)!) }
@@ -1294,13 +1451,15 @@ export class World extends Model {
     // Picking where a link leads: the arrow follows the pointer.
     if (!d) return this.aiming ? this.emit() : this.emitPointer()
     if (d.kind === 'link') return this.emit()
-    if (d.kind === 'actors') {
-      // The actor held snaps (see `snapActor`); the others keep their places relative to it.
-      const from = d.from.get(d.held)!
-      const to = this.snapActor(d.held.actor, { x: from.x + p.x - d.start.x, y: from.y + p.y - d.start.y })
+    if (d.kind === 'things') {
+      // The one held snaps (see `snapActor`); the others keep their places relative to it.
+      const h = d.held
+      const from = h.actor ? d.actors.get(h.actor)! : d.sprites.get(h.sprite!)!
+      const moved = { x: from.x + p.x - d.start.x, y: from.y + p.y - d.start.y }
+      const to = h.actor ? this.snapActor(h.actor.actor, moved) : this.snapBy(this.turnedFrameOf(h.sprite!.sprite, h.sprite!.turn ?? 0), moved)
       const delta = { x: to.x - from.x, y: to.y - from.y }
       // Outside every map: they wait at their last place inside.
-      this.moveActors(d.from, delta, d.befores)
+      this.moveThings(d.actors, d.sprites, delta, d.befores)
       return this.emit()
     }
     if (d.kind === 'remove' || d.kind === 'unplace') {
@@ -1312,23 +1471,19 @@ export class World extends Model {
       d.last = { x: p.x, y: p.y }
       return this.emit()
     }
-    if (d.kind === 'sprite') {
-      // Snapped by its frame, as an actor dragged.
-      const to = this.snapBy(this.spriteFrame(d.held.sprite), { x: d.from.x + p.x - d.start.x, y: d.from.y + p.y - d.start.y })
-      this.moveSprite(d.held, to, d.befores)
-      return this.emit()
-    }
     if (d.kind === 'box') {
       d.end = { x: p.x, y: p.y }
       const box = this.selectBox!
       this.selection = new Set(d.base)
+      this.spriteSelection = new Set(d.baseSprites)
       for (const t of this.actorsIn(box)) this.selection.add(t.placement)
+      for (const s of this.spritesIn(box)) this.spriteSelection.add(s.placement)
       return this.emit()
     }
     const map = this.maps.get(d.name)
     if (!map) return this.emit()
     const t = this.tileSize
-    if (d.kind === 'place') {
+    if (d.kind === 'map') {
       map.x = d.origin.x + Math.round((p.x - d.start.x) / t)
       map.y = d.origin.y + Math.round((p.y - d.start.y) / t)
       this.actorsChanged()
@@ -1360,8 +1515,9 @@ export class World extends Model {
       this.dropLink(d.placements, d.name, p, !!p.alt)
       return this.emit()
     }
-    if (d.kind === 'actors' || d.kind === 'remove' || d.kind === 'sprite' || d.kind === 'unplace') {
-      // A whole stroke of the Eraser is one change: one undo brings it all back.
+    if (d.kind === 'things' || d.kind === 'remove' || d.kind === 'unplace') {
+      // A whole stroke of the eraser is one change: one undo brings it all back.
+      this.actorsChanged()
       this.record(d.befores)
       return this.emit()
     }
@@ -1369,7 +1525,7 @@ export class World extends Model {
     const map = this.maps.get(d.name)
     if (!map) return this.emit()
     // Maps never overlap (they may touch): closest free place.
-    if (d.kind === 'place') Object.assign(map, this.layout.settle(d.name))
+    if (d.kind === 'map') Object.assign(map, this.layout.settle(d.name))
     const befores = new Map([[d.name, d.before]])
     // Resized from a corner above or left: the places leading into it stay where they were
     // in the world, as its actors do (see `reframe`).
@@ -1441,9 +1597,10 @@ export class World extends Model {
   }
 
   private restore(states: [string, GameMap][]) {
-    // The maps become copies: the actors selected are found again by their place in them,
-    // so that undoing a value keeps the actors it was set on selected.
+    // The maps become copies: the actors and sprites selected are found again by their place
+    // in them, so that undoing a value keeps the actors it was set on selected.
     const selected = [...this.maps].flatMap(([name, m]) => m.actors.flatMap((t, i) => (this.selection.has(t) ? [[name, i] as const] : [])))
+    const selectedSprites = [...this.maps].flatMap(([name, m]) => m.sprites.flatMap((s, i) => (this.spriteSelection.has(s) ? [[name, i] as const] : [])))
     for (const [name, map] of states) {
       if (!this.maps.has(name)) continue
       this.maps.set(name, cloneMap(map))
@@ -1452,6 +1609,7 @@ export class World extends Model {
       this.onEdit(name)
     }
     this.selection = new Set(selected.map(([name, i]) => this.maps.get(name)!.actors[i]).filter((t) => t !== undefined))
+    this.spriteSelection = new Set(selectedSprites.map(([name, i]) => this.maps.get(name)!.sprites[i]).filter((s) => s !== undefined))
     this.emit()
   }
 }
@@ -1465,11 +1623,18 @@ function changeBytes(c: Change): number {
   return c.maps.reduce((sum, m) => sum + bytes(m.before) + bytes(m.after), 0)
 }
 
+/** A frame around an origin, turned around it (see `turnedAround` in runtime/maps.ts). */
+function turnedFrame(f: Rect, turn: Turn): Rect {
+  if (!turn) return f
+  const r = turnedAround({ x: f.x, y: f.y, width: f.w, height: f.h }, turn)
+  return { x: r.x, y: r.y, w: r.width, h: r.height }
+}
+
 function sameMap(a: GameMap, b: GameMap) {
   if (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) return false
   if (a.actors.length !== b.actors.length) return false
   if (a.actors.some((t, i) => t.actor !== b.actors[i].actor || t.x !== b.actors[i].x || t.y !== b.actors[i].y || !sameValue(t.values, b.actors[i].values))) return false
   if (a.sprites.length !== b.sprites.length) return false
-  if (a.sprites.some((s, i) => s.sprite !== b.sprites[i].sprite || s.x !== b.sprites[i].x || s.y !== b.sprites[i].y)) return false
+  if (a.sprites.some((s, i) => s.sprite !== b.sprites[i].sprite || s.x !== b.sprites[i].x || s.y !== b.sprites[i].y || (s.turn ?? 0) !== (b.sprites[i].turn ?? 0))) return false
   return sameCells(a, b)
 }

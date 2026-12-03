@@ -23,8 +23,8 @@
 import { collide, type Box, type Rects } from './collision'
 import { game } from './game'
 import { Grid, type Listed } from './grid'
-import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn } from './maps'
-import { attachScreen, beginActors, beginDraw, beginGround, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
+import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
+import { attachScreen, beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
 import { resetScripts, setRunning } from './scripts'
 import { findSprite, type Sprite } from './sprites'
 import { beginUpdate, currentUpdate, endUpdate } from './time'
@@ -65,7 +65,8 @@ let created = 0
 //
 // A table, a tree, a bookshelf: a sprite placed on a map, with no code. Everything it is
 // belongs to its art, as a tile's does: its picture, its origin (where it stands) and its
-// box, drawn on the sprite. It is drawn among the actors, by `y` (the hero walks behind the
+// box, drawn on the sprite. Like a tile, the map may turn it (mirrored, quarter turns),
+// around its origin: its box turns with it. It is drawn among the actors, by `y` (the hero walks behind the
 // bookshelf and in front of it), and its box is a wall, like a solid tile's: the actors stop
 // against it. It is not an actor: it has no `update`, no values, and `find`, `actorsIn` and
 // `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens)
@@ -80,6 +81,8 @@ interface Scenery extends Listed {
   /** Where its origin is, in game pixels. */
   readonly x: number
   readonly y: number
+  /** How it is turned around its origin. */
+  readonly turn: Turn
   /** Its box in the world, or null when none is drawn on the sprite. */
   readonly wall: { x: number; y: number; width: number; height: number } | null
   /** Its place in depth: placed sprites go behind the actors at the same `y` (see `byDepth`). */
@@ -529,11 +532,12 @@ function placeSprites() {
   list.forEach((p, i) => {
     const s = findSprite(p.sprite)
     if (!s) throw new Error(`maps/${p.map}.json places the sprite "${p.sprite}", but there is no sprites/${p.sprite}.png.`)
-    const b = s.box
+    const b = s.box && turnedAround(s.box, p.turn)
     const item: Scenery = {
       sprite: s,
       x: p.x,
       y: p.y,
+      turn: p.turn,
       wall: b && b.width > 0 && b.height > 0 ? { x: p.x + b.x, y: p.y + b.y, width: b.width, height: b.height } : null,
       // Negative, in the maps' order: behind every actor at the same y, and among themselves
       // in the same order on every display.
@@ -543,9 +547,8 @@ function placeSprites() {
       seen: 0,
     }
     scenery.push(item)
-    const left = p.x - s.origin.x
-    const top = p.y - s.origin.y
-    sceneryGrid.set(item, left, top, left + s.width, top + s.height)
+    const f = turnedAround({ x: -s.origin.x, y: -s.origin.y, width: s.width, height: s.height }, p.turn)
+    sceneryGrid.set(item, p.x + f.x, p.y + f.y, p.x + f.x + f.width, p.y + f.y + f.height)
   })
 }
 
@@ -837,7 +840,7 @@ export function drawWorld(alpha: number, background?: () => void, ui?: () => voi
     for (const d of toDraw(camX, camY, alpha)) {
       if ('sprite' in d) {
         setOrigin(Math.round((d.x - camX) * scale), Math.round((d.y - camY) * scale))
-        screen.sprite(d.sprite, 0, 0)
+        drawPlacedSprite(d.sprite, 0, 0, d.turn)
         continue
       }
       const t = d.actor

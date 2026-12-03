@@ -173,13 +173,13 @@ export abstract class Viewport {
     }
   }
 
-  /** Resize handle under a screen point (the closest one), for the Move tool. */
-  handleAt(clientX: number, clientY: number): { name: string; corner: Corner } | null {
+  /** Resize handle under a screen point (the closest one), of `names` (every item by default). */
+  handleAt(clientX: number, clientY: number, names: readonly string[] = this.scene.drawOrder()): { name: string; corner: Corner } | null {
     const d = this.toDevice(clientX, clientY)
     const reach = HANDLE_REACH * this.dpr
     let best: { name: string; corner: Corner } | null = null
     let bestDist = Infinity
-    for (const name of this.scene.drawOrder()) {
+    for (const name of names) {
       for (const corner of CORNERS) {
         const c = this.cornerAt(name, corner)
         const dist = Math.max(Math.abs(c.x - d.x), Math.abs(c.y - d.y))

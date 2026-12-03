@@ -4,7 +4,7 @@ import { loadGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
 import { game, parseSettings, screenSize, serializeSettings, settingsError, type GameConfig } from '../runtime/game'
 import { input } from '../runtime/input'
-import { map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedRect, type MapData } from '../runtime/maps'
+import { map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedAround, turnedRect, type MapData } from '../runtime/maps'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
 import { Sprite, setSprites, sprite } from '../runtime/sprites'
@@ -1602,6 +1602,26 @@ describe('placed sprites', () => {
     // The rug has no box.
     w.place(50, 30)
     expect(w.move(30, 0)).toBe(true)
+  })
+
+  it('turn around their origin as the map says, their box with them', () => {
+    // A bench 16 × 8, standing on its bottom left pixel, its box its bottom half.
+    const bench = { ...data, name: 'bench', frameWidth: 16, durations: [100], origin: { x: 0, y: 7 }, box: { x: 0, y: 4, width: 16, height: 4 } }
+    loadGame({ sprites: [bench], maps: [room([{ sprite: 'bench', x: 40, y: 50, turn: 1 }])] })
+    expect(turnedAround({ x: 0, y: -7, width: 16, height: 8 }, 1)).toEqual({ x: 0, y: 0, width: 8, height: 16 })
+    expect(turnedAround({ x: 0, y: -7, width: 16, height: 8 }, 4)).toEqual({ x: -15, y: -7, width: 16, height: 8 })
+    placeActors()
+    const calls = screenAt(160, 160, 1)
+    drawWorld(1)
+    // A quarter turn clockwise: it goes down from its origin, 8 wide and 16 high.
+    expect(calls).toEqual([
+      ['transform', 0, 1, -1, 0, 44, 58],
+      ['image', 0, 0, 16, 8, -8, -4, 16, 8],
+    ])
+    // Its box turned: x 40 to 44, y 50 to 66.
+    const w = spawn(Walker, { x: 30, y: 60 })
+    expect(w.move(20, 0)).toBe(false)
+    expect(w.x).toBe(38)
   })
 
   it('say which map places a sprite the game does not have', () => {
