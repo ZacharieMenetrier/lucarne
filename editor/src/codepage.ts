@@ -20,7 +20,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { indentWithTab, toggleComment } from '@codemirror/commands'
 import { linter, type Diagnostic } from '@codemirror/lint'
-import { LSPClient, LSPPlugin, Workspace, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
+import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
 import { NAME_RE, NAME_RULE } from '../../server/names.mjs'
 import { versionOf } from '../../server/version.mjs'
 import { actorOfFile, classNameOf, CODE_GROUPS, isCodeFile, newFileText } from './code'
@@ -357,6 +357,7 @@ export class CodePage {
       basicSetup,
       javascript({ typescript: true }),
       keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
+      clickToDefinition,
       this.client!.plugin(this.uriOf(path), 'typescript'),
       pullDiagnostics,
       EditorView.theme({}, { dark: true }),
@@ -691,6 +692,19 @@ const DARK_CODE = HighlightStyle.define([
   { tag: [t.variableName, t.propertyName, t.self], color: '#e8e8ee' },
   { tag: [t.operator, t.punctuation, t.bracket], color: '#94b0c2' },
 ])
+
+/** ⌘-click on a name jumps to where it is declared, as F12 does (in place of CodeMirror's extra cursor). */
+const clickToDefinition = EditorView.domEventHandlers({
+  mousedown(e, view) {
+    if (!(e.metaKey || e.ctrlKey) || e.button !== 0) return false
+    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
+    if (pos === null) return false
+    e.preventDefault()
+    view.dispatch({ selection: { anchor: pos } })
+    jumpToDefinition(view)
+    return true
+  },
+})
 
 /** A transaction that came from disk (another app, or a file step): not an edit to save. */
 const fromDisk = Annotation.define<boolean>()
