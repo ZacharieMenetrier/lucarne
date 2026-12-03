@@ -136,11 +136,19 @@ interface FileStep {
 
 export class CodePage {
   readonly root: HTMLElement
-  private readonly list = h('div', { className: 'code-list' })
-  private readonly status = h('span', { className: 'code-status muted' }, 'Building…')
-  private readonly errorsPanel = h('div', { className: 'code-errors' })
-  private readonly host = h('div', { className: 'code-host' })
+  private readonly list = h('div', { className: 'image-list' })
+  /** The tabs over the list, as the Pixels page's: one group of files at a time. */
+  private readonly tabs = CODE_GROUPS.map((g) => h('button', { type: 'button', role: 'tab', onclick: () => this.showTab(g.dir) }, g.label))
+  private readonly newButton = h('button', { type: 'button', className: 'small icon-btn', html: icon('add'), onclick: () => void this.create(this.tab) })
+  /** How the build is, in the top bar where the other pages say "Saved". */
+  private readonly status = h('span', { className: 'save-status', 'data-status': 'saving' }, 'Building…')
+  private readonly errorsPanel = h('div', { className: 'code-errors', hidden: true })
+  private readonly host = h('div', { className: 'code-host', hidden: true })
   private readonly empty = h('div', { className: 'code-empty muted' }, 'Pick a file on the right, or make one with +.')
+  /** The group of files listed: it follows the file open. */
+  private tab: string = CODE_GROUPS[0].dir
+  /** Every error, the build's and tsc's, with its place when it has one. */
+  private problems: GameError[] = []
   private view: EditorView | null = null
   private client: LSPClient | null = null
   /** The game folder's path on this computer: the language server's files are under it. */
@@ -159,10 +167,14 @@ export class CodePage {
     private readonly world: WorldPage,
   ) {
     this.root = h('div', { id: 'code-page' },
-      h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('span', { className: 'spacer' }), ...this.session.barEnd()),
+      h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('span', { className: 'spacer' }), this.status, ...this.session.barEnd()),
       h('div', { className: 'code-body' },
-        h('main', { className: 'code-main' }, h('div', { className: 'code-head' }, this.status), this.host, this.empty, this.errorsPanel),
-        h('aside', { className: 'code-side', tabIndex: -1, onkeydown: (e: KeyboardEvent) => this.onListKey(e) }, this.list)))
+        h('main', { className: 'code-main' }, this.host, this.empty, this.errorsPanel),
+        h('aside', { className: 'code-side', tabIndex: -1, onkeydown: (e: KeyboardEvent) => this.onListKey(e) },
+          h('section', { className: 'code-files' },
+            h('div', { className: 'images-head' }, h('div', { className: 'palette-tabs', role: 'tablist', 'aria-label': 'Files' }, ...this.tabs), this.newButton),
+            this.list))))
+    this.showTab(this.tab)
     document.body.append(this.root)
     setOpenCode((path, line, col) => {
       goTo('code')
@@ -265,27 +277,38 @@ export class CodePage {
     this.renderList()
   }
 
-  private renderList() {
-    const groups = CODE_GROUPS.map((g) => {
-      const paths = [...this.files.keys()].filter((p) => p.startsWith(`${g.dir}/`)).sort()
-      return h('section', { className: 'code-group' },
-        h('div', { className: 'panel-head' }, h('h2', {}, g.label),
-          h('button', { type: 'button', className: 'small icon-btn', title: `New file in ${g.dir}/`, 'aria-label': `New file in ${g.dir}/`, html: icon('add'), onclick: () => void this.create(g.dir) })),
-        ...paths.map((p) => this.row(p, g.dir)))
+  /** Lists one group of files, its tab lit; + makes a file of that group. */
+  private showTab(dir: string) {
+    this.tab = dir
+    CODE_GROUPS.forEach((g, i) => {
+      this.tabs[i].classList.toggle('active', g.dir === dir)
+      this.tabs[i].setAttribute('aria-selected', String(g.dir === dir))
     })
-    this.list.replaceChildren(...groups)
+    const title = dir === 'code' ? 'New file in code/' : `New ${dir === 'actors' ? 'actor' : 'service'}`
+    this.newButton.title = title
+    this.newButton.setAttribute('aria-label', title)
+    this.renderList()
   }
 
-  private row(path: string, dir: string) {
-    const label = path.slice(dir.length + 1)
-    const menu = createActionsMenu(`${label}: actions`, [
-      { label: 'Rename…', run: () => void this.rename(path) },
-      { label: 'Delete…', run: () => void this.remove(path), danger: true },
+  private renderList() {
+    const paths = [...this.files.keys()].filter((p) => p.startsWith(`${this.tab}/`)).sort()
+    this.list.replaceChildren(...(paths.length
+      ? paths.map((p) => this.row(p))
+      : [h('p', { className: 'muted' }, 'None yet: + makes one.')]))
+  }
+
+  /** A file's row, as the Pixels page's: its name (without .ts), its errors, ⋮ on hover. */
+  private row(path: string) {
+    const label = path.slice(this.tab.length + 1, -3)
+    const menu = createActionsMenu(`Options for ${label}`, [
+      { label: 'Rename', run: () => void this.rename(path) },
+      { label: 'Delete', run: () => void this.remove(path), danger: true },
     ])
-    const errors = this.errors.filter((e) => e.file === path).length
-    return h('div', { className: `code-row${path === this.shown ? ' current' : ''}`, 'data-path': path },
-      h('button', { type: 'button', className: 'code-name', onclick: () => void this.open(path) }, label,
-        ...(errors ? [h('span', { className: 'code-count' }, String(errors))] : [])),
+    const errors = this.problems.filter((e) => e.file === path).length
+    return h('div', { className: 'sprite-row' },
+      h('button', { type: 'button', className: `sprite-item${path === this.shown ? ' active' : ''}`, onclick: () => void this.open(path) },
+        h('span', { className: 'sprite-label' }, label),
+        ...(errors ? [h('span', { className: 'code-count', title: `${errors} error${errors === 1 ? '' : 's'}` }, String(errors))] : [])),
       menu.el)
   }
 
@@ -315,7 +338,10 @@ export class CodePage {
     } else this.view.setState(known.state)
     this.empty.hidden = true
     this.host.hidden = false
-    this.renderList()
+    // The list shows the file's group, as the Pixels list follows the image drawn.
+    const group = CODE_GROUPS.find((g) => path.startsWith(`${g.dir}/`))
+    if (group && group.dir !== this.tab) this.showTab(group.dir)
+    else this.renderList()
     if (line) {
       const doc = this.view.state.doc
       const l = doc.line(Math.min(Math.max(1, line), doc.lines))
@@ -433,6 +459,7 @@ export class CodePage {
   private async rebuild() {
     const n = ++this.building
     this.status.textContent = 'Building…'
+    this.status.dataset.status = 'saving'
     try {
       const res = await fetch('/__lucarne/build', { method: 'POST' })
       const result = (await res.json()) as { ok: boolean; error?: string; missing?: boolean; typeErrors?: GameError[] }
@@ -453,15 +480,16 @@ export class CodePage {
       return m ? { file: m[1], line: Number(m[2]), col: Number(m[3]), message: m[4] } : { file: '', line: 0, col: 0, message: line }
     })
     const all = [...fromBuild, ...this.errors]
+    this.problems = all
     this.status.textContent = all.length ? `${all.length} error${all.length === 1 ? '' : 's'}` : 'Ready'
-    this.status.classList.toggle('error', all.length > 0)
+    this.status.dataset.status = all.length ? 'error' : 'saved'
     this.errorsPanel.hidden = all.length === 0
     this.errorsPanel.replaceChildren(...all.map((e) => h('button', {
       type: 'button',
       className: 'code-error',
       disabled: !e.file,
       onclick: () => void this.open(e.file, e.line, e.col),
-    }, e.file ? h('span', { className: 'code-place' }, `${e.file}:${e.line}:${e.col}`) : '', ` ${e.message}`)))
+    }, h('span', { className: 'code-message' }, e.message), e.file ? h('span', { className: 'code-place' }, `${e.file}:${e.line}`) : '')))
   }
 
   // --- Creating, renaming, deleting ----------------------------------------------------
@@ -656,7 +684,7 @@ const DARK_CODE = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], color: '#c792ea' },
   { tag: [t.string, t.special(t.string), t.regexp], color: '#a7f070' },
   { tag: [t.number, t.bool, t.null, t.atom], color: '#ef7d57' },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: '#8a8a99', fontStyle: 'italic' },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: '#6e6e80' },
   { tag: [t.className, t.typeName, t.namespace], color: '#ffcd75' },
   { tag: [t.function(t.variableName), t.function(t.propertyName)], color: '#73eff7' },
   { tag: [t.definition(t.variableName), t.definition(t.propertyName)], color: '#e8e8ee' },

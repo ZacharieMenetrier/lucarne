@@ -2669,8 +2669,9 @@ body[data-page='sounds'] #sounds-page {
 
 /* --- Code page -------------------------------------------------------------------- */
 
-/* The open file in the middle, the build status over it and its errors under it; the files
-   on the right, by group, as the other pages list theirs. */
+/* The open file, edge to edge, its errors under it; the files on the right, one group at a
+   time under tabs, as the Pixels page lists its images. The build's status sits in the top
+   bar, where the other pages say "Saved". */
 #code-page {
   position: fixed;
   inset: 0;
@@ -2695,14 +2696,6 @@ body[data-page='code'] #code-page {
   min-height: 0;
   min-width: 0;
 }
-.code-head {
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-}
-.code-status.error {
-  color: var(--danger);
-}
 .code-host {
   flex: 1;
   min-height: 0;
@@ -2713,96 +2706,189 @@ body[data-page='code'] #code-page {
 .code-errors[hidden] {
   display: none;
 }
+.code-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+/* The code: the page's own background, quiet line numbers with no gutter of their own, the
+   line worked on barely lit, and fold arrows only where the pointer is. */
 .code-host .cm-editor {
   height: 100%;
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 13px;
   color: var(--text);
   background: var(--bg);
+  font-size: 13px;
 }
-.code-host .cm-gutters {
-  background: var(--panel);
-  color: var(--muted);
-  border-right: 1px solid var(--line);
+.code-host .cm-editor.cm-focused {
+  outline: none;
 }
-.code-host .cm-activeLine,
-.code-host .cm-activeLineGutter {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+.code-host .cm-scroller {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  line-height: 1.65;
 }
 .code-host .cm-content {
-  caret-color: var(--text);
+  padding: 14px 0 40vh;
+  caret-color: var(--accent);
+}
+.code-host .cm-line {
+  padding: 0 24px 0 8px;
+}
+.code-host .cm-gutters {
+  background: var(--bg);
+  color: #4b4b5a;
+  border-right: 0;
+}
+.code-host .cm-lineNumbers .cm-gutterElement {
+  padding: 0 8px 0 20px;
+  min-width: 52px;
+}
+.code-host .cm-activeLineGutter {
+  background: transparent;
+  color: var(--muted);
+}
+.code-host .cm-activeLine {
+  background: rgba(255, 255, 255, 0.025);
+}
+.code-host .cm-foldGutter .cm-gutterElement {
+  color: transparent;
+  transition: color 0.12s;
+}
+.code-host .cm-gutters:hover .cm-foldGutter .cm-gutterElement {
+  color: var(--muted);
 }
 .code-host .cm-cursor {
-  border-left-color: var(--text);
+  border-left: 2px solid var(--accent);
 }
 .code-host .cm-selectionBackground,
 .code-host .cm-focused .cm-selectionBackground {
-  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+  background: color-mix(in srgb, var(--accent) 24%, transparent) !important;
+}
+.code-host .cm-selectionMatch {
+  background: rgba(255, 255, 255, 0.06);
+}
+.code-host .cm-matchingBracket {
+  background: transparent;
+  outline: 1px solid #4a4a5a;
+  border-radius: 2px;
 }
 .code-host .cm-tooltip {
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
 }
-.code-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
+.code-host .cm-tooltip-autocomplete > ul > li {
+  padding: 3px 10px;
 }
+.code-host .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.code-host .cm-panels {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--line);
+}
+.code-host .cm-scroller::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.code-host .cm-scroller::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border: 3px solid var(--bg);
+  border-radius: 10px;
+}
+.code-host .cm-scroller::-webkit-scrollbar-track,
+.code-host .cm-scroller::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* The errors: one line each, the message first and its place after, a click away. */
 .code-errors {
-  max-height: 30%;
+  max-height: 28%;
   overflow: auto;
   border-top: 1px solid var(--line);
   background: var(--panel);
+  padding: 6px;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 .code-error {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   text-align: left;
   border: 0;
-  border-radius: 0;
+  border-radius: 6px;
   background: none;
-  padding: 4px 12px;
-  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
-  white-space: pre-wrap;
+  padding: 5px 10px;
+  font-size: 12px;
   color: var(--text);
+}
+.code-error::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  transform: translateY(-1px);
 }
 .code-error:hover:not(:disabled) {
   background: var(--panel-2);
 }
-.code-place {
-  color: var(--danger);
+.code-message {
+  flex: 1;
+  white-space: pre-wrap;
 }
+.code-place {
+  flex: none;
+  color: var(--muted);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/* The files, as the Pixels page's images: tabs and + on one line, then the rows. */
 .code-side {
   background: var(--panel);
   border-left: 1px solid var(--line);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   outline: none;
 }
-.code-group {
-  padding: 10px;
-  border-bottom: 1px solid var(--line);
-}
-.code-row {
-  display: flex;
-  align-items: center;
-  border-radius: 6px;
-}
-.code-row.current {
-  background: var(--panel-2);
-}
-.code-name {
+.code-files {
   flex: 1;
-  text-align: left;
-  border: 0;
-  background: none;
-  padding: 4px 6px;
-  color: var(--text);
-  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+.code-files .sprite-item {
+  padding: 7px 10px;
+}
+.code-files .sprite-item > :first-child {
+  width: auto;
+}
+.code-files .image-list > .muted {
+  margin: 4px 6px;
+  font-size: 12px;
 }
 .code-count {
-  margin-left: 6px;
+  flex: none;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
   color: var(--danger);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
 }
 .quick-open div {
   font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
