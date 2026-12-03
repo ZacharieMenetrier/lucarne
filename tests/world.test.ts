@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellAt, newMap, parseMap, reframe, serializeMap, setCell, tileOf, type GameMap, type Tile } from '../editor/src/map'
+import { cellAt, newMap, parseMap, reframe, repairIds, serializeMap, setCell, tileOf, type GameMap, type Tile } from '../editor/src/map'
 import { tileCode } from '../runtime/maps'
 import { UNDO_BYTES } from '../editor/src/history'
 import { World } from '../editor/src/world'
@@ -1010,5 +1010,120 @@ describe('sprites placed on maps', () => {
     expect(w.renameSprite('table', 'desk')).toEqual(['a'])
     expect(w.maps.get('a')!.sprites).toEqual([{ sprite: 'desk', x: 8, y: 15 }])
     expect(w.mapsPlacing('table')).toEqual([])
+  })
+})
+
+describe('ids of placed actors', () => {
+  const ID = /^[0-9a-z]{8}$/
+
+  it('are given to an actor placed, pasted as a copy or duplicated, each new', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 8, 4))
+    w.setPlacing('Cat')
+    w.down({ x: 21, y: 8 })
+    w.up({ x: 21, y: 8 })
+    const [cat] = w.maps.get('a')!.actors
+    expect(cat.id).toMatch(ID)
+    w.select([cat])
+    w.duplicate()
+    w.copy()
+    w.paste()
+    const ids = w.maps.get('a')!.actors.map((t) => t.id)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(3)
+    for (const id of ids) expect(id).toMatch(ID)
+  })
+
+  it('are kept when an actor moves: dragged, nudged, cut and pasted, into another map', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 8, 4))
+    w.addMap(newMap('b', 8, 0, 8, 4))
+    w.maps.get('a')!.actors.push({ actor: 'A', id: 'aaaaaaaa', x: 16, y: 32, values: {} })
+    w.selectAll()
+    w.nudge(8, 0)
+    expect(w.maps.get('a')!.actors[0].id).toBe('aaaaaaaa')
+    // Cut: copied, then deleted; the first paste is the same actor, moved.
+    w.copy()
+    w.deleteSelection()
+    w.move({ x: 160, y: 16 })
+    w.paste()
+    expect(w.maps.get('b')!.actors.map((t) => t.id)).toEqual(['aaaaaaaa'])
+    // A second paste is a copy: another id.
+    w.paste()
+    const second = w.maps.get('b')!.actors[1].id
+    expect(second).toMatch(ID)
+    expect(second).not.toBe('aaaaaaaa')
+  })
+
+  it('are given to a map read without them, and a second actor with the same id gets another', () => {
+    const a = newMap('a', 0, 0, 8, 4)
+    const b = newMap('b', 8, 0, 8, 4)
+    a.actors.push({ actor: 'A', x: 8, y: 16, values: {} }, { actor: 'A', id: 'same0000', x: 24, y: 16, values: {} })
+    b.actors.push({ actor: 'A', id: 'same0000', x: 8, y: 16, values: {} })
+    expect(repairIds([b, a])).toEqual(['a', 'b'])
+    expect(a.actors[0].id).toMatch(ID)
+    expect(a.actors[1].id).toBe('same0000')
+    expect(b.actors[0].id).not.toBe('same0000')
+    expect(repairIds([a, b])).toEqual([])
+    // Written in the map file, after the actor's name.
+    expect(serializeMap(a)).toContain(`{ "actor": "A", "id": "${a.actors[0].id}", "x": 8, "y": 16 }`)
+    expect(parseMap('a', serializeMap(a)).actors[1].id).toBe('same0000')
+  })
+
+  it('are new in a copy of a map, its links to actors of the map itself following them', () => {
+    const w = world()
+    w.linkVariables = (actor) => (actor === 'Lever' ? [{ name: 'door', targets: ['Door'] }] : [])
+    const town = newMap('town', 0, 0, 8, 4)
+    town.actors.push({ actor: 'Door', id: 'door0001', x: 8, y: 16, values: {} }, { actor: 'Lever', id: 'lever001', x: 24, y: 16, values: { door: 'door0001' } })
+    w.addMap(town)
+    const copy = w.mapCopy('town', 'town-copy')!
+    const [door, lever] = copy.actors
+    expect(door.id).not.toBe('door0001')
+    expect(lever.id).not.toBe('lever001')
+    expect(lever.values.door).toBe(door.id)
+  })
+})
+
+describe('links between placed actors', () => {
+  function linked() {
+    const w = world()
+    w.linkVariables = (actor) => (actor === 'Lever' ? [{ name: 'door', targets: ['Door'] }] : [])
+    w.addMap(newMap('a', 0, 0, 8, 4))
+    const door = { actor: 'Door', id: 'door0001', x: 8, y: 16, values: {} }
+    const lever = { actor: 'Lever', id: 'lever001', x: 72, y: 48, values: {} as Record<string, unknown> }
+    const other = { actor: 'Lever', id: 'lever002', x: 40, y: 16, values: {} }
+    w.maps.get('a')!.actors.push(door, lever, other)
+    return { w, door, lever, other }
+  }
+
+  it('are picked on the maps, only on an actor of the class declared', () => {
+    const { w, lever } = linked()
+    const said: string[] = []
+    w.onMessage = (m) => said.push(m)
+    w.setTool('select')
+    w.select([lever])
+    w.aim('door')
+    // Another lever: not a door.
+    w.down({ x: 40, y: 12 })
+    w.up({ x: 40, y: 12 })
+    expect(lever.values.door).toBeUndefined()
+    expect(said).toEqual(['Click a Door on the maps'])
+    w.aim('door')
+    w.down({ x: 8, y: 12 })
+    w.up({ x: 8, y: 12 })
+    expect(lever.values.door).toBe('door0001')
+    expect(w.linkTarget(lever.values.door)).toEqual({ actor: 'Door', map: 'a', at: { map: 'a', x: 8, y: 16 } })
+  })
+
+  it('show an arrow to their target, red once the target is deleted', () => {
+    const { w, door, lever } = linked()
+    lever.values.door = 'door0001'
+    w.select([lever])
+    expect(w.links().map((l) => [l.name, l.to, l.broken])).toEqual([['door', { x: 8, y: 16 }, false]])
+    w.select([door])
+    w.deleteSelection()
+    w.select([lever])
+    expect(w.links().map((l) => [l.name, l.to, l.broken])).toEqual([['door', null, true]])
+    expect(w.linkTarget('door0001')).toBe(null)
   })
 })
