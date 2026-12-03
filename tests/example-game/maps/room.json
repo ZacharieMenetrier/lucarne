@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "x": 0, "y": 0, "width": 20, "height": 11,
+  "tilesets": [],
+  "cells": [],
+  "actors": [
+    { "actor": "hero", "id": "hero0001", "x": 40, "y": 96 },
+    { "actor": "chest", "id": "chest001", "x": 120, "y": 96 },
+    { "actor": "guard", "id": "guard001", "x": 200, "y": 96 },
+    { "actor": "coin", "id": "coin0001", "x": 72, "y": 96 },
+    { "actor": "coin", "id": "coin0002", "x": 88, "y": 96 },
+    { "actor": "coin", "id": "coin0003", "x": 104, "y": 140 }
+  ]
+}
