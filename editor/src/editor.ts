@@ -110,6 +110,7 @@ type Change =
   | { kind: 'solid'; name: string; before: TileBox[]; after: TileBox[] }
   | { kind: 'above'; name: string; before: TileCell[]; after: TileCell[] }
   | { kind: 'spriteBox'; name: string; before: SpriteBox | null; after: SpriteBox | null }
+  | { kind: 'placeable'; name: string; after: boolean }
   | { kind: 'sprite'; name: string; before: SpriteState; after: SpriteState }
   | { kind: 'group'; items: Change[] }
 
@@ -382,6 +383,9 @@ export class Editor extends Model {
     this.overlay = null
     this.selection = null
     this.active = name && this.sprites.has(name) ? name : null
+    // The image's own tools are in its card: another kind of image has none of them, so the
+    // pencil takes over.
+    if (!this.toolApplies(this.tool)) this.tool = 'pencil'
     this.emit()
   }
 
@@ -824,6 +828,24 @@ export class Editor extends Model {
     if (ok) this.setColor(c)
     else this.onMessage(`${colorToHex(c)} is not in the palette`)
     return { color: c, ok }
+  }
+
+  /** Whether the active sprite is placed on maps by itself (see `SpriteMeta.place`). */
+  get placeable(): boolean {
+    return !!this.sprite?.meta.place
+  }
+
+  /** Makes the active sprite placed on maps by itself, or not, as one undo step. A tileset
+   * or a font never is. */
+  setPlaceable(on: boolean) {
+    const name = this.active
+    const sprite = this.sprite
+    if (!name || !sprite || isStill(name) || on === !!sprite.meta.place) return
+    if (on) sprite.meta.place = true
+    else delete sprite.meta.place
+    this.history.push({ kind: 'placeable', name, after: on })
+    this.onEdit(name)
+    this.emit()
   }
 
   /** Origin of the active sprite (local pixel), or null. */
@@ -1521,6 +1543,10 @@ export class Editor extends Model {
       const cells = (undo ? c.before : c.after).map((b) => ({ ...b }))
       if (cells.length) pl.sprite.meta.above = cells
       else delete pl.sprite.meta.above
+      this.onEdit(c.name)
+    } else if (c.kind === 'placeable') {
+      if (undo !== c.after) pl.sprite.meta.place = true
+      else delete pl.sprite.meta.place
       this.onEdit(c.name)
     } else if (c.kind === 'spriteBox') {
       const b = undo ? c.before : c.after

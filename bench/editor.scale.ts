@@ -21,7 +21,7 @@ function bigWorld() {
   }
   w.actorBounds = () => ({ x: -8, y: -15, w: 16, h: 16 })
   w.actorFrame = () => ({ x: -8, y: -15, w: 16, h: 16 })
-  w.setTab('actors')
+  w.setTab('objects')
   w.setTool('select')
   return w
 }

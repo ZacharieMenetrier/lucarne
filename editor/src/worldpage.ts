@@ -37,8 +37,7 @@ import { WorldView } from './worldview'
 
 const TAB_LABELS: Record<WorldTab, { label: string; key: string }> = {
   tiles: { label: 'Tiles', key: '1' },
-  sprites: { label: 'Sprites', key: '2' },
-  actors: { label: 'Actors', key: '3' },
+  objects: { label: 'Objects', key: '2' },
 }
 const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
   select: { label: 'Select', key: 'V', icon: 'pointer' },
@@ -62,12 +61,10 @@ export class WorldPage {
   private readonly mapList: HTMLElement
   private readonly pickers: HTMLElement
   private readonly tilesPanel: HTMLElement
-  private readonly spritesPanel: HTMLElement
+  private readonly objectsPanel: HTMLElement
   private readonly spriteList: HTMLElement
-  private readonly spriteSearch: HTMLInputElement
-  private readonly actorsPanel: HTMLElement
   private readonly actorList: HTMLElement
-  private readonly actorSearch: HTMLInputElement
+  private readonly objectSearch: HTMLInputElement
   /** The actors and sprites selected, over the maps at the bottom right. */
   private readonly card: HTMLElement
   private readonly cardTitle: HTMLElement
@@ -159,8 +156,7 @@ export class WorldPage {
       })
       return input
     }
-    this.actorSearch = search('Search actors', () => filterRows(this.actorList, this.actorSearch.value))
-    this.spriteSearch = search('Search sprites', () => filterRows(this.spriteList, this.spriteSearch.value))
+    this.objectSearch = search('Search', () => this.filterObjects())
     const button = (title: string, name: string, run: () => void, extra: Record<string, unknown> = {}) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run, ...extra })
     // The tools float over the maps, top left: no bar of their own.
@@ -174,25 +170,25 @@ export class WorldPage {
         html: icon(TOOLS[id].icon),
         onclick: () => this.world.setTool(id),
       })))
-    const action = (label: string, run: () => void, danger = false) =>
-      h('button', { type: 'button', className: danger ? 'danger' : '', onclick: run }, label)
     const turnButton = (title: string, name: string, run: () => void) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run })
-    this.card = h('section', { className: 'world-card', 'aria-label': 'Selection', hidden: true },
-      h('div', { className: 'world-card-head' },
+    // Small: its title, then Duplicate, Delete and × as icons on the same line.
+    this.card = h('section', { className: 'world-card float-card', 'aria-label': 'Selection', hidden: true },
+      h('div', { className: 'float-card-head' },
         this.cardTitle = h('h2', {}),
-        button('Deselect (Esc)', 'close', () => this.world.deselect())),
-      this.cardInfo = h('p', { className: 'muted world-card-note' }),
+        h('span', { className: 'float-card-actions' },
+          button('Duplicate (⌘D)', 'copy', () => this.duplicateSelection()),
+          button('Delete', 'trash', () => this.deleteSelection(), { className: 'icon danger' }),
+          button('Deselect (Esc)', 'close', () => this.world.deselect()))),
+      this.cardInfo = h('p', { className: 'muted float-card-note' }),
       this.cardCounts = h('div', { className: 'world-card-counts' }),
       this.inspector.root,
-      this.cardTurns = h('div', { className: 'world-card-turns' },
-        h('span', { className: 'muted' }, 'Turn'),
-        turnButton('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorSprite(false)),
-        turnButton('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorSprite(true)),
-        turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnSprite())),
-      h('div', { className: 'world-card-actions' },
-        action('Duplicate', () => this.duplicateSelection()),
-        action('Delete', () => this.deleteSelection(), true)))
+      this.cardTurns = h('div', { className: 'float-card-row' },
+        h('span', {}, 'Turn'),
+        h('span', { className: 'float-card-actions' },
+          turnButton('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorSprite(false)),
+          turnButton('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorSprite(true)),
+          turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnSprite()))))
     this.stampActor = h('span', { className: 'stamp-actor', hidden: true })
     this.stampTurns = h('span', { className: 'stamp-turns' },
       turnButton('Flip horizontally (⇧H)', 'flipH', () => this.mirror(false)),
@@ -228,12 +224,15 @@ export class WorldPage {
           this.tilesPanel = h('section', { className: 'world-tilesets' },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Tileset'), this.tilesetSwitch),
             this.pickers),
-          this.spritesPanel = h('section', { className: 'world-sprites', hidden: true },
-            this.spriteSearch,
-            this.spriteList = h('div', { className: 'world-list' })),
-          this.actorsPanel = h('section', { className: 'world-actors', hidden: true },
-            this.actorSearch,
-            this.actorList = h('div', { className: 'world-list' })),
+          // The actors, then the sprites placed by themselves (flagged on the board, in their
+          // card): one list, one search.
+          this.objectsPanel = h('section', { className: 'world-objects', hidden: true },
+            this.objectSearch,
+            h('div', { className: 'world-list' },
+              h('h3', { className: 'world-list-head' }, 'Actors'),
+              this.actorList = h('div', { className: 'world-group' }),
+              h('h3', { className: 'world-list-head' }, 'Sprites'),
+              this.spriteList = h('div', { className: 'world-group' }))),
           // The maps, at the bottom, as the other pages list their sprites, songs and sounds.
           h('section', { className: 'world-maps', 'aria-label': 'Maps' },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Maps'),
@@ -441,8 +440,10 @@ export class WorldPage {
   }
 
   /** The game's sprites (not its tilesets or fonts), by name. */
+  /** The sprites placed on maps by themselves: those flagged so (`SpriteMeta.place`). */
   private spriteNames() {
-    return [...this.app.editor.sprites.keys()].filter((n) => !isStill(n)).sort()
+    const sprites = this.app.editor.sprites
+    return [...sprites.keys()].filter((n) => !isStill(n) && sprites.get(n)!.sprite.meta.place).sort()
   }
 
   // --- Saving ---------------------------------------------------------------
@@ -663,7 +664,7 @@ export class WorldPage {
       el.classList.toggle('active', on)
       el.setAttribute('aria-selected', String(on))
     }
-    const panels: [HTMLElement, WorldTab][] = [[this.tilesPanel, 'tiles'], [this.spritesPanel, 'sprites'], [this.actorsPanel, 'actors']]
+    const panels: [HTMLElement, WorldTab][] = [[this.tilesPanel, 'tiles'], [this.objectsPanel, 'objects']]
     for (const [panel, tab] of panels) {
       if (panel.hidden !== (tab !== w.tab)) {
         panel.hidden = tab !== w.tab
@@ -685,7 +686,7 @@ export class WorldPage {
     this.renderTree()
     this.renderCard()
     this.renderStampBar()
-    if (w.tab === 'sprites') this.renderSpriteList()
+    if (w.tab === 'objects') this.renderSpriteList()
     // Tiles picked from another place (the eyedropper on the map): show their tileset.
     const want = w.brush?.tileset
     if (want && want !== this.shown && this.view.sheet(want)) {
@@ -714,14 +715,14 @@ export class WorldPage {
   private renderStampBar() {
     const w = this.world
     // Out of the Tiles tab, it has nothing to show until a sprite or an actor is picked.
-    this.stampBar.hidden = w.tool !== 'pencil' || (w.tab === 'sprites' && !w.sprite) || (w.tab === 'actors' && !w.placing)
+    this.stampBar.hidden = w.tool !== 'pencil' || (w.tab === 'objects' && !w.sprite && !w.placing)
     if (this.stampBar.hidden) return
     // Only tiles turn here: a sprite put down is selected, and turns from its card.
     this.stampTurns.hidden = w.tab !== 'tiles'
     for (const el of this.stampTurns.querySelectorAll<HTMLButtonElement>('button')) el.disabled = !w.brush
-    if (w.tab === 'actors') return this.renderActorPreview()
+    if (w.tab === 'objects' && w.placing) return this.renderActorPreview()
     this.stampActor.hidden = true
-    if (w.tab === 'sprites') return this.renderSpritePreview()
+    if (w.tab === 'objects') return this.renderSpritePreview()
     const brush = w.brush
     const sheet = brush ? this.view.sheet(brush.tileset) : null
     const p = this.previewed
@@ -1028,7 +1029,7 @@ export class WorldPage {
           })),
       )
     }
-    filterRows(this.actorList, this.actorSearch.value)
+    this.filterObjects()
     this.render()
   }
 
@@ -1041,7 +1042,7 @@ export class WorldPage {
     this.spritesKey = key
     this.spriteList.replaceChildren()
     if (!names.length) {
-      this.spriteList.append(h('p', { className: 'muted' }, 'No sprites yet. Draw one on the board, in the Sprites panel.'))
+      this.spriteList.append(h('p', { className: 'muted' }, 'A sprite that stands on the maps by itself (a table, a tree) shows here once its card on the Pixels board says Place on maps.'))
       return
     }
     for (const name of names) {
@@ -1055,7 +1056,13 @@ export class WorldPage {
             onclick: () => this.world.setSprite(name),
           }, ...(frame ? [makeThumb(frame)] : []), h('span', { className: 'sprite-label' }, name))))
     }
-    filterRows(this.spriteList, this.spriteSearch.value)
+    this.filterObjects()
+  }
+
+  /** Shows the actors and sprites whose name has what the search field holds. */
+  private filterObjects() {
+    filterRows(this.actorList, this.objectSearch.value)
+    filterRows(this.spriteList, this.objectSearch.value)
   }
 
   /** The picture of the tileset shown, at the panel's width, to pick tiles from, and the list
@@ -1064,14 +1071,14 @@ export class WorldPage {
     this.pickers.replaceChildren()
     const names = [...this.app.editor.sprites.keys()].filter(isTileset).map(tilesetName).sort()
     this.tilesetSelect.replaceChildren(...names.map((n) => h('option', { value: n }, n)))
-    if (this.world.tab === 'sprites') this.renderSpriteList()
+    if (this.world.tab === 'objects') this.renderSpriteList()
     // The one shown stays shown; otherwise the brush's, otherwise the first.
     const brush = this.world.brush?.tileset
     const name = this.shown && names.includes(this.shown) ? this.shown : brush && names.includes(brush) ? brush : (names[0] ?? null)
     this.shown = name
     this.tilesetSwitch.hidden = !name
     if (!name) {
-      this.pickers.append(h('p', { className: 'muted' }, 'No tilesets yet. Make one on the board, in the Tilesets panel.'))
+      this.pickers.append(h('p', { className: 'muted' }, 'No tilesets yet. Make one on the Pixels page, in the Tilesets tab of its list.'))
       return
     }
     this.tilesetSelect.value = name

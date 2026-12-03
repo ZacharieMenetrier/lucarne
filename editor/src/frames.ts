@@ -10,6 +10,9 @@ import { makeThumb } from './thumbs'
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 export class FramesPanel {
+  /** Whether it was opened (A, or Animation in the sprite's card): it shows for a sprite,
+   * never for a tileset or a font, which are one image. */
+  private open = false
   /** What the strip shows: rebuilt when it changes. */
   private framesKey = ''
   /** A frame was just dragged: the click that follows must not select. */
@@ -17,11 +20,9 @@ export class FramesPanel {
 
   /** Wires the panel's buttons (in index.html). */
   constructor(private readonly editor: Editor) {
-    $('anim-toggle').innerHTML = icon('frames')
     $('frame-add').innerHTML = icon('add')
     $('frame-dup').innerHTML = icon('copy')
     $('frame-del').innerHTML = icon('trash')
-    $('anim-toggle').addEventListener('click', () => this.toggle())
     $('play').addEventListener('click', () => (this.editor.playing ? this.editor.stop() : this.editor.play()))
     const fps = $<HTMLInputElement>('fps')
     fps.addEventListener('input', () => ($('fps-value').textContent = fps.value))
@@ -39,21 +40,28 @@ export class FramesPanel {
     $('frame-del').addEventListener('click', () => this.editor.deleteFrame())
   }
 
-  toggle() {
-    const panel = $('frames')
-    panel.hidden = !panel.hidden
-    this.framesKey = ''
-    $('anim-toggle').classList.toggle('active', !panel.hidden)
-    this.render()
-    // The stage changed size: the canvas follows by itself (ResizeObserver).
+  get opened() {
+    return this.open
   }
 
-  /** Redraws the strip when the frames changed; otherwise only the highlights. */
+  toggle() {
+    this.open = !this.open
+    this.render()
+  }
+
+  /** Shows the panel when it is open on a sprite. Redraws the strip when the frames changed;
+   * otherwise only the highlights. */
   render() {
     const panel = $('frames')
-    if (panel.hidden) return
     const ed = this.editor
     const sprite = ed.sprite
+    const hidden = !this.open || !sprite || isStill(sprite.name)
+    if (panel.hidden !== hidden) {
+      panel.hidden = hidden
+      // The stage changed size: the canvas follows by itself (ResizeObserver).
+      this.framesKey = ''
+    }
+    if (hidden) return
     const n = sprite?.meta.frames.length ?? 0
     const key = sprite ? `${sprite.name}|${n}|${sprite.meta.frameWidth}x${sprite.meta.frameHeight}` : ''
     const strip = $('frame-strip')

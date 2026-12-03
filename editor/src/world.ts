@@ -49,11 +49,11 @@ import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../.
 import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, reframe, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
 
 /** What the pencil puts down and the eraser takes away: the palette's tab. */
-export type WorldTab = 'tiles' | 'sprites' | 'actors'
+export type WorldTab = 'tiles' | 'objects'
 export type WorldTool = 'select' | 'pencil' | 'eraser' | 'picker' | 'map'
 
 /** The palette's tabs, in the order a map is made: painted, furnished, peopled. */
-export const TABS: WorldTab[] = ['tiles', 'sprites', 'actors']
+export const TABS: WorldTab[] = ['tiles', 'objects']
 
 /** What is under a point: the actor or the placed sprite in front. */
 export type Thing = { actor: Placement; sprite?: undefined } | { sprite: SpritePlacement; actor?: undefined }
@@ -162,9 +162,8 @@ type Drag =
    * drag (and from before the one held was put down, when the pencil just placed it). */
   | { kind: 'things'; start: Point; actors: Map<Placement, Point>; sprites: Map<SpritePlacement, Point>; befores: Map<string, GameMap>; held: Thing }
   /** The eraser going over the maps on the Actors tab, removing every actor it passes over. */
-  | { kind: 'remove'; last: Point; befores: Map<string, GameMap> }
+  | { kind: 'erase'; last: Point; befores: Map<string, GameMap> }
   /** The eraser going over the maps on the Sprites tab: removes every sprite it passes over. */
-  | { kind: 'unplace'; last: Point; befores: Map<string, GameMap> }
   /** A box drawn to select the actors and sprites it touches, added to the base ones (Shift held). */
   | { kind: 'box'; start: Point; end: Point; base: Set<Placement>; baseSprites: Set<SpritePlacement> }
   /** Where the place variable `name` of these actors leads, being dropped. */
@@ -497,13 +496,14 @@ export class World extends Model {
     return [...this.maps.values()].filter((m) => m.sprites.some((s) => s.sprite === sprite)).map((m) => m.name).sort()
   }
 
-  /** Picks the sprite the pencil places, upright unless a turn is given: the pencil takes it,
-   * on the Sprites tab. */
+  /** Picks the sprite the pencil places, upright unless a turn is given, in place of an
+   * actor: the pencil takes it, on the Objects tab. */
   setSprite(name: string | null, turn: Turn = 0) {
     if (this.drag) return
     this.sprite = name
     this.spriteTurn = turn
-    this.tab = 'sprites'
+    if (name) this.placing = null
+    this.tab = 'objects'
     this.setTool('pencil')
   }
 
@@ -537,7 +537,7 @@ export class World extends Model {
    */
   private turnSprites(change: (turn: Turn) => Turn) {
     if (this.drag) return
-    if (this.tool === 'pencil' && this.tab === 'sprites') this.spriteTurn = change(this.spriteTurn)
+    if (this.tool === 'pencil' && this.tab === 'objects' && this.sprite) this.spriteTurn = change(this.spriteTurn)
     const befores = new Map<string, GameMap>()
     for (const s of this.spriteSelection) {
       const p = this.placedSprite(s)
@@ -675,11 +675,13 @@ export class World extends Model {
     return null
   }
 
-  /** Chooses the actor to place: the pencil takes it, on the Actors tab. */
+  /** Chooses the actor to place, in place of a sprite: the pencil takes it, on the Objects
+   * tab. */
   setPlacing(actor: string | null) {
     if (this.drag) return
     this.placing = actor
-    this.tab = 'actors'
+    if (actor) this.sprite = null
+    this.tab = 'objects'
     if (actor) this.setTool('pencil')
     else this.emit()
   }
@@ -1264,16 +1266,11 @@ export class World extends Model {
     } else if (this.tool === 'select') this.downSelect(p)
     else if (this.tool === 'map') this.downMap(p)
     else if (this.tool === 'picker') this.pick(p)
-    else if (this.tab === 'actors') {
+    else if (this.tab === 'objects') {
       if (this.tool === 'eraser') {
-        this.drag = { kind: 'remove', last: { x: p.x, y: p.y }, befores: new Map() }
-        this.removeAt(p, this.drag.befores)
-      } else this.downPencilActor(p)
-    } else if (this.tab === 'sprites') {
-      if (this.tool === 'eraser') {
-        this.drag = { kind: 'unplace', last: { x: p.x, y: p.y }, befores: new Map() }
-        this.unplaceAt(p, this.drag.befores)
-      } else this.downPencilSprite(p)
+        this.drag = { kind: 'erase', last: { x: p.x, y: p.y }, befores: new Map() }
+        this.eraseAt(p, this.drag.befores)
+      } else this.downPencilObject(p)
     } else {
       const name = this.hitTest(p)
       if (!name) return
@@ -1358,39 +1355,29 @@ export class World extends Model {
   }
 
   /**
-   * The pencil on the Actors tab: a press on an actor drags it (selected); elsewhere, the
-   * actor picked is put down (see `placeAt`), held until let go, and selected. One undo.
+   * The pencil on the Objects tab: a press on an actor or a sprite drags it (selected);
+   * elsewhere, the actor or the sprite picked is put down (a sprite turned as the pencil's),
+   * held until let go, and selected.
    */
-  private downPencilActor(p: Point) {
-    const hit = this.actorAt(p)
+  private downPencilObject(p: Point) {
+    const hit = this.thingAt(p)
     if (hit) {
-      this.select([hit])
-      return this.hold({ actor: hit }, p, new Map())
+      this.select(hit.actor ? [hit.actor] : [], hit.sprite ? [hit.sprite] : [])
+      return this.hold(hit, p, new Map())
     }
-    if (!this.placing) return this.onMessage('Pick an actor in the Actors panel first')
-    const at = this.placeAt(this.placing, p)
-    const name = this.mapForActor(at)
-    if (!name) return this.onMessage('Actors go inside a map')
-    const m = this.maps.get(name)!
-    const befores = new Map([[name, cloneMap(m)]])
-    const actor: Placement = { actor: this.placing, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize, values: {} }
-    m.actors.push(actor)
-    this.actorsChanged()
-    this.select([actor])
-    this.hold({ actor }, p, befores)
-  }
-
-  /**
-   * The pencil on the Sprites tab: a press on a sprite drags it (selected); elsewhere, the
-   * sprite picked is put down turned as the pencil's, held until let go, and selected.
-   */
-  private downPencilSprite(p: Point) {
-    const hit = this.spriteAt(p)
-    if (hit) {
-      this.select([], [hit.placement])
-      return this.hold({ sprite: hit.placement }, p, new Map())
+    if (this.placing) {
+      const at = this.placeAt(this.placing, p)
+      const name = this.mapForActor(at)
+      if (!name) return this.onMessage('Actors go inside a map')
+      const m = this.maps.get(name)!
+      const befores = new Map([[name, cloneMap(m)]])
+      const actor: Placement = { actor: this.placing, x: at.x - m.x * this.tileSize, y: at.y - m.y * this.tileSize, values: {} }
+      m.actors.push(actor)
+      this.actorsChanged()
+      this.select([actor])
+      return this.hold({ actor }, p, befores)
     }
-    if (!this.sprite) return this.onMessage('Pick a sprite in the Sprites panel first')
+    if (!this.sprite) return this.onMessage('Pick an actor or a sprite in the Objects tab first')
     const at = this.placeSpriteAt(this.sprite, p)
     const name = this.mapForSprite(at)
     if (!name) return this.onMessage('Sprites go inside a map')
@@ -1402,6 +1389,14 @@ export class World extends Model {
     this.spritesMoved()
     this.select([], [sprite])
     this.hold({ sprite }, p, befores)
+  }
+
+  /** Takes away what is in front under a point (the eraser on the Objects tab): an actor or a
+   * sprite, keeping its map as it was before. */
+  private eraseAt(p: Point, befores: Map<string, GameMap>) {
+    const hit = this.thingAt(p)
+    if (hit?.actor) this.removeAt(p, befores)
+    else if (hit?.sprite) this.unplaceAt(p, befores)
   }
 
   /** Removes the actor in front under a point (Eraser), keeping its map as it was before. */
@@ -1462,12 +1457,9 @@ export class World extends Model {
       this.moveThings(d.actors, d.sprites, delta, d.befores)
       return this.emit()
     }
-    if (d.kind === 'remove' || d.kind === 'unplace') {
+    if (d.kind === 'erase') {
       // Every pixel on the way: a quick stroke misses nothing it crosses.
-      for (const q of linePoints(Math.round(d.last.x), Math.round(d.last.y), Math.round(p.x), Math.round(p.y))) {
-        if (d.kind === 'remove') this.removeAt(q, d.befores)
-        else this.unplaceAt(q, d.befores)
-      }
+      for (const q of linePoints(Math.round(d.last.x), Math.round(d.last.y), Math.round(p.x), Math.round(p.y))) this.eraseAt(q, d.befores)
       d.last = { x: p.x, y: p.y }
       return this.emit()
     }
@@ -1515,7 +1507,7 @@ export class World extends Model {
       this.dropLink(d.placements, d.name, p, !!p.alt)
       return this.emit()
     }
-    if (d.kind === 'things' || d.kind === 'remove' || d.kind === 'unplace') {
+    if (d.kind === 'things' || d.kind === 'erase') {
       // A whole stroke of the eraser is one change: one undo brings it all back.
       this.actorsChanged()
       this.record(d.befores)

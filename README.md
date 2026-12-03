@@ -64,7 +64,8 @@ my-game/
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
                        "frames": [{ "duration": 100 }],
                        "origin": { "x": 8, "y": 15 },    // optional, a pixel
-                       "box": { "x": 3, "y": 12, "width": 10, "height": 4 } }   // optional (see "Walls")
+                       "box": { "x": 3, "y": 12, "width": 10, "height": 4 },   // optional (see "Walls")
+                       "place": true }   // optional: placed on maps by itself (see "Placing sprites on maps")
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
   tiles/outdoor.json its solid tiles (see "Walls") and those drawn above the actors (see
                      "Maps"), only when it has some
@@ -367,9 +368,10 @@ and on the right the palette, then the maps listed under it.
   big, in free space.
 - **The tools** float over the maps, top left, always the same five: Select (V), the
   pencil (B), the eraser (E), the eyedropper (I) and the Map tool (M).
-- **The palette**, on the right, has three tabs (or 1, 2, 3): **Tiles**, **Sprites** and
-  **Actors**. Its tab is what the pencil puts down and what the eraser takes away; Select
-  and the eyedropper work on everything. The page remembers the tab.
+- **The palette**, on the right, has two tabs (or 1, 2): **Tiles** and **Objects** (the
+  actors, then the sprites placed by themselves). Its tab is what the pencil puts down and
+  what the eraser takes away; Select and the eyedropper work on everything. The page
+  remembers the tab.
 - **Tiles** is painting: only the tiles react, and the actors and sprites fade, out of the
   way; painting under a villager never grabs it. The tab shows one tileset at a time, at
   the panel's width (the list in its head switches to another). The tiles above the actors
@@ -394,25 +396,27 @@ and on the right the palette, then the maps listed under it.
 ### Placing actors on maps
 
 `actors/villager.ts` says what a villager is; the map says where each one starts, and what
-this one does differently. Every actor can be placed on the maps, from the **Actors** tab
+this one does differently. Every actor can be placed on the maps, from the **Objects** tab
 of the world page.
 
-- The Actors tab lists the actors, each drawn by its own `draw()`: the editor runs the
+- The Objects tab lists the actors first, each drawn by its own `draw()`: the editor runs the
   game's code, creates one of each outside the world, with its code's defaults, and draws it,
   without ever updating it. What it shows is the game's first frame. It runs the code again
   when what it runs with changed (the code, a sprite, a tileset, a font, a sound, the
   settings), here or in another app: on the page, or once it opens. An actor that
   draws nothing (a spawner) shows as a dashed frame; one with no `actors/<name>.ts`, as a
   red one.
-- The tab has one row per actor, with a search field to filter them by name. The number
+- The tab has one row per actor, with a search field to filter them (and the sprites under
+  them) by name. The number
   at the right of a row says how many are placed; a click on it selects them all.
-- The card of what is selected shows the variables of the actors selected, to set for them
-  alone (several of the same kind at once; a value they do not share shows as `—`). ↺
+- The card of what is selected, small, at the bottom right of the maps, shows the variables
+  of the actors selected, one line each (lines of text and places under their name), to
+  set for them alone (several of the same kind at once; a value they do not share shows as `—`). ↺
   clears a value: the actor takes its file's again.
 - Picking a row gives it to the pencil: a press puts one down, the pointer holding it by
   the middle of its sprite, and dragging before letting go puts it where it goes. It is
-  then selected, its values in the card. A press on an actor already placed drags it
-  instead.
+  then selected, its values in the card. A press on an actor or a sprite already placed
+  drags it instead. One thing is picked at a time: an actor or a sprite.
 - Actors snap to half tiles by their **sprite's frame**: the frame's top left goes on a
   half tile, and the feet follow wherever they are in it. Draw a character in a 16 × 16
   sprite where it should stand in its cell, and it fills a cell exactly (or stands between
@@ -426,8 +430,8 @@ of the world page.
   snapping and the others following; the arrows nudge it by half a tile (a pixel with
   snapping off; Shift: a whole tile). ⌘C, ⌘X and ⌘V copy, cut and paste (at the pointer,
   or beside the copied ones), ⌘D duplicates, Delete removes. Undo covers it all.
-- The eraser (E), on the Actors tab: a click removes the actor under the pointer, and a
-  stroke every actor it crosses, leaving the tiles and sprites; one undo brings the whole
+- The eraser (E), on the Objects tab: a click removes the actor or the sprite under the
+  pointer, and a stroke every one it crosses, leaving the tiles; one undo brings the whole
   stroke back.
 - When the game starts, the engine spawns every placed actor, map by map (by name), after
   the actors the code spawns at its top level and before `start()`. From then on it is an
@@ -461,18 +465,19 @@ needs no code: everything it is belongs to its art, as a tile's does.
   Its box turns with it: one chair drawn once faces both ways.
 - It is not an actor: it has no `update` and no variables, and `find`, `actorsIn` and
   `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens,
-  a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it from the
-  Actors tab instead.
-- They are placed from the **Sprites** tab of the world page, every sprite of the game with
-  a search field. The pencil (B) places the sprite picked, held by the middle of its frame
+  a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it as an
+  actor instead.
+- A sprite is placed by itself once its card on the Pixels board says **Place on maps**
+  (`"place": true` in its JSON): only those are listed, under the actors, in the
+  **Objects** tab of the world page, so an actor's frames (the hero walking) never are. The
+  game does not read it: it places whatever a map names. The pencil (B) places the sprite picked, held by the middle of its frame
   and snapped like an actor (the magnet turns snapping off), and selected; a press on a
   sprite already placed drags it, into another map too, and dragging just after placing
   puts the new one where it goes. The bar over the maps shows the sprite as it will land.
   The sprites selected flip and turn from their card (or ⇧H, ⇧V, ⇧T, as tiles), in their
   place, and the next ones are placed that way. Picking a sprite in the list starts it
-  upright. The eraser (E) takes away every
-  sprite its stroke crosses, and leaves the tiles and actors. Select takes them with the
-  actors (see "Placing actors on maps"). Undo covers it all.
+  upright. The eraser (E) takes them away with the actors, leaving the tiles. Select takes
+  them with the actors (see "Placing actors on maps"). Undo covers it all.
 - A sprite belongs to the map that holds its origin pixel, and moves with it.
 - Renaming a sprite renames it in every map; a sprite placed on a map cannot be deleted
   until it is erased from it. A map that places a sprite the game does not have stops the
@@ -558,7 +563,7 @@ its own, in `fonts/`. With one font there, `font()` and `screen.text` use it; wi
 name one: `font('small')`.
 
 A font is only its image, `fonts/<name>.png`, and it sits on the board with the sprites, in
-the **Fonts** panel under Tilesets. Every font has the same characters in the same cells:
+the **Fonts** tab of the list. Every font has the same characters in the same cells:
 ASCII, Latin-1 (French accents among them) and a few more (`Œ œ € … ' " – ← ↑ → ↓ ♥`), 16
 to a row. An empty cell shows faintly which character it is for; under the font being
 edited, a line is written with it. Draw a character in its cell, in any color (text takes
@@ -866,9 +871,9 @@ changed on either.
 | --- | --- | --- |
 | Pencil, eraser, fill, eyedropper | B, E, G, I | toolbar |
 | Line, rectangle, filled rectangle | L, R, ⇧R (⇧: snap angle or square) | toolbar |
-| Origin: click a pixel (click it again to clear) | O | toolbar |
-| Box, on a sprite: drag to draw its box, click to give it one over its frame or take it away; on a tileset: click a tile to make it solid or not, drag to draw its solid part | X | toolbar |
-| Above the actors, on a tileset: click a tile to draw it over the actors or not, drag to do the same to every tile crossed | U | toolbar |
+| Origin, on a sprite: click a pixel (click it again to clear) | O | its card |
+| Box, on a sprite: drag to draw its box, click to give it one over its frame or take it away; Solid, on a tileset: click a tile to make it solid or not, drag to draw its solid part | X | its card |
+| Above the actors, on a tileset: click a tile to draw it over the actors or not, drag to do the same to every tile crossed | U | its card |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Move a sprite on the board | V, or drag its name with any tool | same |
 | Zoom in on a sprite | double-click its name (or the sprite, with V) | double tap |
@@ -899,9 +904,22 @@ color, as fewer, or one color, are found everywhere by chance. Changing the fram
 linked sprite (adding, deleting, moving one) or its size ends the link; flipping, turning,
 cutting and pasting wait for Done.
 
-**Tilesets** have their own panel under the sprites. They sit on the board and are drawn
+**The list**, on the right under the palette, has three tabs: **Sprites**, **Tilesets**
+and **Fonts**, one kind of image at a time; **+** makes one of the kind shown. It follows
+the image being drawn: picking a tileset on the board shows the Tilesets tab, its row lit.
+
+**Tilesets** have their own tab in the list. They sit on the board and are drawn
 like sprites, with their tile grid shown; they are 8 tiles wide, add or remove rows from a
-corner, and have no animation. With the Box tool, their solid tiles show hatched in red, as do the sprites' boxes; with the Above tool, their tiles above the actors show tinted in blue, marked ▲. The Origin (O), Box (X) and Above (U) tools sit below a divider, after the drawing tools: the origin is a sprite's, the box a sprite's or a tileset's, above a tileset's, and each is greyed out where it does not apply (a font; a click says why).
+corner, and have no animation. With the Box tool, their solid tiles show hatched in red, as do the sprites' boxes; with the Above tool, their tiles above the actors show tinted in blue, marked ▲. 
+
+**The image's card**, small, over the canvas at the bottom right, shows the image being
+drawn: its name, its size, and its own tools, which the toolbar does not have. A sprite's
+are Origin (O) and Box (X), and its **Place on maps** switch; **Animation**, at the right
+of its name, shows or hides the panel of its frames and their speed under the canvas (A),
+lit while it shows; a tileset's, Solid (X, the box tool on
+its tiles) and Above (U). A tileset or a font is one image: no animation, and a font has
+no card. Opening another kind of image while
+one of these tools is in use gives the pencil back.
 
 The switch at the left of the top bar goes between the editors, in the order a game is
 made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **Music** and
@@ -912,7 +930,7 @@ its place (see "The world page"). Zoom, pan and undo work as on the board.
 
 | Action | Keyboard / mouse |
 | --- | --- |
-| Palette tab: Tiles (painting), Sprites, Actors | 1, 2, 3 |
+| Palette tab: Tiles (painting), Objects | 1, 2 |
 | Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds) | V, B, E |
 | Eyedropper (painting: the tile; otherwise the actor, sprite or tile in front) | I |
 | Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar over the maps), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |

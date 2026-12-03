@@ -27,7 +27,6 @@
       <main id="stage">
         <canvas id="canvas"></canvas>
         <div id="selbar" hidden></div>
-        <button id="anim-toggle" class="icon" title="Animation panel (A)" aria-label="Animation panel"></button>
         <!-- How the board is shown: on the canvas, since they only change the canvas. -->
         <div class="view-controls" role="toolbar" aria-label="View">
           <button id="fit" class="icon" title="Show every sprite (0)" aria-label="Show every sprite"></button>
@@ -68,26 +67,20 @@
           <button id="palette-shade" class="swatch shade" title="Shade: a shadow, the ground one palette step darker (S)">Shade</button>
           <p id="palette-warning" class="warning" hidden></p>
         </section>
-        <section id="sprites-panel">
-          <div class="panel-head">
-            <h2>Sprites</h2>
-            <button id="sprites-new" class="small icon-btn" title="New sprite" aria-label="New sprite"></button>
+        <!-- The images on the board, by kind: one list at a time, as the World page's palette.
+             + makes one of the kind shown. -->
+        <section id="images-panel">
+          <div class="images-head">
+            <div class="palette-tabs" role="tablist" aria-label="Images">
+              <button type="button" role="tab" data-image-tab="sprite">Sprites</button>
+              <button type="button" role="tab" data-image-tab="tileset">Tilesets</button>
+              <button type="button" role="tab" data-image-tab="font">Fonts</button>
+            </div>
+            <button id="images-new" class="small icon-btn"></button>
           </div>
-          <div id="sprite-list"></div>
-        </section>
-        <section id="tilesets-panel">
-          <div class="panel-head">
-            <h2>Tilesets</h2>
-            <button id="tilesets-new" class="small icon-btn" title="New tileset" aria-label="New tileset"></button>
-          </div>
-          <div id="tileset-list"></div>
-        </section>
-        <section id="fonts-panel">
-          <div class="panel-head">
-            <h2>Fonts</h2>
-            <button id="fonts-new" class="small icon-btn" title="New font" aria-label="New font"></button>
-          </div>
-          <div id="font-list"></div>
+          <div id="sprite-list" class="image-list"></div>
+          <div id="tileset-list" class="image-list" hidden></div>
+          <div id="font-list" class="image-list" hidden></div>
         </section>
       </aside>
     </div>

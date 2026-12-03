@@ -320,7 +320,7 @@ describe('actors on maps', () => {
     const edited: string[] = []
     w.onEdit = (n) => edited.push(n)
     w.setPlacing('Villager')
-    expect([w.tab, w.tool]).toEqual(['actors', 'pencil'])
+    expect([w.tab, w.tool]).toEqual(['objects', 'pencil'])
     w.down({ x: 21, y: 3 })
     w.up({ x: 21, y: 3 })
     expect(w.maps.get('a')!.actors).toEqual([{ actor: 'Villager', x: 24, y: 8, values: {} }])
@@ -352,7 +352,7 @@ describe('actors on maps', () => {
     w.up(at(0, 0))
     expect([cellAt(w.maps.get('a')!, 0, 0), w.maps.get('a')!.actors]).toEqual([null, [t]])
     // On the Actors tab, the same eraser takes the actor, and leaves the tiles.
-    w.setTab('actors')
+    w.setTab('objects')
     expect([w.tool, w.painting]).toEqual(['eraser', false])
     w.down({ x: 8, y: 8 })
     w.up({ x: 8, y: 8 })
@@ -580,7 +580,7 @@ describe('actors on maps', () => {
     w.maps.get('a')!.actors.push(a, b, c)
     w.maps.get('b')!.actors.push(d)
     w.selectAll()
-    w.setTab('actors')
+    w.setTab('objects')
     w.setTool('eraser')
     // A click on the ground removes nothing; a stroke, every actor it crosses, in any map.
     w.down({ x: 60, y: 30 })
@@ -745,11 +745,11 @@ describe('actors on maps', () => {
     w.addMap(newMap('a', 0, 0, 4, 2))
     const said: string[] = []
     w.onMessage = (t) => said.push(t)
-    w.setTab('actors')
+    w.setTab('objects')
     w.down({ x: 8, y: 8 })
     w.setPlacing('A')
     w.down({ x: 200, y: 8 })
-    expect(said).toEqual(['Pick an actor in the Actors panel first', 'Actors go inside a map'])
+    expect(said).toEqual(['Pick an actor or a sprite in the Objects tab first', 'Actors go inside a map'])
     expect(w.maps.get('a')!.actors).toEqual([])
   })
 })
@@ -783,18 +783,18 @@ describe('sprites placed on maps', () => {
     expect(reframe(m, 1, 0, 3, 2, 16).sprites).toEqual([{ sprite: 'table', x: 40, y: 16 }])
   })
 
-  it('are placed by the pencil on the Sprites tab, snapped by their frame, selected, and dragged', () => {
+  it('are placed by the pencil on the Objects tab, snapped by their frame, selected, and dragged', () => {
     const w = world()
     w.spriteFrame = frames
     w.addMap(newMap('a', 0, 0, 8, 4))
     w.addMap(newMap('b', 8, 0, 8, 4))
     // Nothing picked: nothing placed.
-    w.setTab('sprites')
+    w.setTab('objects')
     w.down({ x: 40, y: 24 })
     w.up({ x: 40, y: 24 })
     expect(w.maps.get('a')!.sprites).toEqual([])
     w.setSprite('table')
-    expect([w.tab, w.tool]).toEqual(['sprites', 'pencil'])
+    expect([w.tab, w.tool]).toEqual(['objects', 'pencil'])
     // Held by the middle of its frame: it fills the cell under the pointer.
     w.down({ x: 40, y: 24 })
     w.up({ x: 40, y: 24 })
@@ -820,7 +820,36 @@ describe('sprites placed on maps', () => {
     expect(w.maps.get('a')!.cells.every((c) => c === 0)).toBe(true)
   })
 
-  it('are erased by a stroke on the Sprites tab, and picked by the eyedropper before the tile', () => {
+  it('share the Objects tab with the actors: one picked at a time, both grabbed and erased', () => {
+    const w = world()
+    w.spriteFrame = frames
+    const m = newMap('a', 0, 0, 8, 4)
+    const villager = { actor: 'A', x: 8, y: 16, values: {} }
+    m.actors.push(villager)
+    m.sprites.push({ sprite: 'table', x: 40, y: 15 })
+    w.addMap(m)
+    w.setSprite('table')
+    w.setPlacing('A')
+    expect([w.placing, w.sprite, w.tab]).toEqual(['A', null, 'objects'])
+    w.setSprite('table')
+    expect([w.placing, w.sprite]).toEqual([null, 'table'])
+    // Holding a sprite, the pencil grabs an actor too: it drags it, puts nothing down.
+    w.down({ x: 8, y: 12 })
+    w.move({ x: 24, y: 12 })
+    w.up({ x: 24, y: 12 })
+    expect([m.actors.length, m.sprites.length, villager.x, [...w.selection]]).toEqual([1, 1, 24, [villager]])
+    // One stroke of the eraser takes away the actor and the sprite it crosses.
+    w.setTool('eraser')
+    w.down({ x: 24, y: 12 })
+    w.move({ x: 40, y: 12 })
+    w.up({ x: 40, y: 12 })
+    expect([m.actors.length, m.sprites.length]).toEqual([0, 0])
+    w.undo()
+    const back = w.maps.get('a')!
+    expect([back.actors.length, back.sprites.length]).toEqual([1, 1])
+  })
+
+  it('are erased by a stroke on the Objects tab, and picked by the eyedropper before the tile', () => {
     const w = world()
     w.spriteFrame = frames
     const m = newMap('a', 0, 0, 8, 4)
@@ -828,16 +857,16 @@ describe('sprites placed on maps', () => {
     m.sprites.push({ sprite: 'table', x: 8, y: 15 }, { sprite: 'rug', x: 32, y: 0 })
     w.addMap(m)
     // Out of the Tiles tab, the eyedropper picks the sprite in front, and the pencil takes it.
-    w.setTab('sprites')
+    w.setTab('objects')
     w.setTool('picker')
     w.down({ x: 40, y: 8 })
     w.up({ x: 40, y: 8 })
-    expect([w.sprite, w.tab, w.tool]).toEqual(['rug', 'sprites', 'pencil'])
+    expect([w.sprite, w.tab, w.tool]).toEqual(['rug', 'objects', 'pencil'])
     // Where nothing is, nothing is picked.
     w.setTool('picker')
     w.down({ x: 40, y: 40 })
     w.up({ x: 40, y: 40 })
-    expect(w.tab).toBe('sprites')
+    expect(w.tab).toBe('objects')
     // The floor's cell (2, 0) is under the rug: erase the rug, then the tile is picked.
     w.setTool('eraser')
     w.down({ x: 40, y: 8 })
@@ -856,8 +885,8 @@ describe('sprites placed on maps', () => {
     w.down({ x: 40, y: 8 })
     w.up({ x: 40, y: 8 })
     expect([w.brush?.tileset, w.tab]).toEqual(['floor', 'tiles'])
-    // The eraser on the Sprites tab: a stroke takes every sprite it crosses, the tiles stay.
-    w.setTab('sprites')
+    // The eraser on the Objects tab: a stroke takes every sprite it crosses, the tiles stay.
+    w.setTab('objects')
     w.setTool('eraser')
     w.down({ x: 2, y: 10 })
     w.move({ x: 50, y: 10 })
@@ -961,7 +990,7 @@ describe('sprites placed on maps', () => {
     w.setTool('picker')
     w.down({ x: 100, y: 40 })
     w.up({ x: 100, y: 40 })
-    expect([w.sprite, w.spriteTurn, w.tab]).toEqual(['bench', 1, 'sprites'])
+    expect([w.sprite, w.spriteTurn, w.tab]).toEqual(['bench', 1, 'objects'])
   })
 
   it('follow a sprite renamed, and say which maps place one', () => {

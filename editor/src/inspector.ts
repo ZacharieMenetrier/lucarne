@@ -155,9 +155,9 @@ export class Inspector {
         },
       })
     }
-    // A switch sits on its name's line, before ↺; the other fields go under it.
-    if (kind === 'switch') head.append(field)
-    else root.append(field)
+    // Lines go under their name; any other field sits on its name's line, at the right.
+    if (kind === 'lines') root.append(field)
+    else head.append(field)
     const fill = (r: Row) => {
       if (document.activeElement === field) return
       if (field instanceof HTMLInputElement && field.type === 'checkbox') {

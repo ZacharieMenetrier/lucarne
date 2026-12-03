@@ -16,7 +16,7 @@ import { PalettePanel } from './palettepanel'
 import { normalizeHex, type Project } from './project'
 import { isPlaying } from './play'
 import type { Session } from './session'
-import { shownName } from './sprite'
+import { isFont, isTileset, shownName } from './sprite'
 import { SpriteList } from './spritelist'
 import { View } from './view'
 import { renderOnChange } from './model'
@@ -31,13 +31,21 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'rectFill', label: 'Filled rectangle', key: '⇧R' },
   { id: 'select', label: 'Select', key: 'M' },
   { id: 'move', label: 'Move sprite', key: 'V' },
-  // The image's own tools, after a divider: not every kind of image has them. The origin is
-  // a sprite's; the box is a sprite's body, or a tileset's solid tiles (a font has neither);
-  // above, a tileset's tiles drawn over the actors.
-  { id: 'origin', label: 'Origin (sprites)', key: 'O' },
-  { id: 'box', label: 'Box', key: 'X' },
-  { id: 'above', label: 'Above the actors (tilesets)', key: 'U' },
 ]
+
+/** The image's own tools, in its card rather than with the others: not every kind of image
+ * has them. A sprite has an origin and a box (the body of an actor whose code takes it); a
+ * tileset, solid tiles (the same tool) and tiles above the actors; a font, neither. */
+const IMAGE_TOOLS = {
+  sprite: [
+    { id: 'origin', label: 'Origin', key: 'O', title: 'Origin: the pixel it is anchored by in the game' },
+    { id: 'box', label: 'Box', key: 'X', title: 'Box: its body, for an actor whose code takes it, or a wall on the maps' },
+  ],
+  tileset: [
+    { id: 'box', label: 'Solid', key: 'X', title: 'Solid: a click makes a tile a wall, a drag draws part of one' },
+    { id: 'above', label: 'Above', key: 'U', title: 'Above: tiles drawn over the actors' },
+  ],
+} satisfies Record<string, { id: ToolId; label: string; key: string; title: string }[]>
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -132,6 +140,7 @@ export class App {
     this.buildTopbar()
     this.buildTools()
     this.buildSelectionBar()
+    this.buildCard()
     this.bindKeys()
     renderOnChange(this.editor, () => this.render())
 
@@ -390,7 +399,6 @@ export class App {
   private buildTools() {
     const nav = $('tools')
     for (const t of TOOLS) {
-      if (t.id === 'origin') nav.append(h('hr', { className: 'tool-divider', 'aria-hidden': 'true' }))
       nav.append(
         h('button', {
           className: 'tool',
@@ -405,6 +413,75 @@ export class App {
         }),
       )
     }
+  }
+
+  /**
+   * The card of the image being drawn, over the canvas at the bottom right: its name and
+   * size, its own tools, and for a sprite its animation and whether it is placed on maps by
+   * itself. A font has none.
+   */
+  private buildCard() {
+    const tool = (t: { id: ToolId; label: string; key: string; title: string }) =>
+      h('button', {
+        type: 'button',
+        className: 'card-tool',
+        title: `${t.title} (${t.key})`,
+        'data-tool': t.id,
+        onclick: () => this.editor.setTool(t.id),
+      }, h('span', { html: icon(t.id) }), t.label)
+    const place = h('input', {
+      type: 'checkbox',
+      className: 'switch',
+      'aria-labelledby': 'image-card-place',
+      onchange: () => this.editor.setPlaceable(place.checked),
+    })
+    const card = h('section', { id: 'image-card', className: 'float-card', 'aria-label': 'Image', hidden: true },
+      h('div', { className: 'float-card-head' },
+        h('h2', { id: 'image-card-name' }),
+        h('span', { id: 'image-card-size', className: 'muted' }),
+        // How the sprite is shown, not what it is: a view toggle, lit while the panel of its
+        // frames is open, named because it was hard to find as a lone icon.
+        h('button', {
+          type: 'button',
+          id: 'anim-toggle',
+          className: 'view-toggle',
+          title: 'The panel of its frames and their speed, under the canvas (A)',
+          'aria-pressed': 'false',
+          onclick: () => this.toggleFrames(),
+        }, h('span', { html: icon('frames') }), 'Animation')),
+      h('div', { id: 'image-card-sprite', className: 'card-tools' }, ...IMAGE_TOOLS.sprite.map(tool)),
+      h('div', { id: 'image-card-tileset', className: 'card-tools' }, ...IMAGE_TOOLS.tileset.map(tool)),
+
+      h('label', {
+        id: 'image-card-place-row',
+        className: 'float-card-row',
+        title: 'Listed with the actors in the World editor, to place on the maps as it is: a table, a tree',
+      }, h('span', { id: 'image-card-place' }, 'Place on maps'), place))
+    $('stage').append(card)
+  }
+
+  private toggleFrames() {
+    this.frames.toggle()
+    this.render()
+  }
+
+  private renderCard() {
+    const ed = this.editor
+    const sprite = ed.sprite
+    const card = $('image-card')
+    card.hidden = !sprite || isFont(sprite.name)
+    if (card.hidden || !sprite) return
+    const tileset = isTileset(sprite.name)
+    $('image-card-name').textContent = shownName(sprite.name)
+    const frames = sprite.meta.frames.length
+    $('image-card-size').textContent = `${sprite.meta.frameWidth}×${sprite.meta.frameHeight}${frames > 1 ? ` · ${frames} frames` : ''}`
+    $('image-card-sprite').hidden = tileset
+    $('image-card-tileset').hidden = !tileset
+    $('image-card-place-row').hidden = tileset
+    $('anim-toggle').hidden = tileset
+    $('anim-toggle').classList.toggle('active', this.frames.opened)
+    $('anim-toggle').setAttribute('aria-pressed', String(this.frames.opened))
+    card.querySelector<HTMLInputElement>('#image-card-place-row input')!.checked = ed.placeable
   }
 
   private buildSelectionBar() {
@@ -468,7 +545,7 @@ export class App {
         else toast(ed.whyNot(toolKeys[k]))
       }
       else if (e.key === 'Delete' || e.key === 'Backspace') ed.deleteSelection()
-      else if (k === 'a' && !e.shiftKey) this.frames.toggle()
+      else if (k === 'a' && !e.shiftKey) this.toggleFrames()
       else if (k === 'f' && !e.shiftKey) ed.link ? ed.unlink() : ed.linkCopies()
       else if (e.key === 'Enter' && !ed.selection && !ed.floating && !ed.link) ed.playing ? ed.stop() : ed.play()
       else if (k === ',' || k === '<') e.shiftKey ? ed.moveFrame(-1) : ed.setFrameIndex(ed.frame - 1)
@@ -515,9 +592,8 @@ export class App {
 
     for (const el of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
       el.classList.toggle('active', el.dataset.tool === ed.tool)
-      // Greyed out on the other kind of image, never switched away from.
-      el.classList.toggle('unavailable', !ed.toolApplies(el.dataset.tool as ToolId))
     }
+    this.renderCard()
 
     // The selection bar: with Select, and while copies are linked (whatever the tool), as it
     // says so and ends it.

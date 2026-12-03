@@ -710,6 +710,30 @@ describe("a sprite's box", () => {
   })
 })
 
+describe('a sprite placed on maps by itself', () => {
+  it('is flagged in its file, one undo, and never a tileset or a font', () => {
+    const ed = new Editor(['#ff0000'])
+    ed.addSprite(newSprite('table', 4, 4), 0, 0)
+    ed.addSprite(newSprite('tiles/floor', 16, 4), 10, 0)
+    const edited: string[] = []
+    ed.onEdit = (n) => edited.push(n)
+    ed.activate('table')
+    ed.setPlaceable(true)
+    expect([ed.placeable, edited]).toEqual([true, ['table']])
+    const json = serializeMeta(ed.sprite!.meta)
+    expect(json).toContain('"place": true')
+    expect(parseMeta(json).place).toBe(true)
+    expect(parseMeta(serializeMeta({ ...ed.sprite!.meta, place: undefined })).place).toBeUndefined()
+    ed.undo()
+    expect(ed.placeable).toBe(false)
+    ed.redo()
+    expect(ed.placeable).toBe(true)
+    ed.activate('tiles/floor')
+    ed.setPlaceable(true)
+    expect(ed.placeable).toBe(false)
+  })
+})
+
 describe('solid boxes of a tileset', () => {
   const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
   /** A tileset of 8 × 2 tiles of 4 pixels, active, with the Box tool. */
@@ -728,18 +752,15 @@ describe('solid boxes of a tileset', () => {
     ed.up(at(...to))
   }
 
-  it('belong to tilesets and sprites, not to fonts: there, a click says so', () => {
+  it('belong to tilesets and sprites, not to fonts: there, the pencil takes over', () => {
     const ed = tileset()
     ed.addSprite(newSprite('fonts/small', 4, 4), 100, 0)
     expect(ed.toolApplies('box')).toBe(true)
     expect(ed.toolApplies('origin')).toBe(false)
-    const said: string[] = []
-    ed.onMessage = (t) => said.push(t)
-    // On a font, the Box tool stays chosen (never switched silently) and explains.
+    // The image's own tools are in its card: on a font, which has none, the pencil takes over.
     ed.activate('fonts/small')
-    expect([ed.tool, ed.toolApplies('box')]).toEqual(['box', false])
-    click(ed, 101, 1)
-    expect(said).toEqual(["The box is a sprite's or a tileset's: pick one"])
+    expect([ed.tool, ed.toolApplies('box')]).toEqual(['pencil', false])
+    expect(ed.whyNot('box')).toBe("The box is a sprite's or a tileset's: pick one")
     expect(ed.sprite!.meta.solid).toBeUndefined()
   })
 
@@ -839,15 +860,13 @@ describe('tiles above the actors', () => {
   }
   const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
 
-  it('belong to tilesets only: on a sprite, a click says so', () => {
+  it('belong to tilesets only: on a sprite, the pencil takes over', () => {
     const ed = tileset()
     ed.addSprite(newSprite('hero', 4, 4), 100, 0)
     expect(ed.toolApplies('above')).toBe(true)
-    const said: string[] = []
-    ed.onMessage = (t) => said.push(t)
     ed.activate('hero')
-    click(ed, 101, 1)
-    expect(said).toEqual(["Above is a tileset's: its tiles drawn over the actors. Pick a tileset"])
+    expect([ed.tool, ed.toolApplies('above')]).toEqual(['pencil', false])
+    expect(ed.whyNot('above')).toBe("Above is a tileset's: its tiles drawn over the actors. Pick a tileset")
     expect(ed.sprite!.meta.above).toBeUndefined()
   })
 

@@ -179,21 +179,20 @@ export class WorldView extends Viewport {
       const hit = tool === 'select' ? thing
         : tool === 'map' ? null
         : tool === 'picker' ? (painting ? null : world.thingAt(hv))
-        : tab === 'actors' ? (world.actorAt(hv) ? { actor: world.actorAt(hv)! } : null)
-        : tab === 'sprites' ? (world.spriteAt(hv) ? { sprite: world.spriteAt(hv)!.placement } : null)
+        : tab === 'objects' ? world.thingAt(hv)
         : null
       const selected = hit && (hit.actor ? world.selection.has(hit.actor) : world.spriteSelection.has(hit.sprite!))
       if (hit && !selected) {
         const r = hit.actor ? world.actorRect(world.placed(hit.actor)!) : world.spriteRect(world.placedSprite(hit.sprite!)!)
         this.outline(r, ink.cursor)
-      } else if (!hit && tool === 'pencil' && tab === 'actors' && world.placing) {
+      } else if (!hit && tool === 'pencil' && tab === 'objects' && world.placing) {
         const at = world.placeAt(world.placing, hv)
         if (world.mapForActor(at)) {
           ctx.globalAlpha = 0.6
           this.drawActor(world.placing, at.x, at.y, ink)
           ctx.globalAlpha = 1
         }
-      } else if (!hit && tool === 'pencil' && tab === 'sprites' && world.sprite) {
+      } else if (!hit && tool === 'pencil' && tab === 'objects' && world.sprite) {
         const at = world.placeSpriteAt(world.sprite, hv)
         if (world.mapForSprite(at)) {
           ctx.globalAlpha = 0.6

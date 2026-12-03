@@ -35,8 +35,17 @@ export interface SpriteListHost {
   renamed(from: string, to: string): Promise<void>
 }
 
+type ImageKind = 'sprite' | 'tileset' | 'font'
+const KIND_LABELS: Record<ImageKind, string> = { sprite: 'sprite', tileset: 'tileset', font: 'font' }
+
+function kindOf(name: string): ImageKind {
+  return isTileset(name) ? 'tileset' : isFont(name) ? 'font' : 'sprite'
+}
+
 export class SpriteList {
   private spriteNames: string[] = []
+  /** The kind of image the list shows: it follows the image being drawn. */
+  private tab: ImageKind = 'sprite'
   private readonly thumbs = new Map<string, HTMLCanvasElement>()
   private readonly rows = new Map<string, HTMLElement>()
   /** The sprite whose row is marked active. */
@@ -45,11 +54,33 @@ export class SpriteList {
   private readonly staleThumbs = new Set<string>()
 
   constructor(private readonly host: SpriteListHost) {
-    for (const id of ['sprites-new', 'tilesets-new', 'fonts-new']) $(id).innerHTML = icon('add')
+    $('images-new').innerHTML = icon('add')
     $('empty-new').addEventListener('click', () => void this.newSprite())
-    $('sprites-new').addEventListener('click', () => void this.newSprite())
-    $('tilesets-new').addEventListener('click', () => void this.newTileset())
-    $('fonts-new').addEventListener('click', () => void this.newFont())
+    $('images-new').addEventListener('click', () => {
+      if (this.tab === 'tileset') void this.newTileset()
+      else if (this.tab === 'font') void this.newFont()
+      else void this.newSprite()
+    })
+    for (const el of document.querySelectorAll<HTMLElement>('[data-image-tab]')) {
+      el.addEventListener('click', () => this.showTab(el.dataset.imageTab as ImageKind))
+    }
+    this.showTab('sprite')
+  }
+
+  /** Shows one kind of image in the list, its tab lit, and + makes that kind. */
+  private showTab(tab: ImageKind) {
+    this.tab = tab
+    for (const el of document.querySelectorAll<HTMLElement>('[data-image-tab]')) {
+      const on = el.dataset.imageTab === tab
+      el.classList.toggle('active', on)
+      el.setAttribute('aria-selected', String(on))
+    }
+    $('sprite-list').hidden = tab !== 'sprite'
+    $('tileset-list').hidden = tab !== 'tileset'
+    $('font-list').hidden = tab !== 'font'
+    const title = `New ${KIND_LABELS[tab]}`
+    $('images-new').title = title
+    $('images-new').setAttribute('aria-label', title)
   }
 
   /** The names on the board, sorted. */
@@ -417,7 +448,7 @@ export class SpriteList {
     for (const list of Object.values(lists)) list.querySelector(':scope > p')?.remove()
     for (const [kind, list] of Object.entries(lists) as [keyof typeof lists, HTMLElement][]) next[kind] = list.firstChild
     for (const name of this.spriteNames) {
-      const kind = isTileset(name) ? 'tileset' : isFont(name) ? 'font' : 'sprite'
+      const kind = kindOf(name)
       let row = this.rows.get(name)
       if (!row) {
         row = this.makeRow(name)
@@ -429,6 +460,9 @@ export class SpriteList {
       // Already in its place: nothing moves.
       if (next[kind] === row) next[kind] = row.nextSibling
       else lists[kind].insertBefore(row, next[kind])
+    }
+    for (const [kind, list] of Object.entries(lists) as [ImageKind, HTMLElement][]) {
+      if (!list.firstChild) list.append(h('p', { className: 'muted' }, `No ${KIND_LABELS[kind]}s yet: + makes one.`))
     }
     this.mark()
   }
@@ -454,5 +488,11 @@ export class SpriteList {
     if (this.marked !== null) this.rows.get(this.marked)?.querySelector('.sprite-item')?.classList.remove('active')
     if (active !== null) this.rows.get(active)?.querySelector('.sprite-item')?.classList.add('active')
     this.marked = active
+    // Another image drawn (picked on the board, made, undone to): the list shows its kind,
+    // and its row.
+    if (active !== null) {
+      this.showTab(kindOf(active))
+      this.rows.get(active)?.scrollIntoView({ block: 'nearest' })
+    }
   }
 }

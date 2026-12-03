@@ -35,6 +35,9 @@ export interface SpriteMeta {
   origin?: { x: number; y: number }
   /** The sprite's box, in the frame's pixels, if drawn: the body of an actor whose code takes it. */
   box?: SpriteBox
+  /** Placed on maps by itself, with no code (a table, a tree): listed with the actors in the
+   * world editor. Only the editor reads it; the game places whatever a map names. */
+  place?: true
   /** A tileset's solid tiles (tiles/<name>.json), sorted by row then column. */
   solid?: TileBox[]
   /** A tileset's tiles drawn over the actors (tiles/<name>.json), sorted by row then column. */
@@ -146,6 +149,7 @@ export function parseMeta(text: string): SpriteMeta {
     frames,
     ...(origin && { origin }),
     ...(box && { box }),
+    ...(raw.place === true && { place: true as const }),
   }
 }
 
@@ -162,6 +166,7 @@ export function serializeMeta(meta: SpriteMeta): string {
     `  "frames": ${list(meta.frames)}`,
     ...(meta.origin ? [`  "origin": ${obj(meta.origin)}`] : []),
     ...(meta.box ? [`  "box": ${obj(meta.box)}`] : []),
+    ...(meta.place ? ['  "place": true'] : []),
   ]
   return `{\n${lines.join(',\n')}\n}\n`
 }
