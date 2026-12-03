@@ -22,6 +22,8 @@ import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
 import { attachInput } from './input'
 import { newMap, repairIds, type Placement, type SpritePlacement } from './map'
+import { mapStack, type SourceMap } from './code'
+import { openCode } from './codelinks'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import type { Project } from './project'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileCell } from './sprite'
@@ -69,6 +71,8 @@ export class WorldPage {
   private readonly card: HTMLElement
   private readonly cardTitle: HTMLElement
   private readonly cardInfo: HTMLElement
+  /** Opens the selected actors' file on the Code page (Mac only). */
+  private readonly codeButton: HTMLButtonElement
   private readonly cardCounts: HTMLElement
   private readonly cardTurns: HTMLElement
   /**
@@ -179,6 +183,8 @@ export class WorldPage {
       h('div', { className: 'float-card-head' },
         this.cardTitle = h('h2', {}),
         h('span', { className: 'float-card-actions' },
+          // Mac only: the actor's file, on the Code page.
+          this.codeButton = h('button', { type: 'button', className: 'small', title: 'Open its code on the Code page', hidden: true, onclick: () => this.openActorCode() }, 'Code'),
           button('Duplicate (⌘D)', 'copy', () => this.duplicateSelection()),
           button('Delete', 'trash', () => this.deleteSelection(), { className: 'icon danger' }),
           button('Deselect (Esc)', 'close', () => this.world.deselect()))),
@@ -331,6 +337,36 @@ export class WorldPage {
     if (refused && !(map instanceof Error)) toast(`The map “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
     this.renderMaps()
     return true
+  }
+
+  /** The selected actors' file, on the Code page. */
+  private openActorCode() {
+    const t = [...this.world.selection][0]
+    if (t) openCode?.(`actors/${t.actor}.ts`)
+  }
+
+  /** Under a picture's error in the card: where it was thrown, a link to the Code page (Mac only). */
+  private async linkError(stack: string | undefined) {
+    if (!stack || !openCode || this.project.storage.kind !== 'server') return
+    try {
+      const res = await fetch('/__lucarne/build/map', { cache: 'no-store' })
+      if (!res.ok) return
+      const [p] = mapStack(stack, (await res.json()) as SourceMap)
+      if (!p) return
+      this.cardInfo.append(' ', h('a', { className: 'play-error-place', onclick: () => openCode?.(p.file, p.line, p.col) }, `${p.file}:${p.line}:${p.col}`))
+    } catch {
+      // No map: the message alone.
+    }
+  }
+
+  /** An actor's file was renamed (the Code page): every map that places it follows, saved. */
+  renameActorEverywhere(from: string, to: string) {
+    for (const name of this.world.renameActor(from, to)) this.autosave.edited(name)
+  }
+
+  /** How many times an actor is placed on the maps. */
+  placedCount(actor: string) {
+    return this.world.placedCount(actor)
   }
 
   /** The game's sprites, for the inspector's sprite picker, each with its thumbnail. */
@@ -999,12 +1035,18 @@ export class WorldPage {
       this.cardInfo.textContent = text
       this.inspector.show([])
     }
+    this.codeButton.hidden = !openCode || kinds.size !== 1 || sprites.length > 0
     if (!actors.length) return info('')
     const name = actors[0].actor
     const kind = this.byName.get(name)
     if (kinds.size > 1 || sprites.length) return info('Select actors of one kind to set their values.')
     if (!kind) return info(`The game has no actors/${name}.ts.`)
-    if (kind.error) return info(kind.error)
+    // A picture that failed with this actor's own values says so, with where.
+    const own = actors.length === 1 && Object.keys(actors[0].values).length ? placedPicture(kind, actors[0].values, actors[0].id) : null
+    if (kind.error || own instanceof Error) {
+      info(kind.error ?? (own as Error).message)
+      return void this.linkError(kind.errorStack ?? (own as Error).stack)
+    }
     const declarations = kind.declarations
     const stale = [...new Set(actors.flatMap((t) => staleNames(t.values, kind.declarations)))].sort()
     if (!declarations.length && !stale.length) return info('Nothing declared to set')

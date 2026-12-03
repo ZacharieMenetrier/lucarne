@@ -45,6 +45,8 @@ export interface ActorKind {
   picture: ActorPicture | null
   /** Why it could not be built or drawn. */
   error?: string
+  /** That error's stack: where in game.js it was thrown (see `mapStack` in code.ts). */
+  errorStack?: string
   /** Its class, to draw placed ones with their own values (see `placedPicture`). */
   type?: typeof Actor
 }
@@ -93,6 +95,7 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
           kind.picture = pictureOf(Type, {}, null)
         } catch (err) {
           kind.error = pictureError(err)
+          kind.errorStack = (err as Error)?.stack
         }
         kinds.push(kind)
       }
@@ -126,6 +129,7 @@ export function placedPicture(kind: ActorKind, values: Record<string, unknown>, 
     p = pictureOf(kind.type, checked, id ?? null)
   } catch (err) {
     p = new Error(pictureError(err))
+    p.stack = (err as Error)?.stack
   }
   placedPictures.set(key, p)
   return p

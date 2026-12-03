@@ -1,6 +1,6 @@
 // Vite plugin that exposes the game folder to the editor, locally only.
 //
-//   GET    /__lucarne/info              → { name }
+//   GET    /__lucarne/info              → { name, root }: the game folder, its name and its path (for the language server)
 //   GET    /__lucarne/list?dir=sprites  → ["hero.png", "hero.json", …] (files only)
 //   GET    /__lucarne/files?dir=sprites → every file of the folder in one response (see sendFiles)
 //   GET    /__lucarne/fs?path=…         → raw content (404 if missing)
@@ -9,6 +9,7 @@
 //   POST   /__lucarne/build             → rebuilds game.js from actors/, services/ and code/, and
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
+//   GET    /__lucarne/code              → the game's code files: every .ts of actors/, services/, code/
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -27,6 +28,8 @@ import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gameBuilder } from './build.mjs'
+import { lspBridge } from './lsp.mjs'
+import { gameSources } from './rules.mjs'
 import { versionOf } from './version.mjs'
 
 const MAX_BODY = 32 * 1024 * 1024
@@ -81,7 +84,7 @@ export function lucarneFs(gameDir) {
     const route = url.pathname
 
     if (route === '/info' && req.method === 'GET') {
-      return sendJson(res, { name: path.basename(root) })
+      return sendJson(res, { name: path.basename(root), root })
     }
 
     if (route === '/list' && req.method === 'GET') {
@@ -106,6 +109,10 @@ export function lucarneFs(gameDir) {
 
     if (route === '/build' && req.method === 'POST') {
       return sendJson(res, await builder.build())
+    }
+
+    if (route === '/code' && req.method === 'GET') {
+      return sendJson(res, gameSources(root))
     }
 
     if (route === '/build/map' && req.method === 'GET') {
@@ -158,6 +165,8 @@ export function lucarneFs(gameDir) {
     configureServer(server) {
       builder = gameBuilder(root, server.config.logger)
       void builder.build()
+      // The Code page's language server, over the same websocket (see lsp.mjs).
+      lspBridge(server, root)
       const changed = changeFeed(root, (rel, version) => server.ws.send('lucarne:change', { path: rel, version }))
       const unwatch = watchFolder(root, server.config.logger, (rel) => {
         builder.changed(rel)

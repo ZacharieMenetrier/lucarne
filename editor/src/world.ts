@@ -46,7 +46,7 @@ import { History } from './history'
 import { sameValue } from './actors'
 import { isPlace, type Place } from '../../runtime/values'
 import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../../runtime/maps'
-import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, newActorId, reframe, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
+import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, newActorId, reframe, renameActor, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
 
 /** What the pencil puts down and the eraser takes away: the palette's tab. */
 export type WorldTab = 'tiles' | 'objects'
@@ -602,6 +602,33 @@ export class World extends Model {
   }
 
   /** A sprite was renamed: every map placing it follows (undo keeps working). Returns the maps changed. */
+  /**
+   * Renames an actor in every map that places it (its file was renamed on the Code page), in
+   * the history too, as a sprite renamed. Returns the maps changed, to save.
+   */
+  renameActor(from: string, to: string): string[] {
+    const changed: string[] = []
+    for (const m of this.maps.values()) if (renameActor(m, from, to)) changed.push(m.name)
+    this.history.rewrite((c) => {
+      for (const m of c.maps) {
+        renameActor(m.before, from, to)
+        renameActor(m.after, from, to)
+      }
+      return c
+    })
+    if (this.placing === from) this.placing = to
+    this.actorsChanged()
+    this.emit()
+    return changed
+  }
+
+  /** How many times each actor is placed, by name. */
+  placedCount(actor: string): number {
+    let n = 0
+    for (const m of this.maps.values()) for (const t of m.actors) if (t.actor === actor) n++
+    return n
+  }
+
   renameSprite(from: string, to: string): string[] {
     const changed: string[] = []
     for (const m of this.maps.values()) if (renameSprite(m, from, to)) changed.push(m.name)

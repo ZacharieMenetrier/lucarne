@@ -8,12 +8,16 @@ import { buildSettingsPage } from './settings'
 import { SoundsPage } from './sfxpage'
 import { openStorage } from './storage'
 import { WorldPage } from './worldpage'
+import { CodePage } from './codepage'
+import { enableCodePage } from './menu'
 
 async function main() {
   keepIOSEdge()
   const storage = await openStorage()
   const project = new Project(storage)
   await project.load()
+  // The Code page is the Mac's: on iPad there are no source files, only game.js.
+  enableCodePage(storage.kind === 'server')
   const session = new Session(project)
   const app = new App(project, session)
   await app.start()
@@ -21,6 +25,7 @@ async function main() {
   await world.load()
   await new MusicPage(project, session).load()
   await new SoundsPage(project, session).load()
+  if (storage.kind === 'server') await new CodePage(project, session, world).load()
   buildSettingsPage(storage, () => session.refreshSync(), {
     settings: () => project.settings,
     maps: () => world.mapSizes,

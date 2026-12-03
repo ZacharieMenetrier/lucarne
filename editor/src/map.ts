@@ -283,6 +283,17 @@ export function renameSprite(map: GameMap, from: string, to: string): boolean {
   return changed
 }
 
+/** Renames an actor in a map: every one placed there (an actor file renamed). Returns whether any was. */
+export function renameActor(map: GameMap, from: string, to: string): boolean {
+  let changed = false
+  for (const t of map.actors) {
+    if (t.actor !== from) continue
+    t.actor = to
+    changed = true
+  }
+  return changed
+}
+
 /** A new id for a placed actor: 8 characters of lowercase base 36, not in `taken`. */
 export function newActorId(taken: (id: string) => boolean): string {
   for (;;) {

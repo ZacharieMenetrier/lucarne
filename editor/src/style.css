@@ -2666,3 +2666,204 @@ body[data-page='sounds'] #sounds-page {
   background: var(--panel-2);
   shape-rendering: crispEdges;
 }
+
+/* --- Code page -------------------------------------------------------------------- */
+
+/* The open file in the middle, the build status over it and its errors under it; the files
+   on the right, by group, as the other pages list theirs. */
+#code-page {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body[data-page='code'] #code-page {
+  display: flex;
+}
+.code-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.code-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.code-head {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.code-status.error {
+  color: var(--danger);
+}
+.code-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.code-host[hidden],
+.code-empty[hidden],
+.code-errors[hidden] {
+  display: none;
+}
+.code-host .cm-editor {
+  height: 100%;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+}
+.code-host .cm-gutters {
+  background: var(--panel);
+  color: var(--muted);
+  border-right: 1px solid var(--line);
+}
+.code-host .cm-activeLine,
+.code-host .cm-activeLineGutter {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.code-host .cm-content {
+  caret-color: var(--text);
+}
+.code-host .cm-cursor {
+  border-left-color: var(--text);
+}
+.code-host .cm-selectionBackground,
+.code-host .cm-focused .cm-selectionBackground {
+  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+}
+.code-host .cm-tooltip {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.code-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+.code-errors {
+  max-height: 30%;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+}
+.code-error {
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 4px 12px;
+  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+.code-error:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.code-place {
+  color: var(--danger);
+}
+.code-side {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  overflow: auto;
+  outline: none;
+}
+.code-group {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.code-row {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.code-row.current {
+  background: var(--panel-2);
+}
+.code-name {
+  flex: 1;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  color: var(--text);
+  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+}
+.code-count {
+  margin-left: 6px;
+  color: var(--danger);
+}
+.quick-open div {
+  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+  padding: 2px 0;
+  color: var(--muted);
+}
+.quick-open div:first-child {
+  color: var(--text);
+}
+/* The inspector's sprite picker: the game's sprites, each with its thumbnail. */
+.sprite-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sprite-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+.sprite-choices[hidden] {
+  display: none;
+}
+/* The play bar's Saves menu, and its type errors or a save that could not be kept. */
+.play-saves-wrap {
+  position: relative;
+}
+.play-saves-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  min-width: 200px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.play-saves-menu[hidden] {
+  display: none;
+}
+.play-save {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+}
+.play-errors {
+  color: var(--danger);
+  font-size: 12px;
+}
+.play-seed {
+  font-size: 12px;
+  margin: 0 8px;
+}
+.play-error-place {
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -34,6 +34,8 @@ import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
 import { IndexedSaves } from './saves'
+import { mapStack, type CodePlace, type SourceMap } from './code'
+import { openCode } from './codelinks'
 import { describeActors, describeServices } from './handle'
 import { composeSheet, defaultMeta, fontName, isFont, isTileset, parseMeta, tilesetName, type SpriteMeta } from './sprite'
 import { readText, type Storage } from './storage'
@@ -187,7 +189,8 @@ export class Player {
       if (this.runner !== runner) return
       this.runner = null
       this.renderBar()
-      this.say(`The game stopped on an error:\n\n${describeGameError(err, runner.seed)}${stackOf(err)}`, true)
+      this.say(`The game stopped on an error:\n\n${describeGameError(err, runner.seed)}`, true)
+      void this.showPlaces(err)
     }, (s) => playGame(data, load, s), seed ?? freshSeed(), size)
     this.runner = runner
     this.say(null)
@@ -299,6 +302,37 @@ export class Player {
       }, { once: true })
     }
     watch()
+  }
+
+  /**
+   * Under an error, where it happened in the game's own files (game.js's frames mapped through
+   * its source map, which the server keeps): links that open the Code page there. On iPad
+   * (no server, no source), the frames of game.js as they are.
+   */
+  private async showPlaces(err: unknown) {
+    const stack = err instanceof Error ? (err.stack ?? '') : ''
+    let places: CodePlace[] = []
+    if (this.storage.kind === 'server') {
+      try {
+        const res = await fetch('/__lucarne/build/map', { cache: 'no-store' })
+        if (res.ok) places = mapStack(stack, (await res.json()) as SourceMap)
+      } catch {
+        // No map: the frames stay unmapped.
+      }
+    }
+    if (!places.length) {
+      const frames = stackOf(err)
+      if (frames) this.message.append(h('pre', { className: 'muted' }, frames.trim()))
+      return
+    }
+    this.message.append(h('div', { className: 'play-error-places' }, ...places.map((p) => h('div', {},
+      h('a', {
+        className: 'play-error-place',
+        onclick: () => {
+          this.stop()
+          openCode?.(p.file, p.line, p.col)
+        },
+      }, `${p.file}:${p.line}:${p.col}`)))))
   }
 
   private say(text: string | null, error = false) {

@@ -169,7 +169,7 @@ describe('the server', () => {
       config: { logger: quiet },
       httpServer: { on: (_, f) => (close = f) },
       middlewares: { use: (_, f) => (handler = f) },
-      ws: { send() {} },
+      ws: { send() {}, on() {} },
     })
     try {
       return await new Promise((resolve) => {
@@ -210,7 +210,7 @@ describe('the server', () => {
       config: { logger: quiet },
       httpServer: { on: (_, f) => (close = f) },
       middlewares: { use: (_, f) => (handler = f) },
-      ws: { send: (event, data) => sent.push({ event, ...data }) },
+      ws: { send: (event, data) => sent.push({ event, ...data }), on() {} },
     })
     const request = (method, url, headers = {}, body = '') =>
       new Promise((resolve) => {
