@@ -73,16 +73,26 @@ my-game/
                      on it (see "Maps")
   fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (see "Text and UI")
   fonts/name.license.txt   the font's license, when it has one
-  actors/hero.ts     an actor: its code (TypeScript), a class that extends Actor (see "Actors")
   instruments/lute.wav   an instrument of the game's own: one note, as it plays (16 kHz, 16-bit)
   instruments/lute.json  { "note": "C4", "volume": 4 }: the note it was recorded at (none: a
                          drum) and its volume in dB, each only when it has one
   instruments/snare.json { "volume": 6 } alone, with no .wav: the engine's snare's volume in this game
   songs/town.json    a song: its tempo, its time and its instruments' notes (see "Music")
   sounds/jump.json   a sound effect: how it is drawn and its settings (see "Sounds")
-  code/main.ts       the rest of the game's code, optional: the game itself, helpers
-  game.js            built from actors/ and code/ by `lucarne dev`: commit it, never edit it
+  actors/hero.ts     an actor: default export extends Actor; the name is the file's (see "Actors")
+  services/menus.ts  a service: default export extends Service; the name is the file's (see "Services")
+  services/game.ts   the game service (optional): its draw() is the ground, its ui() the one UI render
+  code/**/*.ts       plain helpers (functions, scripts, constants): nothing here is special
+  tsconfig.json      written by `lucarne dev`, never edited (see "Checking the code")
+  lucarne.d.ts       written by `lucarne dev`, never edited: the types of what the game imports
+  game.js            built from actors/, services/ and code/ by `lucarne dev`: commit it, never edit it
 ```
+
+In actors/ and services/, the class is named after its file in PascalCase (`hero.ts` gives
+`Hero`, `big-slime.ts` gives `BigSlime`), and a file name starts with a letter: the build
+refuses anything else (see "Checking the code"). tsconfig.json and lucarne.d.ts are written
+again each time `lucarne dev` starts, so they always match the engine; commit them too, so an
+AI or an editor in a fresh clone type-checks without running anything.
 
 Every change is saved automatically, about 0.4 s after the last stroke.
 
@@ -90,34 +100,45 @@ Every change is saved automatically, about 0.4 s after the last stroke.
 
 **Play**, at the right of the top bar (⌘↵), plays the game in the editor. Esc pauses and resumes, ■ goes back
 to the editor. Arrows or WASD (ZQSD on AZERTY) move, Space or Enter is the action;
-a gamepad works too. The play bar shows how long an update and a frame take: an update
-has 16.7 ms. A game whose updates take longer than that slows down rather than stutter:
-each frame still shows one update, and the time that could not be caught up is dropped.
+a gamepad works too. The play bar shows how long an update and a frame take (an update
+has 16.7 ms), the seed of this Play, the game's type errors when it has some, and a **Saves**
+menu (see "Saves"). A game whose updates take longer than 16.7 ms slows down rather than
+stutter: each frame still shows one update, and the time that could not be caught up is dropped.
 
-A game is made of **actors**: one file each in `actors/`, a class that extends `Actor`.
-The engine creates them, updates and draws them by itself.
+A game is made of **actors**, things in the world (one file each in `actors/`), and
+**services**, its singletons: global state and behavior (one file each in `services/`).
+Nothing runs on its own but `create()`, `draw()` and `ui()`: what runs over time is a
+**script**, a `function*` that yields what it waits for.
 
 ```ts
 // actors/hero.ts
-import { Actor, camera, input, screen, sprite } from 'lucarne'
+import { Actor, camera, input, number, screen, sprite, wait, type Script } from 'lucarne'
 
-export default class Hero extends Actor {
-  speed = 1.25                                    // a variable: a map may set its own
-  box = sprite('hero').box                        // the box drawn on the sprite (see "Walls")
-  create() { camera.follow(this) }                // once, when its values are set
-  update() { this.move(input.x * this.speed, input.y * this.speed) }   // 60 times per second
+export default class Hero extends Actor.with({ box: sprite('hero').box, speed: number(1.25) }) {
+  create() {                                      // once, in the world, its values set
+    camera.follow(this)
+    this.start(this.control())
+  }
+
+  *control(): Script {                            // a script: the only way to run over time
+    for (;;) {
+      this.move(input.x * this.speed, input.y * this.speed)
+      yield wait()                                // the next update
+    }
+  }
+
   draw() { screen.sprite(sprite('hero'), 0, 0) }  // around itself
 }
 ```
 
 ```ts
-// code/main.ts (optional)
-import { game, screen } from 'lucarne'
+// services/game.ts (optional)
+import { Service, screen } from 'lucarne'
 
-export default game({
-  draw() { screen.clear('#1a1c2c') },             // the background, under the maps and actors
-  ui() { screen.text('♥ 3', 4, 4, '#f4f4f4') },   // the UI, over everything (see "Text and UI")
-})
+export default class Game extends Service {
+  draw() { screen.clear('#1a1c2c') }              // the ground, under the maps and actors
+  ui() { screen.text('♥ 3', 4, 4, '#f4f4f4') }    // the one UI render, over everything (see "Text and UI")
+}
 ```
 
 The game's code says what it does; `game.json` says what it is, and the editor writes it
@@ -129,40 +150,64 @@ fits (×6 for 320 × 176 on a 1080p screen, ×12 on 4K) and fills the rest with 
 The game never chooses the scale, and never needs to know it (`screen.width` and
 `screen.height` give the resolution in game pixels, from the top of the game's code on).
 
+Game code has no `async`, no `await`, no `Math.random`, no timers and no DOM: one notion of
+"later" exists, a script. The build refuses the rest (see "Checking the code").
+
 ### Actors
 
-An actor is one file, `actors/<name>.ts`: its code, a class that extends `Actor` as the
-default export, with its behavior and each variable's default. The name is the file's (lowercase, `-` and `_`): maps place an
-actor by it. A class in `code/` (a helper, a dialogue) is an actor that is never placed.
+An actor is one file, `actors/<name>.ts`: a class that extends `Actor` as the default
+export. The name is the file's (lowercase, `-` and `_`): maps place an actor by it. A class
+in `code/` that extends `Actor` is an actor that is never placed (it can be spawned).
 
-- Actors are created with `spawn(Hero, { x: 160, y: 90 })`, or placed on a map; never with
-  `new`, which throws. `spawn` sets the actor's values (below), then calls its `create()`:
-  what a constructor would do goes there. It returns the actor.
-- `update()` runs 60 times per second on every display, for every actor, in the order they
-  were created. An actor created during an update gets its first update on the next one.
-  There is no update for the game itself: what concerns the whole game (a clock, a
-  spawner) is an actor too, one that draws nothing.
+- Its **header**, `Actor.with({ … })`, declares what the editor can set (see "Declarations").
+  Its plain fields are its own state: never shown, never set by maps or `spawn`.
+- `create()` runs once, in the world, with its values set: what a constructor would do. Scripts
+  start there. There is no `update()`: TypeScript refuses one, and so does the engine.
 - `draw()` draws the actor **around itself**: (0, 0) is where it is, and a sprite drawn at
   (0, 0) puts its origin pixel there (set the origin between a character's feet). Actors
-  are drawn from the top of the world down, by `y`: the lower one is in front.
+  are drawn from the top of the world down, by `y`: the lower one is in front. An actor
+  without `draw()` draws nothing.
+- `spawn(Hero, { x: 160, y: 90, speed: 2 })` creates one, with its position and declared
+  values only; never `new`, which throws. `create()` has run when `spawn` returns, and the
+  scripts it started have run to their first `yield`.
+- `this.start(script)` starts a script owned by the actor (see "Scripts").
 - `this.move(dx, dy)` moves; `this.place(x, y)` jumps there with no in-between (a door, a
-  teleport); `this.remove()` takes the actor out of the world at the end of the update.
-- An actor has a box when its code gives it one, usually a sprite's (see "Walls"). Walls
+  teleport); `this.remove()` takes the actor out of the world **now**: it leaves every query,
+  its scripts stop (their `finally` blocks run before `remove()` returns), and it is no longer
+  drawn. Called by its own script, that script ends there too, as `return` would. After that,
+  `move`, `place`, `start` and `touching` throw; its fields can still be read (`.removed` says).
+- `this.touching(Coin)` gives the actors whose box overlaps this one's (its feet when it has
+  none), in creation order. **Whoever moves does the checking; passive things only have
+  methods**: the hero checks `this.touching(Coin)` and calls `coin.collect()`, and coins,
+  chests, signs and spikes cost nothing per update.
+- `this.id` is a placed actor's permanent id (null for one spawned), `this.map` the name of
+  the map under its feet (null outside every map).
+- An actor has a box when its header gives it one, usually a sprite's (see "Walls"). Walls
   and the other actors' boxes stop it; without one, it goes through everything.
 - Something that only stands there (a table, a tree) is no actor: a map places its sprite
   directly, with no code (see "Placing sprites on maps").
-- An actor draws only itself: the UI is the game's (its `ui()`, see "Text and UI").
+- An actor draws only itself: the UI is the game service's `ui()` (see "Text and UI").
 - `find(Hero)` gives the first actor of that class in the world (or of a class that extends
-  it), or null: to read the hero from anywhere.
+  it), or null. `byId(id)` gives the placed actor with that id, or null (`byId(id, Chest)` is a
+  `Chest | null`, and throws when it is another class).
 - `actorsIn({ x, y, width, height })` gives the actors in a part of the world, in creation
   order: the ones whose box overlaps it, and the ones without a box whose feet are in it
   (edges that only touch do not count). `actorsIn(area, Cat)` keeps only cats. It is what
   "who is in front of me", "what did the explosion reach" or "is the door's way clear" ask.
+- Every actor always runs: the engine never puts the far ones to sleep. An actor that should
+  rest away from the player waits for the room: `yield until(() => this.map === camera.map)`
+  (see "Camera").
 - The engine keeps every actor on a grid of 32-pixel cells, and looks only near what it is
   asked about: walls and `actorsIn` cost the same however many actors are elsewhere. It
   sees every change of `x`, `y` or `box`, however it is made (`move`, `place`, or setting
   them). A position or a box that is no number (`NaN`, from a division by zero) stops the
   game with an error naming the actor, rather than taking it out of the walls unseen.
+
+**Construction order.** `spawn`, and placing an actor on a map, build it in this order: the
+`Actor` constructor sets its position, its box and every declared value; then its class's
+fields run, and see them (`body = animation(this.face)` gets the face the map set); then it
+joins the world; then `create()` runs. When the game starts, every placed actor is built and
+in the world before any of them runs `create()`, so every link resolves in `create()`.
 
 A frame draws the actors near the screen, however many the world holds: the engine learns
 how far from its feet each actor draws, and draws the far ones only once in a while, in turn,
@@ -173,70 +218,98 @@ Displays refresh at other rates (120 Hz, 144 Hz…), so on each displayed frame 
 draws every actor between where it was before its last update and where it is now: motion
 is smooth on any display, with no `dt` in the game's code. An actor just created or placed
 is drawn where it is. On a 60 Hz display, each frame shows the last update as it is.
-`draw` only draws: the screen cannot be used elsewhere, and the game should not change in it.
+`draw` only draws: changing the game there throws (see "What may run where").
 
-### Variables: the code declares, the editor sets
+### Declarations: the code declares, the editor sets
 
-A field of an actor whose default is a number, text, `true`/`false`, a list of lines of
-text (`lines = ['Hello!']`) or a place (`to = place()`, below) is a **variable**: the editor
-shows it, to set its value for one placed actor. Other fields (objects, an empty list,
-`#private` ones, the box) are the code's own.
-
-A variable's value is looked up in this order, the last one set winning:
-
-```
-the code's default  →  the placed actor (map)  →  spawn's values
-```
-
-- The code: the default, for every actor of that kind. A class that extends another actor
-  (`export default class Guard extends Villager`) changes its parent's defaults in its own
-  code.
-- **World** page: the values of the actors selected, for them alone, in the map. A value
-  set there has its name in bold, with ↺ next to it to clear it (the code's default comes
-  back). A click on a row selects it, the one worked on.
-- `spawn(Hero, { speed: 2 })`: values from the code, for that one.
-
-A value in the code is the one every actor has unless its map says otherwise: an AI or a
-reader checks the maps before trusting it, or reads the actor as it runs
-(`lucarne.actors()`). A value a map sets that the code does not declare, or of the wrong
-kind, stops the game with an error naming the map and the variable; the editor shows it in
-red, to fix or remove.
-
-### Places: doors and other links
-
-A **place** is a point in the world that a placed actor leads to: where a door takes the
-hero, a respawn point, a guard's next stop. The code declares it, the World page sets it.
+An actor's header declares what the editor can set, and nothing else is editable:
 
 ```ts
-// actors/door.ts
-import { Actor, place } from 'lucarne'
-
-export default class Door extends Actor {
-  to = place()          // where it leads: set on the World page, null until then
-  update() {
-    // … when the hero steps in: hero.place(this.to.x, this.to.y)
-  }
+export default class Guard extends Actor.with({
+  box: sprite('guard').box,        // the engine's box: walls stop it (not editable)
+  face: sprite('guard'),           // a sprite, picked per placed guard
+  speed: number(0.5),
+  mode: oneOf('idle', 'patrol'),   // typed 'idle' | 'patrol', a dropdown in the editor
+  post: place(),                   // Place | null
+  door: link(Door),                // Door | null: another placed actor
+}) {
+  body = animation(this.face)      // a plain field: sees the declared values already
+  #facing = 1                      // its own state, never shown
 }
 ```
 
-- In the game, `this.to` is `{ map, x, y }`, in world pixels, or `null` while it leads
-  nowhere.
-- On the World page (with Select), a selected actor shows an **arrow** from it to
-  where each of its places leads, however far in the world. Dragging the end of the arrow
-  sets it again; an actor leading nowhere yet has a ⊕ handle beside it, to drag the same
-  way. Dropped on a spot, it snaps like an actor's feet (half tiles, or by the pixel with the
-  magnet off); dropped on another actor, it lands on its feet. **⌥** while dropping on
-  another actor with the same place (a door on a door) links them **both ways**: one undo.
-- In the panel, the place's row says where it leads (`house · 40, 32`): ↗ shows it, and
-  **Pick** sets it with a click on the maps (Esc cancels), for every actor selected. ↺
-  makes it lead nowhere again.
+| Helper | In the code | In the editor | In the map file |
+| --- | --- | --- | --- |
+| `number(d)` | `number` | a field | a number |
+| `text(d)` | `string` | a field | a string |
+| `flag(d)` | `boolean` | a switch | true or false |
+| `lines(...d)` | `string[]` | lines of text | a list of strings |
+| `place()` | `Place \| null` | an arrow, and Pick | `{ "map", "x", "y" }` |
+| `oneOf('a', 'b')` | `'a' \| 'b'` | a dropdown | one of them (the default is the first) |
+| `link(Type)` | `Type \| null` | Pick on the maps | the target's id |
+| `sprite('name')` | `Sprite` | a sprite picker | a sprite's name |
+
+A class that extends another inherits its header and adds to it, the parent's first:
+`class Boss extends Guard.with({ phase: number(1) })`. It may declare a parent's key again,
+of the same kind, to change its default; another kind throws. `spawn`'s values are typed by
+the header: only declared keys and the position.
+
+A value is looked up in this order, the last one set winning:
+
+```
+the header's default  →  the placed actor (map)  →  spawn's values
+```
+
+- **World** page: the values of the actors selected, for them alone, in the map. A value
+  set there has its name in bold, with ↺ next to it to clear it (the default comes back). A
+  click on a row selects it, the one worked on.
+- A default in the header is the one every actor has unless its map says otherwise: an AI or
+  a reader checks the maps before trusting it, or reads the actor as it runs
+  (`lucarne.actors()`). A value a map sets that the header does not declare, or of the wrong
+  kind, or outside a `oneOf`, stops the game with an error naming the map and the variable;
+  the editor shows it in red, to fix or remove.
+
+### Places and links
+
+A **place** is a point in the world that a placed actor leads to: where a door takes the
+hero, a respawn point, a guard's next stop. A **link** is another placed actor: the door a
+lever opens, the guard a bell calls. The header declares them, the World page sets them.
+
+```ts
+// actors/door.ts
+export default class Door extends Actor.with({ to: place() }) {   // null until set
+  enter(hero: Hero) { if (this.to) hero.place(this.to.x, this.to.y) }
+}
+
+// actors/lever.ts
+export default class Lever extends Actor.with({ door: link(Door) }) {
+  pull() { this.door?.open() }                                      // Door | null
+}
+```
+
+- In the game, a place is `{ map, x, y }`, in world pixels, or `null` while it leads nowhere.
+  A link is the target, or `null`: unset, or the target was removed. It is looked up on each
+  read, so it never holds an actor removed. Links are only between placed actors: the code
+  keeps spawned ones in plain fields.
+- On the World page (with Select), a selected actor shows an **arrow** to where each of its
+  places leads and to each of its links' targets, however far in the world. Dragging the end
+  of a place's arrow sets it again; one leading nowhere yet has a ⊕ handle beside it, to drag
+  the same way. Dropped on a spot, it snaps like an actor's feet (half tiles, or by the pixel
+  with the magnet off); dropped on another actor, it lands on its feet. **⌥** while dropping
+  on another actor with the same place (a door on a door) links them **both ways**: one undo.
+- In the panel, a place's row says where it leads (`house · 40, 32`), a link's what it is
+  (`door · house`): ↗ shows it, and **Pick** sets it with a click on the maps (Esc cancels),
+  for every actor selected; a link can only pick an actor of its class. ↺ clears it.
 - **Links**, at the bottom left next to the magnet, shows every arrow of the world at once,
-  faintly: how the game's rooms connect. A link that leads to a map that is gone, or outside
-  its map, is drawn and named in red.
+  faintly: how the game's rooms connect. A place that leads to a map that is gone, or outside
+  its map, and a link whose target was deleted, are drawn and named in red. Deleting an
+  actor others link to is allowed: their links turn red.
 - In the map file, a place is the map it leads into and a point from that map's top left,
-  like an actor's feet: `"to": { "map": "house", "x": 40, "y": 32 }`. Moving a map keeps
-  every arrow into it, renaming it follows, and resizing it from a corner too. A place in a
-  map that is gone stops the game with an error naming the map and the actor.
+  like an actor's feet: `"to": { "map": "house", "x": 40, "y": 32 }`. A link is the target's
+  id: `"door": "p0q7m2c9"`. Moving a map keeps every arrow into it, renaming it follows, and
+  resizing it from a corner too. A place in a map that is gone, or a link to an id no placed
+  actor has (or to an actor of another class), stops the game with an error naming the map
+  and the actor.
 - Two maps that touch are open to each other already: walking from one into the other
   needs no door. A place is for rooms that are not side by side: inside a house, down a
   cave.
@@ -245,38 +318,39 @@ export default class Door extends Actor {
 
 `camera.x` and `camera.y` are the world position at the top left of the screen: (0, 0)
 until the game moves the camera. `camera.follow(actor)` keeps an actor in the middle of the
-screen; the camera moves after every actor has updated. Positions are rounded to display
-pixels once, relative to the camera, so a followed actor stays perfectly still while the
-world scrolls behind it.
+screen; the camera moves at the end of each update, so it shows where the actor ended up.
+Positions are rounded to display pixels once, relative to the camera, so a followed actor
+stays perfectly still while the world scrolls behind it.
+
+`camera.map` is the name of the map the camera is in (the followed actor's map: the room the
+player is in), and `camera.moved` a signal emitted when it changes (not when a game starts).
+With `actor.map`, they are how an actor decides to rest:
+
+```ts
+*patrol(): Script {
+  for (;;) {
+    yield until(() => this.map === camera.map)   // asleep until the player enters this room
+    yield* walkTo(this, this.post)
+    yield wait(120)
+  }
+}
+```
 
 ### Sprites
 
-Sprites are drawn by name. Their origin pixel lands on the position given, and their
-animation plays by itself on the game's clock (`time.ms`):
+Sprites are drawn by name. Their origin pixel lands on the position given, and their frames
+play in a loop by themselves: on the world's clock (`time.ms`) in `draw()`, on the real one
+(`time.uiMs`) in `ui()`.
 
 ```ts
-screen.sprite(sprite('hero'), 0, 0)                      // animated
+screen.sprite(sprite('coin'), 0, 0)                      // playing, looping
 screen.sprite(sprite('hero'), 0, 0, { flipX: true })     // mirrored
-screen.sprite(sprite('hero'), 0, 0, { frame: 0 })        // one frame
+screen.sprite(sprite('chest'), 0, 0, { frame: 1 })       // one frame (from 0; one it has)
 screen.panel(sprite('panel'), 8, 8, 120, 40)             // a box of any size
 ```
 
 `screen.panel` draws a sprite at any size by stretching its middle row and middle column:
 a window frame drawn once fits any text.
-
-A moment of an animation (a footstep on the frame where a foot lands) belongs to the actor,
-which knows when its animation started: it plays the sound when the frame it draws changes to
-that one (frames count from 0). `frameAt(ms)` is the frame shown `ms` into the animation:
-
-```ts
-#frame = -1   // the frame shown last; -1 when not walking
-
-update() {
-  const frame = this.walking ? walk.frameAt(time.ms - this.walkedSince) : -1
-  if (frame !== this.#frame && (frame === 1 || frame === 3)) footstep.play()   // the feet land
-  this.#frame = frame
-}
-```
 
 Positions are in game pixels and may have decimals. Actors are drawn on the display's own
 pixels: a whole number puts them on the game's pixel grid, a fraction places them between
@@ -285,7 +359,52 @@ its pixels, so a hero running at 1.5 pixels per update moves smoothly instead of
 
 Before the game's code runs, the editor saves what is not saved yet and loads every sprite
 and font of the game folder, so `sprite()` and `font()` work anywhere, even at the top of
-a file.
+a file (and in an actor's header).
+
+### Animation
+
+When timing matters, an **animation** is a sprite and its own clock. Actors have no built-in
+animation: an actor that switches sprites keeps one in a field.
+
+```ts
+export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
+  body = animation(sprite('hero-idle'))
+
+  *attack(): Script {
+    yield this.body.play(sprite('hero-attack'))          // until it has played once
+    this.body.play(sprite('hero-idle'))                  // switch: no wait
+  }
+
+  *walk(): Script {
+    for (;;) {
+      yield this.body.shows(1, sprite('hero-walk'))     // a foot lands: frame 1 begins
+      footstep.play()
+    }
+  }
+
+  draw() {
+    screen.sprite(this.body, 0, 0)                        // at its own frame
+    screen.sprite(sprite('hat'), 0, -6, { frame: this.body.frame })   // a layer that follows it
+  }
+}
+```
+
+- `animation(s, { speed })` plays `s` in a loop. Made by an actor (a field, `create()`, a
+  script), it plays on the world's clock and holds still during a pause; made by a service,
+  on the real clock. At the top of a file it throws: make it in a field or a method.
+- `anim.sprite` is what it plays, `anim.frame` the frame to show now (from 0), computed from
+  how long it has played and the durations drawn in the editor: never advanced by an update,
+  so `draw()` reads it without changing anything.
+- `anim.play(s)` plays another sprite from its first frame; with the sprite playing already
+  it does nothing (calling it every update is fine). Yielded, it waits until `s` has played
+  once (with the sprite playing already: until the end of the pass under way), or until
+  another `play()` replaces it (then the next update). The animation keeps looping after.
+- `anim.shows(n, s?)` waits until frame `n` (of `s`, when given) begins. Frame starts are
+  found from how far it played, so a frame shorter than an update is never missed.
+- `anim.speed`: 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the
+  animation jump, and waits scale with it.
+- `screen.sprite(anim, …)` takes no `frame` (it has one); a layer that follows an animation
+  passes its frame, and must have that many frames, or it throws naming the sprite.
 
 ### Shadows
 
@@ -300,12 +419,12 @@ palette's colors darker than it, the closest to it: in a ramp, the one just belo
 palette of several hues, the darker shade of the same hue. The darkest color stays as it
 is. On the board, shade shows the board color one step darker.
 
-Shadows fall on the **ground**: what the game's `draw` and the maps draw. They never darken
+Shadows fall on the **ground**: what the game service's `draw` and the maps draw. They never darken
 an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
 pixels on the tree's sprite, around its foot: the hero walks through it without being
 darkened. The ground is drawn again, darker, from the same pictures: `screen.clear` and
 `screen.rect` with a hex color are darkened too, any other CSS color stays as it is. In the
-game's `ui`, and on the World page's pictures of actors, shade shows as saved, half black.
+game service's `ui`, and on the World page's pictures of actors, shade shows as saved, half black.
 (How it is drawn, on a 2D canvas, and what it costs: `runtime/shade.ts`.)
 
 ### Maps
@@ -400,19 +519,25 @@ this one does differently. Every actor can be placed on the maps, from the **Obj
 of the world page.
 
 - The Objects tab lists the actors first, each drawn by its own `draw()`: the editor runs the
-  game's code, creates one of each outside the world, with its code's defaults, and draws it,
-  without ever updating it. What it shows is the game's first frame. It runs the code again
-  when what it runs with changed (the code, a sprite, a tileset, a font, a sound, the
-  settings), here or in another app: on the page, or once it opens. An actor that
-  draws nothing (a spawner) shows as a dashed frame; one with no `actors/<name>.ts`, as a
-  red one.
+  game's code, builds one of each outside the world with its declared defaults (its header,
+  then its fields: no `create()`), and draws it. Each placed actor that sets values of its
+  own is drawn with them, so a sprite declared per actor shows. In these pictures links read
+  null, time is 0, and `use()` gives services built without `create()`. What it shows is the
+  game's first frame. It runs the code again when what it runs with changed (the code, a
+  sprite, a tileset, a font, a sound, the settings), here or in another app: on the page, or
+  once it opens. An actor that draws nothing (a spawner) shows as a dashed frame; one with no
+  `actors/<name>.ts`, or whose `draw()` throws with its values, as a red one (its card says
+  why, with a link to the line on the Mac): what `draw()` needs must be declared, or set
+  where its field is declared.
 - The tab has one row per actor, with a search field to filter them (and the sprites under
   them) by name. The number
   at the right of a row says how many are placed; a click on it selects them all.
-- The card of what is selected, small, at the bottom right of the maps, shows the variables
-  of the actors selected, one line each (lines of text and places under their name), to
-  set for them alone (several of the same kind at once; a value they do not share shows as `—`). ↺
-  clears a value: the actor takes its file's again.
+- The card of what is selected, small, at the bottom right of the maps, shows what the header
+  of the actors selected declares, one line each (lines of text, places and links under
+  their name), to set for them alone (several of the same kind at once; a value they do not
+  share shows as `—`): a field, a switch, a dropdown for a `oneOf`, a picker of the game's
+  sprites for a sprite. ↺ clears a value: the actor takes its header's default again. On the
+  Mac, **Code** opens their file.
 - Picking a row gives it to the pencil: a press puts one down, the pointer holding it by
   the middle of its sprite, and dragging before letting go puts it where it goes. It is
   then selected, its values in the card. A press on an actor or a sprite already placed
@@ -433,21 +558,27 @@ of the world page.
 - The eraser (E), on the Objects tab: a click removes the actor or the sprite under the
   pointer, and a stroke every one it crosses, leaving the tiles; one undo brings the whole
   stroke back.
-- When the game starts, the engine spawns every placed actor, map by map (by name), after
-  the actors the code spawns at its top level and before `start()`. From then on it is an
-  actor like any other: it moves however its `update()` says, from map to map if it walks
-  there. The map only holds where it starts.
+- **Ids.** Every placed actor has a permanent id, 8 characters of lowercase base 36, unique in
+  the whole game, written by the editor into its map file: links and saves rely on it. One
+  placed, pasted as a copy or duplicated gets a new id; one dragged, nudged, cut and pasted,
+  moved into another map, or on a map moved, renamed or resized keeps its own. A map read
+  without ids (written by hand, or by another app) gets them, and is saved. At run time, a
+  placed actor without an id, or two with the same, stops the game.
+- When the game starts, the engine builds every placed actor, map by map (by name), in each
+  map's order, after the services' `create()`; then each one's `create()` runs, in the same
+  order. From then on it is an actor like any other: its scripts move it, from map to map if
+  it walks there. The map only holds where it starts.
 - A map that places an actor the game does not have stops the game with an error naming
   the map and the actor.
 
-In the map file, an actor is its name, its feet, in game pixels from the map's top left
-corner (actors move with their map, and the ones left outside when a map shrinks go), then
-the values set for this one alone, by variable name:
+In the map file, an actor is its name, its id, its feet, in game pixels from the map's top
+left corner (actors move with their map, and the ones left outside when a map shrinks go),
+then the values set for this one alone, by name:
 
 ```json
   "actors": [
-    { "actor": "villager", "x": 40, "y": 96 },
-    { "actor": "villager", "x": 72, "y": 96, "lines": ["Nice weather."] }
+    { "actor": "villager", "id": "k3f9a2x1", "x": 40, "y": 96 },
+    { "actor": "villager", "id": "p0q7m2c9", "x": 72, "y": 96, "lines": ["Nice weather."] }
   ]
 ```
 
@@ -463,7 +594,7 @@ needs no code: everything it is belongs to its art, as a tile's does.
   actors stop against it. A sprite without one (a rug) is walked over.
 - Like a tile, it can be **turned**: mirrored, and by quarter turns, around its origin pixel.
   Its box turns with it: one chair drawn once faces both ways.
-- It is not an actor: it has no `update` and no variables, and `find`, `actorsIn` and
+- It is not an actor: it has no code and no values, and `find`, `actorsIn` and
   `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens,
   a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it as an
   actor instead.
@@ -506,12 +637,13 @@ write in the code.
   animation (one that changed would push the actor into walls). Feet a bit narrower than
   the sprite and a few pixels high suit a top-down game: the head can pass in front of a
   wall.
-- An actor has the box its code gives it, and none otherwise: `box = sprite('hero').box`.
-  `sprite(name).box` is relative to the sprite's origin, which is where the actor stands
-  (an actor draws its sprite at (0, 0)); null when none is drawn. An actor drawn with
-  several sprites takes the box of the one that is its body; its code can also write one,
-  `box = { x: -5, y: -4, width: 10, height: 4 }`. Being in the code, it is inherited like
-  any field (`extends`).
+- An actor has the box its header gives it, and none otherwise:
+  `Actor.with({ box: sprite('hero').box })`. `sprite(name).box` is relative to the sprite's
+  origin, which is where the actor stands (an actor draws its sprite at (0, 0)); null when
+  none is drawn. An actor drawn with several sprites takes the box of the one that is its
+  body; its header can also write one, `box: { x: -5, y: -4, width: 10, height: 4 }`. A class
+  that extends it inherits it, and may give its own. `x`, `y` and `box` are the engine's: a
+  field named so is refused by TypeScript.
 - `this.box` is each actor's own, `{ x, y, width, height }`, (x, y) its top left relative to
   the feet: the code may change it as the game runs (a hero crouching) by setting a new
   one, `this.box = { ...this.box, height: 3 }`, or set it to `null`. A box is frozen:
@@ -585,70 +717,254 @@ together with its license file: it finds the size the font is drawn for and read
 by pixel. A font that is not made of pixels comes out as it can, to be fixed by hand.
 
 The UI is the game's own code: the engine has no dialogue box, no menu and no HUD, since
-every game wants them differently. It gives three things to write them with.
+every game wants them differently. It gives what a game cannot write itself:
 
-- **`ui()`**, next to `draw` in `code/main.ts`, draws the UI on the screen itself, over the
-  world, in screen pixels: on every displayed frame, from what the game is now. It only
-  draws: it reads the actors (`find`) and the game's own values, and changes nothing.
-- **Scripts** are the game's async functions: what takes time (a line of dialogue, a menu,
-  a cutscene) is written top to bottom, with `await`. A script changes values; `ui()` shows
-  them. It waits on the engine only: `await wait(30)` for 30 updates (half a second;
-  `wait()` for the next one), `await press('action')` for a new press of a button (the press
-  that started a conversation never skips its first line). The script takes the press: one
-  press does one thing, so the actors don't see it (`input.pressed` is false, `input.down`
-  still true), nor does another script waiting for that button.
-- **`game.paused`**, set by the game, stops the world: actors do not update, and the camera
-  and the world's clock (`time.ms`) stop. Everything is still drawn, and scripts still run.
-  The UI's clock (`time.uiMs`) keeps running: in `ui()`, sprites play on it. Whether the
-  world stops while people talk is the game's choice.
+- **`ui()`** of the game service (`services/game.ts`) draws the UI on the screen itself, over
+  the world, in screen pixels, on every displayed frame, from what the game is now. It is the
+  one UI render: other services expose their drawing as ordinary methods it calls, back to
+  front, so the order of the UI is the order of the calls. It only draws, on the real clock.
+- **Scripts** change values; `ui()` shows them (see "Scripts").
+- **The pause** stops the world behind a menu (see "The pause").
 - **`game.darkness`**, set by the game, draws the world that many palette steps darker: each
-  step, every color of the background, the maps and the actors takes its next darker color,
+  step, every color of the ground, the maps and the actors takes its next darker color,
   as under a shadow (see "Shadows"), and the darkest stays. The UI is not darkened: a menu
   stays bright over a dimmed world. A fade to black steps it from 0 up, one whole step every
-  few updates, until the lightest color has reached the darkest (7 steps for a ramp of 8
-  colors), and back down. Nothing is read from the screen: each picture's darker copy is
-  made once, the first time it is drawn that dark, and every frame costs what it always does.
-  A new game starts at 0.
+  few updates (a service's script), until the lightest color has reached the darkest (7 steps
+  for a ramp of 8 colors), and back down. Nothing is read from the screen: each picture's
+  darker copy is made once, the first time it is drawn that dark, and every frame costs what
+  it always does. A new game starts at 0.
 
 ```ts
-// code/talk.ts: the game's dialogue, as it wants it
-import { game, press, screen, sprite, wait } from 'lucarne'
+// services/dialogue.ts: the game's dialogue, as it wants it
+import { Service, game, press, screen, sprite, wait, type Script, type ScriptHandle } from 'lucarne'
 
-let line = ''
-let shown = 0
+export default class Dialogue extends Service {
+  text = ''
+  shown = 0
 
-export async function say(text: string) {
-  game.paused = true
-  line = text
-  for (shown = 0; shown < text.length; shown += 0.5) await wait()  // 30 letters per second
-  await press('action')
-  line = ''
-  game.paused = false
-}
+  say(...lines: string[]): ScriptHandle { return this.start(this.show(lines)) }
 
-export function drawTalk() {                                       // called by ui()
-  if (!line) return
-  screen.panel(sprite('panel'), 4, 120, 312, 52)
-  screen.text(line.slice(0, shown), 12, 128, '#f4f4f4', { width: 296 })
+  *show(lines: string[]): Script {
+    game.pause()                                   // one pause for the whole conversation
+    try {
+      for (const line of lines) {
+        this.text = line
+        for (this.shown = 0; this.shown < line.length; this.shown += 0.5) yield wait()
+        yield press('action')
+      }
+    } finally {
+      this.text = ''
+    }
+  }
+
+  render() {                                       // called by the game service's ui()
+    if (!this.text) return
+    screen.panel(sprite('panel'), 4, 120, 312, 52)
+    screen.text(this.text.slice(0, this.shown), 12, 128, '#f4f4f4', { width: 296 })
+  }
 }
 
 // actors/villager.ts
-async talk() {
-  await say('Want a sword?')
-  await say('Here.')
+*talk(): Script {
+  yield use(Dialogue).say('Want a sword?', 'Here.')   // the villager freezes; the dialogue runs
 }
 ```
 
-The engine keeps scripts exact: a wait ends at the start of an update, before the actors
-update, and the script it wakes runs until its next wait before anything else happens.
-Scripts that were waiting wake one at a time, in the order they started waiting. What a
-script does is part of that update: an actor it moves is drawn on the way, and one it
-places (a door in a cutscene) jumps there with the camera, as when the actor does it in its
-own `update()`. So a
-script moves the same way on every display and when a script steps the game, as long as it
-waits only on the engine (never on `setTimeout` or the network). Two scripts at once (the
-hero talks to the villager twice) are the game's to prevent. A script that throws stops the
-game, like any error. When the game starts again, the scripts that were waiting are gone.
+### Services
+
+A service is a singleton of the game: its global state and behavior (an inventory, the
+dialogue, the title screen, the save points). One file each, `services/<name>.ts`, its
+default export extending `Service`, reached by class with `use()`: typed, never null, the
+same instance everywhere.
+
+```ts
+// services/inventory.ts
+import { Service, signal } from 'lucarne'
+
+export default class Inventory extends Service {
+  coins = 0
+  changed = signal()
+  add(n: number) { this.coins += n; this.changed.emit() }
+}
+
+// actors/chest.ts
+import Inventory from '../services/inventory'
+export default class Chest extends Actor {
+  inventory = use(Inventory)                       // in a field or a method, never at the top of a file
+  open() { this.inventory.add(10) }
+}
+```
+
+- When a game starts, every service is built, in file-name order (a `use()` met in a field
+  builds the other first; two that use each other while built throw), then each one's
+  `create()` runs, in the same order, before any placed actor exists. A service that needs
+  actors waits for them in a script.
+- Each Play and each `game.restart()` builds them anew: nothing survives but the saves.
+- A service has no position and is not in the world: `find` and `actorsIn` never see one. It
+  has no `update()` and no `remove()`; what it does over time is a script it starts.
+- **Services live in real time**: their scripts keep running while the world is paused, and
+  their `wait(n)` counts every update. A service that follows the world's time (a day cycle,
+  a poison timer) reads `time.ms` instead: if it should stop when the game pauses, it is part
+  of the world, so it is an actor or reads `time.ms`.
+- Only `services/game.ts` draws: its `draw()` is the ground, through the camera, under the
+  maps (shadows fall on it, `game.darkness` darkens it); its `ui()` the UI. Another service
+  that defines `draw()` or `ui()` is refused. Without `services/game.ts`, the ground is the
+  maps alone and there is no UI.
+- A class in `code/` that extends `Service` is a build error: services live in `services/`.
+
+### Scripts
+
+A script is a `function*` started with `start()`: the only way game code runs over time. It
+belongs to the actor or the service whose `start()` was called, whoever calls it
+(`hero.start(walkTo(hero, 120, 80))` from a door's script is the hero's).
+
+```ts
+create() { this.start(this.patrol()) }              // with the (): a running script
+*patrol(): Script {
+  for (;;) {                                        // every update: a loop with yield wait()
+    yield until(() => this.map === camera.map)
+    this.move(1, 0)
+    yield wait()
+  }
+}
+```
+
+| Yield | Resumes at the start of the update… |
+| --- | --- |
+| `wait(n)` | …n updates later (n a whole number, 1 or more; `wait()` the next update). An actor's script counts only the updates in which the world ran; a service's, every update. |
+| `press(button)` | …in which that button is newly pressed, after the wait started (the press that started a conversation never skips its first line). The script takes the press. |
+| `until(fn)` | …at which `fn()` is true, checked at the script's turn from the next update on (even if true already). `fn` only reads. |
+| a signal | …after its next `emit()`, which wakes it once, at the next update. |
+| a script's handle | …after that script ended (returned, stopped, its owner removed). |
+| `anim.play(s)`, `anim.shows(n)` | …see "Animation". |
+| `yield* sub()`, or `yield sub()` | Runs `sub` inside the same script; its return value is the result. |
+
+- **Exact timing.** Every waiting script resumes at the start of an update, one at a time,
+  in the order it started waiting, and runs to its next `yield`. Scripts waiting for a press
+  go first and take it: one press does one thing, so other scripts and `input.pressed` don't
+  see it (`input.down` is still true). What a script does is part of that update: an actor it
+  moves is drawn on the way, one it places jumps there with the camera. So a script moves the
+  same way on every display, and when an AI steps the game.
+- **No same-update reactions.** A signal emitted or a condition made true during an update
+  wakes its waiters at the start of the next one: a chain A → B → C takes three updates.
+  What must happen together is a direct call (`enemy.hurt(3)` calls `this.die()`); signals
+  are for reactions that may wait an update. `emit()` carries no value: events say that
+  something happened, the state says what.
+- A started script runs at once, inside `start()`, until its first `yield`: code after
+  `start()` sees what it set up. `start()` returns a handle: `handle.done`, `handle.stop()`
+  (its `finally` blocks run now), and it can be yielded.
+- Removing an actor stops its scripts, `finally` blocks run; a `finally` block cannot wait.
+  An error thrown by a script stops the game, naming its owner (`guard k3f9a2x1`, `service
+  dialogue`), the function and the line, and the seed.
+- A field followed by a `function*` needs a `;` (`pick = 0;`): without it, the `*` multiplies
+  the field (`0 * choose()`). The build says so.
+
+### The pause
+
+`game.pause()` stops the world: the actors freeze (their scripts wait, their `wait(n)` does
+not count), the world's clock (`time.ms`) and the camera stop, animations made by actors hold
+their frame. Everything is still drawn. Services keep running, on the real clock
+(`time.uiMs`), and may still move, spawn or remove actors (a cutscene).
+
+- Only a service's script pauses, and the pause lasts until that script ends, however it
+  ends (returns, throws, is stopped): a dialogue's pause can never be forgotten.
+  `game.resume()` lets go of it early. Two scripts holding it (a dialogue, a menu over it):
+  the world waits for both.
+- `game.paused` says whether a pause is held; it is read-only.
+- The pause that ends during an update does not wake the actors before the next one: the
+  press that closes a menu never also reaches the hero.
+- Sounds go on: `game.pause()` never stops them, frozen actors only start none. (The editor's
+  own pause, Esc, stops every sound.)
+
+### Saves
+
+The engine stores saves; what goes in one, when to save, slots and menus are the game's.
+
+```ts
+saves.write('slot1', { version: 1, coins: 12, opened: ['k3f9a2x1'], at: { x: 40, y: 96 } })
+saves.read('slot1')      // that value (a copy), or null
+saves.list()             // ['settings', 'slot1'], sorted
+saves.remove('slot1')
+```
+
+- A key (text, 1 to 64 characters) and a JSON value, nothing else: `write` throws on what
+  would not come back the same (a function, `undefined`, `NaN`, a cycle, an object of a
+  class; an actor says "save the actor's id, not the actor"), or on more than 1 MB.
+- Synchronous: every save is loaded before the game's code runs. `write` and `remove` change
+  memory now and are kept in the background, a key at a time (a write cut short leaves the
+  one before). A store that fails (full, denied) does not stop the game: the play bar says so.
+- Kept in the browser (IndexedDB, one store per game), never in the game folder, never
+  synced; they survive Play, ■, reloads and restarts. The play bar's **Saves** menu lists
+  them, each deletable, with **Clear all**.
+- Saving works in scripts, `create()` and the methods they call; reading anywhere.
+
+### Randomness
+
+`random()` gives a number from 0 to 1 (never 1) from the engine's seeded generator; integers
+in a range and picking from a list are the game's one-liners. `Math.random` is a build error.
+Each Play seeds it anew (the seed is in the play bar and under every error);
+`?play&seed=42` and `lucarne.play({ seed: 42 })` fix it: the same seed plays the same game.
+`random.state` (four whole numbers) can be saved and set back, for the same loot after a
+load. `random()` in `draw()`, `ui()` or an `until` condition throws: drawing never changes
+the sequence.
+
+### Starting again
+
+`game.restart()`, in a script, does what ■ then ▶ do, without leaving the game: every actor,
+service and script is thrown away (without their `finally` blocks), the game's code is
+imported anew (its top-level values too), and the game starts as at first. Saves stay. Going
+back to the title is always a restart, so the title and loading always run on a fresh world,
+and loading only applies differences:
+
+```ts
+// services/title.ts
+export default class Title extends Service {
+  create() { this.start(this.menu()) }      // every Play and every restart begins here
+  *menu(): Script {
+    game.pause()                            // the world waits behind the title
+    const pick = yield* use(Menus).choose(['New game', 'Continue'])
+    if (pick === 1) use(Progress).load()    // opens the chests saved as open, places the hero
+  }                                         // ends: the pause is let go, play starts
+}
+```
+
+### What may run where
+
+The engine knows what it is doing, and refuses what would make a game behave differently
+depending on how often it is drawn, at the line that does it:
+
+| Operation | Allowed | Elsewhere |
+| --- | --- | --- |
+| `spawn`, `remove`, `move`, `place`, setting `x`, `y`, `box`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `game.pause()`, `game.resume()` | in a service's script | throws |
+| `game.restart()` | in a script, once the game has started | throws |
+| `wait()`, `press()`, `until()` | in a script | throws |
+| `random()` | everywhere but `draw()`, `ui()`, `until` conditions | throws |
+| `use()`, `animation()` | in fields and methods | throws at the top of a file |
+
+The top of a file may define constants, load sprites, sounds and fonts, and declare
+functions: it runs before the world exists.
+
+### Checking the code
+
+`lucarne dev` builds `game.js` whenever a file of `actors/`, `services/` or `code/` changes,
+and again just before playing, then checks it, in three layers that each block:
+
+1. **The rules** (`server/rules.mjs`), with `file:line:col`: no `async`, `await` or
+   `for await`; no `Math.random`, `Date`, `performance`, `setTimeout`, `setInterval`,
+   `requestAnimationFrame`, `queueMicrotask`, `Promise`, `fetch`, `XMLHttpRequest`,
+   `WebSocket`, `window`, `document`, `globalThis`, `localStorage`, `sessionStorage` or
+   `indexedDB` (unless the file declares its own); no endless loop (`for (;;)`, `while
+   (true)`) whose body never yields, breaks out, returns or throws; services in
+   `services/`, actors in `actors/`, each its default export; classes named after their files.
+2. **The build** itself (imports that resolve, syntax).
+3. **`tsc`**, TypeScript 7, against `lucarne.d.ts` and the game's `tsconfig.json` (no DOM: a
+   game cannot reach the browser). A type error builds, but blocks Play: ▶ and ⌘↵ show the
+   errors instead, and so do `?play`, `lucarne.play()` and `lucarne.step()`.
+
+Errors show in the editor (the Code page's panel, the play screen) and in the terminal. The
+iPad plays the committed `game.js` and checks nothing: a game with type errors never plays on
+the Mac, so it is never committed that way.
 
 ### Music
 
@@ -814,13 +1130,17 @@ into the game; the presets themselves are the editor's (`editor/sounds/`).
 A game plays a sound by its name, as it draws a sprite:
 
 ```ts
-import { Actor, input, sound } from 'lucarne'
+import { Actor, input, sound, wait, type Script } from 'lucarne'
 
 const jump = sound('jump')            // sounds/jump.json; a wrong name fails here
 
 export default class Hero extends Actor {
-  update() {
-    if (input.pressed('action')) jump.play()
+  create() { this.start(this.control()) }
+  *control(): Script {
+    for (;;) {
+      if (input.pressed('action')) jump.play()
+      yield wait()
+    }
   }
 }
 ```
@@ -834,36 +1154,74 @@ decides the rest:
 - **Repeats are not identical**: each sound is made four times (the first when the game
   starts, the others right after, in the background), and a play picks one that was not the
   last.
-- **Sounds stop when the game is paused**, and wait for the first key or touch when the game
-  was opened without one (`?play`): a browser plays nothing before.
+- **`game.pause()` never stops a sound**: frozen actors only start none, and services may
+  play sounds and music during a pause. The editor's own pause (Esc) and ■ stop every sound.
+  Sounds wait for the first key or touch when the game was opened without one (`?play`): a
+  browser plays nothing before.
 
 ### Driving a game from a script
 
-`?play` at the end of the editor's address opens straight into the game. In play mode,
-`window.lucarne` drives it, one update at a time, the same way every time, even with the
-page hidden (what an AI uses to test a game). Sounds played during `step` are not heard
-(many updates run at once): `step` lists them instead. When the game fails, `step` stops at
-that update and rejects with the game's error, a script's too.
+`?play` at the end of the editor's address opens straight into the game (`?play&seed=42`
+with that seed). In play mode, `window.lucarne` drives it, one update at a time, the same way
+every time, even with the page hidden (what an AI uses to test a game). Sounds played during
+`step` are not heard (many updates run at once): `step` lists them instead. When the game
+fails, `step` stops at that update and rejects with the game's error, a script's too; while
+the code has type errors, `step` and `play` reject with them.
 
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
-                                    // → { ticks, actors, sounds: ['jump'] }: the sounds played, not heard
-lucarne.actors()              // [{ actor: 'hero', x: 267, y: 120, speed: 1.25, box: { x: 262, y: 114, width: 10, height: 6 }, … }]
+                                    // → { ticks, paused, actors, sounds: ['jump'] }: the sounds played, not heard
+lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
+                              //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { … }, … }]
+lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
 lucarne.ui()                  // the text on screen: ['♥ 3', 'Want a sword?']
-lucarne.scripts()             // what each script waits on: [{ by: 'villager', waiting: 'press action' }]
+lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press action' }]
+lucarne.pause()               // { paused: true, holders: ['service dialogue'] }
+lucarne.saves()               // { slot1: { … } }: lucarne.saves.set(key, value), .remove(key), .clear()
+lucarne.seed()                // the seed of this Play
+await lucarne.play({ seed })  // the game again from scratch, with that seed (a fresh one without)
+lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check ([] on iPad)
 lucarne.camera()              // { x: 96, y: 0, map: 'town' }
 await lucarne.picture()       // the frame at game resolution, as a PNG data URL
 lucarne.timings()             // milliseconds per update, per drawing, per frame
 ```
 
-If the game has no code yet, ▶ shows a little night scene instead (the arrows and the
-action key do something there too).
+An actor shows its declared values, then its plain fields that have a JSON form (an actor as
+`{ actor, id }`, an animation as `{ sprite, frame, speed }`, a signal as `"signal"`); `wait`
+in `scripts()` says the updates left.
 
-The browser cannot run TypeScript, so `lucarne dev` builds `actors/*.ts` and `code/` into
-`game.js` whenever one of them changes, and again just before playing. Build errors show in the editor and
-in the terminal. The iPad has no server: it plays the `game.js` it gets from GitHub,
-with the sprites as they are on the iPad. Code is written on the Mac; sprites can be
-changed on either.
+If the game has no file in `actors/`, `services/` or `code/` yet, ▶ shows a little night scene
+instead (the arrows and the action key do something there too).
+
+The iPad has no server: it plays the `game.js` it gets from GitHub, with the sprites as they
+are on the iPad. Code is written on the Mac (the Code page, or any other editor); sprites can
+be changed on either.
+
+### The Code page
+
+On the Mac, **Code** (last in the switch) writes the game's code inside the editor, with
+TypeScript 7's own language server: the compiler that blocks Play, so the page and the build
+never disagree.
+
+- On the right, the files: **Services**, **Actors**, **Code** (with its folders), each with
+  **+**. A new actor or service holds only its class, named after the file
+  (`export default class BigSlime extends Actor {}`); a new file of `code/` is empty.
+- In the middle, the open file: completion (the engine and the game's own classes), types on
+  hover, signature help, errors underlined as you type, go to definition (⌘-click, F12; into
+  `lucarne.d.ts` too, read only), find references (⇧F12), rename a symbol everywhere (F2),
+  comment (⌘/), format (⇧⌥F: 2 spaces, no semicolons, never automatic). Each file keeps its
+  own undo while the editor is open.
+- Over it, the build: Building…, Ready, or how many errors; under it, every error (the
+  rules', the build's, tsc's), each a link to its place.
+- Saved like everything else, about 0.4 s after the last keystroke; ⌘S only saves now, ⌘↵
+  plays. A file changed by another app (an AI, git) reloads in place, cursor kept; one changed
+  while typed in is as on disk, and ⌘Z brings back what was typed.
+- **Rename** (⋮ on a row) renames the file and its class together, every import and every
+  use, and an actor in every map that places it. **Delete** asks first (an actor still placed
+  says how many times; those places show red). Both are undone with ⌘Z in the list.
+- **⌘P** opens any file by name, from any page. An error of the running game links to its
+  place in the game's files (the build keeps `game.js`'s source map in memory), and so does
+  an actor's picture that fails on the World page; there, **Code** opens the actors selected.
 
 ## Controls
 
@@ -922,8 +1280,8 @@ no card. Opening another kind of image while
 one of these tools is in use gives the pencil back.
 
 The switch at the left of the top bar goes between the editors, in the order a game is
-made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **Music** and
-**Sounds**. An actor is its code: there is no page for it.
+made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **Music**,
+**Sounds** and, on the Mac, **Code** (see "The Code page").
 
 The **world editor** (World, in the switch at the left of the top bar) shows every map at
 its place (see "The world page"). Zoom, pan and undo work as on the board.
@@ -945,7 +1303,8 @@ its place (see "The world page"). Zoom, pan and undo work as on the board.
 npm test             # tests (vitest)
 npm run typecheck
 npm run bench        # what the engine and the editor cost at the size of a large game
-npm run build        # installable static version, in dist/
+npm run build        # lucarne.d.ts, then the installable static version, in dist/
+npm run dts          # runtime/lucarne.d.ts again, after changing what runtime/index.ts exports
 ```
 
 `scripts/fake-game.mjs` makes up a game at the size the engine must hold (150 maps, 15,000
@@ -955,22 +1314,35 @@ the fake game into the engine with its code built (`bench/gamecode.mjs`), to pla
 by frame or profile it (`node --cpu-prof` on a bundle of a script calling it):
 `runtime.scale.ts` measures the engine's parts, `game.scale.ts` the big game frame by frame,
 `editor.scale.ts` the World page's gestures. The tests (`tests/`) give each part its file
-(`core.test.ts` the board and its tools, `runtime.test.ts` the engine, `changes.test.ts` the
-files other apps change, `sound.test.ts` the music…); `tests/browser.ts` fakes the browser
+(`core.test.ts` the board and its tools, `runtime.test.ts` drawing, maps and walls,
+`engine.test.ts` actors, services, scripts, the pause, animations, saves and restarts,
+`build.test.mjs` the build and its rules, `types.test.mjs` lucarne.d.ts and type checks,
+`example.test.mjs` the example game of `tests/example-game/` played through, `changes.test.ts`
+the files other apps change, `sound.test.ts` the music…); `tests/browser.ts` fakes the browser
 and a canvas for node, `tests/memory.ts` a game folder in memory.
 
-The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`) lives in `runtime/`: its one way
-in, which empties it and gives it a game before the game's code runs (`engine.ts`: `loadGame`),
-the loop (`runner.ts`: the update rate, how it slows down when behind), the world, its actors and the camera (`world.ts`: `spawn`, the actor classes,
-smooth motion between updates, what a frame draws, the sprites placed on the maps), where actors are, for moves, `actorsIn` and drawing (`grid.ts`), variables and how a value is checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), `screen.ts`, `sprites.ts`, shadows (`shade.ts`),
-`fonts.ts`, `input.ts`, scripts and their waits (`scripts.ts`), the clocks and the one count of updates the engine goes by (`time.ts`), songs and
+The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`, whose types are
+`runtime/lucarne.d.ts`, made by `scripts/dts.mjs`) lives in `runtime/`: its one way in, which
+empties it, gives it a game, starts it and runs its updates and frames (`engine.ts`: `loadGame`,
+`playGame`, `updateGame`), the loop (`runner.ts`: the update rate, how it slows down when
+behind, restarts), what the engine is doing and so what game code may do (`phase.ts`), the
+world, its actors and the camera (`world.ts`: `Actor.with`, `spawn`, ids and links, smooth
+motion between updates, what a frame draws, the sprites placed on the maps), services
+(`services.ts`), the game object (`game.ts`: pause, restart, darkness, and the settings), where
+actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is
+checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`),
+`screen.ts`, `sprites.ts`, animations (`animation.ts`), shadows (`shade.ts`), `fonts.ts`,
+`input.ts`, scripts, their waits and the pause (`scripts.ts`), saves (`saves.ts`), seeded
+randomness (`random.ts`), the clocks and the counts of updates the engine goes by (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
 (`sfx.ts`: the format and how a sound is made; the presets are in `editor/sounds/`; `sounds.ts`:
 `sound()` and how a game plays them, `soundworker.ts` making their takes, `audio.ts` the page's
 one audio context), and the
 game's settings (`game.ts`, read from `game.json`). `game.js` holds only the game's code: the editor
-provides the engine when it plays it (`server/build.mjs` explains how).
+provides the engine when it plays it (`server/build.mjs` explains how). The server checks it
+(`server/rules.mjs`), type-checks it and writes `tsconfig.json` and `lucarne.d.ts` into the game
+folder (`server/gametypes.mjs`), and relays the Code page's language server (`server/lsp.mjs`).
 
 Editor code lives in `editor/src/`:
 
@@ -994,8 +1366,8 @@ Editor code lives in `editor/src/`:
 - `world.ts`: the world editor's maps, tools, history — no DOM, tested in `tests/world.test.ts`
 - `worldview.ts`, `worldpage.ts`: rendering the world, and its page
 - `actors.ts`: the values a map sets on a placed actor — no DOM, tested in `tests/actors.test.ts`
-- `actortypes.ts`: the game's actors as its code declares them, drawn by their own code
-- `inspector.ts`: the variables of the actors selected on the world page, to set
+- `actortypes.ts`: the game's actors as their headers declare them, drawn by their own code (each placed one with its own values)
+- `inspector.ts`: what the header of the actors selected on the world page declares, one row per kind, to set
 - `music.ts`: the Music page's song, instruments, tools and history — no DOM, tested in `tests/music.test.ts`
 - `accompany.ts`: Accompany, the key and chords found under a song and the notes played on them — no DOM, tested in `tests/accompany.test.ts`
 - `musicpage.ts`, `songgrid.ts`, `musicplayer.ts`, `instruments.ts`: the Music page (its lists, transport, keys), its grid (drawing the song, what the pointer does on it), playing a song in a loop, the instruments and their import
@@ -1005,9 +1377,10 @@ Editor code lives in `editor/src/`:
 - `palettes.ts`, `lospec.ts`: palettes from Lospec, bundled to pick offline, and importing another one
 - `session.ts`: what the pages share: playing, syncing with GitHub, and saving every page first
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
-- `play.ts`: play mode (loads `game.js`, runs it, pause and stop, `?play` and `window.lucarne`)
+- `play.ts`: play mode (loads `game.js`, runs it, pause and stop, the seed, the Saves menu, `?play` and `window.lucarne`); `handle.ts` what `window.lucarne` says of actors and services; `saves.ts` the saves' IndexedDB store
+- `codepage.ts`, `code.ts`: the Code page (CodeMirror, the language server, the files and their errors), and its logic without DOM: new files, class names, source maps (tested in `tests/code.test.mjs`); `codelinks.ts` opens a file there from anywhere
 - `dialog.ts`, `icons.ts`, `style.css`: dialogs and toasts, the icons, the look of every page
-- `nogame.ts`: the night scene ▶ shows when the game has no code yet
+- `nogame.ts`: the night scene ▶ shows when the game has no code yet (a small game itself: a game service)
 - `iosedge.ts`: keeps iPadOS from blurring the top of the installed app
 - `github.ts`: GitHub sync (three-way comparison; the REST API to read, GraphQL for text files and the commit), tested in `tests/sync.test.ts` against a fake GitHub that counts requests
 

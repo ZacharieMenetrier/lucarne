@@ -33,22 +33,35 @@ the loop, time, input, drawing, the store, waiting.
 
 ## The code declares, the editor sets
 
-An actor is `actors/<name>.ts` alone: its class, its behavior and each variable's default.
-A map holds where each one starts and its own values. A value is the code's default, then
-the map, then `spawn`'s values: the last set wins (`runtime/values.ts`). What is drawn
-belongs to the art: a sprite's box is drawn on it (`sprites/<name>.json`), and an actor has
-a box only when its code takes one (`box = sprite('hero').box`), never by its name.
+An actor is `actors/<name>.ts` alone: its class, named after its file in PascalCase. Its
+header, `Actor.with({ … })`, declares what the editor can set (`number`, `text`, `flag`,
+`lines`, `place`, `oneOf`, `link`, a sprite) and its box; its plain fields are its own state,
+never shown. A map holds where each placed actor starts, its id and its own values. A value is
+the header's default, then the map, then `spawn`'s values: the last set wins
+(`runtime/values.ts`). What is drawn belongs to the art: a sprite's box is drawn on it
+(`sprites/<name>.json`), and an actor has a box only when its header takes one
+(`box: sprite('hero').box`), never by its name.
 
 - Anything the editor sets is data, never written into the code; anything the code declares
-  gets its default there, never in a file. A new engine-level fact about actors becomes a
-  field on `Actor` (like `box`), not a new file or setting.
-- A default in the code may not be what the game uses: check the maps, or
+  gets its default in the header, never in a file. Nothing becomes editable unless declared.
+  A new engine-level fact about actors becomes a field on `Actor` (like `box`, `id`, `map`),
+  not a new file or setting.
+- A default in the header may not be what the game uses: check the maps, or
   `lucarne.actors()`, before reasoning from it.
-- Reuse goes through inheritance (`extends` another actor) and plain functions in `code/`.
-  There are no components.
+- Nothing runs because of its name except `create()`, `draw()` and the game service's `ui()`.
+  There is no `update()`: scripts (`function*`, started with `start()`) are the only way to
+  run over time. An actor without `draw()` draws nothing.
+- Services (`services/<name>.ts`, reached with `use()`) are the only singletons: no module
+  state, no invisible "director" actors. Only `services/game.ts` draws (its `draw()` the
+  ground, its `ui()` the UI).
+- Reuse goes through inheritance (`extends` another actor, `Guard.with({ … })`) and plain
+  functions in `code/`. There are no components.
 - What only stands there (a table, a tree) is no actor: the map places its sprite, drawn by
   `y` among the actors and solid by its drawn box (README: "Placing sprites on maps"). Write
   an actor only for something with behavior.
+- Misuse fails loudly: at build time when possible (`server/rules.mjs`, then `tsc`), otherwise
+  at the line that did it, naming the actor or service and what to do instead
+  (`runtime/phase.ts`). Game code has no `async`, no `Math.random`, no timers, no DOM.
 
 ## Working with AI
 
@@ -65,12 +78,18 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
   `npm run dev -- "$TMPDIR/lucarne-test-game" --port 5174`. That is why `--port` exists.
 - Test editor logic with vitest first (`editor.ts` has no DOM). Use the browser only for what
   the interface shows.
-- To check a game, play it at `localhost:5173/?play` (the game's own CLAUDE.md says how).
-  Playing reads the game folder and writes nothing. In play mode, `window.lucarne` drives
-  the game without the keyboard or screenshots (README: "Driving a game from a script"):
+- To check a game, play it at `localhost:5173/?play` (`?play&seed=42` with a fixed seed;
+  the game's own CLAUDE.md says how). Playing reads the game folder and writes nothing but
+  saves, which live in the browser. In play mode, `window.lucarne` drives the game without
+  the keyboard or screenshots (README: "Driving a game from a script"):
   `await lucarne.step(n, buttons)` runs n updates with those buttons held (exact, works with
-  the page hidden), `lucarne.actors()` lists the actors and their state, `lucarne.ui()` the
-  text on screen, `lucarne.scripts()` what each script waits on, `await lucarne.picture()`
-  the frame at game resolution.
+  the page hidden), `lucarne.actors()` lists the actors and their state, `lucarne.services()`
+  the services', `lucarne.ui()` the text on screen, `lucarne.scripts()` what each script waits
+  on, `lucarne.pause()` who holds the pause, `lucarne.saves()` the saves,
+  `lucarne.typeErrors()` what blocks Play, `await lucarne.play({ seed })` a fresh start, and
+  `await lucarne.picture()` the frame at game resolution.
+- A game folder type-checks on its own: `lucarne dev` writes `tsconfig.json` and
+  `lucarne.d.ts` there. After changing what `runtime/index.ts` exports, run `npm run dts`
+  (a test fails while `runtime/lucarne.d.ts` is out of date).
 - The browser pane only follows `.claude/launch.json` of the session's working folder: from
   a game's folder, start the test editor with Bash, in the background.
