@@ -166,7 +166,7 @@ export class WorldPage {
     const button = (title: string, name: string, run: () => void, extra: Record<string, unknown> = {}) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run, ...extra })
     // The tools float over the maps, top left: no bar of their own.
-    const tools = h('nav', { className: 'world-float-tools', 'aria-label': 'Tools' },
+    const tools = h('nav', { className: 'float-tools', 'aria-label': 'Tools' },
       ...(Object.keys(TOOLS) as WorldTool[]).map((id) => h('button', {
         type: 'button',
         className: 'tool',
@@ -243,9 +243,9 @@ export class WorldPage {
               this.spriteList = h('div', { className: 'world-group' }))),
           // The maps, at the bottom, as the other pages list their sprites, songs and sounds.
           h('section', { className: 'world-maps', 'aria-label': 'Maps' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Maps'),
-              h('button', { type: 'button', className: 'small icon-btn', title: 'New map', 'aria-label': 'New map', html: icon('add'), onclick: () => void this.newMap() })),
-            this.mapList))))
+            h('div', { className: 'panel-head' }, h('h2', {}, 'Maps')),
+            this.mapList,
+            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New map</span>`, onclick: () => void this.newMap() })))))
     document.body.append(this.root)
 
     this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name))

@@ -41,8 +41,8 @@ export class View extends Viewport {
   private live = new Map<string, HTMLCanvasElement>()
   /** Pixels of sprites that are not being edited, ready to draw, with the shade color they show. */
   private cache = new WeakMap<Bitmap, { shade: Color; canvas: HTMLCanvasElement }>()
-  /** The color shade shows, for a board color and a palette. */
-  private shade = { board: '', palette: [] as readonly string[], color: 0 as Color }
+  /** The color shade shows, for a board color and the palette's shadows. */
+  private shade = { board: '', shadows: {} as Readonly<Record<string, string>>, palette: [] as readonly string[], color: 0 as Color }
   /** A font's image in the board's ink color, by its image (and that color). */
   private fontInk = new WeakMap<Bitmap, { color: string; bmp: Bitmap }>()
 
@@ -404,22 +404,24 @@ export class View extends Viewport {
   }
 
   /**
-   * What shade shows on the board: the board color one palette step darker. A sprite is drawn
-   * on the board color, so this is what is under its shade, as the game will darken it.
+   * What shade shows on the board: the board color's shadow (the palette's choice when it is
+   * one of its colors). A sprite is drawn on the board color, so this is what is under its
+   * shade, as the game will darken it.
    */
   private shadeColor(): Color {
     if (this.seeShade) return SHADE
     const board = this.boardColor
-    const palette = this.editor.palette
-    if (this.shade.board !== board || this.shade.palette !== palette) {
+    const { palette, shadows } = this.editor
+    if (this.shade.board !== board || this.shade.palette !== palette || this.shade.shadows !== shadows) {
       // Colors are 0xAABBGGRR here, 0xRRGGBB there.
       const c = isHex(board) ? hexToColor(board) : 0
       const rgb = ((c & 255) << 16) | (c & 0xff00) | ((c >>> 16) & 255)
-      let dark = darkerIn(palette)(rgb)
+      const chosen = shadows[board.trim().toLowerCase()]
+      let dark = chosen ? parseInt(chosen.slice(1, 7), 16) : darkerIn(palette)(rgb)
       // Nothing in the palette is darker than the board (as in the game, the shadow would not
       // show): the shade is still drawn, a fifth of the way to the board's ink, to be seen.
       if (dark === rgb) dark = mix(rgb, isLight(board) ? 0x000000 : 0xffffff, 0.2)
-      this.shade = { board, palette, color: hexToColor('#' + dark.toString(16).padStart(6, '0')) }
+      this.shade = { board, shadows, palette, color: hexToColor('#' + dark.toString(16).padStart(6, '0')) }
     }
     return this.shade.color
   }

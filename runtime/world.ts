@@ -28,7 +28,6 @@
 // actors by `y`, and solid by the box drawn on them.
 
 import { collide, type Box, type Rects } from './collision'
-import { game } from './game'
 import { Grid, type Listed } from './grid'
 import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
 import { blame, checkChange, currentPhase, inPhase } from './phase'
@@ -897,7 +896,6 @@ export function resetWorld() {
   camera.x = 0
   camera.y = 0
   cameraJumped = true
-  game.darkness = 0
 }
 
 /** The actors in the world, in creation order (removed ones may still be listed until the update ends). */
@@ -1044,7 +1042,7 @@ export function drawWorld(alpha: number, ground?: () => void, ui?: () => void) {
   const scale = screenScale()
   const camX = cameraJumped ? camera.x : lerp(cameraFromX, camera.x, alpha)
   const camY = cameraJumped ? camera.y : lerp(cameraFromY, camera.y, alpha)
-  beginDraw('world', game.darkness)
+  beginDraw('world')
   try {
     inPhase('draw', () => {
       beginGround()

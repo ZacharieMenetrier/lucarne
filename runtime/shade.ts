@@ -2,12 +2,14 @@
 // editor's shade ink, and saved as black at half opacity, so any other tool shows them as a
 // shadow too. Any pixel neither opaque nor empty is shade.
 //
-// The game does not draw them half black: what lies under a shadow takes the next darker
-// color of the palette, so the screen keeps to the palette's colors. How (see screen.ts):
-// while the world draws, the ground (the game's `draw`, then the maps) is drawn as usual,
-// the actors on a layer of their own, and the shade of everything on a mask. Then the ground
-// is drawn again with darker pictures, kept only where the mask is, over the ground, and the
-// actors over it all. So shadows fall on the ground, never on an actor, and two shadows that
+// The game does not draw them half black: what lies under a shadow takes its color's shadow,
+// a color of the palette that the artist picks for each color in the editor (`shadowsOf`), so
+// the screen keeps to the palette's colors and each hue darkens along its own ramp.
+//
+// How (see screen.ts): while the world draws, the ground (the game's `draw`, then the maps)
+// is drawn as usual, the actors on a layer of their own, and the shade of everything on a
+// mask. Then the ground is drawn again with darker pictures, kept only where the mask is, over
+// the ground, and the actors over it all. So shadows fall on the ground, never on an actor, and two shadows that
 // overlap make one shadow, not a darker one.
 //
 // The darker pictures are made once for each picture, with its pixels read once: nothing is
@@ -26,20 +28,20 @@ interface Split {
 const splits = new WeakMap<object, Split | null>()
 /** Each picture's darker copy, for the palette of the game loaded. */
 let darks = new WeakMap<object, CanvasImageSource>()
-/** The next darker color of the palette, by color (0xrrggbb). */
+/** A color's shadow (0xrrggbb): the palette's choice for its colors, a guess for any other. */
 let darker: (rgb: number) => number = darkerIn([])
 let darkerByColor = new Map<number, number>()
 let anyShade = false
-/** Steps after which every color is as dark as it gets: one per color of the palette (without one, halving 8 times). */
-let maxSteps = 8
 
 /**
- * Called by `loadGame`: the palette shadows darken into, and every sprite and tileset of the
- * game. When none has shade, the world is drawn as it always was, without layers.
+ * Called by `loadGame`: the palette, each color's shadow (palette.json's `shadows`), and every
+ * sprite and tileset of the game. When none has shade, the world is drawn as it always was,
+ * without layers.
  */
-export function setShade(palette: readonly string[], sheets: readonly CanvasImageSource[]) {
-  darker = darkerIn(palette)
-  maxSteps = palette.length || 8
+export function setShade(palette: readonly string[], shadows: Readonly<Record<string, string>>, sheets: readonly CanvasImageSource[]) {
+  const chosen = new Map(Object.entries(shadowsOf(palette, shadows)).map(([c, s]) => [rgbOf(c), rgbOf(s)]))
+  const guess = darkerIn(palette)
+  darker = (rgb) => chosen.get(rgb) ?? guess(rgb)
   darkerByColor = new Map()
   darks = new WeakMap()
   anyShade = false
@@ -60,7 +62,7 @@ export function splitOf(image: CanvasImageSource): Split | null {
   return split
 }
 
-/** A picture with every opaque pixel one palette step darker (made once, then kept). */
+/** A picture with every opaque pixel in its shadow color (made once, then kept). */
 export function darkOf(image: CanvasImageSource): CanvasImageSource {
   const known = darks.get(image)
   if (known) return known
@@ -81,22 +83,7 @@ export function darkOf(image: CanvasImageSource): CanvasImageSource {
   return dark
 }
 
-/**
- * A picture `steps` palette steps darker: each step made once, from the one before, then
- * kept. Past the palette's length, every color is the darkest already.
- */
-export function darkerBy(image: CanvasImageSource, steps: number): CanvasImageSource {
-  for (let i = Math.min(steps, maxSteps); i > 0; i--) image = darkOf(image)
-  return image
-}
-
-/** A CSS color `steps` palette steps darker (see `darkCss`). */
-export function darkerCssBy(color: string, steps: number): string {
-  for (let i = Math.min(steps, maxSteps); i > 0; i--) color = darkCss(color)
-  return color
-}
-
-/** A CSS color one palette step darker: hex colors only, any other stays as it is. */
+/** A CSS color in its shadow color: hex colors only, any other stays as it is. */
 export function darkCss(color: string): string {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())
   if (!m) return color
@@ -114,7 +101,29 @@ function darkerColor(rgb: number) {
 }
 
 /**
- * The next darker color of a palette, for any color: of the palette's colors darker than it,
+ * Each color of a palette and its shadow ("#rrggbb" both): the one `chosen` (palette.json's
+ * `shadows`, set in the editor) when it is a color of the palette, else the guess of
+ * `darkerIn`. A color may be its own shadow: shade does not change it. See-through colors
+ * (#rrggbbaa) are not inks, and have none. The game and the editor both read shadows from
+ * here, so they always agree, and a palette written by hand, without shadows, still works.
+ */
+export function shadowsOf(palette: readonly string[], chosen: Readonly<Record<string, string>> = {}): Record<string, string> {
+  const inks = palette.map((c) => c.toLowerCase()).filter((c) => /^#[0-9a-f]{6}$/.test(c))
+  const guess = darkerIn(inks)
+  const shadows: Record<string, string> = {}
+  for (const c of inks) {
+    const s = chosen[c]?.toLowerCase()
+    shadows[c] = s && inks.includes(s) ? s : '#' + guess(rgbOf(c)).toString(16).padStart(6, '0')
+  }
+  return shadows
+}
+
+function rgbOf(hex: string) {
+  return parseInt(hex.replace('#', '').slice(0, 6), 16)
+}
+
+/**
+ * The guess of a shadow, for any color: the next darker color of a palette: of the palette's colors darker than it,
  * the closest to it. In a ramp, that is the one just below; in a palette of several hues, the
  * darker shade of the same hue, rather than a darker color of another one. The darkest color
  * stays as it is: nothing in the palette is darker. Distances and lightness are measured in

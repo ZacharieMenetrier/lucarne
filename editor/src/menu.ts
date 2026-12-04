@@ -188,7 +188,7 @@ export function createActionsMenu(title: string, actions: MenuAction[]): { el: H
 
 /** Opens and closes `items` under `button` (outside click and Escape close it). Returns `close`.
  *  `onOpen` runs once `items` shows, so it can measure it. */
-function dropdown(wrap: HTMLElement, button: HTMLButtonElement, items: HTMLElement, onOpen?: () => void) {
+export function dropdown(wrap: HTMLElement, button: HTMLButtonElement, items: HTMLElement, onOpen?: () => void) {
   const onOutside = (e: PointerEvent) => {
     if (!wrap.contains(e.target as Node)) close()
   }

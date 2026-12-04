@@ -58,7 +58,7 @@ stops at GitHub's limit: it says when to sync again, and goes on where it stoppe
 ```
 my-game/
   game.json          { "columns": 20, "rows": 11, "tileSize": 16 }   // every one optional
-  palette.json       ["#1a1c2c", "#5d275d", …]
+  palette.json       { "colors": ["#1a1c2c", …], "shadows": { "#ffd4a3": "#ffaa5e", … } }
   board.json         where each sprite sits on the editor's board, and its color
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
@@ -413,11 +413,16 @@ It is saved as black at half opacity, so other tools show a shadow too (any pixe
 opaque nor empty is shade, as the game reads it). Sprites and tiles both cast them; nothing
 to write in the code.
 
-The game does not draw shade half black: what lies under it takes the next darker color of
-the palette, so the screen keeps to the palette's colors. The next darker color is, of the
-palette's colors darker than it, the closest to it: in a ramp, the one just below; in a
-palette of several hues, the darker shade of the same hue. The darkest color stays as it
-is. On the board, shade shows the board color one step darker.
+The game does not draw shade half black: what lies under it takes its color's **shadow**, a
+color of the palette picked for each color, so the screen keeps to the palette's colors and
+each hue darkens along its own ramp. Every swatch shows its shadow as a band along its
+bottom; a color's dialog (the pencil above the palette, then the color) picks it, among the
+palette's colors, the color itself to leave it as it is. A new color starts with a guess, kept
+until another is picked: of the palette's colors darker than it, the closest to it (in a
+ramp, the one just below). A color not in the palette (`screen.clear` with any hex color)
+gets that guess too. The shadows are saved in `palette.json`, by color; a plain list of
+colors, as other tools write it, has them all guessed. On the board, shade shows the board
+color's shadow.
 
 Shadows fall on the **ground**: what the game service's `draw` and the maps draw. They never darken
 an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
@@ -725,14 +730,6 @@ every game wants them differently. It gives what a game cannot write itself:
   front, so the order of the UI is the order of the calls. It only draws, on the real clock.
 - **Scripts** change values; `ui()` shows them (see "Scripts").
 - **The pause** stops the world behind a menu (see "The pause").
-- **`game.darkness`**, set by the game, draws the world that many palette steps darker: each
-  step, every color of the ground, the maps and the actors takes its next darker color,
-  as under a shadow (see "Shadows"), and the darkest stays. The UI is not darkened: a menu
-  stays bright over a dimmed world. A fade to black steps it from 0 up, one whole step every
-  few updates (a service's script), until the lightest color has reached the darkest (7 steps
-  for a ramp of 8 colors), and back down. Nothing is read from the screen: each picture's
-  darker copy is made once, the first time it is drawn that dark, and every frame costs what
-  it always does. A new game starts at 0.
 
 ```ts
 // services/dialogue.ts: the game's dialogue, as it wants it
@@ -807,7 +804,7 @@ export default class Chest extends Actor {
   a poison timer) reads `time.ms` instead: if it should stop when the game pauses, it is part
   of the world, so it is an actor or reads `time.ms`.
 - Only `services/game.ts` draws: its `draw()` is the ground, through the camera, under the
-  maps (shadows fall on it, `game.darkness` darkens it); its `ui()` the UI. Another service
+  maps (shadows fall on it); its `ui()` the UI. Another service
   that defines `draw()` or `ui()` is refused. Without `services/game.ts`, the ground is the
   maps alone and there is no UI.
 - A class in `code/` that extends `Service` is a build error: services live in `services/`.
@@ -1328,7 +1325,7 @@ empties it, gives it a game, starts it and runs its updates and frames (`engine.
 behind, restarts), what the engine is doing and so what game code may do (`phase.ts`), the
 world, its actors and the camera (`world.ts`: `Actor.with`, `spawn`, ids and links, smooth
 motion between updates, what a frame draws, the sprites placed on the maps), services
-(`services.ts`), the game object (`game.ts`: pause, restart, darkness, and the settings), where
+(`services.ts`), the game object (`game.ts`: pause, restart, and the settings), where
 actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is
 checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`),
 `screen.ts`, `sprites.ts`, animations (`animation.ts`), shadows (`shade.ts`), `fonts.ts`,

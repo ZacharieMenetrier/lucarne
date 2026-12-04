@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import './browser'
 import { loadGame } from '../runtime/engine'
-import { game } from '../runtime/game'
 import { attachScreen, screen, setScreenSize } from '../runtime/screen'
 import * as shade from '../runtime/shade'
 import { sprite } from '../runtime/sprites'
@@ -15,7 +14,6 @@ vi.mock('../runtime/shade', async (actual) => {
     gameHasShade: vi.fn(() => false),
     splitOf: vi.fn(() => null),
     darkOf: vi.fn((image: Named) => ({ name: `dark ${image.name}` })),
-    darkerBy: vi.fn((image: Named, steps: number) => ({ name: `${'dark '.repeat(steps)}${image.name}` })),
   }
 })
 
@@ -42,17 +40,31 @@ describe('the next darker color', () => {
   })
 
   it('works on CSS hex colors, and leaves any other as it is', () => {
-    shade.setShade(RAMP, [])
+    shade.setShade(RAMP, {}, [])
     expect(shade.darkCss('#ffd4a3')).toBe('#ffaa5e')
     expect(shade.darkCss('red')).toBe('red')
   })
+})
 
-  it('steps down the ramp, several steps at once, to the darkest and no further', () => {
-    shade.setShade(RAMP, [])
-    expect(shade.darkerCssBy('#ffecd6', 2)).toBe('#ffaa5e')
-    expect(shade.darkerCssBy('#ffecd6', 7)).toBe('#0d2b45')
-    expect(shade.darkerCssBy('#ffecd6', 1000)).toBe('#0d2b45')
-    expect(shade.darkerCssBy('#ffecd6', 0)).toBe('#ffecd6')
+describe("each color's shadow", () => {
+  it('is the one chosen in the editor, else the guess', () => {
+    const shadows = shade.shadowsOf(RAMP, { '#d08159': '#544e68', '#0d2b45': '#0d2b45' })
+    expect(shadows['#d08159']).toBe('#544e68')
+    expect(shadows['#ffd4a3']).toBe('#ffaa5e')
+    expect(Object.keys(shadows)).toEqual(RAMP)
+  })
+
+  it('is guessed when the chosen one is not in the palette, and none for a see-through color', () => {
+    const shadows = shade.shadowsOf([...RAMP, '#0d2b4580'], { '#ffd4a3': '#123456', '#0d2b4580': '#0d2b45' })
+    expect(shadows['#ffd4a3']).toBe('#ffaa5e')
+    expect(shadows['#0d2b4580']).toBeUndefined()
+  })
+
+  it('is what the game darkens a color into; other colors are guessed', () => {
+    shade.setShade(RAMP, { '#ffd4a3': '#8d697a' }, [])
+    expect(shade.darkCss('#ffd4a3')).toBe('#8d697a')
+    expect(shade.darkCss('#ffecd6')).toBe('#ffd4a3')
+    expect(shade.darkCss('#fff0e0')).toBe('#ffd4a3')
   })
 })
 
@@ -174,25 +186,6 @@ describe('shadows', () => {
     names = ['picture']
     drawActorOn(spawn(Tree, { x: 0, y: 0 }), new Recording(20, 20) as unknown as OffscreenCanvas, 10, 10)
     expect(log).toEqual([['picture', 'image', 'tree', 'source-over']])
-  })
-
-  it('fall on a darkened world one step darker still, and the UI stays as drawn', () => {
-    game.darkness = 2
-    spawn(Tree, { x: 10, y: 10 })
-    drawWorld(1, () => screen.clear('#ffd4a3'), () => screen.rect(0, 0, 1, 1, '#ffd4a3'))
-    expect(log).toEqual([
-      ['screen', 'rect', '#d08159'],
-      ['mask', 'image', 'shade', 'source-over'],
-      ['actors', 'image', 'dark dark ink', 'source-over'],
-      ['dark', 'rect', '#8d697a'],
-      ['dark', 'image', 'mask', 'destination-in'],
-      ['screen', 'image', 'dark', 'source-over'],
-      ['screen', 'image', 'actors', 'source-over'],
-      ['screen', 'rect', '#ffd4a3'],
-    ])
-    // A new game starts as drawn.
-    loadGame({ palette: RAMP })
-    expect(game.darkness).toBe(0)
   })
 
   it('are not cast by a game without shade: the actors are drawn on the screen', () => {

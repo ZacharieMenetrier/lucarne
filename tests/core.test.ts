@@ -5,7 +5,7 @@ import { Editor } from '../editor/src/editor'
 import { History, UNDO_BYTES } from '../editor/src/history'
 import { BOARD_GAP, parseBoard, serializeBoard, shelfLayout } from '../editor/src/board'
 import { boundsOf, findFreeSpot, overlaps, resolveOverlaps } from '../editor/src/layout'
-import { Project, parsePalette, widenTileset } from '../editor/src/project'
+import { Project, parsePalette, parsePaletteFile, widenTileset } from '../editor/src/project'
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
 import { lospecSlug } from '../editor/src/lospec'
@@ -78,6 +78,13 @@ describe('sprite', () => {
 
   it('reads a palette', () => {
     expect(parsePalette('["#ABCDEF", "nope", "123456"]')).toEqual(['#abcdef', '#123456'])
+  })
+
+  it("reads each color's shadow, and guesses the ones not given", () => {
+    const file = parsePaletteFile('{ "colors": ["#0d2b45", "#d08159", "#ffd4a3"], "shadows": { "#D08159": "#0d2b45", "#0d2b45": "#ffffff" } }')
+    expect(file.colors).toEqual(['#0d2b45', '#d08159', '#ffd4a3'])
+    expect(file.shadows).toEqual({ '#0d2b45': '#0d2b45', '#d08159': '#0d2b45', '#ffd4a3': '#d08159' })
+    expect(parsePaletteFile('["#0d2b45", "#ffd4a3"]').shadows).toEqual({ '#0d2b45': '#0d2b45', '#ffd4a3': '#0d2b45' })
   })
 })
 

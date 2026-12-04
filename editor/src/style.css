@@ -113,12 +113,12 @@ button.active {
 
 #app {
   display: grid;
-  grid-template-columns: 60px 1fr 240px;
+  grid-template-columns: 1fr 240px;
   grid-template-rows: 52px minmax(0, 1fr) auto;
   grid-template-areas:
-    'top top top'
-    'tools stage side'
-    'tools frames side';
+    'top top'
+    'stage side'
+    'frames side';
   height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
@@ -274,17 +274,6 @@ button.active {
   color: var(--danger);
 }
 
-#tools {
-  grid-area: tools;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 0;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-  overflow-y: auto;
-}
 .tool {
   display: grid;
   place-items: center;
@@ -416,8 +405,8 @@ button.active {
   padding: 10px;
   border-bottom: 1px solid var(--line);
 }
-/* The images, by kind: the tabs and + on one line, then the list of the kind shown, taking
-   the height the palette leaves, and scrolling. */
+/* The images, by kind: the tabs, then the list of the kind shown, taking the height the
+   palette leaves, and scrolling, then its New button. */
 #images-panel {
   flex: 1;
   min-height: 0;
@@ -426,14 +415,69 @@ button.active {
   gap: 8px;
   border-bottom: 0;
 }
-.images-head {
+/* Folder tabs over a list: on a darker strip across the panel, the tab shown is outlined and
+   opens into the panel under it, where its list and its New button are. The World page's
+   palette keeps the pill. */
+.tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: -10px -10px 0;
+  padding: 6px 10px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  height: 32px;
+  margin-bottom: -1px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 0.12s, background-color 0.12s;
+}
+.tabs button:hover:not(.active) {
+  color: var(--text);
+}
+.tabs button.active {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+/* Makes one of what the list above shows: the foot of its panel, under the list, always in view.
+   Every side list makes its items with this button, never with a + in its heading. */
+button.list-new {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  margin: 0 -10px -10px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  transition: color 0.12s, background-color 0.12s;
 }
-.images-head .palette-tabs {
-  flex: 1;
-  margin: 0;
+/* Under a list of the side panels that have no gap: the list's own space above it. */
+.world-side button.list-new {
+  margin-top: 8px;
+}
+button.list-new:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+button.list-new svg {
+  width: 16px;
+  height: 16px;
 }
 .image-list[hidden] {
   display: none;
@@ -470,7 +514,8 @@ button.active {
   min-height: 30px;
   padding: 0;
   border-radius: 4px;
-  background: var(--c);
+  /* The color, and its shadow as a band along its bottom (see palettepanel.ts): --s, when set. */
+  background: linear-gradient(var(--c) 64%, var(--s, var(--c)) 0);
   border: 2px solid transparent;
 }
 .swatch.active {
@@ -508,6 +553,45 @@ button.active {
 }
 #palette-panel .swatch.active:hover {
   border-color: #fff;
+}
+.palette-hint {
+  margin: 0;
+  font-size: 12px;
+}
+/* A color's shadow, in its dialog: the swatch as the palette will show it, then the palette
+   to pick from, the shadow ringed. */
+.shadow-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.shadow-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.shadow-name {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.swatch.shadow-preview {
+  width: 34px;
+  min-height: 0;
+  flex: none;
+}
+.shadow-pick {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+.shadow-pick .swatch {
+  min-height: 0;
+}
+.shadow-pick .swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 1px #000 inset;
 }
 .swatch.empty {
   background: transparent;
@@ -658,68 +742,77 @@ button.swatch:hover:not(.add) {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
 }
-.sprite-row {
+/* Every list of the editor (images, maps and what is on them, objects, files, instruments,
+   songs, sounds) has the same rows: plain, a small picture then the name, lit softly under the
+   pointer and more when selected, with its ⋮ at the right. The row is lit, not its button, so
+   it stays lit on its ⋮. */
+.sprite-row,
+.tree-row {
   position: relative;
-}
-.sprite-row .sprite-item {
-  width: 100%;
-  padding-right: 40px;
-}
-.sprite-row > .menu {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 6px;
   display: flex;
   align-items: center;
+  min-height: 30px;
+  border-radius: 6px;
 }
-.sprite-row > .menu > button {
+.sprite-row[hidden] {
+  display: none;
+}
+.sprite-row:hover,
+.tree-row:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.sprite-row:has(> .sprite-item.active),
+.sprite-row:has(> .sprite-item.active):hover,
+.tree-row.active,
+.tree-row.active:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.sprite-item,
+.tree-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+.sprite-item.active {
+  color: var(--text);
+}
+/* A row's ⋮ (rename, duplicate, delete) shows on hover, on the selected row on a touch
+   screen, and while its menu is open or it has keyboard focus. */
+:is(.sprite-row, .tree-row) > .menu > button {
+  background: transparent;
+  border-color: transparent;
+  visibility: hidden;
+}
+:is(.sprite-row, .tree-row) > .menu > button:hover:not(:disabled),
+:is(.sprite-row, .tree-row) > .menu > button.active {
   background: transparent;
   border-color: transparent;
 }
-.sprite-row > .menu > button:hover:not(:disabled),
-.sprite-row > .menu > button.active {
-  background: var(--panel);
-}
-/* The ⋮ button shows on the hovered row with a mouse, on the selected row on a
-   touch screen, and always while its menu is open or it has keyboard focus. */
-.sprite-row > .menu > button {
-  visibility: hidden;
-}
-.sprite-row:focus-within > .menu > button,
-.sprite-row > .menu > button.active {
+:is(.sprite-row, .tree-row):focus-within > .menu > button,
+:is(.sprite-row, .tree-row) > .menu > button.active {
   visibility: visible;
 }
 @media (hover: hover) {
-  .sprite-row:hover > .menu > button {
+  :is(.sprite-row, .tree-row):hover > .menu > button {
     visibility: visible;
   }
 }
 @media (hover: none) {
-  .sprite-item.active + .menu > button {
+  .sprite-item.active + .menu > button,
+  .tree-row.active > .menu > button {
     visibility: visible;
   }
-}
-.sprite-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  padding: 6px;
-  background: transparent;
-  border-color: transparent;
-}
-/* The whole row is hovered, so the item stays lit while the pointer is on its ⋮
-   button or its menu is open. */
-.sprite-row:hover > .sprite-item:not(.active),
-.sprite-row:has(> .menu > button.active) > .sprite-item:not(.active) {
-  border-color: #4a4a5a;
-}
-.sprite-item.active {
-  background: var(--panel-2);
-  border-color: var(--accent);
 }
 .thumb {
   flex: none;
@@ -730,11 +823,11 @@ span.thumb {
   width: 32px;
   height: 32px;
 }
-.sprite-item .thumb {
-  margin: 0 auto;
-}
-.sprite-item > :first-child {
-  width: 32px;
+/* A row's picture is small, the image fitted in it whatever its shape. */
+:is(.sprite-item, .tree-item) .thumb {
+  width: 18px !important;
+  height: 18px !important;
+  object-fit: contain;
 }
 .sprite-label {
   flex: 1;
@@ -864,6 +957,8 @@ input[type='checkbox'] {
   padding: 8px 14px;
   opacity: 0;
   pointer-events: none;
+  /* Above play mode too (the seed copied). */
+  z-index: 100;
   transition: opacity 0.2s, transform 0.2s;
 }
 #toast.visible {
@@ -1382,8 +1477,9 @@ input[type='checkbox'].switch:indeterminate::before {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;
 }
-/* The tools, floating over the maps at the top left: no bar of their own. */
-.world-float-tools {
+/* The tools of the Pixels and World pages, floating over the canvas at the top left: no bar
+   of their own. */
+.float-tools {
   position: absolute;
   top: 10px;
   left: 10px;
@@ -1392,11 +1488,11 @@ input[type='checkbox'].switch:indeterminate::before {
   flex-direction: column;
   gap: 6px;
 }
-.world-float-tools .tool {
+.float-tools .tool {
   background: var(--panel);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
-.world-float-tools .tool.active {
+.float-tools .tool.active {
   background: var(--accent);
 }
 /* A small card floating over the canvas: what is selected on the maps, or the image being
@@ -1637,6 +1733,11 @@ input[type='checkbox'].switch:indeterminate::before {
   flex-direction: column;
   min-height: 0;
 }
+/* The last one ends at the window's bottom: no line under it, so that its New button reaches
+   the bottom, level with the bar beside it. */
+.world-side > section:last-child {
+  border-bottom: 0;
+}
 /* The palette's tabs, on top of it: what the pencil puts down. */
 .palette-tabs {
   display: grid;
@@ -1703,7 +1804,7 @@ input[type='checkbox'].switch:indeterminate::before {
 .world-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
 }
 .world-group > .muted {
   margin: 0 6px;
@@ -1718,18 +1819,13 @@ input[type='checkbox'].switch:indeterminate::before {
   padding: 4px 8px;
   font-size: 13px;
 }
-.world-objects .sprite-item {
-  font-size: 13px;
-}
 .world-objects .world-search {
   flex: none;
 }
 /* How many of a class are placed, at the right of its row: a click selects them all. */
 .actor-count {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  transform: translateY(-50%);
+  flex: none;
+  margin-right: 6px;
   min-width: 22px;
   padding: 1px 6px;
   font-size: 11px;
@@ -1743,9 +1839,6 @@ input[type='checkbox'].switch:indeterminate::before {
   color: var(--text);
   border-color: var(--line);
 }
-.world-objects .sprite-row .sprite-item {
-  padding-right: 44px;
-}
 .world-tools .tool[hidden] {
   display: none;
 }
@@ -1757,42 +1850,9 @@ input[type='checkbox'].switch:indeterminate::before {
   font-size: 12px;
   margin: 0;
 }
-/* The maps, each with its actors under it: plain rows, the selected one lit like the
-   inspector's. */
-.tree-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 30px;
-  border-radius: 6px;
-}
-.world-list:has(.tree-row) {
+/* Rows touch: the tint, not a gap, sets them apart. */
+.world-list:has(> .tree-row, > .sprite-row) {
   gap: 1px;
-}
-.tree-item {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  text-align: left;
-}
-.tree-row:hover,
-.tree-row:has(.tree-item:hover) {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-.tree-row.active,
-.tree-row.active:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.tree-row .tree-item:hover {
-  background: transparent;
 }
 .tree-label {
   flex: 1;
@@ -1835,31 +1895,6 @@ input[type='checkbox'].switch:indeterminate::before {
 /* An actor or a sprite under its map: indented past the arrow, a small picture. */
 .tree-thing {
   padding-left: 22px;
-}
-/* A row's ⋮ (rename, duplicate, delete) shows on hover, on the selected row on a touch
-   screen, and while its menu is open or it has keyboard focus. */
-.tree-row > .menu > button {
-  background: transparent;
-  border-color: transparent;
-  visibility: hidden;
-}
-.tree-row:focus-within > .menu > button,
-.tree-row > .menu > button.active {
-  visibility: visible;
-}
-@media (hover: hover) {
-  .tree-row:hover > .menu > button {
-    visibility: visible;
-  }
-}
-@media (hover: none) {
-  .tree-row.active > .menu > button {
-    visibility: visible;
-  }
-}
-.tree-thing .thumb {
-  width: 18px !important;
-  height: 18px !important;
 }
 .chip-select {
   position: relative;
@@ -2106,14 +2141,156 @@ body[data-page='settings'] #settings-page {
 #play-mode[hidden] {
   display: none;
 }
-.play-bar {
-  height: 44px;
+/* The play bar: as high as the editor's bars, so Stop lands where Play was. */
+.play-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.play-timings {
+.play-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+.play-status[data-state='playing']::before {
+  background: #a7f070;
+  box-shadow: 0 0 0 3px rgba(167, 240, 112, 0.16);
+}
+.play-status[data-state='paused']::before {
+  background: #ffcd75;
+  box-shadow: 0 0 0 3px rgba(255, 205, 117, 0.16);
+}
+.play-status[data-state='loading']::before {
+  animation: play-blink 0.9s ease-in-out infinite alternate;
+}
+.play-status[data-state='stopped'] {
+  color: var(--muted);
+}
+@keyframes play-blink {
+  to {
+    opacity: 0.25;
+  }
+}
+.play-errors[hidden] {
+  display: none;
+}
+/* The info toggle: a plain button, lit in the accent color while its card shows. */
+button.icon.play-info {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+button.icon.play-info.active {
+  background: rgba(65, 166, 246, 0.14);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.play-info svg {
+  width: 18px;
+  height: 18px;
+}
+/* Its card, small, in the top left corner of the stage (not over a message, when the game is not shown). */
+.play-info-card {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 10px;
+  row-gap: 1px;
+  padding: 5px 8px;
+  background: rgba(22, 22, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.play-info-card[hidden],
+.play-stage:has(.play-canvas[hidden]) .play-info-card {
+  display: none;
+}
+.play-info-row {
+  display: contents;
+}
+.play-info-label {
+  color: var(--muted);
+}
+.play-info-row > :nth-child(2) {
+  text-align: right;
+}
+.play-info-row .over {
+  color: var(--danger);
+}
+.play-info-copy {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  font-size: inherit;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.play-info-copy:hover {
+  color: var(--accent);
+}
+.play-hz {
+  margin-right: 6px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  padding-right: 12px;
+  color: var(--muted);
   white-space: nowrap;
+  cursor: default;
+}
+/* Saves, Restart, Pause and Stop: plain buttons, all of Play's height. */
+.play-saves {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.play-saves.active {
+  border-color: #4a4a5a;
+}
+button.icon.play-control {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.play-control svg {
+  width: 18px;
+  height: 18px;
+}
+/* A drawn stroke: thicker, to weigh as much as the filled Pause and Stop. */
+.play-restart svg {
+  stroke-width: 80;
+}
+/* Play's shape, in the colors of a plain button. */
+.play-stop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 14px 0 9px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.play-stop svg {
+  width: 18px;
+  height: 18px;
 }
 .play-stage {
   position: relative;
@@ -2122,6 +2299,10 @@ body[data-page='settings'] #settings-page {
   display: grid;
   place-items: center;
   overflow: hidden;
+}
+/* The game and a message take turns in one cell: centered alike. */
+.play-stage > * {
+  grid-area: 1 / 1;
 }
 .play-screen {
   display: flex;
@@ -2161,15 +2342,43 @@ body[data-page='settings'] #settings-page {
   display: none;
 }
 #play-mode.paused .play-canvas {
-  filter: brightness(0.55);
+  filter: brightness(0.45) saturate(0.7);
 }
-#play-mode.paused .play-stage::after {
-  content: 'Paused';
+.play-paused {
   position: absolute;
-  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  background: rgba(30, 30, 38, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
+}
+.play-paused:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.play-paused svg {
+  width: 18px;
+  height: 18px;
+}
+.play-paused kbd {
+  margin-left: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.play-paused[hidden] {
+  display: none;
 }
 .play-message {
   max-width: min(720px, calc(100% - 32px));
@@ -2270,13 +2479,16 @@ body[data-page='music'] #music-page {
 .music-empty p {
   margin: 0;
 }
+/* As tall as the side panel's New button beside it (button.list-new), so that their top lines
+   meet in one. */
 .music-transport {
   grid-area: transport;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
+  height: 40px;
+  padding: 0 10px;
   background: var(--panel);
   border-top: 1px solid var(--line);
 }
@@ -2363,9 +2575,19 @@ dialog p.sing-label {
 .music-songs {
   flex: 1;
 }
+/* The instruments' Add button closes their list, as its last row: no line above it, so that the
+   only line on the panel is the one between the instruments and the songs. */
+.music-instruments button.list-new {
+  border-top: 0;
+  margin-top: 0;
+}
 .music-instruments .world-list,
 .music-songs .world-list {
   min-height: 0;
+}
+/* The songs' (and sounds') list takes the height, so its New button sits at the bottom. */
+.music-songs .world-list {
+  flex: 1;
 }
 .music-instruments .muted,
 .music-songs .muted {
@@ -2377,12 +2599,9 @@ dialog p.sing-label {
   flex: none;
   width: 14px;
   height: 14px;
-  margin: 0 9px;
+  margin: 0 2px;
   border-radius: 3px;
   background: var(--c);
-}
-.sprite-item > .instrument-swatch:first-child {
-  width: 14px;
 }
 /* Muted: its color as an outline only. Inset, so the square keeps its size. */
 .instrument-swatch.muted {
@@ -2599,41 +2818,68 @@ body[data-page='sounds'] #sounds-page {
 }
 .sound-settings {
   flex: none;
-  gap: 10px;
+  gap: 12px;
 }
 .sound-settings[hidden] {
   display: none;
 }
+.sound-settings .panel-head {
+  margin-bottom: 0;
+}
 .sound-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
+/* A setting's name, its value (a slider's) on the right. */
 .sound-key {
+  display: flex;
+  justify-content: space-between;
   font-size: 12px;
   color: var(--muted);
 }
+.sound-key > span {
+  color: var(--text);
+}
+/* One of a few: the quiet pill of the page switch and the palette tabs, never a color. */
 .sound-segment {
   display: grid;
   gap: 2px;
-  padding: 2px;
-  border-radius: 6px;
+  padding: 3px;
   background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 .sound-segment button {
-  padding: 4px 2px;
-  font-size: 12px;
+  height: 26px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
-  border-color: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  transition: background-color 0.12s, color 0.12s;
+}
+.sound-segment button:hover:not([aria-pressed='true']) {
+  color: var(--text);
 }
 .sound-segment button[aria-pressed='true'] {
-  background: var(--tc);
-  border-color: var(--tc);
-  color: #0d1b2a;
+  background: var(--panel-2);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
 }
 .sound-field input[type='range'] {
   width: 100%;
-  accent-color: var(--tc);
+  margin: 0;
+}
+.sound-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.sound-check input {
+  margin: 0;
 }
 .sound-row {
   display: flex;
@@ -2642,26 +2888,14 @@ body[data-page='sounds'] #sounds-page {
 .sound-row > * {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 12px;
-}
-.sound-row input {
-  flex: 3 1 0;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
-  padding: 4px 6px;
-}
-.sound-glide[aria-pressed='true'] {
-  background: var(--tc);
-  border-color: var(--tc);
-  color: #0d1b2a;
 }
 .sound-thumb-box {
   display: contents;
 }
 .sound-thumb {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   border-radius: 3px;
   background: var(--panel-2);
   shape-rendering: crispEdges;
@@ -2857,7 +3091,7 @@ body[data-page='code'] #code-page {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
-/* The files, as the Pixels page's images: tabs and + on one line, then the rows. */
+/* The files, as the Pixels page's images: tabs, then the rows, then the New button. */
 .code-side {
   background: var(--panel);
   border-left: 1px solid var(--line);
@@ -2873,12 +3107,6 @@ body[data-page='code'] #code-page {
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-}
-.code-files .sprite-item {
-  padding: 7px 10px;
-}
-.code-files .sprite-item > :first-child {
-  width: auto;
 }
 .code-files .image-list > .muted {
   margin: 4px 6px;
@@ -2919,39 +3147,52 @@ body[data-page='code'] #code-page {
   display: none;
 }
 /* The play bar's Saves menu, and its type errors or a save that could not be kept. */
-.play-saves-wrap {
-  position: relative;
-}
 .play-saves-menu {
-  position: absolute;
   right: 0;
-  top: calc(100% + 4px);
-  z-index: 5;
-  min-width: 200px;
-  padding: 8px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.play-saves-menu[hidden] {
-  display: none;
+  left: auto;
+  min-width: 220px;
 }
 .play-save {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 2px 10px;
+  border-radius: 6px;
   font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
 }
+.play-save:hover {
+  background: var(--panel-2);
+}
+.play-save button.icon {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.play-save button.icon:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--danger);
+}
+.play-save svg {
+  width: 18px;
+  height: 18px;
+}
+.play-saves-empty {
+  padding: 6px 10px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
 .play-errors {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(224, 86, 107, 0.14);
   color: var(--danger);
   font-size: 12px;
-}
-.play-seed {
-  font-size: 12px;
-  margin: 0 8px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: default;
 }
 .play-error-place {
   color: var(--accent);

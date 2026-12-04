@@ -2,11 +2,11 @@
 // language server (server/lsp.mjs): the same compiler that blocks Play, so the page and the
 // build never disagree.
 //
-// On the right, the files: services/, actors/ and code/, each group with +. In the middle, the
-// open file (CodeMirror), above it how the build is (Building…, Ready, or how many errors),
-// under it the errors: the build's, the rules' (server/rules.mjs) and tsc's, each a link to its
-// place. Each file keeps its own undo while the editor is open; creating, renaming and
-// deleting files are undone from the list (⌘Z there).
+// On the right, the files: services/, actors/ and code/, each group under its tab, with a New
+// button. In the middle, the open file (CodeMirror), above it how the build is (Building…,
+// Ready, or how many errors), under it the errors: the build's, the rules' (server/rules.mjs)
+// and tsc's, each a link to its place. Each file keeps its own undo while the editor is open;
+// creating, renaming and deleting files are undone from the list (⌘Z there).
 //
 // A file is saved like everything else, about 0.4 s after the last keystroke, refused if it
 // changed on disk since it was read: the file on disk wins, and ⌘Z brings back what was typed.
@@ -139,12 +139,12 @@ export class CodePage {
   private readonly list = h('div', { className: 'image-list' })
   /** The tabs over the list, as the Pixels page's: one group of files at a time. */
   private readonly tabs = CODE_GROUPS.map((g) => h('button', { type: 'button', role: 'tab', onclick: () => this.showTab(g.dir) }, g.label))
-  private readonly newButton = h('button', { type: 'button', className: 'small icon-btn', html: icon('add'), onclick: () => void this.create(this.tab) })
+  private readonly newButton = h('button', { type: 'button', className: 'list-new', onclick: () => void this.create(this.tab) })
   /** How the build is, in the top bar where the other pages say "Saved". */
   private readonly status = h('span', { className: 'save-status', 'data-status': 'saving' }, 'Building…')
   private readonly errorsPanel = h('div', { className: 'code-errors', hidden: true })
   private readonly host = h('div', { className: 'code-host', hidden: true })
-  private readonly empty = h('div', { className: 'code-empty muted' }, 'Pick a file on the right, or make one with +.')
+  private readonly empty = h('div', { className: 'code-empty muted' }, 'Pick a file on the right, or make a new one under the list.')
   /** The group of files listed: it follows the file open. */
   private tab: string = CODE_GROUPS[0].dir
   /** Every error, the build's and tsc's, with its place when it has one. */
@@ -172,8 +172,9 @@ export class CodePage {
         h('main', { className: 'code-main' }, this.host, this.empty, this.errorsPanel),
         h('aside', { className: 'code-side', tabIndex: -1, onkeydown: (e: KeyboardEvent) => this.onListKey(e) },
           h('section', { className: 'code-files' },
-            h('div', { className: 'images-head' }, h('div', { className: 'palette-tabs', role: 'tablist', 'aria-label': 'Files' }, ...this.tabs), this.newButton),
-            this.list))))
+            h('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Files' }, ...this.tabs),
+            this.list,
+            this.newButton))))
     this.showTab(this.tab)
     document.body.append(this.root)
     setOpenCode((path, line, col) => {
@@ -277,16 +278,15 @@ export class CodePage {
     this.renderList()
   }
 
-  /** Lists one group of files, its tab lit; + makes a file of that group. */
+  /** Lists one group of files, its tab lit; the button under the list makes a file of that group. */
   private showTab(dir: string) {
     this.tab = dir
     CODE_GROUPS.forEach((g, i) => {
       this.tabs[i].classList.toggle('active', g.dir === dir)
       this.tabs[i].setAttribute('aria-selected', String(g.dir === dir))
     })
-    const title = dir === 'code' ? 'New file in code/' : `New ${dir === 'actors' ? 'actor' : 'service'}`
-    this.newButton.title = title
-    this.newButton.setAttribute('aria-label', title)
+    const label = dir === 'code' ? 'New file in code/' : `New ${dir === 'actors' ? 'actor' : 'service'}`
+    this.newButton.innerHTML = `${icon('add')}<span>${label}</span>`
     this.renderList()
   }
 
@@ -294,7 +294,7 @@ export class CodePage {
     const paths = [...this.files.keys()].filter((p) => p.startsWith(`${this.tab}/`)).sort()
     this.list.replaceChildren(...(paths.length
       ? paths.map((p) => this.row(p))
-      : [h('p', { className: 'muted' }, 'None yet: + makes one.')]))
+      : [h('p', { className: 'muted' }, 'None yet.')]))
   }
 
   /** A file's row, as the Pixels page's: its name (without .ts), its errors, ⋮ on hover. */

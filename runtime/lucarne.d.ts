@@ -18,14 +18,6 @@ interface Game {
    * The calling script ends here. Works in a script, once the game has started.
    */
   restart(): never;
-  /**
-   * How many palette steps darker the world is drawn: 0, as drawn. Each step, every color of
-   * the world (the ground, the maps, the actors, their shadows) takes its next darker color
-   * of the palette, as under a shadow; the darkest color stays. The UI is not darkened: a menu
-   * stays bright over a dimmed world. A fade to black steps it up, a whole number at a time,
-   * until the lightest color has reached the darkest (7 steps for a ramp of 8 colors).
-   */
-  darkness: number;
 }
 export declare const game: Game;
 /** An actor's box: a rectangle in game pixels, (x, y) its top left relative to the feet. */

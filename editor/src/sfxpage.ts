@@ -5,7 +5,8 @@
 // A sound is drawn on a grid of 24 columns (time) by 24 rows (pitch, a lighter row at every
 // C): one pixel per column at most. The volume tool sets how loud each column is, as bars. A
 // pixel is heard as it is placed; a setting changed plays the sound. Each texture has its own
-// color, so a sound's look tells its texture.
+// color, so a sound's look tells its texture: its pixels and thumbnails take it, never the
+// settings' controls, which are the rest of the editor's (gray pills, the accent).
 
 import type { Session } from './session'
 import { renderOnChange } from './model'
@@ -54,7 +55,7 @@ const TOOLS: { id: SoundTool; label: string; key: string; icon: string }[] = [
   { id: 'eraser', label: 'Eraser', key: 'E', icon: 'eraser' },
 ]
 
-/** Each texture's color: the grid, the thumbnails and the setting take it. */
+/** Each texture's color: the grid's pixels and the thumbnails take it. */
 const COLORS: Record<Texture, string> = {
   soft: '#6fe3b2',
   pluck: '#ff9f5a',
@@ -106,7 +107,7 @@ export class SoundsPage {
   private readonly ringLabel: HTMLElement
   private readonly levelLabel: HTMLElement
   private readonly segments = new Map<'texture' | 'speed' | 'grit', HTMLButtonElement[]>()
-  private readonly glide: HTMLButtonElement
+  private readonly glide: HTMLInputElement
   /** Saves the sounds, by name. */
   private readonly autosave: Autosave
   private source: AudioBufferSourceNode | null = null
@@ -159,6 +160,7 @@ export class SoundsPage {
       this.segments.set(key, buttons)
       return h('div', { className: 'sound-segment', style: `grid-template-columns: repeat(${columns}, minmax(0, 1fr))` }, ...buttons)
     }
+    const field = (label: string, control: HTMLElement) => h('div', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label), control)
     const slider = (label: string, max: number, name: (i: number) => string, set: (i: number) => void) => {
       const value = h('span', {})
       const input = h('input', {
@@ -167,7 +169,7 @@ export class SoundsPage {
         oninput: () => (value.textContent = name(+input.value)),
         onchange: () => set(+input.value),
       })
-      return { input, value, el: h('label', { className: 'sound-field' }, h('span', { className: 'sound-key' }, `${label}: `, value), input) }
+      return { input, value, el: h('label', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label, value), input) }
     }
     const echo = slider('Echo', ECHOES.length - 1, (i) => words(ECHOES[i]), (i) => this.setting('echo', ECHOES[i]))
     const ring = slider('Ring', RINGS.length - 1, (i) => words(RINGS[i]), (i) => this.setting('ring', RINGS[i]))
@@ -178,19 +180,19 @@ export class SoundsPage {
     this.ringLabel = ring.value
     this.level = level.input
     this.levelLabel = level.value
-    this.glide = h('button', { type: 'button', className: 'sound-glide', 'aria-pressed': 'false', title: 'Pitch slides between neighbouring pixels', onclick: () => this.setting('glide', !this.editor.sound?.glide) }, 'Glide')
+    this.glide = h('input', { type: 'checkbox', onchange: () => this.setting('glide', this.glide.checked) })
     this.settings = h('section', { className: 'sound-settings' },
       h('div', { className: 'panel-head' }, h('h2', {}, 'Sound')),
-      h('div', { className: 'sound-field' }, h('span', { className: 'sound-key' }, 'Texture'), segment('texture', TEXTURES, 3)),
-      h('div', { className: 'sound-field' }, h('span', { className: 'sound-key' }, 'Speed'), segment('speed', SPEEDS, 4)),
-      h('div', { className: 'sound-field' }, h('span', { className: 'sound-key' }, 'Grit'), segment('grit', GRITS, 3)),
+      field('Texture', segment('texture', TEXTURES, 3)),
+      field('Speed', segment('speed', SPEEDS, 4)),
+      field('Grit', segment('grit', GRITS, 3)),
       echo.el,
       ring.el,
       level.el,
+      h('label', { className: 'sound-check', title: 'Pitch slides between neighbouring pixels' }, h('span', { className: 'sound-key' }, 'Glide'), this.glide),
       h('div', { className: 'sound-row' },
-        this.glide,
-        h('button', { type: 'button', title: 'A random sound', onclick: () => this.random() }, 'Random'),
-        h('button', { type: 'button', title: 'Take every pixel away', onclick: () => this.editor.clear() }, 'Clear')))
+        h('button', { type: 'button', className: 'small', title: 'A random sound', onclick: () => this.random() }, 'Random'),
+        h('button', { type: 'button', className: 'small', title: 'Take every pixel away', onclick: () => this.editor.clear() }, 'Clear')))
     this.list = h('div', { className: 'world-list' })
 
     this.root = h('div', { id: 'sounds-page' },
@@ -209,10 +211,7 @@ export class SoundsPage {
             'data-sound-tool': t.id,
             html: icon(t.icon),
             onclick: () => this.editor.setTool(t.id),
-          })),
-          h('hr', { className: 'tool-divider' }),
-          h('button', { className: 'tool', title: 'Undo (⌘Z)', 'aria-label': 'Undo', html: icon('undo'), onclick: () => this.editor.undo() }),
-          h('button', { className: 'tool', title: 'Redo (⇧⌘Z)', 'aria-label': 'Redo', html: icon('redo'), onclick: () => this.editor.redo() })),
+          }))),
         h('main', { className: 'music-stage sound-stage' }, this.grid, this.empty),
         h('div', { className: 'music-transport' },
           h('div', { className: 'bar-side' }),
@@ -221,9 +220,9 @@ export class SoundsPage {
         h('aside', { className: 'world-side' },
           this.settings,
           h('section', { className: 'music-songs' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Sounds'),
-              h('button', { type: 'button', className: 'small icon-btn', title: 'New sound', 'aria-label': 'New sound', html: icon('add'), onclick: () => void this.newSound() })),
-            this.list))))
+            h('div', { className: 'panel-head' }, h('h2', {}, 'Sounds')),
+            this.list,
+            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New sound</span>`, onclick: () => void this.newSound() })))))
     document.body.append(this.root)
 
     this.bindPointer()
@@ -598,7 +597,7 @@ export class SoundsPage {
       el.style.opacity = on && !volume ? String(opacity(s.volume[c])) : ''
     }
     for (const [key, buttons] of this.segments) for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.value === s[key]))
-    this.glide.setAttribute('aria-pressed', String(s.glide))
+    this.glide.checked = s.glide
     this.echo.value = String(ECHOES.indexOf(s.echo))
     this.echoLabel.textContent = words(s.echo)
     this.ring.value = String(RINGS.indexOf(s.ring))

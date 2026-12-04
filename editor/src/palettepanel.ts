@@ -1,6 +1,11 @@
 // The palette on the Pixels page: its colors to draw with (1 to 9 on the keyboard), the
 // shade ink for shadows (S, see runtime/shade.ts), and the dialogs that change the palette
-// (a color, rows of 8, a palette imported from Lospec).
+// (a color and its shadow, rows of 8, a palette imported from Lospec).
+//
+// Each color has a shadow, a color of the palette: what it turns into under shade. Every
+// swatch shows it as a band along its bottom, as a shadow lies at the foot of what casts it,
+// so the palette's ramps, and a shadow that leaves its hue, are seen at a glance. A color's
+// dialog picks it.
 
 import { SHADE, colorToHex, hexToColor, isHex } from './color'
 import { confirmDialog, h, openDialog, toast } from './dialog'
@@ -9,6 +14,7 @@ import { icon } from './icons'
 import { fetchLospecPalette, lospecSlug, type LospecPalette } from './lospec'
 import { BUNDLED_PALETTES, bundledColors } from './palettes'
 import { PALETTE_WARNING, normalizeHex, type Project } from './project'
+import { shadowsOf } from '../../runtime/shade'
 
 /** Tiles per palette row. A palette always holds whole rows. */
 const PALETTE_COLS = 8
@@ -40,7 +46,7 @@ export class PalettePanel {
       less.disabled = rows <= 1
       grid.replaceChildren()
       palette.forEach((hex, i) => {
-        grid.append(h('button', { type: 'button', className: 'swatch', title: hex, style: `--c: ${hex}`, onclick: () => void this.editColor(i).then(fill) }))
+        grid.append(h('button', { type: 'button', className: 'swatch', title: this.titleOf(hex), style: this.styleOf(hex), onclick: () => void this.editColor(i).then(fill) }))
       })
       for (let k = palette.length; k < rows * PALETTE_COLS; k++) {
         grid.append(h('button', { type: 'button', className: 'swatch add', title: 'Add a color', html: icon('add'), onclick: () => void this.editColor(null).then(fill) }))
@@ -59,9 +65,7 @@ export class PalettePanel {
       const lost = this.project.palette.length - kept
       if (lost > 0) {
         if (!(await confirmDialog('Remove the last row?', `Its ${lost} color${lost > 1 ? 's' : ''} will be removed from the palette.`, 'Remove', true))) return
-        const palette = this.project.palette.slice(0, kept)
-        this.project.palette = palette
-        this.editor.setPalette(palette)
+        this.setPalette(this.project.palette.slice(0, kept))
         try {
           await this.project.savePalette()
         } catch (err) {
@@ -75,6 +79,7 @@ export class PalettePanel {
     const body = h('div', { className: 'fields' },
       h('div', { className: 'rows-control' }, less, count, more),
       grid,
+      h('p', { className: 'muted palette-hint' }, 'The band at the bottom of a color is its shadow: what it turns into under shade. Click a color to change it.'),
     )
     const done = openDialog('Palette', body, [{ label: 'Done', value: 'ok', kind: 'primary' }], undefined, 'palette-dialog')
     // The import button sits in the footer, on the left, opposite Done.
@@ -148,8 +153,8 @@ export class PalettePanel {
     )
     if (!ok) return
 
-    this.project.palette = found.colors
-    this.editor.setPalette(found.colors)
+    // Another palette: its shadows are guessed afresh, to be picked from there.
+    this.setPalette(found.colors, {})
     this.editor.paletteRows = null
     this.onRows()
     try {
@@ -161,18 +166,65 @@ export class PalettePanel {
     toast(`Palette "${found.name}" imported`)
   }
 
+  /**
+   * A color's dialog: the color, its shadow (picked from the palette, shown as the band it
+   * will be on its swatch), and, for a color already in the palette, whether a new value
+   * replaces it in every sprite.
+   */
   private async editColor(index: number | null) {
     const old = index === null ? null : this.project.palette[index]
     const initial = old ?? colorToHex(this.editor.color).slice(0, 7)
     const picker = h('input', { type: 'color', value: initial })
     const hex = h('input', { type: 'text', value: initial, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    picker.addEventListener('input', () => (hex.value = picker.value))
+
+    // The shadow picked, a color of the palette (`old`: itself). None picked yet (a new
+    // color): the guess for the color typed, which follows it until one is picked.
+    let picked: string | null = old ? this.project.shadows[old] ?? old : null
+    const typed = () => (isHex(hex.value) && normalizeHex(hex.value).length === 7 ? normalizeHex(hex.value) : initial)
+    const shadow = () => picked ?? shadowsOf([...this.project.palette, typed()])[typed()] ?? typed()
+    const preview = h('span', { className: 'swatch shadow-preview' })
+    const named = h('span', { className: 'shadow-name' })
+    const choices = this.project.palette
+      .filter((c) => c.length === 7)
+      .map((c) =>
+        h('button', {
+          type: 'button',
+          className: 'swatch',
+          'data-hex': c,
+          title: c === old ? `${c}: itself, shade leaves it as it is` : c,
+          style: `--c: ${c}`,
+          onclick: () => {
+            picked = c
+            show()
+          },
+        }),
+      )
+    const show = () => {
+      const color = typed()
+      const s = shadow()
+      // Picking the color itself: it stays as it is under shade, whatever it is renamed to.
+      const itself = s === old || s === color
+      preview.setAttribute('style', `--c: ${color}; --s: ${itself ? color : s}`)
+      named.textContent = itself ? 'itself: shade leaves it as it is' : s
+      for (const b of choices) b.classList.toggle('active', b.dataset.hex === s)
+    }
+    picker.addEventListener('input', () => {
+      hex.value = picker.value
+      show()
+    })
     hex.addEventListener('input', () => {
       if (isHex(hex.value)) picker.value = normalizeHex(hex.value).slice(0, 7)
+      show()
     })
+    show()
+
     const replace = h('input', { type: 'checkbox', checked: true })
     const body = h('div', { className: 'fields' },
       h('div', { className: 'color-row' }, picker, hex),
+      h('div', { className: 'shadow-field' },
+        h('div', { className: 'shadow-head' }, preview, h('span', {}, 'In shadow: ', named)),
+        h('div', { className: 'shadow-pick' }, ...choices),
+      ),
       old ? h('label', { className: 'check' }, replace, 'Also replace in every sprite') : null,
     )
     const buttons = [
@@ -190,22 +242,47 @@ export class PalettePanel {
     if (!res) return
 
     const palette = [...this.project.palette]
+    let shadows = { ...this.project.shadows }
     if (res === 'delete' && index !== null) {
+      // The colors it was the shadow of get a guess again (`setPalette`).
       palette.splice(index, 1)
+      delete shadows[old!]
     } else {
       const value = normalizeHex(hex.value)
+      const s = shadow()
       if (index === null) palette.push(value)
       else palette[index] = value
-      if (old && old !== value && replace.checked) this.replaceEverywhere(old, value)
+      if (old && old !== value) {
+        // Renamed: it stays the shadow of the colors it was the shadow of.
+        shadows = Object.fromEntries(Object.entries(shadows).filter(([c]) => c !== old).map(([c, t]) => [c, t === old ? value : t]))
+        if (replace.checked) this.replaceEverywhere(old, value)
+      }
+      shadows[value] = s === old ? value : s
     }
-    this.project.palette = palette
-    this.editor.setPalette(palette)
+    this.setPalette(palette, shadows)
     try {
       await this.project.savePalette()
     } catch (err) {
       toast(`Palette not saved: ${(err as Error).message}`)
     }
     this.render()
+  }
+
+  /** Sets the palette, its colors and their shadows, for the project and the board. */
+  private setPalette(colors: string[], shadows?: Record<string, string>) {
+    this.project.setPalette(colors, shadows)
+    this.editor.setPalette(this.project.palette, this.project.shadows)
+  }
+
+  /** A swatch's colors: its own, and its shadow as a band along its bottom (none when it is its own). */
+  private styleOf(hex: string) {
+    const s = this.project.shadows[hex]
+    return s && s !== hex ? `--c: ${hex}; --s: ${s}` : `--c: ${hex}`
+  }
+
+  private titleOf(hex: string) {
+    const s = this.project.shadows[hex]
+    return s && s !== hex ? `${hex}, in shadow ${s}` : hex
   }
 
   private replaceEverywhere(fromHex: string, toHex: string) {
@@ -229,9 +306,9 @@ export class PalettePanel {
       grid.append(
         h('button', {
           className: 'swatch',
-          title: i < 9 ? `${hex} (${i + 1})` : hex,
+          title: i < 9 ? `${this.titleOf(hex)} (${i + 1})` : this.titleOf(hex),
           'data-hex': hex,
-          style: `--c: ${hex}`,
+          style: this.styleOf(hex),
           onclick: () => this.editor.setColor(hexToColor(hex)),
         }),
       )

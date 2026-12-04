@@ -7,8 +7,8 @@
 // A game starts in this order (`playGame`), and `game.restart()` does it all again:
 //
 //   1. loadGame: settings, palette, sprites, tiles, fonts, sounds and maps; the clocks at 0,
-//      the camera, `game.darkness` at 0, `random` seeded. (The saves are loaded before, once
-//      per Play: see saves.ts.)
+//      the camera, `random` seeded. (The saves are loaded before, once per Play: see
+//      saves.ts.)
 //   2. game.js is imported: the modules' top-level code runs, and may not change the world.
 //   3. The actors and services are registered, with their checks.
 //   4. Every service is built, in file-name order.
@@ -43,8 +43,10 @@ import { drawWorld, endWorldUpdate, placeActors, registerActors, resetActorClass
 /** Everything a game is besides its code, as the editor reads it from the game folder. */
 export interface GameData {
   settings?: GameSettings
-  /** The palette's colors ("#1a1c2c"): shadows darken a color into the next darker one. */
+  /** The palette's colors ("#1a1c2c"). */
   palette?: string[]
+  /** Each color's shadow, as chosen in the editor (palette.json's `shadows`, see shade.ts). */
+  shadows?: Record<string, string>
   sprites?: SpriteData[]
   fonts?: FontData[]
   sounds?: SoundData[]
@@ -78,7 +80,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])
-  setShade(data.palette ?? [], [...(data.sprites ?? []), ...(data.tilesets ?? [])].map((d) => d.sheet))
+  setShade(data.palette ?? [], data.shadows ?? {}, [...(data.sprites ?? []), ...(data.tilesets ?? [])].map((d) => d.sheet))
 }
 
 /**

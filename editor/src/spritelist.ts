@@ -54,7 +54,6 @@ export class SpriteList {
   private readonly staleThumbs = new Set<string>()
 
   constructor(private readonly host: SpriteListHost) {
-    $('images-new').innerHTML = icon('add')
     $('empty-new').addEventListener('click', () => void this.newSprite())
     $('images-new').addEventListener('click', () => {
       if (this.tab === 'tileset') void this.newTileset()
@@ -67,7 +66,7 @@ export class SpriteList {
     this.showTab('sprite')
   }
 
-  /** Shows one kind of image in the list, its tab lit, and + makes that kind. */
+  /** Shows one kind of image in the list, its tab lit, and the button under it makes that kind. */
   private showTab(tab: ImageKind) {
     this.tab = tab
     for (const el of document.querySelectorAll<HTMLElement>('[data-image-tab]')) {
@@ -78,9 +77,7 @@ export class SpriteList {
     $('sprite-list').hidden = tab !== 'sprite'
     $('tileset-list').hidden = tab !== 'tileset'
     $('font-list').hidden = tab !== 'font'
-    const title = `New ${KIND_LABELS[tab]}`
-    $('images-new').title = title
-    $('images-new').setAttribute('aria-label', title)
+    $('images-new').innerHTML = `${icon('add')}<span>New ${KIND_LABELS[tab]}</span>`
   }
 
   /** The names on the board, sorted. */
@@ -462,7 +459,7 @@ export class SpriteList {
       else lists[kind].insertBefore(row, next[kind])
     }
     for (const [kind, list] of Object.entries(lists) as [ImageKind, HTMLElement][]) {
-      if (!list.firstChild) list.append(h('p', { className: 'muted' }, `No ${KIND_LABELS[kind]}s yet: + makes one.`))
+      if (!list.firstChild) list.append(h('p', { className: 'muted' }, `No ${KIND_LABELS[kind]}s yet.`))
     }
     this.mark()
   }

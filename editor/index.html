@@ -22,10 +22,10 @@
         <span id="save-status" class="save-status" data-status="saved">Saved</span>
       </header>
 
-      <nav id="tools" aria-label="Tools"></nav>
-
       <main id="stage">
         <canvas id="canvas"></canvas>
+        <!-- The tools, floating over the canvas at the top left, as on the World page. -->
+        <nav id="tools" class="float-tools" aria-label="Tools"></nav>
         <div id="selbar" hidden></div>
         <!-- How the board is shown: on the canvas, since they only change the canvas. -->
         <div class="view-controls" role="toolbar" aria-label="View">
@@ -64,23 +64,21 @@
           </div>
           <div id="palette-grid"></div>
           <!-- The shade ink: not a color of the palette, so a strip of its own under them. -->
-          <button id="palette-shade" class="swatch shade" title="Shade: a shadow, the ground one palette step darker (S)">Shade</button>
+          <button id="palette-shade" class="swatch shade" title="Shade: a shadow, each color under it in its shadow color (S)">Shade</button>
           <p id="palette-warning" class="warning" hidden></p>
         </section>
-        <!-- The images on the board, by kind: one list at a time, as the World page's palette.
-             + makes one of the kind shown. -->
+        <!-- The images on the board, by kind: one list at a time, under its tab. The button
+             under the list makes one of the kind shown. -->
         <section id="images-panel">
-          <div class="images-head">
-            <div class="palette-tabs" role="tablist" aria-label="Images">
-              <button type="button" role="tab" data-image-tab="sprite">Sprites</button>
-              <button type="button" role="tab" data-image-tab="tileset">Tilesets</button>
-              <button type="button" role="tab" data-image-tab="font">Fonts</button>
-            </div>
-            <button id="images-new" class="small icon-btn"></button>
+          <div class="tabs" role="tablist" aria-label="Images">
+            <button type="button" role="tab" data-image-tab="sprite">Sprites</button>
+            <button type="button" role="tab" data-image-tab="tileset">Tilesets</button>
+            <button type="button" role="tab" data-image-tab="font">Fonts</button>
           </div>
           <div id="sprite-list" class="image-list"></div>
           <div id="tileset-list" class="image-list" hidden></div>
           <div id="font-list" class="image-list" hidden></div>
+          <button id="images-new" type="button" class="list-new"></button>
         </section>
       </aside>
     </div>

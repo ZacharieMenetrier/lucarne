@@ -176,13 +176,13 @@ export class MusicPage {
           h('div', { className: 'bar-side end' }, this.length)),
         h('aside', { className: 'world-side' },
           this.instrumentsPanel = h('section', { className: 'music-instruments' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Instruments'),
-              h('button', { type: 'button', className: 'small icon-btn', title: 'Add an instrument', 'aria-label': 'Add an instrument', html: icon('add'), onclick: () => void this.addInstrument() })),
-            this.instrumentList),
+            h('div', { className: 'panel-head' }, h('h2', {}, 'Instruments')),
+            this.instrumentList,
+            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>Add an instrument</span>`, onclick: () => void this.addInstrument() })),
           h('section', { className: 'music-songs' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Songs'),
-              h('button', { type: 'button', className: 'small icon-btn', title: 'New song', 'aria-label': 'New song', html: icon('add'), onclick: () => void this.newSong() })),
-            this.songList))))
+            h('div', { className: 'panel-head' }, h('h2', {}, 'Songs')),
+            this.songList,
+            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New song</span>`, onclick: () => void this.newSong() })))))
     document.body.append(this.root)
 
     new ResizeObserver(() => this.grid.fit()).observe(this.stage)

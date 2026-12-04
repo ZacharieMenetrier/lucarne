@@ -17,6 +17,7 @@ import { parseBoard, serializeBoard, type BoardFile } from './board'
 import { isHex } from './color'
 import { whiteInk } from './font'
 import { parseSettings, serializeSettings, type GameSettings } from '../../runtime/game'
+import { shadowsOf } from '../../runtime/shade'
 import { parseMap, serializeMap, type GameMap } from './map'
 import { decodeWav, encodeWav, parseInstrumentFile, parseSong, serializeInstrumentFile, serializeSong, type InstrumentFile, type Song } from '../../runtime/sound'
 import { parseSound, serializeSound, type Sound } from '../../runtime/sfx'
@@ -65,11 +66,33 @@ export const DEFAULT_PALETTE = [
 export const PALETTE_WARNING = 32
 
 
+/** The colors of a palette: a list of them, or palette.json's `colors`. */
 export function parsePalette(text: string): string[] {
+  return parsePaletteFile(text).colors
+}
+
+/**
+ * palette.json: `{ "colors": [...], "shadows": { "#ffd4a3": "#ffaa5e", ... } }`, each color's
+ * shadow as picked in the editor (see runtime/shade.ts). A plain list of colors, as other
+ * tools write it, has no shadows: they are guessed.
+ */
+export function parsePaletteFile(text: string): PaletteFile {
   const raw = JSON.parse(text) as unknown
   const list = Array.isArray(raw) ? raw : (raw as { colors?: unknown })?.colors
   if (!Array.isArray(list)) throw new Error('palette.json must contain a list of colors')
-  return list.filter((c): c is string => typeof c === 'string' && isHex(c)).map(normalizeHex)
+  const colors = list.filter((c): c is string => typeof c === 'string' && isHex(c)).map(normalizeHex)
+  const shadows: Record<string, string> = {}
+  const given = Array.isArray(raw) ? null : (raw as { shadows?: unknown }).shadows
+  if (given && typeof given === 'object') {
+    for (const [c, s] of Object.entries(given)) if (isHex(c) && typeof s === 'string' && isHex(s)) shadows[normalizeHex(c)] = normalizeHex(s)
+  }
+  return { colors, shadows: shadowsOf(colors, shadows) }
+}
+
+export interface PaletteFile {
+  colors: string[]
+  /** Each color's shadow, every color of the palette has one (itself: it does not darken). */
+  shadows: Record<string, string>
 }
 
 export function normalizeHex(hex: string) {
@@ -167,6 +190,8 @@ async function readJsonFiles(storage: Storage, dir: string): Promise<[string, Ui
 
 export class Project {
   palette: string[] = []
+  /** Each color's shadow: always one for every color of the palette (see `setPalette`). */
+  shadows: Record<string, string> = {}
   settings: GameSettings = parseSettings(null)
   /**
    * The version of each file as the pages hold it, from what they read or saved (null: no
@@ -289,12 +314,22 @@ export class Project {
     const palette = await this.loadPalette()
     if (palette.value instanceof Error) throw palette.value
     if (palette.value === null) {
-      this.palette = [...DEFAULT_PALETTE]
+      this.setPalette([...DEFAULT_PALETTE], {})
       await this.savePalette()
     } else {
-      this.palette = palette.value
+      this.setPalette(palette.value.colors, palette.value.shadows)
       palette.hold()
     }
+  }
+
+  /**
+   * Sets the palette's colors and their shadows. A color whose shadow is not given, or is no
+   * longer in the palette, gets the guess (`shadowsOf`), kept from then on: adding a color
+   * never changes the shadow of another.
+   */
+  setPalette(colors: string[], shadows: Record<string, string> = this.shadows) {
+    this.palette = colors
+    this.shadows = shadowsOf(colors, shadows)
   }
 
   /** game.json, as it is now (each page takes `settings`, which `load` reads). */
@@ -309,12 +344,13 @@ export class Project {
   }
 
   /** palette.json; null when there is none, its error when it cannot be read. */
-  async loadPalette(): Promise<Loaded<string[] | Error | null>> {
-    return this.loadJson(PALETTE_FILE, parsePalette)
+  async loadPalette(): Promise<Loaded<PaletteFile | Error | null>> {
+    return this.loadJson(PALETTE_FILE, parsePaletteFile)
   }
 
   async savePalette() {
-    await this.putText(PALETTE_FILE, JSON.stringify(this.palette, null, 2) + '\n')
+    const file: PaletteFile = { colors: this.palette, shadows: this.shadows }
+    await this.putText(PALETTE_FILE, JSON.stringify(file, null, 2) + '\n')
   }
 
   /** Sprite positions and board color (empty if the file is missing or unreadable). */

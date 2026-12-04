@@ -451,8 +451,12 @@ export class Editor extends Model {
     this.emit()
   }
 
-  setPalette(palette: string[]) {
+  /** Each color of the palette's shadow (see runtime/shade.ts): what the board shows shade in. */
+  shadows: Record<string, string> = {}
+
+  setPalette(palette: string[], shadows: Record<string, string>) {
     this.palette = palette
+    this.shadows = shadows
     this.emit()
   }
 

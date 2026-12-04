@@ -82,6 +82,7 @@ export class App {
     private readonly session: Session,
   ) {
     this.editor = new Editor(project.palette)
+    this.editor.shadows = project.shadows
     this.editor.tileSize = project.settings.tileSize
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
     try {
@@ -271,8 +272,8 @@ export class App {
     // Unreadable or gone, the editor keeps its colors (its next change writes them).
     if (palette instanceof Error) toast(`palette.json changed on disk but cannot be read (${palette.message}). The editor keeps its colors.`)
     else if (palette) {
-      this.project.palette = palette
-      this.editor.setPalette(palette)
+      this.project.setPalette(palette.colors, palette.shadows)
+      this.editor.setPalette(this.project.palette, this.project.shadows)
       this.palette.render()
     }
     loaded.hold()

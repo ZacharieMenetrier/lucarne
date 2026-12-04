@@ -1,4 +1,7 @@
-// Play mode: the game takes over the window, with a thin bar to pause or stop it.
+// Play mode: the game takes over the window, under a bar of the same height as the editor's.
+// Its Stop button sits where Play was, in the same shape: the click that starts the game stops
+// it. On the left, the game's state, an info toggle (its card: the seed, the time an update and
+// a drawing take) and the screen's rate; on the right, its saves, Restart and Pause, then Stop.
 //
 // The game's code is game.js, in the game folder. On Mac, the local server rebuilds it from
 // actors/, services/ and code/ and type-checks it just before playing (a type error blocks
@@ -27,9 +30,9 @@ import { camera, drawWorld } from '../../runtime/world'
 import { gameService } from '../../runtime/services'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
-import { h } from './dialog'
+import { h, toast } from './dialog'
 import { icon } from './icons'
-import { currentPage } from './menu'
+import { currentPage, dropdown } from './menu'
 import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
@@ -51,6 +54,9 @@ export interface TypeError {
 
 /** Space between the screen and its caption (see .play-screen in style.css). */
 const CAPTION_GAP = 20
+
+/** The time of a frame at 60 updates a second, which an update or a drawing should stay well under. */
+const FRAME_MS = 1000 / 60
 
 let engineTurn: Promise<unknown> = Promise.resolve()
 
@@ -78,11 +84,22 @@ export class Player {
   private readonly message: HTMLElement
   private readonly caption: HTMLElement
   private readonly pauseButton: HTMLButtonElement
-  private readonly timings: HTMLElement
-  private readonly seedLabel: HTMLElement
+  private readonly restartButton: HTMLButtonElement
+  private readonly status: HTMLElement
+  /** How often the screen shows a frame, always in view next to the info toggle. */
+  private readonly hz: HTMLElement
+  private readonly infoButton: HTMLButtonElement
+  /** The info card, in the top left corner of the stage while the toggle is on: the seed and the timings, as they change. */
+  private readonly infoCard: HTMLElement
+  private readonly seedValue: HTMLButtonElement
+  private readonly updateValue: HTMLElement
+  private readonly drawValue: HTMLElement
   private readonly errorsLabel: HTMLElement
   private readonly savesButton: HTMLButtonElement
   private readonly savesMenu: HTMLElement
+  private readonly closeSaves: () => void
+  /** Over the dimmed game while it is paused: a click on it resumes. */
+  private readonly pausedNote: HTMLButtonElement
   private timingsTimer = 0
   private readonly resize = new ResizeObserver(() => this.fit())
   private loading: Promise<void> | null = null
@@ -100,38 +117,79 @@ export class Player {
   ) {
     this.pauseButton = h('button', {
       type: 'button',
-      className: 'icon',
-      title: 'Pause (Esc)',
-      'aria-label': 'Pause',
-      html: icon('pause'),
+      className: 'icon play-control',
       onclick: () => this.togglePause(),
     })
+    this.restartButton = h('button', {
+      type: 'button',
+      className: 'icon play-control play-restart',
+      title: 'Restart: the game from the start, with a new seed',
+      'aria-label': 'Restart',
+      html: icon('restart'),
+      onclick: () => void this.play(),
+    })
+    // Where Play is in the editor's bars, in the same shape: the same click stops the game.
     const stop = h('button', {
       type: 'button',
-      className: 'icon',
+      className: 'play-stop',
       title: 'Stop and go back to the editor',
-      'aria-label': 'Stop',
-      html: icon('stop'),
+      html: `${icon('stop')}<span>Stop</span>`,
       onclick: () => this.stop(),
     })
     this.canvas = h('canvas', { className: 'play-canvas' })
     this.message = h('div', { className: 'play-message', hidden: true })
     this.caption = h('div', { className: 'play-caption', hidden: true })
+    this.pausedNote = h('button', {
+      type: 'button',
+      className: 'play-paused',
+      title: 'Resume (Esc)',
+      html: `${icon('play')}<span>Paused</span><kbd>Esc</kbd>`,
+      onclick: () => this.togglePause(),
+    })
     this.stage = h('div', { className: 'play-stage' },
-      h('div', { className: 'play-screen' }, this.canvas, this.caption), this.message)
-    this.timings = h('span', { className: 'play-timings muted', title: 'Time per update and per displayed frame, out of 16.7 ms' })
-    this.seedLabel = h('span', { className: 'play-seed muted', title: 'The seed of this Play: ?play&seed=… plays it again' })
+      h('div', { className: 'play-screen' }, this.canvas, this.caption), this.message, this.pausedNote)
+    this.status = h('span', { className: 'play-status', role: 'status' })
+    this.hz = h('span', { className: 'play-hz', title: 'How often the screen shows a frame' })
+    // The seed copies itself: no copy button, to keep the card small.
+    this.seedValue = h('button', { type: 'button', className: 'play-info-copy', title: 'Copy the seed', onclick: () => void this.copySeed() })
+    this.updateValue = h('span', {})
+    this.drawValue = h('span', {})
+    const row = (label: string, title: string, ...value: HTMLElement[]) =>
+      h('div', { className: 'play-info-row', title }, h('span', { className: 'play-info-label' }, label), ...value)
+    this.infoCard = h('div', { className: 'play-info-card', hidden: true },
+      row('Seed', 'The seed of this Play: ?play&seed=… plays it again. Click it to copy it.', this.seedValue),
+      row('Update', 'Time per update, out of the 16.7 ms of a frame', this.updateValue),
+      row('Draw', 'Time per drawing, out of the 16.7 ms of a frame', this.drawValue))
+    this.stage.append(this.infoCard)
+    this.infoButton = h('button', {
+      type: 'button',
+      className: 'icon play-info',
+      title: 'Info: the seed and the timings',
+      'aria-label': 'Info',
+      'aria-pressed': 'false',
+      html: icon('info'),
+      onclick: () => this.toggleInfo(),
+    })
     this.errorsLabel = h('span', { className: 'play-errors', hidden: true })
-    this.savesMenu = h('div', { className: 'play-saves-menu', hidden: true })
+    this.savesMenu = h('div', { className: 'menu-list play-saves-menu', role: 'menu', hidden: true })
     this.savesButton = h('button', {
       type: 'button',
       className: 'play-saves',
       title: "The game's saves, kept in this browser",
-      onclick: () => this.toggleSaves(),
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
     }, 'Saves')
+    const saves = h('div', { className: 'menu' }, this.savesButton, this.savesMenu)
+    this.closeSaves = dropdown(saves, this.savesButton, this.savesMenu, () => this.renderSaves())
     this.root = h('div', { id: 'play-mode', hidden: true },
-      h('header', { className: 'page-bar play-bar' }, this.pauseButton, stop, this.errorsLabel, h('span', { className: 'spacer' }),
-        h('span', { className: 'play-saves-wrap' }, this.savesButton, this.savesMenu), this.seedLabel, this.timings),
+      h('header', { className: 'page-bar play-bar' },
+        this.status,
+        this.infoButton,
+        this.hz, this.errorsLabel,
+        h('span', { className: 'spacer' }),
+        saves,
+        this.restartButton, this.pauseButton,
+        stop),
       this.stage)
     document.body.append(this.root)
     this.resize.observe(this.stage)
@@ -153,6 +211,7 @@ export class Player {
       this.loading = null
       this.renderBar()
     })
+    this.renderBar()
     return this.loading
   }
 
@@ -268,7 +327,7 @@ export class Player {
     if (!isPlaying()) return
     if (e.key === 'Escape') {
       e.preventDefault()
-      if (!this.savesMenu.hidden) this.savesMenu.hidden = true
+      if (!this.savesMenu.hidden) this.closeSaves()
       else if (this.runner) this.togglePause()
       else this.stop()
     }
@@ -279,15 +338,41 @@ export class Player {
     document.body.dataset.playing = String(on)
     clearInterval(this.timingsTimer)
     if (on) this.timingsTimer = window.setInterval(() => this.renderTimings(), 500)
-    this.savesMenu.hidden = true
+    this.closeSaves()
   }
 
-  /** How long the game takes, against the 16.7 ms an update may take. */
+  /**
+   * The screen's rate, and in the info card how long the game takes against the 16.7 ms of a
+   * frame (lit in red when one alone takes more). Paused, the last figures stay.
+   */
   private renderTimings() {
     const t = this.runner?.timings
     if (!t || this.runner?.paused) return
-    const hz = t.frame > 0 ? ` · ${Math.round(1000 / t.frame)} Hz` : ''
-    this.timings.textContent = `update ${t.update.toFixed(2)} ms · draw ${t.draw.toFixed(2)} ms${hz}`
+    if (t.frame > 0) this.hz.textContent = `${Math.round(1000 / t.frame)} Hz`
+    const show = (el: HTMLElement, ms: number) => {
+      el.textContent = `${ms.toFixed(2)} ms`
+      el.classList.toggle('over', ms > FRAME_MS)
+    }
+    show(this.updateValue, t.update)
+    show(this.drawValue, t.draw)
+  }
+
+  private toggleInfo() {
+    const open = this.infoCard.hidden !== false
+    this.infoCard.hidden = !open
+    this.infoButton.classList.toggle('active', open)
+    this.infoButton.setAttribute('aria-pressed', String(open))
+  }
+
+  private async copySeed() {
+    const seed = this.runner?.seed
+    if (seed === undefined) return
+    try {
+      await navigator.clipboard.writeText(String(seed))
+      toast(`Seed ${seed} copied`)
+    } catch {
+      toast(`Seed ${seed}: it could not be copied`)
+    }
   }
 
   /**
@@ -345,29 +430,30 @@ export class Player {
 
   /** Shows whether the game runs or is paused (the AI handle pauses it too), its seed and its errors. */
   renderBar() {
-    const paused = this.runner?.paused ?? false
-    this.pauseButton.disabled = !this.runner
+    const r = this.runner
+    const paused = r?.paused ?? false
+    this.pauseButton.disabled = !r
+    this.restartButton.disabled = this.loading !== null
     this.pauseButton.innerHTML = icon(paused ? 'play' : 'pause')
     this.pauseButton.title = paused ? 'Resume (Esc)' : 'Pause (Esc)'
     this.pauseButton.setAttribute('aria-label', paused ? 'Resume' : 'Pause')
     this.root.classList.toggle('paused', paused)
-    this.seedLabel.textContent = this.runner ? `seed ${this.runner.seed}` : ''
+    this.pausedNote.hidden = !paused
+    const state = this.loading ? 'loading' : !r ? 'stopped' : paused ? 'paused' : 'playing'
+    this.status.dataset.state = state
+    this.status.textContent = { loading: 'Loading', stopped: 'Stopped', paused: 'Paused', playing: 'Playing' }[state]
+    this.seedValue.textContent = r ? String(r.seed) : '—'
+    if (!r) {
+      this.hz.textContent = ''
+      this.updateValue.textContent = this.drawValue.textContent = '—'
+    }
     const n = this.typeErrors.length
     this.errorsLabel.hidden = n === 0 && !this.saveFailure
-    this.errorsLabel.textContent = n ? `${n} type error${n === 1 ? '' : 's'}` : (this.saveFailure ?? '')
+    this.errorsLabel.textContent = n ? `${n} type error${n === 1 ? '' : 's'}` : (this.saveFailure ? 'A save was not kept' : '')
     this.errorsLabel.title = n ? formatTypeErrors(this.typeErrors) : (this.saveFailure ?? '')
   }
 
   /** The Saves menu: every save, each deletable, and Clear all. */
-  private toggleSaves() {
-    if (!this.savesMenu.hidden) {
-      this.savesMenu.hidden = true
-      return
-    }
-    this.renderSaves()
-    this.savesMenu.hidden = false
-  }
-
   private renderSaves() {
     const keys = Object.keys(allSaves())
     const remove = (key: string | null) => async () => {
@@ -375,11 +461,12 @@ export class Player {
       this.renderSaves()
     }
     this.savesMenu.replaceChildren(
+      h('div', { className: 'menu-label' }, 'Saves in this browser'),
       ...(keys.length
         ? keys.map((k) => h('div', { className: 'play-save' }, h('span', {}, k),
-          h('button', { type: 'button', className: 'icon', title: `Delete the save ${k}`, 'aria-label': `Delete ${k}`, html: icon('delete'), onclick: remove(k) })))
-        : [h('div', { className: 'muted' }, 'No saves yet.')]),
-      h('button', { type: 'button', disabled: keys.length === 0, onclick: remove(null) }, 'Clear all'),
+          h('button', { type: 'button', className: 'icon', title: `Delete the save ${k}`, 'aria-label': `Delete ${k}`, html: icon('trash'), onclick: remove(k) })))
+        : [h('div', { className: 'play-saves-empty' }, 'None yet')]),
+      ...(keys.length ? [h('hr'), h('button', { type: 'button', role: 'menuitem', className: 'menu-item danger', onclick: remove(null) }, 'Delete all')] : []),
     )
   }
 
@@ -448,6 +535,7 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
   return {
     settings,
     palette: project.palette,
+    shadows: project.shadows,
     sprites,
     fonts,
     sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),

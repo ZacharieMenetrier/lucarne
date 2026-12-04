@@ -58,7 +58,7 @@ Read `CLAUDE.md`, the README and these files before starting. Files not listed (
 | `runtime/world.ts` | `Actor` with `update()`; x/y/box accessors added with `Object.defineProperties` plus `declare`; `construct` deletes and reassigns shadowing fields; `probe`; removal at end of update; `updateWorld` loops actors | Rewrite: `Actor.with`, real get/set accessors, values assigned in the `Actor` constructor, immediate `spawn`/`remove`, `touching`, `map`, `id`, link getters, `byId`; no `update()`; `updateWorld` becomes the update sequence of section 11 |
 | `runtime/scripts.ts` | Promise-based `wait`/`press`; `setRunning(class)`; `wakeScripts` with a 1024-step microtask settle loop (`SETTLE_STEPS`) | Rewrite: generator scheduler, owners are instances, handles, `until`, `signal`, pause holding, synchronous |
 | `runtime/runner.ts` | Async update queue, `unhandledrejection` hook (`onRejection`, `isGameError`), `nextTask` between updates | Simplify: updates are synchronous; errors are thrown and caught directly |
-| `runtime/game.ts` | `game({ start, draw, ui })` config; `game.paused` boolean; `game.darkness` | Remove `game()`, `GameConfig` and `game.paused`. Keep settings code. `game` becomes the engine object with `pause()`, `restart()`, `darkness` |
+| `runtime/game.ts` | `game({ start, draw, ui })` config; `game.paused` boolean; `game.darkness` | Remove `game()`, `GameConfig` and `game.paused`. Keep settings code. `game` becomes the engine object with `pause()`, `restart()` |
 | `runtime/time.ts` | `time.ms` (world), `time.uiMs` (UI), `currentUpdate` | Keep; world clock stops while any pause is held |
 | `runtime/sprites.ts` | `Sprite` with `frameAt(ms)` | Keep; add `animation()` (new file `runtime/animation.ts`) |
 | `runtime/screen.ts` | `screen.sprite` animates on the world clock in `draw`, the UI clock in `ui` | Accept an `Animation` as well as a `Sprite` |
@@ -350,7 +350,7 @@ export default class Game extends Service {
 }
 ```
 
-- `draw()` replaces `game({ draw })`: drawn through the camera, under the maps, part of the ground where shadows fall, darkened by `game.darkness`. World time.
+- `draw()` replaces `game({ draw })`: drawn through the camera, under the maps, part of the ground. World time.
 - `ui()` replaces `game({ ui })`: on the screen itself, over everything, not darkened, real time. The one place the UI is drawn; its order is the order of the calls.
 - Both only draw (section 15).
 - Other services expose their drawing as ordinary methods that `ui()` calls (`render()` above). The registration check of 8.2 rejects a service other than `game` that has a method named exactly `draw` or `ui`, so those two names always mean the lifecycle methods.
@@ -478,17 +478,13 @@ function* worldWait(ms: number): Script {
 
 The rule of thumb to document in the README: if it should stop when the game pauses, it is part of the world, so it is an actor or reads `time.ms`.
 
-### 10.4 `game.darkness`
-
-Unchanged: a number the game sets, usually from a service's script (a fade steps it once per few updates).
-
 ## 11. The start, the update and the frame, step by step
 
 Everything runs synchronously. The runner (`runtime/runner.ts`) calls `update()` 60 times per second of game time and draws one frame per display refresh, with the same catch-up and dropped-time behavior as today; its async queue, `nextTask` and the `unhandledrejection` hook are removed.
 
 ### 11.1 Start of a Play (and `game.restart()`)
 
-1. Load settings, palette, sprites, tiles, fonts, sounds and maps (as today), and the saves (section 14). Reset the clocks to 0, the camera, `game.darkness` to 0, and seed `random` (section 14).
+1. Load settings, palette, sprites, tiles, fonts, sounds and maps (as today), and the saves (section 14). Reset the clocks to 0, the camera, and seed `random` (section 14).
 2. Import `game.js`. Modules' top-level code runs; it may not change the world (section 4).
 3. Register actors and services, with their checks (no `update`, only `game` draws, headers valid).
 4. Construct every service, in file-name order (8.2).
