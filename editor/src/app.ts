@@ -452,6 +452,7 @@ export class App {
         }, h('span', { html: icon('frames') }), 'Animation')),
       h('div', { id: 'image-card-sprite', className: 'card-tools' }, ...IMAGE_TOOLS.sprite.map(tool)),
       h('div', { id: 'image-card-tileset', className: 'card-tools' }, ...IMAGE_TOOLS.tileset.map(tool)),
+      this.buildPoints(),
 
       h('label', {
         id: 'image-card-place-row',
@@ -459,6 +460,105 @@ export class App {
         title: 'Listed with the actors in the World editor, to place on the maps as it is: a table, a tree',
       }, h('span', { id: 'image-card-place' }, 'Place on maps'), place))
     $('stage').append(card)
+  }
+
+  /** The key the points list was last drawn for: drawn again only when it changes. */
+  private pointsKey = ''
+
+  /**
+   * A sprite's points, in its card: where the game attaches another sprite (a hand, a hat).
+   * A row chooses its point and the Point tool with it: a click on the sprite places it on the
+   * frame shown. + names a new one, placed on every frame by its first click. The chosen row
+   * has its trash; a double click on its name renames it.
+   */
+  private buildPoints() {
+    const add = h('button', {
+      type: 'button',
+      className: 'icon',
+      title: 'Add a point: where the game attaches another sprite (a hand, a hat)',
+      'aria-label': 'Add a point',
+      html: icon('add'),
+      onclick: () => this.namePoint(null),
+    })
+    return h('div', { id: 'image-card-points', className: 'card-points' },
+      h('div', { className: 'float-card-row' }, h('span', {}, 'Points'), add),
+      h('div', { id: 'image-card-point-list', className: 'card-point-list' }),
+      h('p', { id: 'image-card-point-note', className: 'float-card-note muted' }))
+  }
+
+  private renderPoints() {
+    const ed = this.editor
+    const list = $('image-card-point-list')
+    const names = ed.pointNames
+    const chosen = ed.tool === 'point' ? ed.point : null
+    const placed = chosen !== null && ed.pointAt(chosen) !== null
+    const frames = ed.sprite?.meta.frames.length ?? 0
+    $('image-card-point-note').textContent = !chosen ? '' : !placed
+      ? `Click the sprite to place ${chosen} on every frame.`
+      : frames > 1 ? `Click to move ${chosen} on this frame.` : `Click to move ${chosen}.`
+    const key = JSON.stringify([ed.active, names, chosen])
+    // A name being typed stays as it is.
+    if (key === this.pointsKey || list.contains(document.activeElement)) return
+    this.pointsKey = key
+    list.replaceChildren(...names.map((name) => {
+      const on = name === chosen
+      return h('div', { className: `card-point${on ? ' active' : ''}` },
+        h('button', {
+          type: 'button',
+          className: 'card-point-name',
+          title: on ? 'Double-click to rename it' : `Place ${name}: click the sprite`,
+          onclick: () => ed.choosePoint(name),
+          ondblclick: () => this.namePoint(name),
+        }, name),
+        ...(on ? [h('button', {
+          type: 'button',
+          className: 'icon danger',
+          title: `Delete ${name}, on every frame`,
+          'aria-label': `Delete ${name}`,
+          html: icon('trash'),
+          onclick: () => ed.deletePoint(name),
+        })] : []))
+    }))
+  }
+
+  /** A field in the list to name a new point (`from` null) or rename one. Enter keeps it, Esc
+   * or leaving it empty forgets it. */
+  private namePoint(from: string | null) {
+    const list = $('image-card-point-list')
+    const row = from === null ? null : [...list.children].find((r) => r.textContent === from)
+    const field = h('input', {
+      type: 'text',
+      className: 'card-point-field',
+      value: from ?? '',
+      placeholder: 'hand, hat…',
+      autocomplete: 'off',
+      autocapitalize: 'off',
+      spellcheck: false,
+      'aria-label': from === null ? 'New point' : `Rename ${from}`,
+    })
+    let done = false
+    const finish = (keep: boolean) => {
+      if (done) return
+      done = true
+      const name = field.value.trim()
+      field.remove()
+      this.pointsKey = ''
+      const why = keep && name ? (from === null ? this.editor.addPoint(name) : this.editor.renamePoint(from, name)) : null
+      if (why) toast(why)
+      this.render()
+    }
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') finish(true)
+      else if (e.key === 'Escape') finish(false)
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    field.addEventListener('blur', () => finish(true))
+    if (row) row.replaceWith(field)
+    else list.append(field)
+    field.focus()
+    field.select()
   }
 
   private toggleFrames() {
@@ -479,6 +579,8 @@ export class App {
     $('image-card-sprite').hidden = tileset
     $('image-card-tileset').hidden = !tileset
     $('image-card-place-row').hidden = tileset
+    $('image-card-points').hidden = tileset
+    if (!tileset) this.renderPoints()
     $('anim-toggle').hidden = tileset
     $('anim-toggle').classList.toggle('active', this.frames.opened)
     $('anim-toggle').setAttribute('aria-pressed', String(this.frames.opened))

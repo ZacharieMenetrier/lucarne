@@ -613,6 +613,17 @@ describe('animations', () => {
     expect(h.body.frame).toBe(1)
   })
 
+  it('give a point of what they play at the frame they show', () => {
+    loadGame({ sprites: [spriteData('walk', [50, 50, 50, 50], { points: [0, 1, 2, 3].map((x) => ({ hand: { x, y: 5 } })) })] })
+    class Hero extends Actor {
+      body = animation(sprite('walk'))
+    }
+    const h = spawn(Hero)
+    expect(h.body.point('hand')).toEqual({ x: 0, y: 5 })
+    step(4)
+    expect(h.body.point('hand')).toEqual({ x: 1, y: 5 })
+  })
+
   it('restart only when another sprite plays, and wait for one pass, or for the next update when replaced', () => {
     const log: string[] = []
     class Hero extends Actor {

@@ -645,6 +645,7 @@ function toSpriteData(name: string, meta: SpriteMeta, sheet: CanvasImageSource):
     durations: meta.frames.map((f) => f.duration),
     origin: meta.origin,
     box: meta.box,
+    ...(meta.frames.some((f) => f.points) && { points: meta.frames.map((f) => f.points ?? {}) }),
     sheet,
   }
 }

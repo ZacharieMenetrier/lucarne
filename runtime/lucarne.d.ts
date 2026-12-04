@@ -109,6 +109,15 @@ declare class Sprite {
   readonly durations: readonly number[];
   /** Duration of the whole animation, in milliseconds. */
   readonly duration: number;
+  /**
+   * Where a point placed on it in the editor is, on frame `frame` (from 0), relative to its
+   * origin: draw what it holds there, its own origin on it. Drawn mirrored (`flipX`), the
+   * point is at `-x`. An animation gives the point at the frame it shows: `anim.point('hand')`.
+   */
+  point(name: string, frame?: number): Readonly<{
+    x: number;
+    y: number;
+  }>;
   /** Number of animation frames. */
   get frames(): number;
   /** The frame shown `ms` milliseconds into the animation, looping. */
@@ -414,6 +423,11 @@ interface Animation {
   play(s: Sprite, options?: AnimationOptions): Waitable;
   /** Yield it to wait until frame `frame` (of `s`, else of what plays) begins. */
   shows(frame: number, s?: Sprite): Waitable;
+  /** Where a point of what it plays is, at the frame it shows (see `Sprite.point`). */
+  point(name: string): Readonly<{
+    x: number;
+    y: number;
+  }>;
 }
 /**
  * An animation playing `s`, on the world's clock when an actor makes it (a field, create(), a

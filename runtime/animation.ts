@@ -39,6 +39,8 @@ export interface Animation {
   play(s: Sprite, options?: AnimationOptions): Waitable
   /** Yield it to wait until frame `frame` (of `s`, else of what plays) begins. */
   shows(frame: number, s?: Sprite): Waitable
+  /** Where a point of what it plays is, at the frame it shows (see `Sprite.point`). */
+  point(name: string): Readonly<{ x: number; y: number }>
 }
 
 /** A clock in milliseconds: the world's, the real one, or none (the editor's pictures). */
@@ -108,6 +110,10 @@ class Playing implements Animation {
     // Playing already: until the end of the pass under way.
     const p = this.position()
     return new PlayedOnce(this, this.playId, d > 0 ? Math.floor(p / d) * d + d : p)
+  }
+
+  point(name: string) {
+    return this.sprite.point(name, this.frame)
   }
 
   shows(frame: number, s?: Sprite): Waitable {

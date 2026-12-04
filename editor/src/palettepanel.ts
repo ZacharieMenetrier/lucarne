@@ -177,36 +177,45 @@ export class PalettePanel {
     const picker = h('input', { type: 'color', value: initial })
     const hex = h('input', { type: 'text', value: initial, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
 
-    // The shadow picked, a color of the palette (`old`: itself). None picked yet (a new
-    // color): the guess for the color typed, which follows it until one is picked.
-    let picked: string | null = old ? this.project.shadows[old] ?? old : null
+    // The shadow picked: another color of the palette, or `ITSELF`, whatever the color is
+    // typed as. None picked yet (a new color): the guess for the color typed, which follows
+    // it until one is picked.
+    const ITSELF = 'itself'
+    let picked: string | null = old ? (this.project.shadows[old] ?? old) === old ? ITSELF : this.project.shadows[old] : null
     const typed = () => (isHex(hex.value) && normalizeHex(hex.value).length === 7 ? normalizeHex(hex.value) : initial)
-    const shadow = () => picked ?? shadowsOf([...this.project.palette, typed()])[typed()] ?? typed()
-    const preview = h('span', { className: 'swatch shadow-preview' })
+    const shadow = () =>
+      picked === ITSELF ? typed() : picked ?? shadowsOf([...this.project.palette, typed()])[typed()] ?? typed()
+    // The color's well: the color picker, hidden over the swatch as the palette will show it,
+    // its shadow as the band along its bottom.
+    const well = h('span', { className: 'swatch color-well' }, picker)
     const named = h('span', { className: 'shadow-name' })
-    const choices = this.project.palette
-      .filter((c) => c.length === 7)
-      .map((c) =>
-        h('button', {
-          type: 'button',
-          className: 'swatch',
-          'data-hex': c,
-          title: c === old ? `${c}: itself, shade leaves it as it is` : c,
-          style: `--c: ${c}`,
-          onclick: () => {
-            picked = c
-            show()
-          },
-        }),
-      )
+    const choice = (c: string, title: string) =>
+      h('button', {
+        type: 'button',
+        className: 'swatch',
+        'data-hex': c,
+        title,
+        style: `--c: ${c}`,
+        onclick: () => {
+          picked = c
+          show()
+        },
+      })
+    // The color itself comes first, new or not: it is not in the palette yet when it is new,
+    // and its swatch shows the color as typed.
+    const self = choice(ITSELF, 'Itself: shade leaves it as it is')
+    const choices = [
+      self,
+      ...this.project.palette.filter((c) => c.length === 7 && c !== old).map((c) => choice(c, c)),
+    ]
     const show = () => {
       const color = typed()
       const s = shadow()
-      // Picking the color itself: it stays as it is under shade, whatever it is renamed to.
-      const itself = s === old || s === color
-      preview.setAttribute('style', `--c: ${color}; --s: ${itself ? color : s}`)
-      named.textContent = itself ? 'itself: shade leaves it as it is' : s
-      for (const b of choices) b.classList.toggle('active', b.dataset.hex === s)
+      const itself = s === color
+      self.setAttribute('style', `--c: ${color}`)
+      well.setAttribute('style', `--c: ${color}; --s: ${s}`)
+      named.textContent = itself ? 'Itself' : s
+      for (const b of choices) b.classList.toggle('active', b.dataset.hex === (itself ? ITSELF : s))
     }
     picker.addEventListener('input', () => {
       hex.value = picker.value
@@ -218,14 +227,14 @@ export class PalettePanel {
     })
     show()
 
-    const replace = h('input', { type: 'checkbox', checked: true })
+    const replace = h('input', { type: 'checkbox', className: 'switch', checked: true })
     const body = h('div', { className: 'fields' },
-      h('div', { className: 'color-row' }, picker, hex),
+      h('div', { className: 'color-row' }, well, hex),
       h('div', { className: 'shadow-field' },
-        h('div', { className: 'shadow-head' }, preview, h('span', {}, 'In shadow: ', named)),
+        h('div', { className: 'shadow-head' }, h('span', {}, 'In shadow'), named),
         h('div', { className: 'shadow-pick' }, ...choices),
       ),
-      old ? h('label', { className: 'check' }, replace, 'Also replace in every sprite') : null,
+      old ? h('label', { className: 'switch-row' }, 'Also replace in every sprite', replace) : null,
     )
     const buttons = [
       ...(old ? [{ label: 'Remove', value: 'delete', kind: 'danger' as const }] : []),
@@ -257,7 +266,7 @@ export class PalettePanel {
         shadows = Object.fromEntries(Object.entries(shadows).filter(([c]) => c !== old).map(([c, t]) => [c, t === old ? value : t]))
         if (replace.checked) this.replaceEverywhere(old, value)
       }
-      shadows[value] = s === old ? value : s
+      shadows[value] = s
     }
     this.setPalette(palette, shadows)
     try {

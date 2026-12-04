@@ -9,6 +9,13 @@
 // A sprite may have a box, drawn on it in the editor with the Box tool: the body that walls
 // and other actors stop. An actor has it when its code takes it, `box = sprite('hero').box`,
 // never by its name (see `Actor`).
+//
+// A sprite may have points, placed on each frame in its card: where another sprite is
+// attached (a hand, a hat). The engine only says where they are; the game draws what it
+// attaches there, its origin on the point:
+//
+//   const hand = this.body.point('hand')               // at the frame it shows
+//   screen.sprite(sprite('sword'), hand.x, hand.y)
 
 import type { Box } from './collision'
 
@@ -22,6 +29,8 @@ export interface SpriteData {
   origin?: { x: number; y: number }
   /** Its box, in the frame's pixels (its top left at 0, 0), if drawn. */
   box?: Box
+  /** Each frame's points, by name, in the frame's pixels: every frame has every one. */
+  points?: Record<string, { x: number; y: number }>[]
   /** The sheet: one frame after the other, left to right. */
   sheet: CanvasImageSource
 }
@@ -44,6 +53,8 @@ export class Sprite {
   readonly duration: number
   /** @internal */
   readonly sheet: CanvasImageSource
+  /** @internal Each frame's points, relative to the origin. */
+  private readonly points: ReadonlyMap<string, Readonly<{ x: number; y: number }>>[]
 
   /** @internal */
   constructor(data: SpriteData) {
@@ -56,6 +67,23 @@ export class Sprite {
     this.durations = data.durations
     this.duration = data.durations.reduce((a, b) => a + b, 0)
     this.sheet = data.sheet
+    this.points = data.durations.map((_, f) => new Map(Object.entries(data.points?.[f] ?? {}).map(([n, p]) =>
+      [n, Object.freeze({ x: p.x - this.origin.x, y: p.y - this.origin.y })])))
+  }
+
+  /**
+   * Where a point placed on it in the editor is, on frame `frame` (from 0), relative to its
+   * origin: draw what it holds there, its own origin on it. Drawn mirrored (`flipX`), the
+   * point is at `-x`. An animation gives the point at the frame it shows: `anim.point('hand')`.
+   */
+  point(name: string, frame = 0): Readonly<{ x: number; y: number }> {
+    if (!Number.isInteger(frame) || frame < 0 || frame >= this.frames) throw new Error(`point('${name}', ${frame}): ${this.name} has ${this.frames} frame${this.frames === 1 ? '' : 's'}, from 0.`)
+    const p = this.points[frame].get(name)
+    if (!p) {
+      const names = [...this.points[0].keys()].join(', ') || 'none'
+      throw new Error(`${this.name} has no point named "${name}" (it has: ${names}). Points are placed in the sprite's card, on the Pixels page.`)
+    }
+    return p
   }
 
   /** Number of animation frames. */

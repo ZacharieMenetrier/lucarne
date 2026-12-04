@@ -93,6 +93,17 @@ describe('sprites', () => {
     expect(s.frameAt(-1)).toBe(2)
   })
 
+  it('say where their points are on a frame, from their origin', () => {
+    const s = new Sprite({ ...data, origin: { x: 4, y: 7 }, points: [
+      { hand: { x: 6, y: 3 } }, { hand: { x: 7, y: 3 } }, { hand: { x: 6, y: 2 } },
+    ] })
+    expect(s.point('hand')).toEqual({ x: 2, y: -4 })
+    expect(s.point('hand', 2)).toEqual({ x: 2, y: -5 })
+    expect(() => s.point('hat')).toThrow('hero has no point named "hat" (it has: hand)')
+    expect(() => s.point('hand', 3)).toThrow('hero has 3 frames')
+    expect(() => new Sprite(data).point('hand')).toThrow('(it has: none)')
+  })
+
   it('looks sprites up by name', () => {
     expect(sprite('hero').origin).toEqual({ x: 0, y: 0 })
     expect(() => sprite('cat')).toThrow('there are: hero')

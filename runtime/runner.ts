@@ -16,6 +16,7 @@ import { TICK_RATE } from './game'
 import { drawGame, updateGame } from './engine'
 import { forceInput, listenInput, sampleInput, type Button } from './input'
 import { nextSeed } from './random'
+import { renewAudio } from './audio'
 import { attachScreen } from './screen'
 import { restartWanted } from './scripts'
 import { makeSounds, quietSounds, stopSounds } from './sounds'
@@ -133,6 +134,8 @@ export class Runner {
     if (this.stopped) return
     attachScreen(this.canvas, this._scale)
     listenInput(!this._paused)
+    // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
+    renewAudio()
     makeSounds()
     // A first frame right away, so the screen is never blank (even if paused at once).
     if (!this.present()) return

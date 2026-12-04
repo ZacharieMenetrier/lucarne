@@ -29,7 +29,7 @@ import type { BoardFile, Placements } from './board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from './layout'
 import { SHADE, TRANSPARENT, colorToHex, hexToColor, isShade, type Color } from './color'
 import { History } from './history'
-import { MAX_SIZE, isFont, isStill, isTileset, sortTileBoxes, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
+import { MAX_SIZE, isFont, isPointName, isStill, isTileset, pointNames, sortTileBoxes, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
 import { relayoutFont } from './font'
 import { findCopies, whyNotLinkable } from './copies'
@@ -37,7 +37,7 @@ import { findCopies, whyNotLinkable } from './copies'
 export const MIN_FPS = 2
 export const MAX_FPS = 24
 
-export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'rectFill' | 'select' | 'move' | 'origin' | 'box' | 'above'
+export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'rectFill' | 'select' | 'move' | 'origin' | 'box' | 'above' | 'point'
 
 export type { Corner }
 
@@ -84,6 +84,8 @@ interface LinkedStroke {
 interface FrameState {
   frames: Bitmap[]
   durations: number[]
+  /** Each frame's points, if the sprite has some. */
+  points: (FramePoints | undefined)[]
   frame: number
 }
 
@@ -107,6 +109,7 @@ type Change =
   | { kind: 'place'; name: string; from: Point; to: Point }
   | { kind: 'frames'; name: string; before: FrameState; after: FrameState }
   | { kind: 'origin'; name: string; before: Point | null; after: Point | null }
+  | { kind: 'points'; name: string; before: (FramePoints | undefined)[]; after: (FramePoints | undefined)[] }
   | { kind: 'solid'; name: string; before: TileBox[]; after: TileBox[] }
   | { kind: 'above'; name: string; before: TileCell[]; after: TileCell[] }
   | { kind: 'spriteBox'; name: string; before: SpriteBox | null; after: SpriteBox | null }
@@ -122,6 +125,8 @@ type Drag =
   | { kind: 'float'; start: Point; origin: Point }
   | { kind: 'pick' }
   | { kind: 'origin'; before: Point | null }
+  /** The Point tool: moves `point` on the frame shown, or on every frame when it is new. */
+  | { kind: 'point'; before: (FramePoints | undefined)[]; point: string; every: boolean }
   | { kind: 'box'; before: TileBox[]; column: number; row: number; start: Point; moved: boolean }
   /** The Above tool: every tile it goes over becomes `above`, as the first one did. */
   | { kind: 'above'; before: TileCell[]; above: boolean }
@@ -153,6 +158,11 @@ export class Editor extends Model {
   unread: Placements = new Map()
   /** The game's tile size: tilesets are whole tiles of it. */
   tileSize = 16
+  /**
+   * The point the Point tool places, chosen in the sprite's card. A new one is in no frame
+   * yet: its first click places it on every frame, then a click moves it on the frame shown.
+   */
+  point: string | null = null
   /** The active sprite is playing its animation on the board. */
   playing = false
   playIndex = 0
@@ -383,6 +393,8 @@ export class Editor extends Model {
     this.overlay = null
     this.selection = null
     this.active = name && this.sprites.has(name) ? name : null
+    // A point stays chosen on a sprite that has it too (a hand on each of the hero's sprites).
+    if (this.point && !(this.sprite && pointNames(this.sprite.meta).includes(this.point))) this.point = null
     // The image's own tools are in its card: another kind of image has none of them, so the
     // pencil takes over.
     if (!this.toolApplies(this.tool)) this.tool = 'pencil'
@@ -421,6 +433,7 @@ export class Editor extends Model {
    */
   toolApplies(tool: ToolId, name = this.active): boolean {
     if (tool === 'origin') return name !== null && !isStill(name)
+    if (tool === 'point') return name !== null && !isStill(name) && this.point !== null
     if (tool === 'box') return name !== null && !isFont(name)
     if (tool === 'above') return name !== null && isTileset(name)
     return true
@@ -429,6 +442,7 @@ export class Editor extends Model {
   /** Why a tool cannot work on the image being edited (see `toolApplies`). */
   whyNot(tool: ToolId): string {
     if (tool === 'origin') return 'The origin is for sprites: a tileset or a font has none'
+    if (tool === 'point') return this.point ? 'Points are for sprites: a tileset or a font has none' : "Pick a point in the sprite's card, or add one"
     if (tool === 'above') return "Above is a tileset's: its tiles drawn over the actors. Pick a tileset"
     return "The box is a sprite's or a tileset's: pick one"
   }
@@ -514,6 +528,16 @@ export class Editor extends Model {
           this.drag = { kind: 'origin', before }
           this.setOriginRaw(q)
         }
+        break
+      }
+      case 'point': {
+        if (!this.toolApplies('point')) {
+          this.onMessage(this.whyNot('point'))
+          break
+        }
+        const point = this.point!
+        this.drag = { kind: 'point', before: this.pointsOf(this.sprite!), point, every: !pointNames(this.sprite!.meta).includes(point) }
+        this.placePointRaw(this.drag, q)
         break
       }
       case 'box': {
@@ -679,6 +703,9 @@ export class Editor extends Model {
       case 'origin':
         this.setOriginRaw(q)
         break
+      case 'point':
+        this.placePointRaw(d, q)
+        break
       case 'box':
         if (q.x !== d.start.x || q.y !== d.start.y) d.moved = true
         if (d.moved) this.dragBox(d, q)
@@ -750,6 +777,9 @@ export class Editor extends Model {
         if (after && (!d.before || d.before.x !== after.x || d.before.y !== after.y)) this.setOrigin(after, d.before)
         break
       }
+      case 'point':
+        this.pushPoints(d.before)
+        break
       case 'box': {
         if (d.moved) this.dragBox(d, q)
         else {
@@ -873,6 +903,119 @@ export class Editor extends Model {
     if (!name) return
     this.setOriginRaw(after)
     this.history.push({ kind: 'origin', name, before, after: this.origin })
+    this.onEdit(name)
+  }
+
+  // --- Points: named pixels on each frame, where the game attaches another sprite ---
+
+  /** The active sprite's points, in their order, and the new one chosen, not placed yet. */
+  get pointNames(): string[] {
+    const names = this.sprite ? pointNames(this.sprite.meta) : []
+    return this.point && !names.includes(this.point) ? [...names, this.point] : names
+  }
+
+  /** Where a point is on a frame of the active sprite (the frame shown by default), or null. */
+  pointAt(name: string, f = this.frame): Point | null {
+    return this.sprite?.meta.frames[f]?.points?.[name] ?? null
+  }
+
+  /** Chooses the point the Point tool places, and takes the tool. */
+  choosePoint(name: string) {
+    if (!this.sprite || isStill(this.active!) || !this.pointNames.includes(name)) return
+    this.point = name
+    this.setTool('point')
+  }
+
+  /**
+   * A new point, named as the code will ask for it (`anim.point('hand')`), chosen to be placed:
+   * it is in no frame until the first click, which places it on every frame. Returns why not,
+   * or null.
+   */
+  addPoint(name: string): string | null {
+    const why = this.whyNotPointName(name)
+    if (why) return why
+    this.point = name
+    this.setTool('point')
+    return null
+  }
+
+  /** Renames a point on every frame, in its place in the list. Returns why not, or null. */
+  renamePoint(from: string, to: string): string | null {
+    if (from === to) return null
+    const why = this.whyNotPointName(to)
+    if (why) return why
+    const sprite = this.sprite
+    if (!sprite) return null
+    if (pointNames(sprite.meta).includes(from)) {
+      const before = this.pointsOf(sprite)
+      for (const f of sprite.meta.frames) {
+        f.points = Object.fromEntries(Object.entries(f.points!).map(([n, p]) => [n === from ? to : n, p]))
+      }
+      this.pushPoints(before)
+    }
+    if (this.point === from) this.point = to
+    this.emit()
+    return null
+  }
+
+  /** Deletes a point from every frame, as one undo step (a new one is only forgotten). */
+  deletePoint(name: string) {
+    const sprite = this.sprite
+    if (!sprite) return
+    if (pointNames(sprite.meta).includes(name)) {
+      const before = this.pointsOf(sprite)
+      for (const f of sprite.meta.frames) {
+        delete f.points![name]
+        if (!Object.keys(f.points!).length) delete f.points
+      }
+      this.pushPoints(before)
+    }
+    if (this.point === name) {
+      this.point = null
+      if (this.tool === 'point') this.tool = 'pencil'
+    }
+    this.emit()
+  }
+
+  private whyNotPointName(name: string): string | null {
+    if (!isPointName(name)) return "A point's name is one word, as the code writes it: anim.point('hand')"
+    if (this.pointNames.includes(name)) return `This sprite has a point named ${name} already`
+    return null
+  }
+
+  /** A copy of each frame's points. */
+  private pointsOf(sprite: Sprite): (FramePoints | undefined)[] {
+    return sprite.meta.frames.map((f) => f.points && structuredClone(f.points))
+  }
+
+  private setPoints(sprite: Sprite, points: (FramePoints | undefined)[]) {
+    sprite.meta.frames.forEach((f, i) => {
+      const p = points[i]
+      if (p && Object.keys(p).length) f.points = structuredClone(p)
+      else delete f.points
+    })
+  }
+
+  /** Puts the dragged point on a pixel of the frame shown (of every frame when new), with no
+   * history. */
+  private placePointRaw(d: Extract<Drag, { kind: 'point' }>, q: Point) {
+    const sprite = this.sprite
+    const bmp = this.bmp
+    if (!sprite || !bmp) return
+    const at = { x: Math.max(0, Math.min(bmp.width - 1, q.x)), y: Math.max(0, Math.min(bmp.height - 1, q.y)) }
+    sprite.meta.frames.forEach((f, i) => {
+      if (d.every || i === this.frame) f.points = { ...f.points, [d.point]: { ...at } }
+    })
+  }
+
+  /** The active sprite's points changed from `before`: one undo step, if they did. */
+  private pushPoints(before: (FramePoints | undefined)[]) {
+    const name = this.active
+    const sprite = this.sprite
+    if (!name || !sprite) return
+    const after = this.pointsOf(sprite)
+    if (JSON.stringify(after) === JSON.stringify(before)) return
+    this.history.push({ kind: 'points', name, before, after })
     this.onEdit(name)
   }
 
@@ -1384,6 +1527,8 @@ export class Editor extends Model {
       const { width, height } = s.frames[s.frame]
       s.frames.splice(s.frame + 1, 0, new Bitmap(width, height))
       s.durations.splice(s.frame + 1, 0, s.durations[s.frame])
+      // Every frame has every point: a new one takes them where they were.
+      s.points.splice(s.frame + 1, 0, structuredClone(s.points[s.frame]))
       s.frame++
     })
   }
@@ -1392,6 +1537,7 @@ export class Editor extends Model {
     this.editFrames((s) => {
       s.frames.splice(s.frame + 1, 0, s.frames[s.frame].clone())
       s.durations.splice(s.frame + 1, 0, s.durations[s.frame])
+      s.points.splice(s.frame + 1, 0, structuredClone(s.points[s.frame]))
       s.frame++
     })
   }
@@ -1401,6 +1547,7 @@ export class Editor extends Model {
     this.editFrames((s) => {
       s.frames.splice(s.frame, 1)
       s.durations.splice(s.frame, 1)
+      s.points.splice(s.frame, 1)
       s.frame = Math.min(s.frame, s.durations.length - 1)
     })
   }
@@ -1417,6 +1564,7 @@ export class Editor extends Model {
     this.editFrames((s) => {
       s.frames.splice(to, 0, ...s.frames.splice(from, 1))
       s.durations.splice(to, 0, ...s.durations.splice(from, 1))
+      s.points.splice(to, 0, ...s.points.splice(from, 1))
       s.frame = to
     })
   }
@@ -1438,6 +1586,7 @@ export class Editor extends Model {
     return {
       frames: pl.sprite.frames.map((b) => b.clone()),
       durations: pl.sprite.meta.frames.map((f) => f.duration),
+      points: this.pointsOf(pl.sprite),
       frame: pl.frame,
     }
   }
@@ -1446,6 +1595,7 @@ export class Editor extends Model {
     const { sprite } = pl
     sprite.frames = s.frames.map((b) => b.clone())
     sprite.meta.frames = s.durations.map((duration) => ({ duration }))
+    this.setPoints(sprite, s.points)
     sprite.meta.frameWidth = sprite.frames[0].width
     sprite.meta.frameHeight = sprite.frames[0].height
     pl.frame = Math.min(s.frame, s.durations.length - 1)
@@ -1537,6 +1687,9 @@ export class Editor extends Model {
       const o = undo ? c.before : c.after
       if (o) pl.sprite.meta.origin = { ...o }
       else delete pl.sprite.meta.origin
+      this.onEdit(c.name)
+    } else if (c.kind === 'points') {
+      this.setPoints(pl.sprite, undo ? c.before : c.after)
       this.onEdit(c.name)
     } else if (c.kind === 'solid') {
       const boxes = (undo ? c.before : c.after).map((b) => ({ ...b }))
@@ -1637,6 +1790,12 @@ export class Editor extends Model {
         else delete pl.sprite.meta.box
         items.push({ kind: 'spriteBox', name, before: b, after: moved && { ...moved } })
       }
+    }
+    // Points stay on their pixels too, as the origin does.
+    const points = this.pointsOf(pl.sprite)
+    if (points.some(Boolean) && (ox || oy)) {
+      this.setPoints(pl.sprite, points.map((p) => p && Object.fromEntries(Object.entries(p).map(([n, q]) => [n, { x: q.x + ox, y: q.y + oy }]))))
+      items.push({ kind: 'points', name, before: points, after: this.pointsOf(pl.sprite) })
     }
     const o = pl.sprite.meta.origin
     if (o && (ox || oy)) {

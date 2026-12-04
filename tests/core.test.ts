@@ -641,6 +641,95 @@ describe('sprite origin', () => {
   })
 })
 
+describe("a sprite's points", () => {
+  /** A 3-frame 8 × 8 sprite at (10, 10), active. */
+  function hero() {
+    const ed = new Editor(['#ff0000'])
+    ed.addSprite(newSprite('hero', 8, 8), 10, 10)
+    ed.activate('hero')
+    ed.addFrame()
+    ed.addFrame()
+    ed.setFrameIndex(0)
+    return ed
+  }
+  const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
+  const where = (ed: Editor, name: string) => ed.sprite!.meta.frames.map((f) => f.points?.[name] ?? null)
+
+  it('round-trip through the JSON, every name on every frame', () => {
+    const meta = parseMeta(`{ "frameWidth": 8, "frameHeight": 8, "frames": [
+      { "duration": 100, "points": { "hand": { "x": 1, "y": 2 }, "bad name": { "x": 0, "y": 0 } } },
+      { "duration": 100, "points": { "hat": { "x": 4, "y": 0 } } },
+      { "duration": 100 }
+    ] }`)
+    // A frame without a point takes the frame before's, or the first that has it.
+    expect(meta.frames.map((f) => f.points)).toEqual([
+      { hand: { x: 1, y: 2 }, hat: { x: 4, y: 0 } },
+      { hand: { x: 1, y: 2 }, hat: { x: 4, y: 0 } },
+      { hand: { x: 1, y: 2 }, hat: { x: 4, y: 0 } },
+    ])
+    const text = serializeMeta(meta)
+    expect(text).toContain('{ "duration": 100, "points": { "hand": { "x": 1, "y": 2 }, "hat": { "x": 4, "y": 0 } } }')
+    expect(parseMeta(text)).toEqual(meta)
+    expect(parseMeta(serializeMeta(newSprite('a', 4, 4).meta)).frames).toEqual([{ duration: 100 }])
+  })
+
+  it('are placed on every frame by their first click, then moved on the frame shown', () => {
+    const ed = hero()
+    expect(ed.addPoint('bad name')).toMatch(/one word/)
+    expect(ed.addPoint('hand')).toBeNull()
+    expect([ed.tool, ed.point, ed.pointNames]).toEqual(['point', 'hand', ['hand']])
+    expect(where(ed, 'hand')).toEqual([null, null, null])
+    click(ed, 13, 14)
+    expect(where(ed, 'hand')).toEqual([{ x: 3, y: 4 }, { x: 3, y: 4 }, { x: 3, y: 4 }])
+    ed.setFrameIndex(1)
+    // Dragged out of the frame, it stays on its edge.
+    ed.down(at(12, 15))
+    ed.move(at(12, 30))
+    ed.up(at(12, 30))
+    expect(where(ed, 'hand')).toEqual([{ x: 3, y: 4 }, { x: 2, y: 7 }, { x: 3, y: 4 }])
+    expect(ed.addPoint('hand')).toMatch(/already/)
+    ed.undo()
+    expect(where(ed, 'hand')).toEqual([{ x: 3, y: 4 }, { x: 3, y: 4 }, { x: 3, y: 4 }])
+    ed.undo()
+    expect(ed.sprite!.meta.frames.every((f) => !f.points)).toBe(true)
+  })
+
+  it('follow the frames, and are renamed and deleted on every frame', () => {
+    const ed = hero()
+    ed.addPoint('hand')
+    click(ed, 13, 14)
+    ed.setFrameIndex(2)
+    click(ed, 11, 11)
+    ed.duplicateFrame() // frame 3, a copy of 2
+    ed.moveFrameTo(3, 0)
+    expect(where(ed, 'hand')).toEqual([{ x: 1, y: 1 }, { x: 3, y: 4 }, { x: 3, y: 4 }, { x: 1, y: 1 }])
+    ed.deleteFrame()
+    expect(where(ed, 'hand')).toEqual([{ x: 3, y: 4 }, { x: 3, y: 4 }, { x: 1, y: 1 }])
+    expect(ed.renamePoint('hand', 'grip')).toBeNull()
+    expect([ed.pointNames, ed.point]).toEqual([['grip'], 'grip'])
+    ed.resize(10, 10, 1, 2)
+    expect(where(ed, 'grip')).toEqual([{ x: 4, y: 6 }, { x: 4, y: 6 }, { x: 2, y: 3 }])
+    ed.deletePoint('grip')
+    expect([ed.pointNames, ed.tool]).toEqual([[], 'pencil'])
+    expect(ed.sprite!.meta.frames.every((f) => !f.points)).toBe(true)
+    ed.undo()
+    expect(ed.pointNames).toEqual(['grip'])
+  })
+
+  it('stay chosen on another sprite that has the point, not on one without', () => {
+    const ed = hero()
+    ed.addPoint('hand')
+    click(ed, 13, 14)
+    ed.addSprite(newSprite('idle', 8, 8), 30, 10)
+    ed.addSprite(newSprite('coin', 8, 8), 50, 10)
+    ed.sprites.get('idle')!.sprite.meta.frames[0].points = { hand: { x: 0, y: 0 } }
+    ed.activate('idle')
+    expect([ed.tool, ed.point]).toEqual(['point', 'hand'])
+    ed.activate('coin')
+    expect([ed.tool, ed.point]).toEqual(['pencil', null])
+  })
+})
+
 describe("a sprite's box", () => {
   const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
   /** An 8 × 8 sprite at (10, 10), active, with the Box tool. */

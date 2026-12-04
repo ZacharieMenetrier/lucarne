@@ -63,8 +63,9 @@
             <button id="palette-edit" class="small icon-btn" title="Edit palette" aria-label="Edit palette"></button>
           </div>
           <div id="palette-grid"></div>
-          <!-- The shade ink: not a color of the palette, so a strip of its own under them. -->
-          <button id="palette-shade" class="swatch shade" title="Shade: a shadow, each color under it in its shadow color (S)">Shade</button>
+          <!-- The shade ink: not a color of the palette, so a row of its own under them, its
+               swatch drawn as shade is, and its name. -->
+          <button id="palette-shade" class="shade-ink" title="Shade: a shadow, each color under it in its shadow color (S)"><span class="swatch shade"></span><span>Shade</span></button>
           <p id="palette-warning" class="warning" hidden></p>
         </section>
         <!-- The images on the board, by kind: one list at a time, under its tab. The button

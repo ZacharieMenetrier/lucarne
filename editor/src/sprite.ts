@@ -5,12 +5,16 @@
 //
 //   sprites/hero.png
 //   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
-//                        "frames": [{ "duration": 100 }],
+//                        "frames": [{ "duration": 100, "points": { "hand": { "x": 12, "y": 9 } } }],
 //                        "origin": { "x": 8, "y": 15 },
 //                        "box": { "x": 3, "y": 10, "width": 10, "height": 6 } }
 //
 // The box is in the frame's pixels, like the origin: it stays on the art when the origin
 // moves. The runtime makes it relative to the origin (runtime/sprites.ts).
+//
+// Points are named pixels where another sprite is attached in the game (a hand, a hat): its
+// origin goes on them. They are per frame, as a hand moves in a walk, so each frame lists
+// them; every frame has every point, so the game never finds one missing on some frame.
 
 import { Bitmap, blit, extract } from './bitmap'
 import { TILESET_COLUMNS, type TileBox, type TileCell } from '../../runtime/maps'
@@ -25,12 +29,21 @@ export interface SpriteBox {
   height: number
 }
 
+/** A sprite's points on one frame, by name, in the frame's pixels. */
+export type FramePoints = Record<string, { x: number; y: number }>
+
+/** One animation frame: its duration in milliseconds, and its points, if the sprite has some. */
+export interface FrameMeta {
+  duration: number
+  points?: FramePoints
+}
+
 export interface SpriteMeta {
   version: 1
   frameWidth: number
   frameHeight: number
-  /** One entry per frame; duration in milliseconds. */
-  frames: { duration: number }[]
+  /** One entry per frame. */
+  frames: FrameMeta[]
   /** Origin pixel of the sprite (where it is anchored in the game), if set. */
   origin?: { x: number; y: number }
   /** The sprite's box, in the frame's pixels, if drawn: the body of an actor whose code takes it. */
@@ -133,9 +146,11 @@ function positiveInt(v: unknown, fallback: number) {
 /** Reads a sprite JSON, tolerating missing fields (and ignoring unknown ones). */
 export function parseMeta(text: string): SpriteMeta {
   const raw = JSON.parse(text) as Partial<SpriteMeta>
-  const frames = Array.isArray(raw.frames) && raw.frames.length
+  const frames: FrameMeta[] = Array.isArray(raw.frames) && raw.frames.length
     ? raw.frames.map((f) => ({ duration: positiveInt(f?.duration, 100) }))
     : [{ duration: 100 }]
+  const points = Array.isArray(raw.frames) ? framePoints(raw.frames.map((f) => f?.points), frames.length) : []
+  points.forEach((p, i) => (frames[i].points = p))
   const o = raw.origin
   const origin = o && Number.isInteger(o.x) && Number.isInteger(o.y) ? { x: o.x, y: o.y } : undefined
   const b = raw.box
@@ -153,10 +168,42 @@ export function parseMeta(text: string): SpriteMeta {
   }
 }
 
+/**
+ * The points of each frame, as read: each name on every frame (a frame without one takes the
+ * frame before's, or the first that has it), in the order they first appear. None: no list.
+ */
+function framePoints(raw: unknown[], count: number): FramePoints[] {
+  const read = Array.from({ length: count }, (_, i) => {
+    const out: FramePoints = {}
+    const r = raw[i]
+    if (!r || typeof r !== 'object') return out
+    for (const [name, p] of Object.entries(r as Record<string, { x?: unknown; y?: unknown }>)) {
+      if (isPointName(name) && Number.isInteger(p?.x) && Number.isInteger(p?.y)) out[name] = { x: p.x as number, y: p.y as number }
+    }
+    return out
+  })
+  const names = [...new Set(read.flatMap((p) => Object.keys(p)))]
+  if (!names.length) return []
+  return read.map((p, i) => Object.fromEntries(names.map((n) => {
+    const found = p[n] ?? read.slice(0, i).reverse().find((q) => q[n])?.[n] ?? read.find((q) => q[n])![n]
+    return [n, { ...found }]
+  })))
+}
+
+/** A point's name is what the code writes, `anim.point('hand')`: a word, letters, digits, `-`, `_`. */
+export function isPointName(name: string) {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)
+}
+
+/** The names of a sprite's points, in their order. */
+export function pointNames(meta: SpriteMeta): string[] {
+  return Object.keys(meta.frames[0]?.points ?? {})
+}
+
 /** Readable JSON: one line per frame, for clean Git diffs. */
 export function serializeMeta(meta: SpriteMeta): string {
-  const obj = (o: object) =>
-    `{ ${Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(', ')} }`
+  const obj = (o: object): string =>
+    `{ ${Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${v && typeof v === 'object' ? obj(v) : JSON.stringify(v)}`).join(', ')} }`
   const list = (items: object[]) =>
     items.length === 1 ? `[${obj(items[0])}]` : `[\n${items.map((i) => `    ${obj(i)}`).join(',\n')}\n  ]`
   const lines = [

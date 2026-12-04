@@ -62,7 +62,7 @@ my-game/
   board.json         where each sprite sits on the editor's board, and its color
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
-                       "frames": [{ "duration": 100 }],
+                       "frames": [{ "duration": 100 }],  // each may list its points (see "Points")
                        "origin": { "x": 8, "y": 15 },    // optional, a pixel
                        "box": { "x": 3, "y": 12, "width": 10, "height": 4 },   // optional (see "Walls")
                        "place": true }   // optional: placed on maps by itself (see "Placing sprites on maps")
@@ -405,6 +405,38 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
   animation jump, and waits scale with it.
 - `screen.sprite(anim, …)` takes no `frame` (it has one); a layer that follows an animation
   passes its frame, and must have that many frames, or it throws naming the sprite.
+- `anim.point(name)` is where a point of what it plays is, at the frame it shows (see
+  "Points").
+
+### Points
+
+A sprite can hold others: a sword in a hand, a hat on a head. A **point** is a named pixel
+of a sprite, placed on each frame, where the game attaches another sprite: its origin goes
+on the point. A hat is then drawn once, and sits on every frame of every body that has a
+`hat` point, however it is animated.
+
+```ts
+draw() {
+  screen.sprite(this.body, 0, 0)
+  const head = this.body.point('hat')                   // at the frame the body shows
+  screen.sprite(this.hat, head.x, head.y)               // the hat's origin on it
+}
+```
+
+- Points are placed in the sprite's card, on the Pixels page: **+** names one (`hand`, a
+  word, as the code writes it), and its first click on the sprite places it on every frame.
+  Choosing its row then places it on the frame shown: where it was on the frame before shows
+  faintly, to move it along as the frames are drawn. The chosen row's trash deletes it from
+  every frame; a double click on its name renames it.
+- Every frame has every point: a frame added takes them where they were.
+- `sprite(name).point(name, frame?)` and `anim.point(name)` give `{ x, y }`, relative to the
+  sprite's origin, as everything drawn around an actor is. Mirrored (`flipX`), a point is at
+  `-x`. A name the sprite has no point for throws, naming the ones it has.
+- The engine only says where a point is. What is drawn there, in front or behind, mirrored or
+  not, is the game's code: a chain (a body, its head, the head's hat) is each sprite drawn
+  on the point of the one before.
+- In `sprites/<name>.json`, each frame lists its points in the frame's pixels:
+  `{ "duration": 100, "points": { "hand": { "x": 12, "y": 9 } } }`.
 
 ### Shadows
 
@@ -1269,7 +1301,7 @@ corner, and have no animation. With the Box tool, their solid tiles show hatched
 
 **The image's card**, small, over the canvas at the bottom right, shows the image being
 drawn: its name, its size, and its own tools, which the toolbar does not have. A sprite's
-are Origin (O) and Box (X), and its **Place on maps** switch; **Animation**, at the right
+are Origin (O) and Box (X), its **Points** (see "Points"), and its **Place on maps** switch; **Animation**, at the right
 of its name, shows or hides the panel of its frames and their speed under the canvas (A),
 lit while it shows; a tileset's, Solid (X, the box tool on
 its tiles) and Above (U). A tileset or a font is one image: no animation, and a font has

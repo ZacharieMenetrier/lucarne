@@ -5,7 +5,7 @@
 // short crossfade so the change is not heard as a click.
 
 import type { Bars } from './music'
-import { audioContext } from '../../runtime/audio'
+import { audioContext, renewAudio } from '../../runtime/audio'
 import { renderNote, renderSong, songSteps, stepSeconds, type Instrument, type Song } from '../../runtime/sound'
 
 /** Seconds of crossfade when the song changes while it plays. */
@@ -44,6 +44,8 @@ export class MusicPlayer {
    */
   play(song: Song, instruments: (name: string) => Instrument | undefined, from: number, bars: Bars | null = null) {
     this.stop()
+    // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
+    renewAudio()
     this.bars = bars
     this.start(song, instruments, bars && (from < bars.from || from >= bars.to) ? bars.from : from)
   }

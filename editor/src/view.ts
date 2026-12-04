@@ -174,30 +174,33 @@ export class View extends Viewport {
       ctx.strokeRect(x - lw / 2, y - lw / 2, w + lw, h + lw)
     }
 
-    // Origin (Origin tool only): the origin pixel outlined, with four short ticks. White over black so it shows on any color.
+    // Origin (Origin tool only): the origin pixel marked, on every sprite.
     if (tool === 'origin') {
       for (const { pl, bmp, x, y } of visible) {
         const o = pl.sprite.meta.origin
         if (!o || o.x >= bmp.width || o.y >= bmp.height) continue
-        const px = x + o.x * z
-        const py = y + o.y * z
-        const cx = Math.round(px + z / 2 - lw / 2)
-        const cy = Math.round(py + z / 2 - lw / 2)
-        // Four short ticks just outside the pixel, like a reticle: marks the spot
-        // without covering the art.
-        const tick = Math.max(3 * lw, Math.round(z * 0.75))
-        for (const [color, g] of [['#000', lw], ['#fff', 0]] as const) {
-          ctx.fillStyle = color
-          ctx.fillRect(cx - g, py - tick - g, lw + 2 * g, tick + g)
-          ctx.fillRect(cx - g, py + z, lw + 2 * g, tick + g)
-          ctx.fillRect(px - tick - g, cy - g, tick + g, lw + 2 * g)
-          ctx.fillRect(px + z, cy - g, tick + g, lw + 2 * g)
+        this.drawMark(x + o.x * z, y + o.y * z, z, lw, true)
+      }
+    }
+
+    // Points (Point tool only), on the sprite being edited: the one placed marked as the
+    // origin is, the others outlined, and where the one placed was on the frame before, a
+    // faint outline, to move it along as the frames are drawn.
+    if (tool === 'point' && editor.point) {
+      const v = visible.find((s) => s.name === editor.active)
+      if (v) {
+        const f = editor.shownIndex(v.name)
+        const n = v.pl.sprite.frames.length
+        const before = n > 1 ? editor.pointAt(editor.point, (f + n - 1) % n) : null
+        const now = editor.pointAt(editor.point, f)
+        if (before && (!now || before.x !== now.x || before.y !== now.y)) {
+          ctx.globalAlpha = 0.45
+          this.drawMark(v.x + before.x * z, v.y + before.y * z, z, lw, false)
+          ctx.globalAlpha = 1
         }
-        ctx.lineWidth = lw
-        ctx.strokeStyle = '#000'
-        ctx.strokeRect(px + lw / 2, py + lw / 2, z - lw, z - lw)
-        ctx.strokeStyle = '#fff'
-        ctx.strokeRect(px + lw * 1.5, py + lw * 1.5, z - lw * 3, z - lw * 3)
+        for (const [name, p] of Object.entries(v.pl.sprite.meta.frames[f]?.points ?? {})) {
+          this.drawMark(v.x + p.x * z, v.y + p.y * z, z, lw, name === editor.point)
+        }
       }
     }
 
@@ -343,6 +346,31 @@ export class View extends Viewport {
         cx += font.advance(ch)
       }
     })
+  }
+
+  /**
+   * A pixel marked, white over black so it shows on any color: outlined, and with `ticks`,
+   * four short ones just outside it, like a reticle: the spot is marked without covering the art.
+   */
+  private drawMark(px: number, py: number, z: number, lw: number, ticks: boolean) {
+    const ctx = this.ctx
+    if (ticks) {
+      const cx = Math.round(px + z / 2 - lw / 2)
+      const cy = Math.round(py + z / 2 - lw / 2)
+      const tick = Math.max(3 * lw, Math.round(z * 0.75))
+      for (const [color, g] of [['#000', lw], ['#fff', 0]] as const) {
+        ctx.fillStyle = color
+        ctx.fillRect(cx - g, py - tick - g, lw + 2 * g, tick + g)
+        ctx.fillRect(cx - g, py + z, lw + 2 * g, tick + g)
+        ctx.fillRect(px - tick - g, cy - g, tick + g, lw + 2 * g)
+        ctx.fillRect(px + z, cy - g, tick + g, lw + 2 * g)
+      }
+    }
+    ctx.lineWidth = lw
+    ctx.strokeStyle = '#000'
+    ctx.strokeRect(px + lw / 2, py + lw / 2, z - lw, z - lw)
+    ctx.strokeStyle = '#fff'
+    ctx.strokeRect(px + lw * 1.5, py + lw * 1.5, z - lw * 3, z - lw * 3)
   }
 
   /** A solid box: red hatching anchored to the board, and its outline. */

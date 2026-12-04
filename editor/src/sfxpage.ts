@@ -20,6 +20,7 @@ import type { Project } from './project'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError } from '../../server/names.mjs'
 import { RATE } from '../../runtime/sound'
+import { renewAudio } from '../../runtime/audio'
 import {
   COLUMNS,
   ECHOES,
@@ -510,10 +511,12 @@ export class SoundsPage {
   private play() {
     const s = this.editor.sound
     if (!s) return
-    const ctx = audioContext()
     const data = renderSound(s)
     if (!data) return toast('Draw at least one pixel first.')
     this.stop()
+    // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
+    renewAudio()
+    const ctx = audioContext()
     const source = this.start(data, 1)
     this.source = source
     const t0 = ctx.currentTime
