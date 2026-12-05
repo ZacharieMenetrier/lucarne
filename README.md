@@ -339,8 +339,8 @@ With `actor.map`, they are how an actor decides to rest:
 ### Sprites
 
 Sprites are drawn by name. Their origin pixel lands on the position given, and their frames
-play in a loop by themselves: on the world's clock (`time.ms`) in `draw()`, on the real one
-(`time.uiMs`) in `ui()`.
+play in a loop by themselves: in an actor's `draw()` on that actor's own clock (a frozen
+actor's hold still, see "Freezing"), elsewhere on `time.ms`.
 
 ```ts
 screen.sprite(sprite('coin'), 0, 0)                      // playing, looping
@@ -389,9 +389,9 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
 }
 ```
 
-- `animation(s, { speed })` plays `s` in a loop. Made by an actor (a field, `create()`, a
-  script), it plays on the world's clock and holds still during a pause; made by a service,
-  on the real clock. At the top of a file it throws: make it in a field or a method.
+- `animation(s, { speed })` plays `s` in a loop, on the clock of whoever makes it (a field,
+  `create()`, a script): an actor's holds still while that actor is frozen; a service's always
+  plays. At the top of a file it throws: make it in a field or a method.
 - `anim.sprite` is what it plays, `anim.frame` the frame to show now (from 0), computed from
   how long it has played and the durations drawn in the editor: never advanced by an update,
   so `draw()` reads it without changing anything.
@@ -759,9 +759,9 @@ every game wants them differently. It gives what a game cannot write itself:
 - **`ui()`** of the game service (`services/game.ts`) draws the UI on the screen itself, over
   the world, in screen pixels, on every displayed frame, from what the game is now. It is the
   one UI render: other services expose their drawing as ordinary methods it calls, back to
-  front, so the order of the UI is the order of the calls. It only draws, on the real clock.
+  front, so the order of the UI is the order of the calls. It only draws.
 - **Scripts** change values; `ui()` shows them (see "Scripts").
-- **The pause** stops the world behind a menu (see "The pause").
+- **Freezing** stops actors behind a menu, as the game decides (see "Freezing").
 
 ```ts
 // services/dialogue.ts: the game's dialogue, as it wants it
@@ -774,7 +774,7 @@ export default class Dialogue extends Service {
   say(...lines: string[]): ScriptHandle { return this.start(this.show(lines)) }
 
   *show(lines: string[]): Script {
-    game.pause()                                   // one pause for the whole conversation
+    game.frozen = true                             // the world waits for the whole conversation
     try {
       for (const line of lines) {
         this.text = line
@@ -783,6 +783,7 @@ export default class Dialogue extends Service {
       }
     } finally {
       this.text = ''
+      game.frozen = false
     }
   }
 
@@ -831,10 +832,9 @@ export default class Chest extends Actor {
 - Each Play and each `game.restart()` builds them anew: nothing survives but the saves.
 - A service has no position and is not in the world: `find` and `actorsIn` never see one. It
   has no `update()` and no `remove()`; what it does over time is a script it starts.
-- **Services live in real time**: their scripts keep running while the world is paused, and
-  their `wait(n)` counts every update. A service that follows the world's time (a day cycle,
-  a poison timer) reads `time.ms` instead: if it should stop when the game pauses, it is part
-  of the world, so it is an actor or reads `time.ms`.
+- **A service is never frozen**: its scripts run while the actors are (`game.frozen`), and its
+  `wait(n)` counts every update. What should stop with the actors (a poison timer) belongs to
+  an actor.
 - Only `services/game.ts` draws: its `draw()` is the ground, through the camera, under the
   maps (shadows fall on it); its `ui()` the UI. Another service
   that defines `draw()` or `ui()` is refused. Without `services/game.ts`, the ground is the
@@ -860,7 +860,7 @@ create() { this.start(this.patrol()) }              // with the (): a running sc
 
 | Yield | Resumes at the start of the update… |
 | --- | --- |
-| `wait(n)` | …n updates later (n a whole number, 1 or more; `wait()` the next update). An actor's script counts only the updates in which the world ran; a service's, every update. |
+| `wait(n)` | …n updates later (n a whole number, 1 or more; `wait()` the next update). An actor's script counts only the updates in which it ran, not the ones it spent frozen. |
 | `press(button)` | …in which that button is newly pressed, after the wait started (the press that started a conversation never skips its first line). The script takes the press. |
 | `until(fn)` | …at which `fn()` is true, checked at the script's turn from the next update on (even if true already). `fn` only reads. |
 | a signal | …after its next `emit()`, which wakes it once, at the next update. |
@@ -888,22 +888,29 @@ create() { this.start(this.patrol()) }              // with the (): a running sc
 - A field followed by a `function*` needs a `;` (`pick = 0;`): without it, the `*` multiplies
   the field (`0 * choose()`). The build says so.
 
-### The pause
+### Freezing
 
-`game.pause()` stops the world: the actors freeze (their scripts wait, their `wait(n)` does
-not count), the world's clock (`time.ms`) and the camera stop, animations made by actors hold
-their frame. Everything is still drawn. Services keep running, on the real clock
-(`time.uiMs`), and may still move, spawn or remove actors (a cutscene).
+There is no pause in the engine: a game freezes what it wants frozen, and decides for whom.
+With players online, one player's menu must not stop the others' game.
 
-- Only a service's script pauses, and the pause lasts until that script ends, however it
-  ends (returns, throws, is stopped): a dialogue's pause can never be forgotten.
-  `game.resume()` lets go of it early. Two scripts holding it (a dialogue, a menu over it):
-  the world waits for both.
-- `game.paused` says whether a pause is held; it is read-only.
-- The pause that ends during an update does not wake the actors before the next one: the
-  press that closes a menu never also reaches the hero.
-- Sounds go on: `game.pause()` never stops them, frozen actors only start none. (The editor's
-  own pause, Esc, stops every sound.)
+```ts
+villager.frozen = true          // this actor stands still in time
+game.frozen = true              // every actor, the ones spawned meanwhile too
+```
+
+- A frozen actor's scripts don't run (they keep their place), its `wait(n)` does not count,
+  its animations hold their frame. It is still drawn, still solid, found by queries, and a
+  service (or another actor's script) can still move, place or remove it: a cutscene.
+- An actor runs when neither its own `frozen` nor `game.frozen` is set. Turning `game.frozen`
+  off never touches an actor's own: the villager frozen during a conversation stays frozen.
+- Services are never frozen: a menu's script goes on while the world waits behind it.
+- A freeze is plain state: set it back in a `finally`, so that a conversation cut short
+  never leaves the world frozen. It takes effect at once: a script frozen during an update
+  is skipped from then on.
+- Frozen actors start no sounds; what plays goes on. Only the editor's own pause (Esc) stops
+  the whole game, for every player, and every sound.
+- `lucarne.actors()` shows `frozen: true` on a frozen actor; `lucarne.step` says
+  `frozen` for `game.frozen`.
 
 ### Saves
 
@@ -950,10 +957,14 @@ and loading only applies differences:
 export default class Title extends Service {
   create() { this.start(this.menu()) }      // every Play and every restart begins here
   *menu(): Script {
-    game.pause()                            // the world waits behind the title
-    const pick = yield* use(Menus).choose(['New game', 'Continue'])
-    if (pick === 1) use(Progress).load()    // opens the chests saved as open, places the hero
-  }                                         // ends: the pause is let go, play starts
+    game.frozen = true                      // the world waits behind the title
+    try {
+      const pick = yield* use(Menus).choose(['New game', 'Continue'])
+      if (pick === 1) use(Progress).load()  // opens the chests saved as open, places the hero
+    } finally {
+      game.frozen = false                   // play starts
+    }
+  }
 }
 ```
 
@@ -964,8 +975,7 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `remove`, `move`, `place`, setting `x`, `y`, `box`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
-| `game.pause()`, `game.resume()` | in a service's script | throws |
+| `spawn`, `remove`, `move`, `place`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
 | `random()` | everywhere but `draw()`, `ui()`, `until` conditions | throws |
@@ -1183,8 +1193,8 @@ decides the rest:
 - **Repeats are not identical**: each sound is made four times (the first when the game
   starts, the others right after, in the background), and a play picks one that was not the
   last.
-- **`game.pause()` never stops a sound**: frozen actors only start none, and services may
-  play sounds and music during a pause. The editor's own pause (Esc) and ■ stop every sound.
+- **Freezing never stops a sound**: frozen actors only start none. The editor's own pause
+  (Esc) and ■ stop every sound.
   Sounds wait for the first key or touch when the game was opened without one (`?play`): a
   browser plays nothing before.
 
@@ -1199,13 +1209,12 @@ the code has type errors, `step` and `play` reject with them.
 
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
-                                    // → { ticks, paused, actors, sounds: ['jump'] }: the sounds played, not heard
+                                    // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
                               //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { … }, … }]
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
 lucarne.ui()                  // the text on screen: ['♥ 3', 'Want a sword?']
 lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press action' }]
-lucarne.pause()               // { paused: true, holders: ['service dialogue'] }
 lucarne.saves()               // { slot1: { … } }: lucarne.saves.set(key, value), .remove(key), .clear()
 lucarne.seed()                // the seed of this Play
 await lucarne.play({ seed })  // the game again from scratch, with that seed (a fresh one without)
@@ -1344,7 +1353,7 @@ by frame or profile it (`node --cpu-prof` on a bundle of a script calling it):
 `runtime.scale.ts` measures the engine's parts, `game.scale.ts` the big game frame by frame,
 `editor.scale.ts` the World page's gestures. The tests (`tests/`) give each part its file
 (`core.test.ts` the board and its tools, `runtime.test.ts` drawing, maps and walls,
-`engine.test.ts` actors, services, scripts, the pause, animations, saves and restarts,
+`engine.test.ts` actors, services, scripts, freezing, animations, saves and restarts,
 `build.test.mjs` the build and its rules, `types.test.mjs` lucarne.d.ts and type checks,
 `example.test.mjs` the example game of `tests/example-game/` played through, `changes.test.ts`
 the files other apps change, `sound.test.ts` the music…); `tests/browser.ts` fakes the browser
@@ -1357,12 +1366,12 @@ empties it, gives it a game, starts it and runs its updates and frames (`engine.
 behind, restarts), what the engine is doing and so what game code may do (`phase.ts`), the
 world, its actors and the camera (`world.ts`: `Actor.with`, `spawn`, ids and links, smooth
 motion between updates, what a frame draws, the sprites placed on the maps), services
-(`services.ts`), the game object (`game.ts`: pause, restart, and the settings), where
+(`services.ts`), the game object (`game.ts`: freezing, restart, and the settings), where
 actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is
 checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`),
 `screen.ts`, `sprites.ts`, animations (`animation.ts`), shadows (`shade.ts`), `fonts.ts`,
-`input.ts`, scripts, their waits and the pause (`scripts.ts`), saves (`saves.ts`), seeded
-randomness (`random.ts`), the clocks and the counts of updates the engine goes by (`time.ts`), songs and
+`input.ts`, scripts and their waits (`scripts.ts`), saves (`saves.ts`), seeded
+randomness (`random.ts`), the clock and the counts of updates the engine goes by (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
 (`sfx.ts`: the format and how a sound is made; the presets are in `editor/sounds/`; `sounds.ts`:

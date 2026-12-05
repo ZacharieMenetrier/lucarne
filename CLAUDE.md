@@ -85,7 +85,7 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
   `await lucarne.step(n, buttons)` runs n updates with those buttons held (exact, works with
   the page hidden), `lucarne.actors()` lists the actors and their state, `lucarne.services()`
   the services', `lucarne.ui()` the text on screen, `lucarne.scripts()` what each script waits
-  on, `lucarne.pause()` who holds the pause, `lucarne.saves()` the saves,
+  on, `lucarne.saves()` the saves,
   `lucarne.typeErrors()` what blocks Play, `await lucarne.play({ seed })` a fresh start, and
   `await lucarne.picture()` the frame at game resolution.
 - A game folder type-checks on its own: `lucarne dev` writes `tsconfig.json` and

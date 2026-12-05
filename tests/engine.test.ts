@@ -1,4 +1,4 @@
-// The engine as games use it: declarations, actors, services, scripts, the pause, animations,
+// The engine as games use it: declarations, actors, services, scripts, freezing, animations,
 // saves, randomness and restarts. Each test builds a small game from classes and plays it
 // update by update, as the runner does.
 
@@ -404,20 +404,7 @@ describe('scripts', () => {
   })
 })
 
-describe('the pause', () => {
-  class Menu extends Service {
-    // A field before a function*: its semicolon keeps `false * show()` from being read.
-    open = false;
-    *show(): Script {
-      game.pause()
-      this.open = true
-      try {
-        yield press('action')
-      } finally {
-        this.open = false
-      }
-    }
-  }
+describe('freezing', () => {
   class Walker extends Actor {
     steps = 0
     create() {
@@ -431,42 +418,46 @@ describe('the pause', () => {
     }
   }
 
-  it('is held by a service\'s script until it ends, and freezes the actors and the world\'s clock', async () => {
-    await play({ services: { menu: Menu }, actors: { walker: Walker } })
-    const w = spawn(Walker)
+  it('stops a frozen actor\'s scripts, and only its own', async () => {
+    await play({ actors: { walker: Walker } })
+    const a = spawn(Walker)
+    const b = spawn(Walker)
     step(2)
-    expect(w.steps).toBe(2)
-    const menu = use(Menu)
-    menu.start(menu.show())
-    expect(game.paused).toBe(true)
+    a.frozen = true
     step(5)
-    expect([w.steps, time.ticks]).toEqual([2, 2])
-    expect(time.uiMs).toBeCloseTo((7 * 1000) / 60)
-    // The press that closes the menu does not reach the actors before the next update.
-    step(1, ['action'])
-    expect([game.paused, menu.open, w.steps]).toEqual([false, false, 2])
-    step()
-    expect(w.steps).toBe(3)
+    expect([a.steps, b.steps, time.ticks]).toEqual([2, 7, 7])
+    a.frozen = false
+    step(1)
+    expect([a.steps, b.steps]).toEqual([3, 8])
   })
 
-  it('lasts while any of its holders runs', async () => {
-    class Two extends Service {
-      *hold(n: number): Script {
-        game.pause()
-        yield wait(n)
+  it('freezes every actor with game.frozen, the ones created meanwhile too, and never services', async () => {
+    class Counter extends Service {
+      n = 0
+      create() {
+        this.start(this.count())
+      }
+      *count(): Script {
+        for (;;) {
+          yield wait()
+          this.n++
+        }
       }
     }
-    await play({ services: { two: Two } })
-    const s = use(Two)
-    s.start(s.hold(2))
-    s.start(s.hold(4))
+    await play({ services: { counter: Counter }, actors: { walker: Walker } })
+    const a = spawn(Walker)
+    a.frozen = true
+    game.frozen = true
+    const b = spawn(Walker)
+    step(3)
+    expect([a.steps, b.steps, use(Counter).n, game.frozen]).toEqual([0, 0, 3, true])
+    // Turning it off leaves each actor's own freeze as it was.
+    game.frozen = false
     step(2)
-    expect(game.paused).toBe(true)
-    step(2)
-    expect(game.paused).toBe(false)
+    expect([a.steps, b.steps, a.frozen]).toEqual([0, 2, true])
   })
 
-  it('counts frozen actors\' waits in world updates only', async () => {
+  it('counts a frozen actor\'s waits in the updates it ran only', async () => {
     const log: number[] = []
     class Clock extends Actor {
       create() {
@@ -474,40 +465,54 @@ describe('the pause', () => {
       }
       *tick(): Script {
         yield wait(3)
-        log.push(time.uiMs)
+        log.push(time.ticks)
       }
     }
-    await play({ services: { menu: Menu } })
-    spawn(Clock)
+    await play({})
+    const c = spawn(Clock)
     step(1)
-    const menu = use(Menu)
-    menu.start(menu.show())
+    c.frozen = true
     step(10)
-    step(1, ['action'])
+    c.frozen = false
     step(2)
-    // Waited updates 1, 13 and 14: woken at the start of the 14th.
-    expect(log).toEqual([(13 * 1000) / 60])
+    // Ran updates 1, 12 and 13: woken at the start of the 13th.
+    expect(log).toEqual([12])
   })
 
-  it('is refused to actors, and outside a script', async () => {
-    class Hero extends Actor {
-      *try(): Script {
-        game.pause()
-        yield wait()
+  it('skips a frozen actor\'s press waits: the press stays for others', async () => {
+    const log: string[] = []
+    class Talker extends Actor {
+      create() {
+        this.start(this.talk())
+      }
+      *talk(): Script {
+        yield press('action')
+        log.push('talked')
       }
     }
-    const h = spawn(Hero)
-    expect(() => h.start(h.try())).toThrow('only a service can pause')
-    expect(() => game.pause()).toThrow("game.pause() works in a service's script")
-    expect(() => {
-      ;(game as { paused: boolean }).paused = true
-    }).toThrow("game.paused is read-only: call game.pause() in a service's script.")
+    await play({})
+    const t = spawn(Talker)
+    t.frozen = true
+    step(1, ['action'])
+    expect(log).toEqual([])
+    expect(input.pressed('action')).toBe(true)
+    t.frozen = false
+    step(1)
+    step(1, ['action'])
+    expect(log).toEqual(['talked'])
   })
 
-  it('lets services move actors while the world is paused', async () => {
+  it('is set only where the game may change, as true or false', async () => {
+    await play({})
+    const w = spawn(Walker)
+    expect(() => inPhase('draw', () => (w.frozen = true))).toThrow('setting frozen during draw')
+    expect(() => inPhase('draw', () => (game.frozen = true))).toThrow('setting game.frozen during draw')
+    expect(() => (w.frozen = 1 as never)).toThrow('.frozen = 1: it is true or false.')
+  })
+
+  it('lets services move frozen actors', async () => {
     class Cutscene extends Service {
       *run(hero: Actor): Script {
-        game.pause()
         for (let i = 0; i < 3; i++) {
           hero.move(1, 0)
           yield wait()
@@ -516,10 +521,11 @@ describe('the pause', () => {
     }
     await play({ services: { cutscene: Cutscene } })
     const hero = spawn(Walker)
+    game.frozen = true
     const c = use(Cutscene)
     c.start(c.run(hero))
     step(3)
-    expect([hero.x, hero.steps, time.ticks]).toEqual([3, 0, 0])
+    expect([hero.x, hero.steps, time.ticks]).toEqual([3, 0, 3])
   })
 })
 
@@ -597,7 +603,7 @@ describe('services', () => {
     attachScreen(fakeCanvas(320, 176, calls).canvas)
     drawGame(1)
     expect(calls.map((c) => c[0])).toEqual(['rect', 'rect'])
-    expect(() => inPhase('draw', () => game.pause())).toThrow()
+    expect(() => inPhase('draw', () => (game.frozen = true))).toThrow()
   })
 })
 
@@ -679,13 +685,9 @@ describe('animations', () => {
     expect(() => h.body.shows(5)).toThrow('quick has 5 frames, from 0')
   })
 
-  it('play on the world\'s clock for actors, the real one for services', async () => {
+  it('play on their owner\'s clock: a frozen actor\'s hold their frame', async () => {
     class Menu extends Service {
-      cursor = animation(sprite('walk'));
-      *hold(): Script {
-        game.pause()
-        yield wait(100)
-      }
+      cursor = animation(sprite('walk'))
     }
     class Hero extends Actor {
       body = animation(sprite('walk'))
@@ -693,9 +695,12 @@ describe('animations', () => {
     await play({ services: { menu: Menu } })
     const h = spawn(Hero)
     const m = use(Menu)
-    m.start(m.hold())
+    game.frozen = true
     step(4)
     expect([h.body.frame, m.cursor.frame]).toEqual([0, 1])
+    game.frozen = false
+    step(3)
+    expect(h.body.frame).toBe(1)
   })
 
   it('draw with their frame, and refuse a frame option or a layer without that frame', () => {

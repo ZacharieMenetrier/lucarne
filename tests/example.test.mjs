@@ -12,7 +12,6 @@ import './browser.ts'
 import * as engine from '../runtime/index.ts'
 import { playGame } from '../runtime/engine.ts'
 import { FONT_COLUMNS, FONT_ROWS } from '../runtime/fonts.ts'
-import { isPaused, pauseHolders } from '../runtime/scripts.ts'
 import { MemoryStore, allSaves, openSaves } from '../runtime/saves.ts'
 import { Runner } from '../runtime/runner.ts'
 import { writtenText } from '../runtime/screen.ts'
@@ -80,14 +79,13 @@ describe('the example game', () => {
   it('plays through: title, new game, chest, guard, save, continue', async () => {
     // 1. The title: the world waits behind its menu.
     await play(1)
-    await stepUntil(() => isPaused() && describeServices().menus.options.length === 2)
+    await stepUntil(() => engine.game.frozen && describeServices().menus.options.length === 2)
     expect(describeServices().menus.options).toEqual(['New game', 'Continue'])
-    expect(pauseHolders()).toEqual(['service title'])
 
     // 2. New game: the next update, the world runs.
     await step(1, ['action'])
     await step(1)
-    expect(isPaused()).toBe(false)
+    expect(engine.game.frozen).toBe(false)
     const startX = actor('hero').x
     await step(1, ['right'])
     expect(actor('hero').x).toBeGreaterThan(startX)
@@ -107,8 +105,7 @@ describe('the example game', () => {
     await step(20, ['up'])
     await step(1)
     await step(1, ['action'])
-    expect(isPaused()).toBe(true)
-    expect(pauseHolders()).toEqual(['service dialogue'])
+    expect(engine.game.frozen).toBe(true)
     for (const line of ['Halt!', 'The chest is yours, traveler.', 'Your progress is saved.']) {
       await stepUntil(() => describeServices().dialogue.text === line && describeServices().dialogue.shown >= line.length)
       expect(writtenText().map((t) => t.text)).toContain(line)
@@ -116,7 +113,7 @@ describe('the example game', () => {
       await step(1, ['action'])
     }
     await step(2)
-    expect(isPaused()).toBe(false)
+    expect(engine.game.frozen).toBe(false)
     const saved = allSaves().slot1
     expect(saved.opened).toEqual(['chest001'])
     const at = { x: actor('hero').x, y: actor('hero').y }

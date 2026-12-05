@@ -33,13 +33,15 @@ export function plain(v: unknown, depth = 0): unknown {
   return out
 }
 
-/** Each actor's name, id, map and position; its declared values, then its plain fields as they
- * are now; and its box where it is in the world, to check walls without a picture. */
+/** Each actor's name, id, map and position (and `frozen: true` when it is); its declared values,
+ * then its plain fields as they are now; and its box where it is in the world, to check walls
+ * without a picture. */
 export function describeActors() {
   return worldActors()
     .filter((t) => !t.removed)
     .map((t) => {
       const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, id: t.id, map: t.map, x: round(t.x), y: round(t.y) }
+      if (t.frozen) out.frozen = true
       const fields = t as unknown as Record<string, unknown>
       for (const d of schemaOf(t.constructor).declarations) out[d.name] = plain(fields[d.name]) ?? null
       for (const [k, v] of Object.entries(t)) {

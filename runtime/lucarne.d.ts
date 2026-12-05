@@ -2,20 +2,16 @@
 // do not edit, it is written again each time it starts (made by scripts/dts.mjs in the engine).
 interface Game {
   /**
-   * Stops the world: actors freeze, the world's clock (`time.ms`) and the camera stop;
-   * services keep running, on the real clock. Only a service's script pauses: the pause is
-   * held by that script, and lasts until it ends, however it ends. Calling it again in the
-   * same script changes nothing.
+   * Freezes every actor, including the ones created while it is on: their scripts don't run,
+   * their waits don't count, their animations hold their frame (see `Actor.frozen`). Services
+   * go on. Turning it off leaves each actor's own `frozen` as it was.
    */
-  pause(): void;
-  /** Lets go of the calling script's pause before it ends (nothing when it holds none). */
-  resume(): void;
-  /** True while a script holds the pause. Read-only: pause with `game.pause()` in a service's script. */
-  readonly paused: boolean;
+  frozen: boolean;
   /**
    * Starts the game again from scratch, as ■ then ▶ would: every actor, service and script is
-   * thrown away (without their finally blocks), and the game starts as at first. Saves stay.
-   * The calling script ends here. Works in a script, once the game has started.
+   * thrown away (without their finally blocks), and the game starts as at first. Saves stay,
+   * and so do the players online, who join again (see `joined`). The calling script ends here.
+   * Works in a script, once the game has started.
    */
   restart(): never;
 }
@@ -62,8 +58,7 @@ declare abstract class Waiting implements Waitable {
 }
 /**
  * Waits `count` updates (60 per second); `wait()` waits for the next one. An actor's script
- * counts only the updates in which the world ran (the pause stops it); a service's counts
- * every update.
+ * counts only the updates in which it ran: not the ones it spent frozen.
  */
 export declare function wait(count?: number): Waitable;
 /**
@@ -228,6 +223,14 @@ export declare class Actor {
   /** Was it removed from the world? */
   get removed(): boolean;
   /**
+   * Frozen, it stands still in time: its scripts don't run (they keep their place), its waits
+   * don't count, its animations hold their frame. It is still drawn and solid, and a service
+   * can still move it. `game.frozen` freezes every actor at once; this one stays frozen while
+   * its own is set, whatever `game.frozen` does.
+   */
+  get frozen(): boolean;
+  set frozen(v: boolean);
+  /**
    * Starts a script owned by this actor: it runs now, until its first `yield`. Removing the
    * actor stops it. `this.start(this.patrol())`, with the ().
    */
@@ -337,8 +340,8 @@ export declare abstract class Service {
   /** Called once when the game starts, after every service is built and before the placed actors. */
   create?(): void;
   /**
-   * Starts a script owned by this service: it runs now, until its first `yield`. Services live
-   * in real time: their scripts run while the world is paused.
+   * Starts a script owned by this service: it runs now, until its first `yield`. A service is
+   * never frozen: its scripts run while the actors are.
    */
   start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
 }
@@ -430,8 +433,8 @@ interface Animation {
   }>;
 }
 /**
- * An animation playing `s`, on the world's clock when an actor makes it (a field, create(), a
- * script), on the real clock when a service does. Make it in a field or a method.
+ * An animation playing `s`, on the clock of the actor or service that makes it (a field,
+ * create(), a script): an actor's holds still while it is frozen. Make it in a field or a method.
  */
 export declare function animation(s: Sprite, options?: AnimationOptions): Animation;
 export declare const screen: {
@@ -444,8 +447,8 @@ export declare const screen: {
   /** Fills a rectangle. */
   rect(x: number, y: number, width: number, height: number, color: string): void;
   /**
-   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping,
-   * on the world's clock (`time.ms`; in `ui()`, the real clock, `time.uiMs`). An animation
+   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping:
+   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`. An animation
    * (see animation.ts) is drawn at its own frame. `frame` picks one: a layer drawn over an
    * animation passes its frame, `{ frame: this.body.frame }`, and has that many frames.
    */
@@ -481,12 +484,10 @@ declare class Sound {
 /** The sound named `name` (sounds/<name>.json). */
 export declare function sound(name: string): Sound;
 export declare const time: {
-  /** Updates of the world since the game started (60 per second): it stops during a pause. */
+  /** Updates since the game started (60 per second). */
   readonly ticks: number;
-  /** Milliseconds of the world's time since the game started: it stops during a pause. */
+  /** Milliseconds since the game started. */
   readonly ms: number;
-  /** Milliseconds since the game started, pauses included: the real clock. */
-  readonly uiMs: number;
 };
 export declare const saves: {
   /** The value saved under `key` (a copy: changing it changes no save), or null. */

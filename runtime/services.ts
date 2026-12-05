@@ -13,8 +13,8 @@
 //
 // A service is services/<name>.ts, its default export extending Service. It has no position
 // and is not in the world: `find` and `actorsIn` never see one. What it does over time is a
-// script it starts; services live in real time, so their scripts keep running while the world
-// is paused (see time.ts).
+// script it starts. A service is never frozen: its scripts run while actors are
+// (`game.frozen`), so a menu goes on behind which the world waits.
 //
 // The service named `game` (services/game.ts) is the only one that draws: its `draw()` is the
 // ground under the maps, its `ui()` the one UI render. Other services expose their drawing as
@@ -22,11 +22,19 @@
 
 import { blame, currentPhase, inPhase } from './phase'
 import { asOwner, engineState, startScript, type OwnerState, type ScriptHandle, type Task } from './scripts'
+import { currentUpdate, time } from './time'
 
 class ServiceState implements OwnerState {
   readonly kind = 'service'
+  readonly frozen = false
   tasks: Task[] | null = null
   constructor(readonly name: string) {}
+  clock() {
+    return currentUpdate()
+  }
+  ticks() {
+    return time.ticks
+  }
   label() {
     return `service ${this.name}`
   }
@@ -57,8 +65,8 @@ export abstract class Service {
   create?(): void
 
   /**
-   * Starts a script owned by this service: it runs now, until its first `yield`. Services live
-   * in real time: their scripts run while the world is paused.
+   * Starts a script owned by this service: it runs now, until its first `yield`. A service is
+   * never frozen: its scripts run while the actors are.
    */
   start(script: Generator<unknown, unknown, unknown>): ScriptHandle {
     return startScript(this[engineState], script)

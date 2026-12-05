@@ -11,11 +11,12 @@
 //
 // Its frame is computed when read, from how long it has played: never advanced by an update,
 // so `draw()` reads it without changing anything, and a frame shorter than an update is never
-// missed by `shows()`. An animation an actor makes plays on the world's clock (it holds still
-// during a pause); one a service makes, on the real clock.
+// missed by `shows()`. An animation plays on the clock of whoever makes it: an actor's holds
+// still while that actor is frozen (see `frozen` in world.ts); a service's always plays.
 
 import { currentPhase } from './phase'
-import { Waiting, ownerKind, type Task, type Waitable } from './scripts'
+import { TICK_RATE } from './game'
+import { Waiting, ownerState, type OwnerState, type Task, type Waitable } from './scripts'
 import { Sprite } from './sprites'
 import { currentUpdate, time } from './time'
 
@@ -43,8 +44,8 @@ export interface Animation {
   point(name: string): Readonly<{ x: number; y: number }>
 }
 
-/** A clock in milliseconds: the world's, the real one, or none (the editor's pictures). */
-type Clock = 'world' | 'real' | 'still'
+/** Whose clock it plays on: its owner's, the game's (`time.ms`), or none (the editor's pictures). */
+type Clock = OwnerState | 'game' | 'still'
 
 class Playing implements Animation {
   sprite: Sprite
@@ -68,7 +69,8 @@ class Playing implements Animation {
   }
 
   now(): number {
-    return this.clock === 'world' ? time.ms : this.clock === 'real' ? time.uiMs : 0
+    const c = this.clock
+    return c === 'game' ? time.ms : c === 'still' ? 0 : (c.ticks() * 1000) / TICK_RATE
   }
 
   /** How far it has played, in milliseconds of its sprite. */
@@ -201,15 +203,15 @@ export function isAnimation(v: unknown): v is Animation {
 }
 
 /**
- * An animation playing `s`, on the world's clock when an actor makes it (a field, create(), a
- * script), on the real clock when a service does. Make it in a field or a method.
+ * An animation playing `s`, on the clock of the actor or service that makes it (a field,
+ * create(), a script): an actor's holds still while it is frozen. Make it in a field or a method.
  */
 export function animation(s: Sprite, options?: AnimationOptions): Animation {
   const p = currentPhase()
   if (p === 'top-level') throw new Error('animation() at the top of a file: create an animation in a field or a method.')
   if (!(s instanceof Sprite)) throw new Error('animation() takes a sprite: animation(sprite(\'hero-idle\')).')
-  // Who makes it decides its clock: the world's for an actor (it freezes with the world), the
-  // real one for a service. Engine code and tests have no owner: the world's.
-  const clock: Clock = p === 'picture' ? 'still' : ownerKind() === 'service' ? 'real' : 'world'
+  // Who makes it decides its clock: an actor's stops while it is frozen. Engine code and tests
+  // have no owner: the game's.
+  const clock: Clock = p === 'picture' ? 'still' : (ownerState() ?? 'game')
   return new Playing(s, clock, options?.speed ?? 1)
 }

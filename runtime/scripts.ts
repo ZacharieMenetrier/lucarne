@@ -2,7 +2,6 @@
 // an actor or a service starts, and that yields what it waits for:
 //
 //   *talk(): Script {
-//     game.pause()                   // (a service's script) the world waits, until this ends
 //     this.line = 'Want a sword?'
 //     yield press('action')          // until the action button is pressed again
 //     this.line = ''
@@ -17,11 +16,13 @@
 // `yield`: so a script moves the same way on every display, and when an AI steps the game.
 //
 // A script belongs to the actor or service whose `start()` was called. Removing an actor
-// stops its scripts: their `finally` blocks run before `remove()` returns.
+// stops its scripts: their `finally` blocks run before `remove()` returns. A frozen actor's
+// scripts are skipped, keeping their place, and its waits do not count the updates it spends
+// frozen (see `frozen` in world.ts): a service's scripts always run.
 
 import { input, takePress, type Button } from './input'
 import { blame, checkChange, currentPhase, inPhase } from './phase'
-import { currentUpdate, currentWorldUpdate } from './time'
+import { currentUpdate } from './time'
 
 /** Declared for TypeScript only: what makes a value something a script can yield. */
 declare const waitable: unique symbol
@@ -54,6 +55,13 @@ export interface OwnerState {
   tasks: Task[] | null
   /** Its name in errors and in `lucarne.scripts()`: `guard k3f9a2x1`, `service dialogue`. */
   label(): string
+  /** Its own freeze (`actor.frozen`): always false for a service. */
+  readonly frozen: boolean
+  /** The updates it ran, the one under way included: what its waits count. A service's is
+   *  `currentUpdate()`; an actor's stops while it is frozen. */
+  clock(): number
+  /** The updates it finished running: what its animations play by (a service's: `time.ticks`). */
+  ticks(): number
 }
 
 export interface Owner {
@@ -80,6 +88,11 @@ export function asOwner<T>(owner: OwnerState, fn: () => T): T {
 /** The kind of owner whose code runs now, or null (the engine, a module's top level). */
 export function ownerKind(): 'actor' | 'service' | null {
   return context?.kind ?? null
+}
+
+/** The owner whose code runs now, or null. */
+export function ownerState(): OwnerState | null {
+  return context
 }
 
 // --- Tasks ----------------------------------------------------------------------
@@ -163,10 +176,8 @@ let waiting: Task[] = []
 let seq = 0
 /** Scripts waiting for a press: none, and the wake phase skips looking for them. */
 let pressWaits = 0
-/** Scripts holding the pause (see `game.pause`). */
-const holders = new Set<Task>()
-/** Actors' scripts are skipped for the rest of this wake phase (see `wakeScripts`). */
-let frozen = false
+/** `game.frozen`: every actor's scripts are skipped (set by world.ts, see `freezeGame`). */
+let allFrozen = false
 /** `game.restart()` was called: the update stops, and the runner starts the game again. */
 let restartAsked = false
 
@@ -249,7 +260,7 @@ function run(t: Task, value: unknown, throwing: boolean, error?: unknown) {
       if (v instanceof Waiting) {
         t.wait = v
         t.seq = ++seq
-        if (v.what === UPDATES) t.n = (t.owner.kind === 'actor' ? currentWorldUpdate() : currentUpdate()) + (v as WaitUpdates).count
+        if (v.what === UPDATES) t.n = t.owner.clock() + (v as WaitUpdates).count
         else {
           v.begin(t)
           if (v.what === PRESS) pressWaits++
@@ -322,7 +333,6 @@ function finish(t: Task) {
     t.wait.end(t)
   }
   t.wait = null
-  holders.delete(t)
   const list = t.owner.tasks
   if (list) {
     const i = list.indexOf(t)
@@ -368,14 +378,14 @@ class WaitUpdates extends Waiting {
     super()
   }
   begin(t: Task) {
-    // An actor counts the updates the world ran; a service, every update (see time.ts).
-    t.n = (t.owner.kind === 'actor' ? currentWorldUpdate() : currentUpdate()) + this.count
+    // An actor counts the updates it ran (not frozen); a service, every update.
+    t.n = t.owner.clock() + this.count
   }
   ready(t: Task) {
-    return (t.owner.kind === 'actor' ? currentWorldUpdate() : currentUpdate()) >= t.n
+    return t.owner.clock() >= t.n
   }
   label(t: Task) {
-    return `wait ${t.n - (t.owner.kind === 'actor' ? currentWorldUpdate() : currentUpdate())}`
+    return `wait ${t.n - t.owner.clock()}`
   }
 }
 
@@ -423,8 +433,7 @@ function checkInScript(what: string) {
 
 /**
  * Waits `count` updates (60 per second); `wait()` waits for the next one. An actor's script
- * counts only the updates in which the world ran (the pause stops it); a service's counts
- * every update.
+ * counts only the updates in which it ran: not the ones it spent frozen.
  */
 export function wait(count = 1): Waitable {
   checkInScript('wait()')
@@ -496,40 +505,21 @@ export function signal(): Signal {
   return new Signal()
 }
 
-// --- The pause --------------------------------------------------------------------
+// --- Freezing --------------------------------------------------------------------
 
-/** Throws unless a service's script runs: only those pause (see `game.pause`). */
-function pauseHolder(what: string): Task {
-  const p = currentPhase()
-  if (!running || (p !== 'update' && p !== 'start' && p !== 'idle')) {
-    throw new Error(`${what} works in a service's script: the pause lasts until that script ends.`)
-  }
-  if (running.owner.kind === 'actor') throw new Error(`${what} in an actor's script: only a service can pause. Actors are the world, and the world stops.`)
-  return running
+/** Sets `game.frozen` for the wake phase (world.ts keeps the actors' clocks). */
+export function setAllFrozen(on: boolean) {
+  allFrozen = on
 }
 
-/** The running script holds the pause until it ends. */
-export function holdPause() {
-  const t = pauseHolder('game.pause()')
-  if (holders.has(t)) return
-  holders.add(t)
-  // Actors' scripts stop at once, for the rest of this update's wake phase too.
-  frozen = true
+/** Is `game.frozen` on? */
+export function isAllFrozen() {
+  return allFrozen
 }
 
-/** The running script lets go of its pause early. */
-export function releasePause() {
-  holders.delete(pauseHolder('game.resume()'))
-}
-
-/** Is a pause held? */
-export function isPaused() {
-  return holders.size > 0
-}
-
-/** Who holds the pause, for the AI handle. */
-export function pauseHolders(): string[] {
-  return [...holders].map((t) => t.owner.label())
+/** Are this owner's scripts skipped now (a frozen actor)? */
+function held(o: OwnerState) {
+  return o.kind === 'actor' && (allFrozen || o.frozen)
 }
 
 // --- Restart --------------------------------------------------------------------
@@ -551,15 +541,12 @@ export function restartWanted() {
 /**
  * The wake phase of an update (see engine.ts): resumes, one at a time, every script whose
  * wait is over, in the order they started waiting. Scripts waiting for a press go first, and
- * take it. `paused`: a pause was held at the start of the update, so actors' scripts are
- * skipped (they keep their place). A pause that starts during the phase skips them from then
- * on; one that ends during it does not wake them before the next update: the press that
- * closes a menu never also reaches the hero.
+ * take it. A frozen actor's scripts are skipped (they keep their place): an actor frozen
+ * during the phase is skipped from then on.
  *
  * Returns false when `game.restart()` ended the update.
  */
-export function wakeScripts(paused: boolean): boolean {
-  frozen = paused
+export function wakeScripts(): boolean {
   const list = waiting
   waiting = []
   const last = seq
@@ -567,26 +554,24 @@ export function wakeScripts(paused: boolean): boolean {
     // Presses first, so that the script that waits for one takes it.
     if (pressWaits > 0) for (const t of list) {
       if (t.done || t.seq > last || t.wait!.what !== PRESS) continue
-      if (frozen && t.owner.kind === 'actor') continue
+      if (held(t.owner)) continue
       const b = (t.wait as WaitPress).button
       if (!input.pressed(b)) continue
       takePress(b)
       resume(t)
     }
-    const now = currentUpdate()
     for (const t of list) {
       if (t.done || t.seq > last) continue
+      if (held(t.owner)) continue
       const w = t.wait!
       if (w.what === UPDATES) {
         // Inlined: most scripts wait on updates, and this runs for each of them every update.
-        if (t.owner.kind === 'actor') {
-          if (frozen || currentWorldUpdate() < t.n) continue
-        } else if (now < t.n) continue
+        if (t.owner.clock() < t.n) continue
         t.wait = null
         run(t, undefined, false)
         continue
       }
-      if (w.what === PRESS || (frozen && t.owner.kind === 'actor')) continue
+      if (w.what === PRESS) continue
       if (!w.ready(t)) continue
       resume(t)
     }
@@ -619,8 +604,7 @@ export function resetScripts() {
   waiting = []
   seq = 0
   pressWaits = 0
-  holders.clear()
-  frozen = false
+  allFrozen = false
   restartAsked = false
   running = null
   context = null

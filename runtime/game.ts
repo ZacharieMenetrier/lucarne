@@ -1,52 +1,44 @@
 // The game itself, as its code sees it (`game`), and its settings (game.json).
 //
-// `game` is the engine's: game code asks it to pause the world, to start again from scratch,
-// or to darken the world. What the game is (its title, its menus) is the game's own code, in
-// services/ (see services.ts).
+// `game` is the engine's: game code asks it to freeze every actor, or to start again from
+// scratch. What the game is (its title, its menus) is the game's own code, in services/ (see
+// services.ts).
+//
+// There is no pause in the engine: a game freezes what it wants frozen (`actor.frozen`,
+// `game.frozen`) and its services go on. With players online, one player's menu must not stop
+// the others' game: what freezes, and for whom, is the game's choice. The editor's own pause
+// (Esc) stops the whole game, for everyone.
 
-import { askRestart, holdPause, isPaused, releasePause } from './scripts'
+import { askRestart } from './scripts'
+import { freezeGame, gameFrozen } from './world'
 
 export interface Game {
   /**
-   * Stops the world: actors freeze, the world's clock (`time.ms`) and the camera stop;
-   * services keep running, on the real clock. Only a service's script pauses: the pause is
-   * held by that script, and lasts until it ends, however it ends. Calling it again in the
-   * same script changes nothing.
+   * Freezes every actor, including the ones created while it is on: their scripts don't run,
+   * their waits don't count, their animations hold their frame (see `Actor.frozen`). Services
+   * go on. Turning it off leaves each actor's own `frozen` as it was.
    */
-  pause(): void
-  /** Lets go of the calling script's pause before it ends (nothing when it holds none). */
-  resume(): void
-  /** True while a script holds the pause. Read-only: pause with `game.pause()` in a service's script. */
-  readonly paused: boolean
+  frozen: boolean
   /**
    * Starts the game again from scratch, as ■ then ▶ would: every actor, service and script is
-   * thrown away (without their finally blocks), and the game starts as at first. Saves stay.
-   * The calling script ends here. Works in a script, once the game has started.
+   * thrown away (without their finally blocks), and the game starts as at first. Saves stay,
+   * and so do the players online, who join again (see `joined`). The calling script ends here.
+   * Works in a script, once the game has started.
    */
   restart(): never
 }
 
 export const game: Game = {
-  pause() {
-    holdPause()
+  get frozen() {
+    return gameFrozen()
   },
-  resume() {
-    releasePause()
-  },
-  get paused() {
-    return isPaused()
+  set frozen(on: boolean) {
+    freezeGame(on)
   },
   restart() {
     return askRestart()
   },
 }
-// A setter that says what to do: assigning a getter alone would only say "read-only".
-Object.defineProperty(game, 'paused', {
-  get: isPaused,
-  set() {
-    throw new Error('game.paused is read-only: call game.pause() in a service\'s script.')
-  },
-})
 
 /**
  * The settings of the whole game, in game.json at the root of the game folder:

@@ -7,7 +7,7 @@ export default class Dialogue extends Service {
   say(...lines: string[]): ScriptHandle { return this.start(this.show(lines)) }
 
   *show(lines: string[]): Script {
-    game.pause()                                   // one pause for the whole conversation
+    game.frozen = true                             // the world waits for the whole conversation
     try {
       for (const line of lines) {
         this.text = line
@@ -16,6 +16,7 @@ export default class Dialogue extends Service {
       }
     } finally {
       this.text = ''
+      game.frozen = false
     }
   }
 

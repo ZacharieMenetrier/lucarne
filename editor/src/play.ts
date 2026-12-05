@@ -18,7 +18,7 @@ import { screenSize } from '../../runtime/game'
 import type { TilesetData } from '../../runtime/maps'
 import type { FontData } from '../../runtime/fonts'
 import type { Button } from '../../runtime/input'
-import { isPaused, pauseHolders, waitingScripts } from '../../runtime/scripts'
+import { waitingScripts } from '../../runtime/scripts'
 import { Runner } from '../../runtime/runner'
 import { freshSeed } from '../../runtime/random'
 import { allSaves, openSaves, savesFromOutside } from '../../runtime/saves'
@@ -26,7 +26,7 @@ import { attachScreen, writtenText } from '../../runtime/screen'
 import type { SpriteData } from '../../runtime/sprites'
 import { heardSounds } from '../../runtime/sounds'
 import { time } from '../../runtime/time'
-import { camera, drawWorld } from '../../runtime/world'
+import { camera, drawWorld, gameFrozen } from '../../runtime/world'
 import { gameService } from '../../runtime/services'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
@@ -659,11 +659,10 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  * mode. Everything works with the page hidden: the game only moves when told to.
  *
  *   await lucarne.step(60, ['right'])   // one second with "right" held, then shows the result
- *                                       // → { ticks, paused, actors, sounds: ['jump'] }: the sounds played, not heard
+ *                                       // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
  *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
- *   lucarne.pause()               // { paused: true, holders: ['service dialogue'] }
  *   lucarne.saves()               // { slot1: { … } }; lucarne.saves.set(key, value), .remove(key), .clear()
  *   lucarne.seed()                // the seed of this Play
  *   await lucarne.play({ seed })  // the game again from scratch (?play&seed=42 too)
@@ -696,7 +695,7 @@ function installHandle(player: Player) {
       const done = r.step(count, buttons)
       player.renderBar()
       await done
-      return { ticks: time.ticks, paused: isPaused(), actors: describeActors(), sounds: heardSounds() }
+      return { ticks: time.ticks, frozen: gameFrozen(), actors: describeActors(), sounds: heardSounds() }
     },
     async play(options: { seed?: number } = {}) {
       await player.play(options)
@@ -708,7 +707,6 @@ function installHandle(player: Player) {
     camera: () => ({ x: camera.x, y: camera.y, map: camera.map }),
     ui: () => writtenText().map((t) => t.text),
     scripts: waitingScripts,
-    pause: () => ({ paused: isPaused(), holders: pauseHolders() }),
     saves,
     seed: () => runner().seed,
     typeErrors: () => player.typeErrors.map((e) => ({ ...e })),

@@ -31,10 +31,11 @@ import { collide, type Box, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
 import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
 import { blame, checkChange, currentPhase, inPhase } from './phase'
-import { attachScreen, beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, reachOf, setOrigin, screen, screenScale } from './screen'
-import { Signal, asOwner, engineState, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
+import { attachScreen, beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, reachOf, setDrawClock, setOrigin, screen, screenScale } from './screen'
+import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
-import { beginUpdate, currentUpdate, endUpdate } from './time'
+import { beginUpdate, currentUpdate, endUpdate, isUpdating } from './time'
+import { TICK_RATE } from './game'
 import { EMPTY_SCHEMA, checkValues, copyValue, extendSchema, isPlace, type Decl, type Place, type Schema } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
@@ -70,12 +71,84 @@ class Track implements Listed, OwnerState {
   shownY = 0
   /** The last frame it was drawn on (see `drawWorld`). */
   drawnAt = 0
+  /** Its own freeze (`actor.frozen`). */
+  frozen = false
+  /** The updates it ran until update `ranAt`, and whether it has run since (see "Freezing"). */
+  ran = 0
+  ranAt = 0
+  running = true
+  /** The update under way was counted in `ran` before it was frozen, during it. */
+  countedAt = -1
 
   constructor(readonly type: Function) {}
 
   label() {
     return `${typeName(this.type)} ${this.id ?? '(spawned)'}`
   }
+
+  /** The updates it ran, the one under way included: what its waits and animations count. */
+  clock() {
+    return this.running ? this.ran + currentUpdate() - this.ranAt : this.ran
+  }
+
+  /**
+   * The updates it finished running: what its animations play by, as `time.ms` counts the
+   * updates done (an animation's frame is where it stood when the update began).
+   */
+  ticks() {
+    const c = this.clock()
+    if (!isUpdating()) return c
+    const now = currentUpdate()
+    return (this.running ? this.ranAt < now : this.countedAt === now) ? c - 1 : c
+  }
+
+  /** Its clock goes on from now with the freeze as it is now (`frozen` or `game.frozen` changed). */
+  settle() {
+    if (this.running && this.ranAt < currentUpdate() && isUpdating()) this.countedAt = currentUpdate()
+    this.ran = this.clock()
+    this.ranAt = currentUpdate()
+    this.running = !this.frozen && !isAllFrozen()
+  }
+}
+
+// --- Freezing ----------------------------------------------------------------
+//
+// A frozen actor (`actor.frozen`, or every actor with `game.frozen`) stands still in time: its
+// scripts are skipped, keeping their place, its waits do not count the updates it spends
+// frozen, and its animations hold their frame. It is still in the world: drawn, solid, found
+// by queries, and a service (or another actor) can still move it. Services are never frozen.
+//
+// Each actor counts the updates it ran. Counting them for every actor at every update would
+// cost what the whole world does; so the count is kept from the last change of freeze
+// (`ran` at update `ranAt`) and read from there (`clock`): nothing is done while nothing
+// changes.
+
+/**
+ * Freezes every actor, or lets them run again (`game.frozen`), including the actors created
+ * meanwhile. An actor runs when neither its own `frozen` nor `game.frozen` is set: turning
+ * `game.frozen` off leaves each actor's own as it was.
+ */
+export function freezeGame(on: boolean) {
+  checkChange('setting game.frozen')
+  if (typeof on !== 'boolean') throw new Error(`game.frozen = ${String(on)}: it is true or false.`)
+  if (on === isAllFrozen()) return
+  const now = currentUpdate()
+  for (const a of actors) {
+    const k = a[track]
+    if (k.running && k.ranAt < now && isUpdating()) k.countedAt = now
+    k.ran = k.clock()
+    k.ranAt = now
+  }
+  setAllFrozen(on)
+  for (const a of actors) {
+    const k = a[track]
+    k.running = !k.frozen && !on
+  }
+}
+
+/** Is `game.frozen` on? */
+export function gameFrozen() {
+  return isAllFrozen()
 }
 
 let actors: Actor[] = []
@@ -345,6 +418,24 @@ export class Actor {
   }
 
   /**
+   * Frozen, it stands still in time: its scripts don't run (they keep their place), its waits
+   * don't count, its animations hold their frame. It is still drawn and solid, and a service
+   * can still move it. `game.frozen` freezes every actor at once; this one stays frozen while
+   * its own is set, whatever `game.frozen` does.
+   */
+  get frozen(): boolean {
+    return this[track].frozen
+  }
+  set frozen(v: boolean) {
+    checkChange('setting frozen')
+    if (typeof v !== 'boolean') throw new Error(`${nameOf(this)}.frozen = ${String(v)}: it is true or false.`)
+    const k = this[track]
+    if (k.frozen === v) return
+    k.frozen = v
+    k.settle()
+  }
+
+  /**
    * Starts a script owned by this actor: it runs now, until its first `yield`. Removing the
    * actor stops it. `this.start(this.patrol())`, with the ().
    */
@@ -565,6 +656,8 @@ function make(Type: typeof Actor, m: Omit<Making, 'track'> & { id: string | null
   const k = new Track(Type)
   k.id = m.id
   k.jumpedAt = currentUpdate()
+  k.ranAt = currentUpdate()
+  k.running = !isAllFrozen()
   making = { ...m, track: k }
   let actor: Actor
   try {
@@ -980,10 +1073,10 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
 
 /**
  * Starts an update (step 1, see engine.ts), before the scripts it wakes: what moves from here
- * on, scripts included, moves in this update. `world` is false when a pause is held.
+ * on, scripts included, moves in this update.
  */
-export function startUpdate(world: boolean) {
-  beginUpdate(world)
+export function startUpdate() {
+  beginUpdate()
   moved.length = 0
   cameraFromX = camera.x
   cameraFromY = camera.y
@@ -991,14 +1084,13 @@ export function startUpdate(world: boolean) {
 }
 
 /**
- * Ends the update (steps 4 and 5): the camera follows its actor when the world ran, and says
- * when it went into another map (`camera.moved`); then how far actors moved is noted for the
- * frames until the next update, the removed actors leave the lists, and the world's clock
- * advances when the world ran.
+ * Ends the update (steps 4 and 5): the camera follows its actor, and says when it went into
+ * another map (`camera.moved`); then how far actors moved is noted for the frames until the
+ * next update, and the removed actors leave the lists.
  */
-export function endWorldUpdate(world: boolean) {
+export function endWorldUpdate() {
   const updates = currentUpdate()
-  if (world && target && !target[track].removed) {
+  if (target && !target[track].removed) {
     if (centerOn(target) || target[track].jumpedAt === updates) cameraJumped = true
   }
   if (cameraMap !== lastCameraMap) {
@@ -1020,7 +1112,7 @@ export function endWorldUpdate(world: boolean) {
     removedClasses.clear()
     anyRemoved = false
   }
-  endUpdate(world)
+  endUpdate()
 }
 
 /** The game has started (its first frame is next): `camera.moved` counts from here. */
@@ -1054,16 +1146,19 @@ export function drawWorld(alpha: number, ground?: () => void, ui?: () => void) {
       for (const d of toDraw(camX, camY, alpha)) {
         if ('sprite' in d) {
           setOrigin(Math.round((d.x - camX) * scale), Math.round((d.y - camY) * scale))
+          setDrawClock(null)
           drawPlacedSprite(d.sprite, 0, 0, d.turn)
           continue
         }
         const t = d.actor
         if (!t.draw) continue
+        setDrawClock((d.ticks() * 1000) / TICK_RATE)
         const p = shown(t, alpha)
         setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
         const r = reachOf(() => blamed(d.label(), () => t.draw!()))
         if (r > reach) reach = r
       }
+      setDrawClock(null)
       setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
       drawMaps(camX, camY, screen.width, screen.height, true)
     })

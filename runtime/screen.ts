@@ -82,8 +82,8 @@ export const screen = {
   },
 
   /**
-   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping,
-   * on the world's clock (`time.ms`; in `ui()`, the real clock, `time.uiMs`). An animation
+   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping:
+   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`. An animation
    * (see animation.ts) is drawn at its own frame. `frame` picks one: a layer drawn over an
    * animation passes its frame, `{ frame: this.body.frame }`, and has that many frames.
    */
@@ -178,9 +178,16 @@ export interface SpriteOptions {
   flipX?: boolean
 }
 
-/** The clock animations play on: the world's, or the UI's (which `game.paused` does not stop). */
+/** The clock sprites play on, in milliseconds: the actor's being drawn (see `setDrawClock`), else `time.ms`. */
+let drawMs: number | null = null
+
 function clock() {
-  return phase === 'ui' ? time.uiMs : time.ms
+  return drawMs ?? time.ms
+}
+
+/** The world draws an actor on its own clock (null: back to `time.ms`). */
+export function setDrawClock(ms: number | null) {
+  drawMs = ms
 }
 
 /** How far from (0, 0) what is drawn reached, in display pixels (see `reachOf`). */
@@ -407,6 +414,7 @@ export function beginGround() {
 export function endDraw() {
   if (shadows) stopShadows()
   phase = null
+  drawMs = null
   originX = 0
   originY = 0
   lastWritten = written

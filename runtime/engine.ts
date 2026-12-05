@@ -17,10 +17,9 @@
 //   7. Each placed actor's create() runs, in the same order.
 //   8. The first frame is drawn (by the runner).
 //
-// One update (`updateGame`): it begins; whether a pause is held is noted (the world's clock
-// counts this update only if not); the waiting scripts wake (see scripts.ts); the camera
-// follows if the world ran; removed actors leave the lists, and the update ends. There is no
-// actor loop: what actors do each update is their scripts, woken.
+// One update (`updateGame`): it begins; the waiting scripts wake (see scripts.ts), a frozen
+// actor's skipped; the camera follows; removed actors leave the lists, and the update ends.
+// There is no actor loop: what actors do each update is their scripts, woken.
 //
 // `emptyWorld` takes the actors out and keeps the rest: the World page runs the game's code to
 // draw its actors, then lets them go (a large game's thousands).
@@ -36,7 +35,7 @@ import { buildServices, createServices, gameService, registerServices, resetServ
 import { setShade } from './shade'
 import { setSounds, type SoundData } from './sounds'
 import { setSprites, type SpriteData } from './sprites'
-import { isPaused, resetScripts, wakeScripts } from './scripts'
+import { resetScripts, wakeScripts } from './scripts'
 import { resetTime } from './time'
 import { drawWorld, endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, settleCamera, startUpdate } from './world'
 
@@ -119,11 +118,10 @@ export async function playGame(data: GameData, load: () => Promise<GameModule>, 
 
 /** One update (see the top of this file). Returns false when `game.restart()` ended it. */
 export function updateGame(): boolean {
-  const world = !isPaused()
-  startUpdate(world)
+  startUpdate()
   return inPhase('update', () => {
-    if (!wakeScripts(!world)) return false
-    endWorldUpdate(world)
+    if (!wakeScripts()) return false
+    endWorldUpdate()
     return true
   })
 }
