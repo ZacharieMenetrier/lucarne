@@ -27,6 +27,8 @@ import { attachScreen, writtenText } from '../../runtime/screen'
 import type { SpriteData } from '../../runtime/sprites'
 import { heardLog, heardSounds } from '../../runtime/hearing'
 import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalId } from '../../runtime/players'
+import { netStats, resetNet, setNetwork } from '../../runtime/net'
+import { WebNetwork } from '../../runtime/webrtc'
 import { time } from '../../runtime/time'
 import { camera, gameFrozen } from '../../runtime/world'
 import { paintPicture, pictureOf } from '../../runtime/pictures'
@@ -92,6 +94,8 @@ export class Player {
   private readonly status: HTMLElement
   /** How often the screen shows a frame, always in view next to the info toggle. */
   private readonly hz: HTMLElement
+  /** Online: the code guests join with, how many, and the bytes sent per update. */
+  private readonly online: HTMLElement
   private readonly infoButton: HTMLButtonElement
   /** The info card, in the top left corner of the stage while the toggle is on: the seed and the timings, as they change. */
   private readonly infoCard: HTMLElement
@@ -105,6 +109,8 @@ export class Player {
   /** Over the dimmed game while it is paused: a click on it resumes. */
   private readonly pausedNote: HTMLButtonElement
   private timingsTimer = 0
+  /** The game showed another's (as a guest) at the last look: the bar changes when it stops. */
+  private wasWatching = false
   private readonly resize = new ResizeObserver(() => this.fit())
   private loading: Promise<void> | null = null
   /** Set by `stop`: a game still loading then never starts (it would run hidden). */
@@ -162,6 +168,7 @@ export class Player {
       h('div', { className: 'play-screen' }, this.canvas, this.caption), this.message, this.pausedNote)
     this.status = h('span', { className: 'play-status', role: 'status' })
     this.hz = h('span', { className: 'play-hz', title: 'How often the screen shows a frame' })
+    this.online = h('span', { className: 'play-hz', title: 'Online: the code to join, the guests, and the bytes sent each update', hidden: true })
     // The seed copies itself: no copy button, to keep the card small.
     this.seedValue = h('button', { type: 'button', className: 'play-info-copy', title: 'Copy the seed', onclick: () => void this.copySeed() })
     this.updateValue = h('span', {})
@@ -197,7 +204,7 @@ export class Player {
       h('header', { className: 'page-bar play-bar' },
         this.status,
         this.infoButton,
-        this.hz, this.errorsLabel,
+        this.hz, this.online, this.errorsLabel,
         h('span', { className: 'spacer' }),
         saves,
         this.restartButton, this.stepButton, this.pauseButton,
@@ -243,6 +250,9 @@ export class Player {
         // A new Play: nobody is online, and this machine is player 1, with its own id.
         setLocalId(localPlayerId())
         resetSeats()
+        resetNet()
+        // Online play meets through `lucarne dev` for now: guests must have the same game.
+        setNetwork(this.storage.kind === 'server' ? new WebNetwork('/__lucarne/meet') : null, await gameVersion(code, data))
         await openSaves(new IndexedSaves(this.storage.label), (err) => {
           this.saveFailure = `A save could not be kept (it stays until the editor closes): ${describe(err)}`
           console.error(err)
@@ -375,6 +385,15 @@ export class Player {
    * frame (lit in red when one alone takes more). Paused, the last figures stay.
    */
   private renderTimings() {
+    const watching = this.runner?.watching ?? false
+    if (watching !== this.wasWatching) {
+      this.wasWatching = watching
+      this.renderBar()
+    }
+    const net = netStats()
+    this.online.hidden = net.role === null
+    if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${net.guests} guest${net.guests === 1 ? '' : 's'} · ${net.bytes} B/update`
+    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.bytes} B/update`
     const t = this.runner?.timings
     if (!t || this.runner?.paused) return
     if (t.frame > 0) this.hz.textContent = `${Math.round(1000 / t.frame)} Hz`
@@ -461,8 +480,9 @@ export class Player {
   renderBar() {
     const r = this.runner
     const paused = r?.paused ?? false
-    this.pauseButton.disabled = !r
-    this.stepButton.disabled = !r
+    // A guest shows another's game: it has nothing of its own to pause or step.
+    this.pauseButton.disabled = !r || r.watching
+    this.stepButton.disabled = !r || r.watching
     this.restartButton.disabled = this.loading !== null
     this.pauseButton.innerHTML = icon(paused ? 'play' : 'pause')
     this.pauseButton.title = paused ? 'Resume (Esc)' : 'Pause (Esc)'
@@ -593,6 +613,31 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
     tilesets,
     maps: [...maps.values()].map((map) => readOrThrow(map.value)),
   }
+}
+
+/**
+ * The version of a game, to play together: guests must have the same code and the same files
+ * (sprites, maps, sounds, songs), since they paint and play from their own copy.
+ */
+async function gameVersion(code: string, data: GameData): Promise<string> {
+  const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.sounds, data.songs])]
+  for (const m of data.maps ?? []) parts.push(JSON.stringify({ ...m, cells: Array.from(m.cells) }))
+  for (const s of data.sprites ?? []) parts.push(JSON.stringify({ ...s, sheet: undefined }), await pixelsOf(s.sheet))
+  for (const t of data.tilesets ?? []) parts.push(t.name, await pixelsOf(t.sheet))
+  for (const f of data.fonts ?? []) parts.push(f.name, await pixelsOf(f.sheet))
+  const bytes = await new Blob(parts).arrayBuffer()
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return Array.from(hash.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** A picture's pixels, to compare two copies of a game. */
+async function pixelsOf(sheet: CanvasImageSource): Promise<BlobPart> {
+  const s = sheet as { width: number; height: number }
+  if (!s.width || !s.height) return ''
+  const c = new OffscreenCanvas(s.width, s.height)
+  const ctx = c.getContext('2d')!
+  ctx.drawImage(sheet, 0, 0)
+  return ctx.getImageData(0, 0, s.width, s.height).data
 }
 
 /** The instruments of each game, kept between plays: the engine's are fetched once. */
@@ -732,6 +777,7 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *   lucarne.leave(2)              // player 2 leaves
  *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
+ *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes }: bytes per update
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
  *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
@@ -789,6 +835,7 @@ function installHandle(player: Player) {
     },
     players: () => players.map((p) => ({ number: p.number, id: p.id, camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null })),
     heard: (n = 1) => heardLog(numbered(n).number),
+    online: netStats,
     actors: describeActors,
     services: describeServices,
     camera: () => ({ x: camera.x, y: camera.y, map: camera.map }),
@@ -801,7 +848,8 @@ function installHandle(player: Player) {
     /** A player's screen as shown now (player 1's unless given), at 1 display pixel per game pixel. */
     async picture(options: { player?: number } = {}) {
       const r = runner()
-      const pic = pictureOf(numbered(options.player ?? 1))
+      // A guest shows the host's picture.
+      const pic = r.watching ? r.shownPicture : pictureOf(numbered(options.player ?? 1))
       const canvas = new OffscreenCanvas(r.width, r.height)
       attachScreen(canvas)
       try {

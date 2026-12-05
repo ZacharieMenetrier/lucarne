@@ -18,6 +18,7 @@
 export { game, type Game } from './game'
 export { Actor, actorsIn, byId, camera, find, spawn, type Area, type Camera, type SpawnValues, type ValuesOf } from './world'
 export { joined, left, players, type Player } from './players'
+export { net, type Ended } from './net'
 export { Service, use } from './services'
 export { type Box } from './collision'
 export { map, mapAt, type MapRect } from './maps'

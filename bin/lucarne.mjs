@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { lucarneFs } from '../server/fs-plugin.mjs'
+import { lucarneMeet } from '../server/meet.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -52,7 +53,8 @@ await writeGameTypes(gameDir)
 const server = await createServer({
   configFile: false,
   root: editorRoot,
-  plugins: [lucarneFs(gameDir)],
+  // The meeting point of games online first: its routes are under /__lucarne too.
+  plugins: [lucarneMeet(), lucarneFs(gameDir)],
   // The installed web app is tied to this exact origin, so never drift to another port.
   // Only this computer reaches it: the server reads and writes the game folder, and the iPad
   // has its own storage, synced through GitHub.

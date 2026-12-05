@@ -87,7 +87,13 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
   the services', `lucarne.ui()` the text on screen, `lucarne.scripts()` what each script waits
   on, `lucarne.saves()` the saves,
   `lucarne.typeErrors()` what blocks Play, `await lucarne.play({ seed })` a fresh start, and
-  `await lucarne.picture()` the frame at game resolution.
+  `await lucarne.picture()` the frame at game resolution. `lucarne.join()` adds a player, and
+  `step(n, { 2: ['right'] })` holds their buttons: coop is tested without a network.
+- To test playing online between two pages, the Browser pane cannot (its WebRTC never
+  connects): drive two headless Chrome processes, one page each (a hidden page gets no
+  frames), with `--allow-loopback-in-peer-connection` and
+  `--disable-features=WebRtcHideLocalIpsWithMdns` (otherwise macOS asks for local network
+  access), through the DevTools protocol.
 - A game folder type-checks on its own: `lucarne dev` writes `tsconfig.json` and
   `lucarne.d.ts` there. After changing what `runtime/index.ts` exports, run `npm run dts`
   (a test fails while `runtime/lucarne.d.ts` is out of date).

@@ -967,6 +967,64 @@ export default class Game extends Service {
 - Each player's things are the game's to keep: in its saves, under their id
   (`saves.write(\`player-${player.id}\`, …)`), they are there when that player comes back.
 
+### Online
+
+Playing together online needs no networking code in the game: the host runs the only copy of
+the game, and each guest's machine shows what the host sends it (each player's picture, see
+"Players"), and sends its buttons back. The guest's machine runs none of the game's code
+meanwhile: it paints those pictures with its own copy of the game's sprites, fonts and maps,
+and plays the sounds and music it is told, by name. So joining works at any time, a guest's
+bad connection only ever hurts that guest, and a game for one player plays online as it is.
+
+What the engine does not do is the game's screens around it: hosting, a code to give,
+joining, saying why a visit ended. Every game wants them differently, so they are its own
+code, on these building blocks:
+
+```ts
+// services/online.ts: the game's own menu
+*host(): Script {
+  this.code = yield* net.host()               // 'KXQRA': 5 letters, no I or O, to give to friends
+}
+
+*join(code: string): Script {
+  try {
+    yield* net.join(code)                     // on success, this machine shows the host's game
+  } catch (err) {
+    this.message = (err as Error).message     // no game with that code, another version, full…
+  }
+}
+```
+
+- `yield* net.host()` opens the game to guests and gives its code, once the meeting point has
+  one; guests join as players until the game stops or `net.close()` (the code stops working,
+  the players stay). `net.code` is the code while it works.
+- `yield* net.join(code)` joins the game hosted under that code: this machine's own game stops,
+  and the script never goes on. It throws when it cannot, saying why for a person to read: no
+  game with that code, another version of the game (both copies must be the same, sprites and
+  maps included), full (8 players), or no connection.
+- `net.leave(player)` sends a guest away (a "leave" in their menu, which their own UI shows):
+  their machine goes back to its own game.
+- When a visit ends (the host stopped, sent this guest away, or the connection was lost), the
+  guest's game starts again from scratch, and `net.ended` says why: `'closed'` or `'lost'`
+  (null when it never joined). The guest's saves are its own: a game keeps what a guest
+  carries in the host's saves, under their `player.id`.
+- When the host restarts (`game.restart()`), the guests stay and join again. When the host
+  stops, every guest goes back to its own game.
+- The editor's pause (Esc) on the host stops the game for everyone. The host's window must stay
+  visible: a hidden page gets no frames, and the editor pauses it.
+
+The game goes straight between the two browsers (WebRTC: a reliable channel for hello and
+goodbye, one that never resends for the pictures and buttons). Each picture is sent as text,
+sprites by name, and only what changed since the last one the guest confirmed: a few hundred
+bytes per update for a room with a few actors. The play bar shows the code, the guests and
+the bytes sent per update.
+
+The **meeting point** is where a host gets its code and a guest finds the host
+(`server/meet.mjs`): only the first messages go through it. `lucarne dev` serves it, so two
+windows on the same Mac play together with nothing else; the iPad has none, and plays alone.
+The same meeting point can run online as a Cloudflare Worker (`server/worker.mjs`, see
+"Development"), for friends on other networks.
+
 ### Saves
 
 The engine stores saves; what goes in one, when to save, slots and menus are the game's.
@@ -1298,6 +1356,7 @@ lucarne.join()                // a player joins, as a guest online would: their 
 lucarne.leave(2)              // player 2 leaves
 lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
+lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes }: bytes sent per update
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
                               //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { … }, … }]
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
@@ -1433,6 +1492,14 @@ npm run build        # lucarne.d.ts, then the installable static version, in dis
 npm run dts          # runtime/lucarne.d.ts again, after changing what runtime/index.ts exports
 ```
 
+The meeting point online is a Cloudflare Worker (`server/worker.mjs`, `wrangler.toml`): the
+same `Meeting` as in `lucarne dev`, its rooms in one Durable Object, with Cloudflare's STUN and
+TURN relay. Once a Cloudflare account exists: `npx wrangler login`, a TURN key (dashboard:
+Realtime › TURN Server) given as the secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`
+(`npx wrangler secret put …`), `npx wrangler deploy`, then point `WebNetwork` in
+`editor/src/play.ts` at the address it prints. It is not deployed yet: games meet only through
+`lucarne dev` for now.
+
 `scripts/fake-game.mjs` makes up a game at the size the engine must hold (150 maps, 15,000
 actors…), to open in the editor or to measure on. The benchmarks are `bench/*.scale.ts`,
 timed by `bench/measure.ts` (vitest has no `bench()` of its own); `bench/biggame.ts` loads
@@ -1456,7 +1523,9 @@ world, its actors and the cameras (`world.ts`: `Actor.with`, `spawn`, ids and li
 motion between updates, freezing, the sprites placed on the maps), the players (`players.ts`:
 `joined`, `left`, each player's input, camera and music), what each player sees
 (`pictures.ts`: recording `draw()` and `ui()` after each update, painting between updates) and
-hears (`hearing.ts`: sounds placed from each camera), services
+hears (`hearing.ts`: sounds placed from each camera), playing online (`net.ts`: `net`, the
+host's and the guest's sides; `wire.ts`: pictures as text, only what changed; `webrtc.ts`: the
+connections, through the meeting point, `server/meet.mjs`), services
 (`services.ts`), the game object (`game.ts`: freezing, restart, and the settings), where
 actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is
 checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`),

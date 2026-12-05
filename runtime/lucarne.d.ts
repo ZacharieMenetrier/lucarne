@@ -406,45 +406,6 @@ export declare const players: readonly Player[];
 export declare function joined(): Script<Player>;
 /** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
 export declare function left(): Script<Player>;
-/**
- * A singleton of the game: extend it in services/<name>.ts, and reach it with `use()`. Its
- * `create()` runs once all services are built, before any placed actor exists.
- */
-export declare abstract class Service {
-  /** Services have no update(): start a script in create() (a loop with yield wait() runs every update). */
-  update?: never;
-  /** Not called by the game: the engine builds every service when the game starts. */
-  constructor();
-  /** Called once when the game starts, after every service is built and before the placed actors. */
-  create?(): void;
-  /**
-   * Starts a script owned by this service: it runs now, until its first `yield`. A service is
-   * never frozen: its scripts run while the actors are.
-   */
-  start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
-}
-/**
- * The one instance of that service, built if needed. Throws for a class that is not a
- * service of the game, and at the top of a file (call it in a field or a method).
- *
- *   inventory = use(Inventory)
- */
-export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
-/** A map's place in the world, in game pixels. */
-interface MapRect {
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
-export declare function mapAt(x: number, y: number): MapRect | null;
-/**
- * A map's place in the world (game pixels), by its name (its file name, without `.json`):
- * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
- */
-export declare function map(name: string): MapRect;
 interface TextOptions {
   /** The font to write with (the game's font by default). */
   font?: Font;
@@ -485,6 +446,21 @@ declare class Font {
  * in fonts/ (with several, name the one you want).
  */
 export declare function font(name?: string): Font;
+/** A map's place in the world, in game pixels. */
+interface MapRect {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
+export declare function mapAt(x: number, y: number): MapRect | null;
+/**
+ * A map's place in the world (game pixels), by its name (its file name, without `.json`):
+ * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
+ */
+export declare function map(name: string): MapRect;
 interface AnimationOptions {
   /** 1 normal, 2 twice as fast, 0 holds the frame. */
   speed?: number;
@@ -557,6 +533,58 @@ interface SpriteOptions {
   /** Mirrors the sprite left to right (a character facing west, drawn facing east). */
   flipX?: boolean;
 }
+/** Why the last session of this machine as a guest ended, for the game to say. */
+type Ended = 'closed' | 'lost';
+export declare const net: {
+  /**
+   * Opens this game to guests: waits until the meeting point gives it a code, and returns it
+   * (5 letters, no I or O). From then on, anyone with the code joins, until `net.close()` or
+   * the game stops. Hosting again returns the same code (after `net.close()`, a new one).
+   */
+  host(): Script<string>;
+  /**
+   * Joins the game hosted under `code`. On success, this machine's game stops and it shows
+   * the host's: the script never goes on. Throws when it cannot (no game with that code,
+   * another version of the game, full, no connection): the message says why.
+   */
+  join(code: string): Script<void>;
+  /** Takes no more guests: the code stops working. The players online stay. */
+  close(): void;
+  /** Sends a guest away (a "leave" in their menu, or the host's choice): their machine goes back to its own game. */
+  leave(player: Player): void;
+  /** The code guests join with while hosting, else null. */
+  readonly code: string | null;
+  /**
+   * Why this machine's last visit to another's game ended, once its own game started again:
+   * `'closed'` (the host stopped, or sent it away), `'lost'` (the connection was lost), or
+   * null (it never joined one).
+   */
+  readonly ended: Ended | null;
+};
+/**
+ * A singleton of the game: extend it in services/<name>.ts, and reach it with `use()`. Its
+ * `create()` runs once all services are built, before any placed actor exists.
+ */
+export declare abstract class Service {
+  /** Services have no update(): start a script in create() (a loop with yield wait() runs every update). */
+  update?: never;
+  /** Not called by the game: the engine builds every service when the game starts. */
+  constructor();
+  /** Called once when the game starts, after every service is built and before the placed actors. */
+  create?(): void;
+  /**
+   * Starts a script owned by this service: it runs now, until its first `yield`. A service is
+   * never frozen: its scripts run while the actors are.
+   */
+  start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
+}
+/**
+ * The one instance of that service, built if needed. Throws for a class that is not a
+ * service of the game, and at the top of a file (call it in a field or a method).
+ *
+ *   inventory = use(Inventory)
+ */
+export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
 export declare const time: {
   /** Updates since the game started (60 per second). */
   readonly ticks: number;
@@ -584,4 +612,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, Button, Camera, Decl, Font, Game, Input, Kind, MapRect, Place, Player, Random, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, SpriteOptions, TextOptions, ValuesOf, Waitable };
+export type { Animation, AnimationOptions, Area, Box, Button, Camera, Decl, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Random, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, SpriteOptions, TextOptions, ValuesOf, Waitable };

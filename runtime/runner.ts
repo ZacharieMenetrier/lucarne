@@ -13,7 +13,10 @@
 // imports its code anew.
 
 import { TICK_RATE } from './game'
-import { drawGame, updateGame } from './engine'
+import { drawGame, emptyWorld, updateGame } from './engine'
+import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net'
+import { paintPicture } from './pictures'
+import { placeSprites } from './world'
 import { forceInput, listenInput, sampleInput, type Button, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './audio'
@@ -50,7 +53,7 @@ const PERIOD_TOLERANCE = 0.01
  */
 const PERIOD_FRAMES = 60
 
-export class Runner {
+export class Runner implements Watcher {
   readonly width: number
   readonly height: number
   private frame = 0
@@ -77,8 +80,8 @@ export class Runner {
   private period: number | undefined
   /** How long updates, drawing and frames take, in milliseconds (averaged). */
   readonly timings = { update: 0, draw: 0, frame: 0 }
-  /** Called after each update that went well: the host sends its guests their pictures (see net.ts). */
-  onUpdate: (() => void) | null = null
+  /** This machine shows another's game (see net.ts), or null. */
+  private guesting: Guesting | null = null
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -137,6 +140,7 @@ export class Runner {
       return
     }
     if (this.stopped) return
+    setWatcher(this)
     attachScreen(this.canvas, this._scale)
     listenInput(!this._paused)
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
@@ -148,8 +152,48 @@ export class Runner {
     if (!this._paused) this.schedule()
   }
 
+  /** Is this machine showing another's game (as a guest online)? */
+  get watching() {
+    return this.guesting !== null
+  }
+
+  /** The host's last picture, while this machine shows another's game. */
+  get shownPicture() {
+    return this.guesting?.picture ?? null
+  }
+
+  /**
+   * This machine joined another's game: its own game stops, and it paints the pictures the
+   * host sends, and sends its buttons. When the visit ends, its game starts again.
+   */
+  watch(view: Guesting) {
+    this.generation++
+    cancelAnimationFrame(this.frame)
+    stopSounds()
+    stopMusic()
+    // The game's sprites, fonts, maps and sounds stay: the host's pictures are painted with them.
+    emptyWorld()
+    placeSprites()
+    this.guesting = view
+    this._paused = false
+    listenInput(true)
+    view.onEnd = () => {
+      if (this.guesting !== view) return
+      this.guesting = null
+      if (!this.stopped) this.restart()
+    }
+    const generation = this.generation
+    const frame = (time: number) => {
+      if (generation !== this.generation || this.guesting !== view) return
+      view.sendInput(time)
+      this.present()
+      this.frame = requestAnimationFrame(frame)
+    }
+    this.frame = requestAnimationFrame(frame)
+  }
+
   pause() {
-    if (this.stopped || this._paused) return
+    if (this.stopped || this._paused || this.guesting) return
     this._paused = true
     this.generation++
     cancelAnimationFrame(this.frame)
@@ -159,7 +203,7 @@ export class Runner {
   }
 
   resume() {
-    if (this.stopped || !this._paused) return
+    if (this.stopped || !this._paused || this.guesting) return
     this._paused = false
     muteMusic(false)
     listenInput(true)
@@ -174,6 +218,10 @@ export class Runner {
     this.stopped = true
     this.generation++
     cancelAnimationFrame(this.frame)
+    // Guests go back to their own game; a visit here ends.
+    shutdownNet()
+    this.guesting = null
+    setWatcher(null)
     listenInput(false)
     stopSounds()
     stopMusic()
@@ -191,6 +239,7 @@ export class Runner {
    * next ones run on the game started again.
    */
   async step(count: number, buttons: Iterable<Button> | Record<number, Button[]> = []): Promise<void> {
+    if (this.guesting) throw new Error('This machine shows another\'s game: it runs no update of its own.')
     this.pause()
     await this.restarting
     if (!this.stopped) {
@@ -293,13 +342,20 @@ export class Runner {
     average(this.timings, 'update', performance.now() - start)
     hearLocal()
     if (restartWanted()) this.restart()
-    else this.onUpdate?.()
+    else sendPictures()
     return true
   }
 
   /** Draws the world as it is shown on this frame. False if the game failed. */
   private present() {
     const start = performance.now()
+    const view = this.guesting
+    if (view) {
+      // Between the picture before and the last one, by the time since it came.
+      if (view.picture) paintPicture(view.picture, Math.min(1, (performance.now() - view.arrivedAt) / STEP))
+      average(this.timings, 'draw', performance.now() - start)
+      return true
+    }
     const ok = this.guard(() => drawGame(this.alpha))
     average(this.timings, 'draw', performance.now() - start)
     return ok
