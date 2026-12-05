@@ -24,19 +24,26 @@ interface Box {
   height: number;
 }
 type Button = 'left' | 'right' | 'up' | 'down' | 'action';
-export declare const input: {
+/** One player's buttons, as the game reads them (`player.input`). */
+declare class Input {
   /** Horizontal direction, from -1 (left) to 1 (right). */
   x: number;
   /** Vertical direction, from -1 (up) to 1 (down). */
   y: number;
+  private now;
+  private before;
+  /** Presses a script took this update (see `take`): actors no longer see them. */
+  private readonly taken;
   /** Is the button held? */
   down(button: Button): boolean;
   /**
    * Was the button pressed just now (true for one update only)? Not when a script waiting
-   * for that press took it (`await press(button)`): one press does one thing.
+   * for that press took it (`yield press(button)`): one press does one thing.
    */
   pressed(button: Button): boolean;
-};
+}
+/** Player 1's buttons: the person at the machine running the game. */
+export declare const input: Input;
 /** Declared for TypeScript only: what makes a value something a script can yield. */
 declare const waitable: unique symbol;
 /** What a script yields: `wait()`, `press()`, `until()`, a signal, a script's handle, an animation's `play()` or `shows()`. */
@@ -273,19 +280,22 @@ type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
  */
 export declare function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T;
 /**
- * What part of the world the screen shows: (x, y) is the world position at the top left
- * of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
+ * What part of the world a player's screen shows: (x, y) is the world position at the top
+ * left of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
+ * Each player has one (`player.camera`); `camera` is player 1's.
  */
-export declare const camera: {
+declare class Camera {
   x: number;
   y: number;
+  fromY: number;
+  jumped: boolean;
   /**
    * The name of the map the camera is in: the map of the actor it follows, so the room the
    * player is in. Null when it follows nothing, or its actor is outside every map.
    */
-  readonly map: string | null;
-  /** Emitted when `camera.map` changes (not when a game starts): the player went into another room. */
-  readonly moved: Signal;
+  get map(): string | null;
+  /** Emitted when `map` changes (not when a game starts): the player went into another room. */
+  get moved(): Signal;
   /**
    * Keeps an actor in the middle of the screen (or stops following, with null). The camera
    * moves after every actor has updated, so it always shows where the actor ended up.
@@ -295,7 +305,9 @@ export declare const camera: {
    * screen, so the maps around the one shown never appear.
    */
   follow(actor: Actor | null): void;
-};
+}
+/** Player 1's camera: what the screen of the machine running the game shows. */
+export declare const camera: Camera;
 /**
  * The first actor of that class in the world (of a class that extends it too), in creation
  * order, or null: to read the hero from anywhere.
@@ -328,6 +340,72 @@ interface Area {
  */
 export declare function actorsIn(area: Area): Actor[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: abstract new () => T): T[];
+/** One of the game's songs (songs/<name>.json): what `player.music` takes. */
+declare class Song {
+  readonly name: string;
+}
+/** The song named `name` (songs/<name>.json). */
+export declare function song(name: string): Song;
+declare class Sound {
+  readonly name: string;
+  private buffers;
+  private last;
+  private playing;
+  /**
+   * Plays the sound from its start (if it was still ringing for a player, it starts over).
+   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
+   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
+   * there.
+   */
+  play(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): void;
+  /** Any take but the last one played. */
+  private pick;
+}
+/** The sound named `name` (sounds/<name>.json). */
+export declare function sound(name: string): Sound;
+/** Someone playing: player 1 at the machine running the game, the others online. */
+declare class Player {
+  /** What this player holds and presses. Player 1's is `input`. */
+  readonly input: Input;
+  /** What this player's screen shows. Player 1's is `camera`. */
+  readonly camera: Camera;
+  private song;
+  /**
+   * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
+   * The machine running the game is 1.
+   */
+  get number(): number;
+  /**
+   * Who they are, the same every time they play on that machine: keep their own things in the
+   * game's saves under it (`saves.write(\`player-${player.id}\`, …)`), to find them when they
+   * come back.
+   */
+  get id(): string;
+  /**
+   * The song this player hears (null: none). Setting the song already playing changes
+   * nothing; another one fades the old one out quickly and starts from its beginning.
+   * Music for everyone is a loop over `players`.
+   */
+  get music(): Song | null;
+  set music(s: Song | null);
+  /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
+  play(s: Sound): void;
+  /** Waits until this player presses the button (as `press()` does for player 1). */
+  press(button: Button): Waitable;
+}
+export declare const players: readonly Player[];
+/**
+ * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
+ * Each player is given once (one script usually waits for them, in a loop). After
+ * `game.restart()`, the players still online join again, in number order. Player 1 never
+ * joins: they are there from the start (`players[0]`).
+ */
+export declare function joined(): Script<Player>;
+/** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
+export declare function left(): Script<Player>;
 /**
  * A singleton of the game: extend it in services/<name>.ts, and reach it with `use()`. Its
  * `create()` runs once all services are built, before any placed actor exists.
@@ -442,15 +520,23 @@ export declare const screen: {
   width: number;
   /** Height of the screen, in game pixels. */
   height: number;
+  /**
+   * The player this is drawn for, in `draw()` and `ui()`: each player sees their own screen
+   * (their camera, their UI). An actor's `draw()` that reads it is drawn once per player, so
+   * it may draw something for one player only (a marker over your own hero). Anywhere else it
+   * throws: what the game does never depends on who looks.
+   */
+  readonly viewer: Player;
   /** Fills the whole screen with a color ("#1a1c2c"). */
   clear(color: string): void;
   /** Fills a rectangle. */
   rect(x: number, y: number, width: number, height: number, color: string): void;
   /**
    * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping:
-   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`. An animation
-   * (see animation.ts) is drawn at its own frame. `frame` picks one: a layer drawn over an
-   * animation passes its frame, `{ frame: this.body.frame }`, and has that many frames.
+   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`.
+   * An animation (see animation.ts) is drawn at its own frame. `frame` picks one: a layer
+   * drawn over an animation passes its frame, `{ frame: this.body.frame }`, and has that many
+   * frames.
    */
   sprite(drawn: Sprite | Animation, x: number, y: number, options?: SpriteOptions): void;
   /**
@@ -471,18 +557,6 @@ interface SpriteOptions {
   /** Mirrors the sprite left to right (a character facing west, drawn facing east). */
   flipX?: boolean;
 }
-declare class Sound {
-  readonly name: string;
-  private buffers;
-  private last;
-  private playing;
-  /** Plays the sound from its start (if it was still ringing, it starts over). */
-  play(): void;
-  /** Any take but the last one played. */
-  private pick;
-}
-/** The sound named `name` (sounds/<name>.json). */
-export declare function sound(name: string): Sound;
 export declare const time: {
   /** Updates since the game started (60 per second). */
   readonly ticks: number;
@@ -510,4 +584,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, Button, Decl, Font, Game, Kind, MapRect, Place, Random, Script, ScriptHandle, Signal, Sound, SpawnValues, Sprite, SpriteOptions, TextOptions, ValuesOf, Waitable };
+export type { Animation, AnimationOptions, Area, Box, Button, Camera, Decl, Font, Game, Input, Kind, MapRect, Place, Player, Random, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, SpriteOptions, TextOptions, ValuesOf, Waitable };

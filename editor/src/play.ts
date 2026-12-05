@@ -1,7 +1,8 @@
 // Play mode: the game takes over the window, under a bar of the same height as the editor's.
 // Its Stop button sits where Play was, in the same shape: the click that starts the game stops
 // it. On the left, the game's state, an info toggle (its card: the seed, the time an update and
-// a drawing take) and the screen's rate; on the right, its saves, Restart and Pause, then Stop.
+// a drawing take) and the screen's rate; on the right, its saves, Restart, Step (one update,
+// paused) and Pause, then Stop.
 //
 // The game's code is game.js, in the game folder. On Mac, the local server rebuilds it from
 // actors/, services/ and code/ and type-checks it just before playing (a type error blocks
@@ -24,10 +25,11 @@ import { freshSeed } from '../../runtime/random'
 import { allSaves, openSaves, savesFromOutside } from '../../runtime/saves'
 import { attachScreen, writtenText } from '../../runtime/screen'
 import type { SpriteData } from '../../runtime/sprites'
-import { heardSounds } from '../../runtime/sounds'
+import { heardLog, heardSounds } from '../../runtime/hearing'
+import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalId } from '../../runtime/players'
 import { time } from '../../runtime/time'
-import { camera, drawWorld, gameFrozen } from '../../runtime/world'
-import { gameService } from '../../runtime/services'
+import { camera, gameFrozen } from '../../runtime/world'
+import { paintPicture, pictureOf } from '../../runtime/pictures'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
 import { h, toast } from './dialog'
@@ -37,6 +39,7 @@ import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
 import { IndexedSaves } from './saves'
+import { Instruments } from './instruments'
 import { mapStack, type CodePlace, type SourceMap } from './code'
 import { openCode } from './codelinks'
 import { describeActors, describeServices } from './handle'
@@ -84,6 +87,7 @@ export class Player {
   private readonly message: HTMLElement
   private readonly caption: HTMLElement
   private readonly pauseButton: HTMLButtonElement
+  private readonly stepButton: HTMLButtonElement
   private readonly restartButton: HTMLButtonElement
   private readonly status: HTMLElement
   /** How often the screen shows a frame, always in view next to the info toggle. */
@@ -119,6 +123,14 @@ export class Player {
       type: 'button',
       className: 'icon play-control',
       onclick: () => this.togglePause(),
+    })
+    this.stepButton = h('button', {
+      type: 'button',
+      className: 'icon play-control',
+      title: 'Step: one update, then paused',
+      'aria-label': 'Step one update',
+      html: icon('step'),
+      onclick: () => void this.stepOnce(),
     })
     this.restartButton = h('button', {
       type: 'button',
@@ -188,7 +200,7 @@ export class Player {
         this.hz, this.errorsLabel,
         h('span', { className: 'spacer' }),
         saves,
-        this.restartButton, this.pauseButton,
+        this.restartButton, this.stepButton, this.pauseButton,
         stop),
       this.stage)
     document.body.append(this.root)
@@ -228,6 +240,9 @@ export class Player {
         const code = await this.loadCode()
         if (code === null) return
         const data = await gameDataFrom(this.project)
+        // A new Play: nobody is online, and this machine is player 1, with its own id.
+        setLocalId(localPlayerId())
+        resetSeats()
         await openSaves(new IndexedSaves(this.storage.label), (err) => {
           this.saveFailure = `A save could not be kept (it stays until the editor closes): ${describe(err)}`
           console.error(err)
@@ -274,6 +289,20 @@ export class Player {
     if (!r) return
     if (r.paused) r.resume()
     else r.pause()
+    this.renderBar()
+  }
+
+  /** One update, then paused: to watch what happens update by update. */
+  private async stepOnce() {
+    const r = this.runner
+    if (!r) return
+    const done = r.step(1)
+    this.renderBar()
+    try {
+      await done
+    } catch {
+      // The game's error is shown by the runner.
+    }
     this.renderBar()
   }
 
@@ -433,6 +462,7 @@ export class Player {
     const r = this.runner
     const paused = r?.paused ?? false
     this.pauseButton.disabled = !r
+    this.stepButton.disabled = !r
     this.restartButton.disabled = this.loading !== null
     this.pauseButton.innerHTML = icon(paused ? 'play' : 'pause')
     this.pauseButton.title = paused ? 'Resume (Esc)' : 'Pause (Esc)'
@@ -487,6 +517,25 @@ export class Player {
   }
 }
 
+/**
+ * This machine's player id (`player.id`): made once, kept in the browser, the same in every
+ * game, and given when joining someone's game.
+ */
+export function localPlayerId(): string {
+  const key = 'lucarne-player-id'
+  let id: string | null = null
+  try {
+    id = localStorage.getItem(key)
+  } catch {}
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+    try {
+      localStorage.setItem(key, id)
+    } catch {}
+  }
+  return id
+}
+
 /** Type errors as `file:line:col message`, one per line. */
 export function formatTypeErrors(errors: readonly TypeError[]): string {
   return errors.map((e) => `${e.file}:${e.line}:${e.col} ${e.message}`).join('\n')
@@ -525,7 +574,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  * sound, tileset and map, as saved, before its code runs. */
 export async function gameDataFrom(project: Project): Promise<GameData> {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
-  const [{ value: settings }, board, sounds, maps] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadMaps()])
+  const [{ value: settings }, board, sounds, songs, maps, instruments] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project)])
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
   const [sprites, fonts, tilesets] = await Promise.all([
     loadSprites(project, items((name) => !isTileset(name) && !isFont(name))),
@@ -539,9 +588,27 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
     sprites,
     fonts,
     sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),
+    songs: [...songs].map(([name, song]) => ({ name, song: readOrThrow(song.value) })),
+    instruments: (name) => instruments.get(name),
     tilesets,
     maps: [...maps.values()].map((map) => readOrThrow(map.value)),
   }
+}
+
+/** The instruments of each game, kept between plays: the engine's are fetched once. */
+const loadedInstruments = new WeakMap<Project, Instruments>()
+
+/** The instruments a game's songs play with: the engine's, and the game's own read again. */
+async function instrumentsOf(project: Project): Promise<Instruments> {
+  const kept = loadedInstruments.get(project)
+  if (kept) {
+    await kept.loadOwn()
+    return kept
+  }
+  const made = new Instruments(project)
+  await made.load()
+  loadedInstruments.set(project, made)
+  return made
 }
 
 /** Loads the game into the engine (see `loadGame`), before its code runs. */
@@ -660,6 +727,11 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *
  *   await lucarne.step(60, ['right'])   // one second with "right" held, then shows the result
  *                                       // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
+ *   await lucarne.step(60, { 1: ['right'], 2: ['action'] })   // each player's buttons
+ *   lucarne.join()                // a player joins, as a guest would: their number (2 to 8)
+ *   lucarne.leave(2)              // player 2 leaves
+ *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
+ *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
  *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
@@ -667,9 +739,9 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *   lucarne.seed()                // the seed of this Play
  *   await lucarne.play({ seed })  // the game again from scratch (?play&seed=42 too)
  *   lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check
- *   lucarne.ui()                  // the text on screen: ['♥ 3', 'Want a sword?']
- *   lucarne.camera()              // { x, y, map }: where the camera is, and in which map
- *   lucarne.picture()             // the frame at game resolution, as a PNG data URL
+ *   lucarne.ui()                  // the text on player 1's screen: ['♥ 3', 'Want a sword?']
+ *   lucarne.camera()              // { x, y, map }: where player 1's camera is, and in which map
+ *   lucarne.picture()             // the frame at game resolution, as a PNG data URL ({ player: 2 }: theirs)
  *   lucarne.timings()             // milliseconds per update, per drawing, per frame
  */
 function installHandle(player: Player) {
@@ -687,8 +759,13 @@ function installHandle(player: Player) {
     remove: (key: string) => savesFromOutside.remove(key),
     clear: () => savesFromOutside.clear(),
   })
+  const numbered = (n: number) => {
+    const p = playerNumbered(n)
+    if (!p) throw new Error(`There is no player ${n}: ${players.map((x) => x.number).join(', ')} play now.`)
+    return p
+  }
   ;(window as unknown as { lucarne: unknown }).lucarne = {
-    async step(count = 1, buttons: Button[] = []) {
+    async step(count = 1, buttons: Button[] | Record<number, Button[]> = []) {
       checkTypes()
       heardSounds()
       const r = runner()
@@ -702,6 +779,16 @@ function installHandle(player: Player) {
       checkTypes()
       runner()
     },
+    join() {
+      runner()
+      return addPlayer(`ai-${Date.now().toString(36)}`, () => ({ buttons: [] })).number
+    },
+    leave(n: number) {
+      runner()
+      removePlayer(numbered(n).number)
+    },
+    players: () => players.map((p) => ({ number: p.number, id: p.id, camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null })),
+    heard: (n = 1) => heardLog(numbered(n).number),
     actors: describeActors,
     services: describeServices,
     camera: () => ({ x: camera.x, y: camera.y, map: camera.map }),
@@ -711,16 +798,25 @@ function installHandle(player: Player) {
     seed: () => runner().seed,
     typeErrors: () => player.typeErrors.map((e) => ({ ...e })),
     timings: () => ({ ...runner().timings }),
-    /** The world as shown now, at 1 display pixel per game pixel. */
-    async picture() {
+    /** A player's screen as shown now (player 1's unless given), at 1 display pixel per game pixel. */
+    async picture(options: { player?: number } = {}) {
       const r = runner()
+      const pic = pictureOf(numbered(options.player ?? 1))
       const canvas = new OffscreenCanvas(r.width, r.height)
       attachScreen(canvas)
       try {
-        const g = gameService()
-        drawWorld(1, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
+        if (pic) paintPicture(pic, 1)
       } finally {
         attachScreen(r.canvas, r.scale)
+        // Painting it noted the text of that screen: player 1's is what `ui()` says.
+        if (pic && (options.player ?? 1) !== 1) {
+          const mine = pictureOf(numbered(1))
+          if (mine) {
+            attachScreen(null)
+            paintPicture(mine, 1)
+            attachScreen(r.canvas, r.scale)
+          }
+        }
       }
       const blob = await canvas.convertToBlob({ type: 'image/png' })
       return await new Promise<string>((resolve) => {

@@ -15,11 +15,12 @@
 //   5. Each service's create() runs, in file-name order.
 //   6. Every placed actor is built and put in the world, map by map; ids and links checked.
 //   7. Each placed actor's create() runs, in the same order.
-//   8. The first frame is drawn (by the runner).
+//   8. The first pictures are recorded (see pictures.ts), and the runner paints player 1's.
 //
 // One update (`updateGame`): it begins; the waiting scripts wake (see scripts.ts), a frozen
-// actor's skipped; the camera follows; removed actors leave the lists, and the update ends.
-// There is no actor loop: what actors do each update is their scripts, woken.
+// actor's skipped; the cameras follow; removed actors leave the lists, and the update ends.
+// Then each player's picture is recorded and their sounds mixed. There is no actor loop: what
+// actors do each update is their scripts, woken.
 //
 // `emptyWorld` takes the actors out and keeps the rest: the World page runs the game's code to
 // draw its actors, then lets them go (a large game's thousands).
@@ -34,10 +35,15 @@ import { setScreenSize } from './screen'
 import { buildServices, createServices, gameService, registerServices, resetServices } from './services'
 import { setShade } from './shade'
 import { setSounds, type SoundData } from './sounds'
+import { setSongs, type SongEntry } from './music'
+import type { Instrument } from './sound'
+import { mixSounds, resetHearing } from './hearing'
+import { paintPicture, pictureOf, recordPictures, resetPictures } from './pictures'
+import { players, seatPlayers } from './players'
 import { setSprites, type SpriteData } from './sprites'
 import { resetScripts, wakeScripts } from './scripts'
 import { resetTime } from './time'
-import { drawWorld, endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, settleCamera, startUpdate } from './world'
+import { endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, settleCamera, startUpdate } from './world'
 
 /** Everything a game is besides its code, as the editor reads it from the game folder. */
 export interface GameData {
@@ -49,6 +55,9 @@ export interface GameData {
   sprites?: SpriteData[]
   fonts?: FontData[]
   sounds?: SoundData[]
+  songs?: SongEntry[]
+  /** The instruments the songs play with: the engine's, and the game's own over them. */
+  instruments?: (name: string) => Instrument | undefined
   tilesets?: TilesetData[]
   maps?: MapData[]
 }
@@ -73,11 +82,15 @@ export function loadGame(data: GameData = {}, seed = 0) {
   resetServices()
   resetTime()
   resetInput()
+  resetPictures()
+  resetHearing()
+  seatPlayers()
   seedRandom(seed)
   setScreenSize(screenSize(settings))
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])
+  setSongs(data.songs ?? [], data.instruments ?? (() => undefined))
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])
   setShade(data.palette ?? [], data.shadows ?? {}, [...(data.sprites ?? []), ...(data.tilesets ?? [])].map((d) => d.sheet))
 }
@@ -107,6 +120,14 @@ export function startGame() {
     placeActors()
   })
   settleCamera()
+  recordGame()
+}
+
+/** Records every player's picture and mixes their sounds: after the start and every update. */
+export function recordGame() {
+  const g = gameService()
+  recordPictures(players, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
+  mixSounds()
 }
 
 /** A whole start: steps 1 to 7. What the runner calls to start, and to start again. */
@@ -119,17 +140,19 @@ export async function playGame(data: GameData, load: () => Promise<GameModule>, 
 /** One update (see the top of this file). Returns false when `game.restart()` ended it. */
 export function updateGame(): boolean {
   startUpdate()
-  return inPhase('update', () => {
+  const ok = inPhase('update', () => {
     if (!wakeScripts()) return false
     endWorldUpdate()
     return true
   })
+  if (ok) recordGame()
+  return ok
 }
 
-/** Draws a frame, `alpha` of the way between the last two updates: the game service's ground and UI around the world. */
+/** Paints player 1's last picture, `alpha` of the way between the last two updates. */
 export function drawGame(alpha: number) {
-  const g = gameService()
-  drawWorld(alpha, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
+  const pic = players[0] && pictureOf(players[0])
+  if (pic) paintPicture(pic, alpha)
 }
 
 /** Takes every actor out of the world (and every script, the camera back at (0, 0)), and keeps
@@ -137,6 +160,7 @@ export function drawGame(alpha: number) {
 export function emptyWorld() {
   resetScripts()
   resetWorld()
+  resetPictures()
 }
 
 /**

@@ -12,7 +12,8 @@ import { attachScreen } from '../runtime/screen'
 import { sprite } from '../runtime/sprites'
 import { wait, type Script } from '../runtime/scripts'
 import { updateGame } from '../runtime/engine'
-import { Actor, camera, drawWorld, find, spawn } from '../runtime/world'
+import { Actor, camera, find, spawn } from '../runtime/world'
+import { drawWorld } from '../runtime/pictures'
 import { screen } from '../runtime/screen'
 
 const T = 16

@@ -9,11 +9,13 @@ import { inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
 import { Sprite, setSprites, sprite } from '../runtime/sprites'
-import { heardSounds, setSounds, sound } from '../runtime/sounds'
+import { setSounds, sound } from '../runtime/sounds'
+import { heardSounds } from '../runtime/hearing'
 import { emptySound } from '../runtime/sfx'
 import { wait, type Script } from '../runtime/scripts'
 import { text } from '../runtime/values'
-import { Actor, actorsIn, camera, drawWorld, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
+import { Actor, actorsIn, camera, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
+import { drawWorld } from '../runtime/pictures'
 
 const data = {
   name: 'hero',

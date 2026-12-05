@@ -1,0 +1,223 @@
+// The players: one per machine, at most 8. Player 1 is the person at the machine running the
+// game; the others join online, as guests (see net.ts), and leave when they want.
+//
+//   *welcome(): Script {                      // a script of the game service
+//     for (;;) {
+//       const player = yield* joined()        // the next player who joined
+//       const hero = spawn(Hero, { x: 40, y: 96 })
+//       hero.player = player                  // the hero reads player.input, follows with player.camera
+//       player.camera.follow(hero)
+//     }
+//   }
+//
+// The game itself has no networking code: a guest's buttons arrive as `player.input`, and
+// each player sees their own screen (their camera, their `ui()`) and hears their own sounds
+// and music. `input` and `camera` are player 1's: a game for one player never reads `players`.
+//
+// A player who joined is in `players` at once, and `joined()` gives them to the game at the
+// next update. `game.restart()` keeps the players online: the fresh game sees them join
+// again, in number order. The machine running the game is always there: player 1 never
+// joins nor leaves.
+
+import { Input, input, setSource, type Button, type Held } from './input'
+import { checkChange } from './phase'
+import { Waiting, pressOf, type Script, type Waitable } from './scripts'
+import { Song } from './music'
+import type { Sound } from './sounds'
+import { Camera, addCamera, camera, dropCamera } from './world'
+
+/** At most this many players, one per machine: a fixed convention, not a setting. */
+export const MAX_PLAYERS = 8
+
+/** @internal A player's place, kept across restarts: their number, their id, where their buttons come from. */
+export interface Seat {
+  readonly number: number
+  readonly id: string
+  /** Where their buttons come from; null for player 1 (this machine's keyboard). */
+  readonly source: (() => Held) | null
+}
+
+/** Someone playing: player 1 at the machine running the game, the others online. */
+export class Player {
+  /** @internal */
+  readonly seat: Seat
+  /** What this player holds and presses. Player 1's is `input`. */
+  readonly input: Input
+  /** What this player's screen shows. Player 1's is `camera`. */
+  readonly camera: Camera
+  private song: Song | null = null
+  /** @internal Still in the game. */
+  here = true
+
+  /** @internal Made by the engine only. */
+  constructor(seat: Seat, inputOf: Input, cameraOf: Camera) {
+    this.seat = seat
+    this.input = inputOf
+    this.camera = cameraOf
+  }
+
+  /**
+   * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
+   * The machine running the game is 1.
+   */
+  get number(): number {
+    return this.seat.number
+  }
+
+  /**
+   * Who they are, the same every time they play on that machine: keep their own things in the
+   * game's saves under it (`saves.write(\`player-${player.id}\`, …)`), to find them when they
+   * come back.
+   */
+  get id(): string {
+    return this.seat.id
+  }
+
+  /**
+   * The song this player hears (null: none). Setting the song already playing changes
+   * nothing; another one fades the old one out quickly and starts from its beginning.
+   * Music for everyone is a loop over `players`.
+   */
+  get music(): Song | null {
+    return this.song
+  }
+  set music(s: Song | null) {
+    checkChange('setting music')
+    if (s !== null && !(s instanceof Song)) throw new Error(`player.music = ${String(s)}: a song, song('forest'), or null.`)
+    this.song = s
+  }
+
+  /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
+  play(s: Sound) {
+    s.playFor(this)
+  }
+
+  /** Waits until this player presses the button (as `press()` does for player 1). */
+  press(button: Button): Waitable {
+    return pressOf(this.input, button, this.number === 1 ? '' : ` (player ${this.number})`)
+  }
+}
+
+/** The players in the game now, by number: player 1 first. */
+const list: Player[] = []
+export const players: readonly Player[] = list
+
+/** Players kept across restarts: player 1, and the ones online. */
+let seats: Seat[] = [{ number: 1, id: 'local', source: null }]
+/** Who joined and was not given to the game yet (see `joined`), and who left. */
+const joinQueue: Player[] = []
+const leftQueue: Player[] = []
+
+/** @internal This machine's player id (the editor keeps one, see editor/src/play.ts). */
+export function setLocalId(id: string) {
+  seats[0] = { number: 1, id, source: null }
+}
+
+/** @internal Only player 1 is kept (a new Play: nobody is online any more). */
+export function resetSeats() {
+  seats = [seats[0]]
+}
+
+/** @internal This machine's player id. */
+export function localId() {
+  return seats[0].id
+}
+
+/**
+ * @internal The players of a fresh game (called by `loadGame`, after the world and the input
+ * are reset): player 1, and the ones online, who join again.
+ */
+export function seatPlayers() {
+  list.length = 0
+  joinQueue.length = 0
+  leftQueue.length = 0
+  for (const seat of seats) {
+    const p = seat.number === 1 ? new Player(seat, input, camera) : new Player(seat, new Input(), addCamera())
+    if (seat.source) setSource(p.input, seat.source)
+    list.push(p)
+    if (seat.number !== 1) joinQueue.push(p)
+  }
+}
+
+/**
+ * @internal Someone joins, between two updates: a guest online, or a player the AI handle
+ * adds. Returns their player, in `players` at once and given by `joined()` at the next update.
+ * Throws when the game is full.
+ */
+export function addPlayer(id: string, source: () => Held): Player {
+  if (seats.length >= MAX_PLAYERS) throw new Error(`The game is full: ${MAX_PLAYERS} players at most.`)
+  let number = 2
+  while (seats.some((s) => s.number === number)) number++
+  const seat: Seat = { number, id, source }
+  seats.push(seat)
+  seats.sort((a, b) => a.number - b.number)
+  const p = new Player(seat, new Input(), addCamera())
+  setSource(p.input, source)
+  list.push(p)
+  list.sort((a, b) => a.number - b.number)
+  joinQueue.push(p)
+  return p
+}
+
+/** @internal Someone leaves (a guest closed the connection). The game hears of it through `left()`. */
+export function removePlayer(number: number) {
+  if (number === 1) throw new Error('Player 1 is the machine running the game: they never leave.')
+  seats = seats.filter((s) => s.number !== number)
+  const i = list.findIndex((p) => p.number === number)
+  if (i < 0) return
+  const p = list[i]
+  list.splice(i, 1)
+  p.here = false
+  dropCamera(p.camera)
+  setSource(p.input, null)
+  const queued = joinQueue.indexOf(p)
+  // Never given to the game: it never hears of them.
+  if (queued >= 0) joinQueue.splice(queued, 1)
+  else leftQueue.push(p)
+}
+
+/** @internal Every player online leaves at once (the session ended): player 1 stays. */
+export function removeGuests() {
+  for (const s of [...seats]) if (s.number !== 1) removePlayer(s.number)
+}
+
+/** @internal The player with that number, if in the game. */
+export function playerNumbered(n: number): Player | null {
+  return list.find((p) => p.number === n) ?? null
+}
+
+/** Waits until a queue has someone: at the start of an update, never the one it was yielded in. */
+class Arrival extends Waiting {
+  constructor(
+    private readonly queue: Player[],
+    private readonly name: string,
+  ) {
+    super()
+  }
+  ready() {
+    return this.queue.length > 0
+  }
+  label() {
+    return this.name
+  }
+}
+
+const JOINED = new Arrival(joinQueue, 'joined')
+const LEFT = new Arrival(leftQueue, 'left')
+
+/**
+ * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
+ * Each player is given once (one script usually waits for them, in a loop). After
+ * `game.restart()`, the players still online join again, in number order. Player 1 never
+ * joins: they are there from the start (`players[0]`).
+ */
+export function* joined(): Script<Player> {
+  yield JOINED
+  return joinQueue.shift()!
+}
+
+/** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
+export function* left(): Script<Player> {
+  yield LEFT
+  return leftQueue.shift()!
+}

@@ -30,6 +30,7 @@ const PATHS: Record<string, string> = {
   stop: 'M240-240v-480h480v480H240Z', // stop (filled)
   record: 'M480-280a200 200 0 1 1 0-400a200 200 0 1 1 0 400Z', // a filled circle (custom, like fiber_manual_record)
   pause: 'M525-200v-560h235v560H525Zm-325 0v-560h235v560H200Z', // pause
+  step: 'M660-240v-480h80v480h-80Zm-440 0v-480l360 240-360 240Z', // skip_next
   add: 'M450-450H200v-60h250v-250h60v250h250v60H510v250h-60v-250Z', // add
   remove: 'M200-450v-60h560v60H200Z', // remove
   close: 'm249-207-42-42 231-231-231-231 42-42 231 231 231-231 42 42-231 231 231 231-42 42-231-231-231 231Z', // close

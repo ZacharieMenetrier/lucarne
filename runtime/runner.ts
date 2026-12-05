@@ -14,12 +14,15 @@
 
 import { TICK_RATE } from './game'
 import { drawGame, updateGame } from './engine'
-import { forceInput, listenInput, sampleInput, type Button } from './input'
+import { forceInput, listenInput, sampleInput, type Button, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './audio'
 import { attachScreen } from './screen'
 import { restartWanted } from './scripts'
 import { makeSounds, quietSounds, stopSounds } from './sounds'
+import { hearLocal } from './hearing'
+import { muteMusic, stopMusic } from './music'
+import { playerNumbered } from './players'
 
 const STEP = 1000 / TICK_RATE
 /** After a long stall (hidden tab, breakpoint), catch up at most this many updates. */
@@ -74,6 +77,8 @@ export class Runner {
   private period: number | undefined
   /** How long updates, drawing and frames take, in milliseconds (averaged). */
   readonly timings = { update: 0, draw: 0, frame: 0 }
+  /** Called after each update that went well: the host sends its guests their pictures (see net.ts). */
+  onUpdate: (() => void) | null = null
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -150,11 +155,13 @@ export class Runner {
     cancelAnimationFrame(this.frame)
     listenInput(false)
     stopSounds()
+    muteMusic(true)
   }
 
   resume() {
     if (this.stopped || !this._paused) return
     this._paused = false
+    muteMusic(false)
     listenInput(true)
     this.last = performance.now()
     this.lag = 0
@@ -169,31 +176,47 @@ export class Runner {
     cancelAnimationFrame(this.frame)
     listenInput(false)
     stopSounds()
+    stopMusic()
+    muteMusic(false)
     attachScreen(null)
   }
 
   /**
-   * Runs `count` updates at once, with these buttons held instead of the player's, then
-   * shows the result. The game stays paused: a script drives it, update by update, the
-   * same way every time (the AI handle, tests). Its sounds are not heard, only listed
-   * (`heardSounds`): played all at once, they would be noise. Rejects with the game's error
-   * when it fails, and runs no update after that one. A `game.restart()` counts as the update
-   * it happened in; the next ones run on the game started again.
+   * Runs `count` updates at once, with these buttons held instead of the players': player 1's
+   * (a list), or each player's by number (`{ 1: ['right'], 2: ['action'] }`). Then shows the
+   * result. The game stays paused: a script drives it, update by update, the same way every
+   * time (the AI handle, tests). Its sounds are not heard, only listed (see hearing.ts):
+   * played all at once, they would be noise. Rejects with the game's error when it fails, and
+   * runs no update after that one. A `game.restart()` counts as the update it happened in; the
+   * next ones run on the game started again.
    */
-  async step(count: number, buttons: Iterable<Button> = []): Promise<void> {
+  async step(count: number, buttons: Iterable<Button> | Record<number, Button[]> = []): Promise<void> {
     this.pause()
     await this.restarting
     if (!this.stopped) {
-      forceInput(buttons)
+      const byPlayer: Record<number, Button[]> = Symbol.iterator in Object(buttons) ? { 1: [...(buttons as Iterable<Button>)] } : (buttons as Record<number, Button[]>)
+      const held = () => {
+        const out: Input[] = []
+        for (const [n, list] of Object.entries(byPlayer)) {
+          const p = playerNumbered(Number(n))
+          if (!p) throw new Error(`step(): there is no player ${n} (lucarne.join() adds one).`)
+          forceInput(list, p.input)
+          out.push(p.input)
+        }
+        return out
+      }
       quietSounds(true)
+      let forced: Input[] = []
       try {
         for (let i = 0; i < count && !this.stopped; i++) {
           await this.restarting
+          // After a restart, the players are new: their buttons are held again.
+          forced = held()
           if (!this.update()) break
         }
         await this.restarting
       } finally {
-        forceInput(null)
+        for (const i of forced) forceInput(null, i)
         quietSounds(false)
       }
       if (!this.stopped) {
@@ -268,7 +291,9 @@ export class Runner {
     sampleInput()
     if (!this.guard(updateGame)) return false
     average(this.timings, 'update', performance.now() - start)
+    hearLocal()
     if (restartWanted()) this.restart()
+    else this.onUpdate?.()
     return true
   }
 

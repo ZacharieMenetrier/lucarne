@@ -1,0 +1,276 @@
+// Players: joining and leaving, each player's input, camera, screen, sounds and music.
+
+import { beforeEach, describe, expect, it } from 'vitest'
+import { playGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
+import { FONT_COLUMNS, FONT_ROWS } from '../runtime/fonts'
+import { forceInput, sampleInput } from '../runtime/input'
+import { inPhase } from '../runtime/phase'
+import { addPlayer, joined, left, players, removePlayer, resetSeats, type Player } from '../runtime/players'
+import { pictureOf } from '../runtime/pictures'
+import { heardBy, heardLog, placeFor } from '../runtime/hearing'
+import { song } from '../runtime/music'
+import { emptySound } from '../runtime/sfx'
+import { quietSounds, sound } from '../runtime/sounds'
+import { screen, type Call } from '../runtime/screen'
+import { Service, use } from '../runtime/services'
+import { waitingScripts, type Script } from '../runtime/scripts'
+import { Actor, camera, spawn } from '../runtime/world'
+import type { MapData } from '../runtime/maps'
+
+const songData = { tempo: 120, time: '4/4' as const, instruments: [] }
+const beep = () => {
+  const s = emptySound()
+  s.pitch[0] = 12
+  return s
+}
+const font = { name: 'm5x7', sheet: {} as CanvasImageSource, width: 8 * FONT_COLUMNS, height: 8 * FONT_ROWS, ink: (x: number) => x % 8 < 4 }
+/** Two maps side by side, 20 × 10 tiles each: a screen each. */
+const room = (name: string, x: number): MapData => ({ name, x, y: 0, width: 20, height: 10, tilesets: [], cells: new Uint32Array(200), actors: [], sprites: [] })
+const data: GameData = {
+  settings: { columns: 20, rows: 10, tileSize: 16 },
+  songs: [{ name: 'forest', song: songData }, { name: 'boss', song: songData }],
+  sounds: [{ name: 'beep', sound: beep() }],
+  fonts: [font],
+  maps: [room('town', 0), room('forest', 20)],
+}
+const none = () => ({ buttons: [] })
+
+beforeEach(() => resetSeats())
+
+/** Starts a game made of these classes. */
+async function play(mod: GameModule) {
+  await playGame(data, async () => mod, 1)
+}
+
+/** Updates the game `n` times, each player holding the buttons given for them. */
+function step(n = 1, buttons: Record<number, string[]> = {}) {
+  for (let i = 0; i < n; i++) {
+    for (const [k, b] of Object.entries(buttons)) forceInput(b as never, players.find((p) => p.number === Number(k))!.input)
+    sampleInput()
+    updateGame()
+  }
+  for (const p of players) forceInput(null, p.input)
+}
+
+/** The texts a list of calls writes. */
+const texts = (calls: readonly Call[]) => calls.flatMap((c) => (c.op === 'text' ? [c.text] : []))
+
+describe('joining and leaving', () => {
+  it('gives each player who joins to the game once, at the next update, numbered from 2', async () => {
+    const seen: number[] = []
+    class Game extends Service {
+      create() {
+        this.start(this.welcome())
+      }
+      *welcome(): Script {
+        for (;;) {
+          const p = yield* joined()
+          seen.push(p.number)
+        }
+      }
+    }
+    await play({ services: { game: Game } })
+    expect(players.map((p) => p.number)).toEqual([1])
+    addPlayer('a', none)
+    addPlayer('b', none)
+    expect(players.map((p) => p.number)).toEqual([1, 2, 3])
+    expect(seen).toEqual([])
+    step(1)
+    expect(seen).toEqual([2])
+    step(1)
+    expect(seen).toEqual([2, 3])
+    expect(waitingScripts()).toEqual([{ by: 'service game', waiting: 'joined' }])
+  })
+
+  it('takes the smallest free number, at most 8 players', async () => {
+    await play({})
+    for (let i = 0; i < 7; i++) addPlayer(`p${i}`, none)
+    expect(() => addPlayer('ninth', none)).toThrow('The game is full: 8 players at most.')
+    removePlayer(4)
+    expect(addPlayer('back', none).number).toBe(4)
+    expect(() => removePlayer(1)).toThrow('Player 1 is the machine running the game')
+  })
+
+  it('says who left, unless the game never heard of them', async () => {
+    const log: string[] = []
+    class Game extends Service {
+      create() {
+        this.start(this.welcome())
+        this.start(this.watch())
+      }
+      *welcome(): Script {
+        for (;;) log.push(`joined ${(yield* joined()).id}`)
+      }
+      *watch(): Script {
+        for (;;) log.push(`left ${(yield* left()).id}`)
+      }
+    }
+    await play({ services: { game: Game } })
+    addPlayer('a', none)
+    removePlayer(2)
+    step(2)
+    expect(log).toEqual([])
+    const b = addPlayer('b', none)
+    step(1)
+    removePlayer(b.number)
+    step(1)
+    expect(log).toEqual(['joined b', 'left b'])
+    expect(players.map((p) => p.number)).toEqual([1])
+  })
+
+  it('keeps the players online across a new start: they join again, in number order', async () => {
+    await play({})
+    addPlayer('a', none)
+    addPlayer('b', none)
+    const seen: string[] = []
+    class Game extends Service {
+      create() {
+        this.start(this.welcome())
+      }
+      *welcome(): Script {
+        for (;;) seen.push((yield* joined()).id)
+      }
+    }
+    await play({ services: { game: Game } })
+    step(3)
+    expect(seen).toEqual(['a', 'b'])
+    expect(players.map((p) => p.id)).toEqual(['local', 'a', 'b'])
+  })
+})
+
+describe('each player', () => {
+  it('has their own buttons and presses', async () => {
+    const log: string[] = []
+    class Game extends Service {
+      *waitFor(p: Player): Script {
+        yield p.press('action')
+        log.push(`pressed ${p.number}`)
+      }
+    }
+    await play({ services: { game: Game } })
+    const two = addPlayer('a', none)
+    const g = use(Game)
+    g.start(g.waitFor(two))
+    expect(waitingScripts()).toEqual([{ by: 'service game', waiting: 'press action (player 2)' }])
+    step(1, { 1: ['action'] })
+    expect(log).toEqual([])
+    step(1, { 2: ['right', 'action'] })
+    expect(log).toEqual(['pressed 2'])
+    step(1, { 2: ['right'] })
+    expect([two.input.x, players[0].input.x]).toEqual([1, 0])
+    // Player 1's input is `input`, their camera `camera`.
+    expect(players[0].camera).toBe(camera)
+  })
+
+  it('sees what their camera shows, their own ui(), and an actor drawn for them', async () => {
+    class Dot extends Actor {
+      draw() {
+        screen.rect(0, 0, 1, 1, '#fff')
+      }
+    }
+    class Marker extends Actor {
+      owner: Player | null = null
+      draw() {
+        if (screen.viewer === this.owner) screen.text('you', 0, -8, '#fff')
+      }
+    }
+    class Game extends Service {
+      ui() {
+        screen.text(`P${screen.viewer.number}`, 0, 0, '#fff')
+      }
+    }
+    await play({ services: { game: Game } })
+    const two = addPlayer('a', none)
+    spawn(Dot, { x: 10, y: 10 })
+    spawn(Dot, { x: 500, y: 10 })
+    const m = spawn(Marker, { x: 20, y: 20 })
+    m.owner = two
+    two.camera.x = 400
+    two.camera.y = 0
+    step(1)
+    const mine = pictureOf(players[0])!
+    const theirs = pictureOf(two)!
+    expect(mine.actors.map((d) => d.x)).toEqual([10, 20])
+    expect(theirs.actors.map((d) => d.x)).toEqual([500])
+    expect([texts(mine.ui), texts(theirs.ui)]).toEqual([['P1'], ['P2']])
+    // The marker is drawn for player 2 only: once player 2's camera sees it.
+    two.camera.x = 0
+    step(1)
+    const marks = (p: Player) => pictureOf(p)!.actors.flatMap((d) => texts(d.calls))
+    expect([marks(players[0]), marks(two)]).toEqual([[], ['you']])
+  })
+
+  it('reads screen.viewer only while drawing', async () => {
+    await play({})
+    expect(() => screen.viewer).toThrow('screen.viewer is read in draw() and ui()')
+  })
+})
+
+describe('sounds', () => {
+  it('are heard from each player\'s camera: full on screen, fading half a screen beyond, placed left or right', async () => {
+    await play({})
+    const p = players[0]
+    // The screen is 320 × 160: its middle at (160, 80).
+    expect(placeFor(p, null)).toEqual({ volume: 1, pan: 0 })
+    expect(placeFor(p, { x: 160, y: 80 })).toEqual({ volume: 1, pan: 0 })
+    expect(placeFor(p, { x: 0, y: 80 })).toEqual({ volume: 1, pan: -0.6 })
+    expect(placeFor(p, { x: 320 + 80, y: 80 }).volume).toBeCloseTo(0.5)
+    expect(placeFor(p, { x: 320 + 160, y: 80 }).volume).toBe(0)
+    expect(placeFor(p, { x: 160, y: 160 + 40 })).toEqual({ volume: 0.5, pan: 0 })
+  })
+
+  it('go to everyone, to one player, or nobody in another map', async () => {
+    class Hero extends Actor {}
+    class Game extends Service {}
+    await play({ services: { game: Game } })
+    const two = addPlayer('a', none)
+    const hero = spawn(Hero, { x: 40, y: 40 })
+    const other = spawn(Hero, { x: 340, y: 40 })
+    camera.follow(hero)
+    two.camera.follow(other)
+    step(1)
+    const s = sound('beep')
+    const heard = () => [heardBy(players[0]).map((h) => h.sound.name), heardBy(two).map((h) => h.sound.name)]
+    inPhase('update', () => s.play())
+    step(1)
+    expect(heard()).toEqual([['beep'], ['beep']])
+    inPhase('update', () => two.play(s))
+    step(1)
+    expect(heard()).toEqual([[], ['beep']])
+    // Played in the town: player 2, in the forest, does not hear it.
+    inPhase('update', () => s.play(hero))
+    step(1)
+    expect(heard()).toEqual([['beep'], []])
+  })
+
+  it('are listed per player while a script drives the game', async () => {
+    await play({})
+    const two = addPlayer('a', none)
+    quietSounds(true)
+    inPhase('update', () => sound('beep').play())
+    step(1)
+    quietSounds(false)
+    expect([heardLog(1), heardLog(two.number), heardLog(1)]).toEqual([['beep'], ['beep'], []])
+  })
+
+  it('are played only where the game may change', async () => {
+    await play({})
+    expect(() => inPhase('draw', () => sound('beep').play())).toThrow('play() during draw')
+    expect(() => sound('beep').play(3 as never)).toThrow('play() takes an actor or a point { x, y }, or nothing.')
+  })
+})
+
+describe('music', () => {
+  it('is each player\'s own, a song or null', async () => {
+    await play({})
+    const two = addPlayer('a', none)
+    inPhase('update', () => {
+      players[0].music = song('forest')
+      two.music = song('boss')
+    })
+    expect([players[0].music?.name, two.music?.name]).toEqual(['forest', 'boss'])
+    expect(() => song('cave')).toThrow('No song named "cave" in songs/ (there are: forest, boss).')
+    expect(() => inPhase('draw', () => (two.music = null))).toThrow('setting music during draw')
+    expect(() => inPhase('update', () => (two.music = 'forest' as never))).toThrow("a song, song('forest'), or null")
+  })
+})

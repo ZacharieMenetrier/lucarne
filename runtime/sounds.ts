@@ -1,7 +1,14 @@
 // The game's sound effects (sounds/<name>.json, drawn on the Sounds page), by name.
 //
 //   const jump = sound('jump')
-//   jump.play()
+//   jump.play()                 // everyone hears it, centered
+//   jump.play(this)             // at this actor, following it while it rings
+//   jump.play({ x: 40, y: 96 }) // at a point of the world
+//   player.play(jump)           // only that player hears it
+//
+// Each player hears from their camera (see hearing.ts): a sound anywhere on their screen is
+// at full volume, placed left or right by where it is, and fades out to silence half a screen
+// beyond the edge; a sound in another map is not heard.
 //
 // The editor loads every sound before the game's code runs, so `sound()` works anywhere,
 // even at the top of a file. A sound has no settings when it plays: how loud it is and how it
@@ -19,6 +26,8 @@
 //   listed instead (`heardSounds`), so a script still knows what was played.
 
 import { audioContext } from './audio'
+import { checkChange } from './phase'
+import type { Player } from './players'
 import { RATE } from './sound'
 import { renderSound, type Sound as Drawing } from './sfx'
 
@@ -30,7 +39,21 @@ const FADE = 0.005
 interface Playing {
   source: AudioBufferSourceNode
   gain: GainNode
+  pan: StereoPannerNode | null
 }
+
+/** Where a sound plays: an actor (followed while it rings) or a point; null: everywhere. */
+export type Where = { readonly x: number; readonly y: number } | null
+
+/** @internal A sound played in this update, for whom (null: everyone), and where. */
+export interface Played {
+  sound: Sound
+  at: Where
+  to: Player | null
+}
+
+/** Played since the last mix (see hearing.ts). */
+let played: Played[] = []
 
 /** A sound as the editor hands it to the engine: its name and its drawing (sounds/<name>.json). */
 export interface SoundData {
@@ -65,12 +88,39 @@ export class Sound {
     if (first) this.takes.push(first)
   }
 
-  /** Plays the sound from its start (if it was still ringing, it starts over). */
-  play() {
-    if (quiet) {
-      heard.push(this.name)
-      return
+  /**
+   * Plays the sound from its start (if it was still ringing for a player, it starts over).
+   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
+   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
+   * there.
+   */
+  play(at?: { readonly x: number; readonly y: number }) {
+    checkChange('play()')
+    if (at !== undefined && (typeof at !== 'object' || at === null || typeof at.x !== 'number' || typeof at.y !== 'number')) {
+      throw new Error(`${this.name}.play(${String(at)}): play() takes an actor or a point { x, y }, or nothing.`)
     }
+    this.make()
+    played.push({ sound: this, at: at ?? null, to: null })
+  }
+
+  /** @internal Played for one player alone (`player.play(s)`). */
+  playFor(player: Player) {
+    checkChange('play()')
+    this.make()
+    played.push({ sound: this, at: null, to: player })
+  }
+
+  /** @internal How long it rings, in seconds (its first take). */
+  get seconds(): number {
+    return this.takes.length ? this.takes[0].length / RATE : 0
+  }
+
+  /**
+   * @internal This machine hears it start, at a volume (0 to 1) and a place left or right
+   * (-1 to 1). While a script drives the game, it is listed instead.
+   */
+  sound(volume: number, pan: number) {
+    if (quiet) return
     this.make()
     if (!this.takes.length) return
     const ctx = audioContext()
@@ -80,15 +130,30 @@ export class Sound {
     const source = ctx.createBufferSource()
     source.buffer = buffer
     const gain = ctx.createGain()
-    source.connect(gain).connect(ctx.destination)
+    gain.gain.value = volume
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null
+    if (panner) {
+      panner.pan.value = pan
+      source.connect(gain).connect(panner).connect(ctx.destination)
+    } else source.connect(gain).connect(ctx.destination)
     source.start()
-    const p: Playing = { source, gain }
+    const p: Playing = { source, gain, pan: panner }
     source.onended = () => {
       if (this.playing === p) this.playing = null
       sounding.delete(this)
     }
     this.playing = p
     sounding.add(this)
+  }
+
+  /** @internal It rings on, somewhere else (an actor it follows moved). */
+  move(volume: number, pan: number) {
+    const p = this.playing
+    if (!p) return
+    const t = p.gain.context.currentTime
+    // Over an update, so that a sound following a running actor glides.
+    p.gain.gain.setTargetAtTime(volume, t, 0.016)
+    p.pan?.pan.setTargetAtTime(pan, t, 0.016)
   }
 
   /** @internal Stops it if it is playing. */
@@ -123,8 +188,14 @@ function toBuffer(ctx: AudioContext, data: Float32Array) {
 let loaded = new Map<string, Sound>()
 const sounding = new Set<Sound>()
 let quiet = false
-let heard: string[] = []
 let worker: Worker | null = null
+
+/** @internal What was played since the last call (see hearing.ts). */
+export function takePlayed(): Played[] {
+  const out = played
+  played = []
+  return out
+}
 
 /** The sound named `name` (sounds/<name>.json). */
 export function sound(name: string): Sound {
@@ -147,7 +218,7 @@ let drawings = new Map<Sound, string>()
 export function setSounds(list: SoundData[]) {
   stopSounds()
   quiet = false
-  heard = []
+  played = []
   worker?.terminate()
   worker = null
   const was = loaded
@@ -188,9 +259,12 @@ export function quietSounds(on: boolean) {
   quiet = on
 }
 
-/** The names of the sounds played while quiet since the last call, in order. */
-export function heardSounds(): string[] {
-  const out = heard
-  heard = []
-  return out
+/** The sounds found by name (a guest hears what the host names). */
+export function findSound(name: string): Sound | null {
+  return loaded.get(name) ?? null
+}
+
+/** Are sounds listed rather than heard (see `quietSounds`)? */
+export function isQuiet() {
+  return quiet
 }

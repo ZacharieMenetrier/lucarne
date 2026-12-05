@@ -19,30 +19,29 @@
 // spawn's), puts it in the world, then calls `create()`. Nothing else runs on its own: there
 // is no `update()`. What an actor does over time is a script it starts.
 //
-// Displays refresh at other rates (120 Hz, 144 Hz…), so each displayed frame draws every
+// Displays refresh at other rates (120 Hz, 144 Hz…), so each displayed frame shows every
 // actor between where it was before its last update and where it is now: motion is smooth on
 // any display, and the game's code never sees it. An actor that `place`s itself, or was just
-// created, is drawn where it is, with no in-between.
+// created, is shown where it is, with no in-between. Drawing itself is in pictures.ts.
 //
 // A map also places sprites, with no code (see "Placed sprites" below): drawn among the
 // actors by `y`, and solid by the box drawn on them.
 
 import { collide, type Box, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
-import { drawMaps, mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
-import { blame, checkChange, currentPhase, inPhase } from './phase'
-import { attachScreen, beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, reachOf, setDrawClock, setOrigin, screen, screenScale } from './screen'
+import { mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
+import { blame, checkChange, currentPhase } from './phase'
+import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
 import { beginUpdate, currentUpdate, endUpdate, isUpdating } from './time'
-import { TICK_RATE } from './game'
 import { EMPTY_SCHEMA, checkValues, copyValue, extendSchema, isPlace, type Decl, type Place, type Schema } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
 const track: typeof engineState = engineState
 
-/** The engine's state of an actor. */
-class Track implements Listed, OwnerState {
+/** @internal The engine's state of an actor. */
+export class Track implements Listed, OwnerState {
   readonly kind = 'actor'
   tasks: Task[] | null = null
   /** The actor this is the state of (the grid lists tracks). */
@@ -67,9 +66,7 @@ class Track implements Listed, OwnerState {
   /** The update it was created or placed in: drawn where it is, without in-between, until the next. */
   jumpedAt = 0
   removed = false
-  /** Where it is shown on the frame being drawn: its depth. */
-  shownY = 0
-  /** The last frame it was drawn on (see `drawWorld`). */
+  /** The last picture it was drawn in (see pictures.ts). */
   drawnAt = 0
   /** Its own freeze (`actor.frozen`). */
   frozen = false
@@ -170,8 +167,8 @@ let ids = new Map<string, Actor>()
 // Placed sprites never move: each is listed once on its own grid, over its frame (which
 // holds its box and its shadow), and found there to draw and to stop moves.
 
-/** A sprite placed on a map, in the world. */
-interface Scenery extends Listed {
+/** @internal A sprite placed on a map, in the world. */
+export interface Scenery extends Listed {
   readonly sprite: Sprite
   /** Where its origin is, in game pixels. */
   readonly x: number
@@ -180,10 +177,8 @@ interface Scenery extends Listed {
   readonly turn: Turn
   /** Its box in the world, or null when none is drawn on the sprite. */
   readonly wall: { x: number; y: number; width: number; height: number } | null
-  /** Its place in depth: placed sprites go behind the actors at the same `y` (see `byDepth`). */
+  /** Its place in depth: placed sprites go behind the actors at the same `y`. */
   readonly order: number
-  /** Where it is shown on the frame being drawn: its `y`, as it never moves. */
-  readonly shownY: number
 }
 
 let scenery: Scenery[] = []
@@ -194,35 +189,44 @@ let byClass = new Map<Function, Actor[]>()
 /** For each class `find` was asked for, the classes in the world that are it or extend it. */
 let kindsOf = new Map<Function, Function[]>()
 
-// --- What is drawn ----------------------------------------------------------
-//
-// A frame draws the actors near the screen, not every actor of the world: with thousands
-// spread over many maps, running every `draw()` took most of a frame. Near means within how
-// far any actor has drawn from its feet (`reach`, learned as they draw), plus how far an actor
-// moved in the last update (it is drawn between there and where it is). The grid finds them.
-//
-// An actor far away may start drawing something larger (a beam reaching across the screen):
-// so every actor is also drawn once in a while, in turn (RENEW_FRAMES), whatever its place,
-// and the first frame of a world draws them all. Drawn off the screen, nothing reaches the
-// canvas (screen.ts): it only teaches the engine how far that actor reaches.
+// --- What is drawn (see pictures.ts) ---------------------------------------------
 
-/** Every actor is drawn at least once in this many frames (half a second at 60 Hz). */
-const RENEW_FRAMES = 30
 /** How far from its feet any actor has drawn, or has its box, in game pixels. */
 let reach = 0
 /** How far an actor moved in the last update, at most, in game pixels. */
 let lastStep = 0
-/** Frames drawn since the world was emptied (0: none yet, every actor is drawn). */
-let frames = 0
-/** Where the turn of actors drawn wherever they are is. */
-let turn = 0
-/** What is drawn on a frame (actors and placed sprites), and what the grids found near the
- * screen (kept, not to allocate). */
-const drawn: (Track | Scenery)[] = []
-const nearScreen: Track[] = []
-const sceneryOnScreen: Scenery[] = []
 /** Where every actor of the world is: what moves and `actorsIn` look in. */
 const grid = new Grid<Track>()
+
+/** @internal How far from its feet any actor has drawn, plus how far one moved in the last update. */
+export function drawMargin() {
+  return reach + lastStep
+}
+
+/** @internal An actor drew this far from its feet. */
+export function noteReach(r: number) {
+  if (r > reach) reach = r
+}
+
+/** @internal The actors listed near a rectangle of the world (give or take a cell). */
+export function tracksNear(left: number, top: number, right: number, bottom: number, out: Track[]) {
+  return grid.near(left, top, right, bottom, out)
+}
+
+/** @internal The sprites placed on the maps near a rectangle of the world. */
+export function sceneryNear(left: number, top: number, right: number, bottom: number, out: Scenery[]) {
+  return scenery.length ? sceneryGrid.near(left, top, right, bottom, out) : out
+}
+
+/** @internal The engine's state of an actor. */
+export function trackOf(actor: Actor): Track {
+  return actor[track]
+}
+
+/** @internal Every camera, player 1's first. */
+export function allCameras(): readonly Camera[] {
+  return cameras
+}
 
 // --- Motion -----------------------------------------------------------------
 //
@@ -506,7 +510,7 @@ export class Actor {
     removedClasses.add(this.constructor)
     anyRemoved = true
     if (k.id !== null && ids.get(k.id) === this) ids.delete(k.id)
-    if (target === this) target = null
+    for (const c of cameras) if (c.target === this) c.target = null
     stopScripts(k)
   }
 
@@ -681,7 +685,6 @@ function join(actor: Actor) {
   const k = actor[track]
   k.inWorld = true
   k.order = created++
-  k.shownY = k.y
   actors.push(actor)
   const list = byClass.get(actor.constructor)
   if (list) list.push(actor)
@@ -819,8 +822,8 @@ export function placeActors() {
 }
 
 /** Puts the sprites the maps place in the world: before the actors, so that their walls
- * are there from the first `create()`. */
-function placeSprites() {
+ * are there from the first `create()`. A guest online places them alone, to paint them. */
+export function placeSprites() {
   scenery = []
   sceneryGrid.clear()
   const list = placedSprites()
@@ -837,7 +840,6 @@ function placeSprites() {
       // Negative, in the maps' order: behind every actor at the same y, and among themselves
       // in the same order on every display.
       order: i - list.length,
-      shownY: p.y,
       cells: null,
       seen: 0,
     }
@@ -883,34 +885,40 @@ function walls(left: number, top: number, right: number, bottom: number, out: Re
 /** The actors the grid found near a move (kept, not to allocate). */
 const nearMove: Track[] = []
 
-let target: Actor | null = null
-let cameraFromX = 0
-let cameraFromY = 0
-let cameraJumped = true
-/** The map the followed actor is in: the camera stays inside it. */
-let cameraMap: string | null = null
-/** The map the camera was in at the end of the last update (see `camera.moved`). */
-let lastCameraMap: string | null = null
-let cameraMoved = new Signal()
-
 /**
- * What part of the world the screen shows: (x, y) is the world position at the top left
- * of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
+ * What part of the world a player's screen shows: (x, y) is the world position at the top
+ * left of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
+ * Each player has one (`player.camera`); `camera` is player 1's.
  */
-export const camera = {
-  x: 0,
-  y: 0,
+export class Camera {
+  x = 0
+  y = 0
+  /** @internal The actor it follows. */
+  target: Actor | null = null
+  /** @internal Where it was before the last update, and whether it jumped (see "Motion"). */
+  fromX = 0
+  fromY = 0
+  jumped = true
+  /** @internal The map the followed actor is in: the camera stays inside it. */
+  inMap: string | null = null
+  /** @internal The map it was in at the end of the last update (see `moved`). */
+  lastMap: string | null = null
+  /** @internal */
+  readonly movedSignal = new Signal()
+
   /**
    * The name of the map the camera is in: the map of the actor it follows, so the room the
    * player is in. Null when it follows nothing, or its actor is outside every map.
    */
   get map(): string | null {
-    return cameraMap
-  },
-  /** Emitted when `camera.map` changes (not when a game starts): the player went into another room. */
+    return this.inMap
+  }
+
+  /** Emitted when `map` changes (not when a game starts): the player went into another room. */
   get moved(): Signal {
-    return cameraMoved
-  },
+    return this.movedSignal
+  }
+
   /**
    * Keeps an actor in the middle of the screen (or stops following, with null). The camera
    * moves after every actor has updated, so it always shows where the actor ended up.
@@ -921,47 +929,56 @@ export const camera = {
    */
   follow(actor: Actor | null) {
     if (actor && actor.removed) throw new Error(`camera.follow(${nameOf(actor)}): it was removed.`)
-    target = actor
-    cameraJumped = true
-    centerOn(actor)
-  },
+    this.target = actor
+    this.jumped = true
+    centerOn(this, actor)
+  }
+
+  /** @internal Back to (0, 0), following nothing. */
+  reset() {
+    this.x = this.y = this.fromX = this.fromY = 0
+    this.target = null
+    this.jumped = true
+    this.inMap = this.lastMap = null
+  }
 }
 
-/** Centers the camera on an actor, inside its map. Returns whether it changed map. */
-function centerOn(actor: Actor | null) {
+/** Player 1's camera: what the screen of the machine running the game shows. */
+export const camera = new Camera()
+/** Every player's camera, player 1's first. */
+let cameras: Camera[] = [camera]
+
+/** @internal A camera for another player (see players.ts). */
+export function addCamera(): Camera {
+  const c = new Camera()
+  cameras.push(c)
+  return c
+}
+
+/** @internal A player left: their camera no longer follows anything. */
+export function dropCamera(c: Camera) {
+  cameras = cameras.filter((x) => x !== c)
+  c.target = null
+}
+
+/** Centers a camera on an actor, inside its map. Returns whether it changed map. */
+function centerOn(c: Camera, actor: Actor | null) {
   if (!actor) return false
-  camera.x = actor.x - screen.width / 2
-  camera.y = actor.y - screen.height / 2
+  c.x = actor.x - screen.width / 2
+  c.y = actor.y - screen.height / 2
   const m = mapAt(actor.x, actor.y)
   if (m) {
-    camera.x = within(camera.x, m.x, m.x + m.width - screen.width)
-    camera.y = within(camera.y, m.y, m.y + m.height - screen.height)
+    c.x = within(c.x, m.x, m.x + m.width - screen.width)
+    c.y = within(c.y, m.y, m.y + m.height - screen.height)
   }
-  const changed = (m?.name ?? null) !== cameraMap
-  cameraMap = m?.name ?? null
+  const changed = (m?.name ?? null) !== c.inMap
+  c.inMap = m?.name ?? null
   return changed
 }
 
 /** Between lo and hi; lo when the map is smaller than the screen (a hand-edited file). */
 function within(v: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(v, Math.max(lo, hi)))
-}
-
-/**
- * Draws one actor by itself on a canvas, one canvas pixel per game pixel, its position at
- * (x, y): the editor's picture of an actor. Draws nothing else, and leaves the screen
- * detached. Run it in the `picture` phase.
- */
-export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
-  attachScreen(canvas)
-  beginDraw('world')
-  try {
-    setOrigin(x, y)
-    actor.draw?.()
-  } finally {
-    endDraw()
-    attachScreen(null)
-  }
 }
 
 /** Empties the world: called by `loadGame`, before a game's code runs. */
@@ -975,20 +992,13 @@ export function resetWorld() {
   sceneryGrid.clear()
   reach = 0
   lastStep = 0
-  frames = 0
-  turn = 0
-  drawn.length = 0
   moved.length = 0
   created = 0
   anyRemoved = false
   removedClasses.clear()
-  target = null
-  cameraMap = null
-  lastCameraMap = null
-  cameraMoved = new Signal()
-  camera.x = 0
-  camera.y = 0
-  cameraJumped = true
+  camera.reset()
+  ;(camera as { movedSignal: Signal }).movedSignal = new Signal()
+  cameras = [camera]
 }
 
 /** The actors in the world, in creation order (removed ones may still be listed until the update ends). */
@@ -1078,9 +1088,11 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
 export function startUpdate() {
   beginUpdate()
   moved.length = 0
-  cameraFromX = camera.x
-  cameraFromY = camera.y
-  cameraJumped = false
+  for (const c of cameras) {
+    c.fromX = c.x
+    c.fromY = c.y
+    c.jumped = false
+  }
 }
 
 /**
@@ -1090,12 +1102,15 @@ export function startUpdate() {
  */
 export function endWorldUpdate() {
   const updates = currentUpdate()
-  if (target && !target[track].removed) {
-    if (centerOn(target) || target[track].jumpedAt === updates) cameraJumped = true
-  }
-  if (cameraMap !== lastCameraMap) {
-    lastCameraMap = cameraMap
-    cameraMoved.emit()
+  for (const c of cameras) {
+    const t = c.target
+    if (t && !t[track].removed) {
+      if (centerOn(c, t) || t[track].jumpedAt === updates) c.jumped = true
+    }
+    if (c.inMap !== c.lastMap) {
+      c.lastMap = c.inMap
+      c.movedSignal.emit()
+    }
   }
   // How far the actors moved: the frames drawn until the next update show them on the way.
   lastStep = 0
@@ -1117,126 +1132,5 @@ export function endWorldUpdate() {
 
 /** The game has started (its first frame is next): `camera.moved` counts from here. */
 export function settleCamera() {
-  lastCameraMap = cameraMap
-}
-
-/**
- * Draws the world on the screen, `alpha` (0 to 1) of the way between the update before
- * and the last one: first `ground` (the game service's draw, through the camera), then the
- * maps, then the actors from the top of the world down, then the maps' tiles that go over
- * them (a door frame, see maps.ts), then `ui` (the game's UI, on the screen itself). The
- * ground and the maps under the actors are where shadows fall (see shade.ts).
- *
- * Positions are rounded to display pixels only once, relative to the camera: an actor the
- * camera follows stays perfectly still on screen while the world scrolls behind it.
- */
-export function drawWorld(alpha: number, ground?: () => void, ui?: () => void) {
-  const scale = screenScale()
-  const camX = cameraJumped ? camera.x : lerp(cameraFromX, camera.x, alpha)
-  const camY = cameraJumped ? camera.y : lerp(cameraFromY, camera.y, alpha)
-  beginDraw('world')
-  try {
-    inPhase('draw', () => {
-      beginGround()
-      setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-      if (ground) blamed('service game', ground)
-      drawMaps(camX, camY, screen.width, screen.height)
-
-      beginActors()
-      for (const d of toDraw(camX, camY, alpha)) {
-        if ('sprite' in d) {
-          setOrigin(Math.round((d.x - camX) * scale), Math.round((d.y - camY) * scale))
-          setDrawClock(null)
-          drawPlacedSprite(d.sprite, 0, 0, d.turn)
-          continue
-        }
-        const t = d.actor
-        if (!t.draw) continue
-        setDrawClock((d.ticks() * 1000) / TICK_RATE)
-        const p = shown(t, alpha)
-        setOrigin(Math.round((p.x - camX) * scale), Math.round((p.y - camY) * scale))
-        const r = reachOf(() => blamed(d.label(), () => t.draw!()))
-        if (r > reach) reach = r
-      }
-      setDrawClock(null)
-      setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-      drawMaps(camX, camY, screen.width, screen.height, true)
-    })
-
-    beginDraw('ui')
-    setOrigin(0, 0)
-    if (ui) inPhase('ui', () => blamed('service game', ui))
-  } finally {
-    endDraw()
-  }
-}
-
-/** Runs a piece of game code, naming `who` if it throws. */
-function blamed(who: string, fn: () => void) {
-  try {
-    fn()
-  } catch (err) {
-    throw blame(err, who)
-  }
-}
-
-/**
- * What to draw on this frame, from the back to the front: the actors (see "What is drawn")
- * and the placed sprites on the screen.
- */
-function toDraw(camX: number, camY: number, alpha: number): (Track | Scenery)[] {
-  const frame = ++frames
-  drawn.length = 0
-  if (frame === 1) {
-    for (const t of actors) if (!t[track].removed) drawn.push(t[track])
-  } else {
-    const m = reach + lastStep + 1
-    nearScreen.length = 0
-    grid.near(camX - m, camY - m, camX + screen.width + m, camY + screen.height + m, nearScreen)
-    for (const k of nearScreen) {
-      k.drawnAt = frame
-      drawn.push(k)
-    }
-    const n = actors.length
-    const count = Math.min(n, Math.ceil(n / RENEW_FRAMES))
-    for (let i = 0; i < count; i++) {
-      const t = actors[(turn + i) % n]
-      const k = t[track]
-      if (k.removed || k.drawnAt === frame) continue
-      k.drawnAt = frame
-      drawn.push(k)
-    }
-    turn = n ? (turn + count) % n : 0
-  }
-  for (const d of drawn) (d as Track).shownY = shown((d as Track).actor, alpha).y
-  // The placed sprites: listed over their frames, so the ones the grid finds are the ones
-  // on screen (give or take a cell).
-  if (scenery.length) {
-    sceneryOnScreen.length = 0
-    for (const s of sceneryGrid.near(camX, camY, camX + screen.width, camY + screen.height, sceneryOnScreen)) drawn.push(s)
-  }
-  drawn.sort(byDepth)
-  return drawn
-}
-
-/** By `y`, then by creation order: the lower one in front, a placed sprite behind an actor at
- * the same `y`. */
-function byDepth(a: Track | Scenery, b: Track | Scenery) {
-  return a.shownY - b.shownY || a.order - b.order
-}
-
-const point = { x: 0, y: 0 }
-
-/** Where an actor is shown on this frame (the same object every time: read it at once). */
-function shown(t: Actor, alpha: number) {
-  const k = t[track]
-  const updates = currentUpdate()
-  const between = k.movedAt === updates && k.jumpedAt !== updates
-  point.x = between ? lerp(k.fromX, k.x, alpha) : k.x
-  point.y = between ? lerp(k.fromY, k.y, alpha) : k.y
-  return point
-}
-
-function lerp(a: number, b: number, t: number) {
-  return a + (b - a) * t
+  for (const c of cameras) c.lastMap = c.inMap
 }

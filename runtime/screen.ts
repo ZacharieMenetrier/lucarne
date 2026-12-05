@@ -7,41 +7,42 @@
 // actors on the game's pixel grid, fractions move them smoothly between its pixels. The
 // art itself is never resampled: a sprite's pixels are always whole squares.
 //
-// The screen is drawn on only while the world draws (see world.ts): in the game service's
-// `draw` (the ground, through the camera), in an actor's `draw` (around the actor: (0, 0) is
-// where it is) and in the game service's `ui` (on the screen itself, over everything).
+// Drawing is recorded, then painted. The game's `draw()` and `ui()` run once per update, and
+// what they draw is kept as a list of calls (`Call`), each sprite at the frame it shows then:
+// the world's picture of that update (see pictures.ts). Each displayed frame paints the last
+// pictures, between the last two updates. A guest online paints the same calls, sent by the
+// game's host, from its own copy of the sprites.
+//
+// The screen is drawn on only while the world is recorded: in the game service's `draw` (the
+// ground, through the camera), in an actor's `draw` (around the actor: (0, 0) is where it is)
+// and in the game service's `ui` (on the screen itself, over everything).
 
-import { font as gameFont, type TextOptions } from './fonts'
+import { Font, font as gameFont, type TextOptions } from './fonts'
 import { darkCss, darkOf, gameHasShade, splitOf } from './shade'
 import { MIRRORED, turnedAround, type Turn } from './maps'
 import { isAnimation, type Animation } from './animation'
 import type { Sprite } from './sprites'
 import { time } from './time'
 
-type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+import type { Player } from './players'
 
-/** The screen's canvas. */
-let ctx: CanvasRenderingContext2D | null = null
-/** What is drawn on now: the screen's canvas, or the actors' layer while shadows are cast. */
-let target: Context | null = null
-/** Display pixels per game pixel. */
-let pixelScale = 1
-/**
- * The canvas's size, in display pixels: what falls outside it is not handed to the canvas.
- * The world draws the actors near the screen, and every other one now and then (see "What is
- * drawn" in world.ts): drawn off the screen, an actor costs the canvas nothing, and teaches
- * the world how far from its feet it draws (`reachOf`).
- */
-let canvasWidth = 0
-let canvasHeight = 0
-/** Where (0, 0) is, in display pixels: set by the world for each actor it draws. */
-let originX = 0
-let originY = 0
-/** What is being drawn, or null outside drawing (the screen cannot be used then). */
-let phase: 'world' | 'ui' | null = null
-/** The text written on the frame being drawn: what `lucarne.ui()` reports. */
-let written: { text: string; x: number; y: number }[] = []
-let lastWritten: { text: string; x: number; y: number }[] = []
+/** One drawing call, as recorded: what a guest is sent, and what the screen paints. */
+export type Call =
+  | { op: 'clear'; color: string }
+  | { op: 'rect'; x: number; y: number; w: number; h: number; color: string }
+  | { op: 'sprite'; sprite: Sprite; frame: number; x: number; y: number; flip: boolean }
+  | { op: 'panel'; sprite: Sprite; frame: number; x: number; y: number; w: number; h: number }
+  | { op: 'text'; text: string; x: number; y: number; color: string; font: Font; width?: number }
+
+/** Where the calls go now, or null outside recording (the screen cannot be used then). */
+let calls: Call[] | null = null
+/** The clock sprites play on, in milliseconds: the actor's being drawn, else `time.ms`. */
+let drawMs: number | null = null
+/** Whom the screen is drawn for now (`screen.viewer`), and whether the code read it. */
+let viewing: unknown = null
+let viewerRead = false
+/** How far from (0, 0) what is recorded reaches, in game pixels (see `reachOf`). */
+let reached = 0
 /** The sprites' frames drawn while the editor watches (see `spriteFramesOf`), else null. */
 let frames: SpriteFrame[] | null = null
 
@@ -53,9 +54,34 @@ export interface SpriteFrame {
   height: number
 }
 
-function check() {
-  if (!phase) throw new Error("The screen can only be drawn on in an actor's draw(), or the game service's draw() and ui().")
-  return ctx
+function record(): Call[] {
+  if (!calls) throw new Error("The screen can only be drawn on in an actor's draw(), or the game service's draw() and ui().")
+  return calls
+}
+
+/** Notes how far from (0, 0) a rectangle in game pixels reaches. */
+function reach(x: number, y: number, w: number, h: number) {
+  const far = Math.max(Math.abs(x), Math.abs(x + w), Math.abs(y), Math.abs(y + h))
+  if (far > reached) reached = far
+}
+
+/**
+ * Records what `draw` draws into `into`, on a clock (an actor's, in milliseconds; null:
+ * `time.ms`), for `viewer` (`screen.viewer`). Returns whether the code read `screen.viewer`:
+ * then what it drew is for that viewer alone.
+ */
+export function recordCalls(into: Call[], clockMs: number | null, viewer: unknown, draw: () => void): boolean {
+  const before = { calls, drawMs, viewing, viewerRead }
+  calls = into
+  drawMs = clockMs
+  viewing = viewer
+  viewerRead = false
+  try {
+    draw()
+    return viewerRead
+  } finally {
+    ;({ calls, drawMs, viewing, viewerRead } = before)
+  }
 }
 
 export const screen = {
@@ -64,31 +90,39 @@ export const screen = {
   /** Height of the screen, in game pixels. */
   height: 0,
 
+  /**
+   * The player this is drawn for, in `draw()` and `ui()`: each player sees their own screen
+   * (their camera, their UI). An actor's `draw()` that reads it is drawn once per player, so
+   * it may draw something for one player only (a marker over your own hero). Anywhere else it
+   * throws: what the game does never depends on who looks.
+   */
+  get viewer(): Player {
+    if (!calls) throw new Error('screen.viewer is read in draw() and ui(): the game itself is the same for every player.')
+    viewerRead = true
+    return viewing as Player
+  },
+
   /** Fills the whole screen with a color ("#1a1c2c"). */
   clear(color: string) {
-    if (!check()) return
-    fill(color, 0, 0, screen.width * pixelScale, screen.height * pixelScale)
+    record().push({ op: 'clear', color })
   },
 
   /** Fills a rectangle. */
   rect(x: number, y: number, width: number, height: number, color: string) {
-    if (!check()) return
-    const left = px(x, originX)
-    const top = px(y, originY)
-    const w = px(x + width, originX) - left
-    const h = px(y + height, originY) - top
-    if (outside(left, top, w, h)) return
-    fill(color, left, top, w, h)
+    const c = record()
+    reach(x, y, width, height)
+    c.push({ op: 'rect', x, y, w: width, h: height, color })
   },
 
   /**
    * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping:
-   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`. An animation
-   * (see animation.ts) is drawn at its own frame. `frame` picks one: a layer drawn over an
-   * animation passes its frame, `{ frame: this.body.frame }`, and has that many frames.
+   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`.
+   * An animation (see animation.ts) is drawn at its own frame. `frame` picks one: a layer
+   * drawn over an animation passes its frame, `{ frame: this.body.frame }`, and has that many
+   * frames.
    */
   sprite(drawn: Sprite | Animation, x: number, y: number, options: SpriteOptions = {}) {
-    if (!check()) return
+    const c = record()
     let s: Sprite
     let frame: number
     if (isAnimation(drawn)) {
@@ -103,15 +137,12 @@ export const screen = {
         if (!Number.isInteger(frame) || frame < 0 || frame >= s.frames) throw new Error(`screen.sprite(): ${s.name} has ${s.frames} frame${s.frames === 1 ? '' : 's'}, frame ${frame} asked.`)
       }
     }
-    const flipX = options.flipX ?? false
-    const { width: w, height: h } = s
+    const flip = options.flipX ?? false
     // Mirrored, the origin pixel stays under (x, y): it moves to the other side of the frame.
-    const ox = flipX ? w - 1 - s.origin.x : s.origin.x
-    frames?.push({ x: x - ox, y: y - s.origin.y, width: w, height: h })
-    const left = px(x, originX) - ox * pixelScale
-    const top = px(y, originY) - s.origin.y * pixelScale
-    if (outside(left, top, w * pixelScale, h * pixelScale)) return
-    paint(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale, flipX ? MIRRORED : 0)
+    const ox = flip ? s.width - 1 - s.origin.x : s.origin.x
+    frames?.push({ x: x - ox, y: y - s.origin.y, width: s.width, height: s.height })
+    reach(x - ox, y - s.origin.y, s.width, s.height)
+    c.push({ op: 'sprite', sprite: s, frame, x, y, flip })
   },
 
   /**
@@ -120,29 +151,9 @@ export const screen = {
    * fits any text.
    */
   panel(s: Sprite, x: number, y: number, width: number, height: number) {
-    if (!check()) return
-    if (outside(px(x, originX), px(y, originY), width * pixelScale, height * pixelScale)) return
-    const frame = s.frameAt(clock())
-    const sx = frame * s.width
-    // The middle pixel stretches; what is before and after it stays.
-    const cx = Math.floor(s.width / 2)
-    const cy = Math.floor(s.height / 2)
-    const xs = [0, cx, cx + 1, s.width]
-    const ys = [0, cy, cy + 1, s.height]
-    const right = s.width - cx - 1
-    const bottom = s.height - cy - 1
-    const dx = [x, x + cx, x + width - right, x + width]
-    const dy = [y, y + cy, y + height - bottom, y + height]
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 3; col++) {
-        const left = px(dx[col], originX)
-        const top = px(dy[row], originY)
-        const w = px(dx[col + 1], originX) - left
-        const h = px(dy[row + 1], originY) - top
-        if (w <= 0 || h <= 0 || xs[col + 1] === xs[col] || ys[row + 1] === ys[row]) continue
-        paint(s.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h)
-      }
-    }
+    const c = record()
+    reach(x, y, width, height)
+    c.push({ op: 'panel', sprite: s, frame: s.frameAt(clock()), x, y, w: width, h: height })
   },
 
   /**
@@ -150,24 +161,11 @@ export const screen = {
    * break at "\n", and between words to fit `options.width`.
    */
   text(text: string, x: number, y: number, color: string, options: TextOptions = {}) {
-    const c = check()
+    const c = record()
     const f = options.font ?? gameFont()
-    written.push({ text, x, y })
-    if (!c) return
-    const h = f.cellHeight
-    let line = 0
-    for (const content of f.lines(text, options.width)) {
-      let cx = x
-      const top = px(y + line * f.lineHeight, originY)
-      for (const ch of content) {
-        // A space is blank: nothing to stamp.
-        const g = f.glyph(ch)
-        const left = px(cx, originX)
-        if (c && g && !outside(left, top, g.width * pixelScale, h * pixelScale)) paint(f.tinted(color, g), g.x, g.y, g.width, h, left, top, g.width * pixelScale, h * pixelScale)
-        cx += f.advance(ch)
-      }
-      line++
-    }
+    const size = f.measure(text, options.width)
+    reach(x, y, size.width, size.height)
+    c.push(options.width === undefined ? { op: 'text', text, x, y, color, font: f } : { op: 'text', text, x, y, color, font: f, width: options.width })
   },
 }
 
@@ -178,36 +176,125 @@ export interface SpriteOptions {
   flipX?: boolean
 }
 
-/** The clock sprites play on, in milliseconds: the actor's being drawn (see `setDrawClock`), else `time.ms`. */
-let drawMs: number | null = null
-
 function clock() {
   return drawMs ?? time.ms
 }
 
-/** The world draws an actor on its own clock (null: back to `time.ms`). */
-export function setDrawClock(ms: number | null) {
-  drawMs = ms
-}
-
-/** How far from (0, 0) what is drawn reached, in display pixels (see `reachOf`). */
-let reached = 0
-
-/** Is a rectangle of display pixels off the canvas? Notes how far from (0, 0) it reaches. */
-function outside(left: number, top: number, width: number, height: number) {
-  const far = Math.max(Math.abs(left - originX), Math.abs(left + width - originX), Math.abs(top - originY), Math.abs(top + height - originY))
-  if (far > reached) reached = far
-  return left >= canvasWidth || top >= canvasHeight || left + width <= 0 || top + height <= 0
-}
-
 /**
- * Runs `draw` and returns how far from (0, 0) it drew, in game pixels, whether it was on the
- * canvas or not: how far an actor reaches from its feet (see `drawWorld`).
+ * Runs `draw` and returns how far from (0, 0) what it recorded reaches, in game pixels: how
+ * far an actor reaches from its feet (see pictures.ts).
  */
 export function reachOf(draw: () => void): number {
   reached = 0
   draw()
-  return reached / pixelScale
+  return reached
+}
+
+// --- Painting ---------------------------------------------------------------------
+
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+/** The screen's canvas. */
+let ctx: CanvasRenderingContext2D | null = null
+/** What is drawn on now: the screen's canvas, or the actors' layer while shadows are cast. */
+let target: Context | null = null
+/** Display pixels per game pixel. */
+let pixelScale = 1
+/** The canvas's size, in display pixels: what falls outside it is not handed to the canvas. */
+let canvasWidth = 0
+let canvasHeight = 0
+/** Where (0, 0) is, in display pixels: set for each actor painted. */
+let originX = 0
+let originY = 0
+/** What is being painted, or null outside painting. */
+let phase: 'world' | 'ui' | null = null
+/** The text written on the frame being painted: what `lucarne.ui()` reports. */
+let written: { text: string; x: number; y: number }[] = []
+let lastWritten: { text: string; x: number; y: number }[] = []
+
+/** Paints recorded calls, around the origin (see `setOrigin`). */
+export function paintCalls(list: readonly Call[]) {
+  for (const c of list) {
+    switch (c.op) {
+      case 'clear':
+        if (ctx) fill(c.color, 0, 0, screen.width * pixelScale, screen.height * pixelScale)
+        break
+      case 'rect': {
+        if (!ctx) break
+        const left = px(c.x, originX)
+        const top = px(c.y, originY)
+        const w = px(c.x + c.w, originX) - left
+        const h = px(c.y + c.h, originY) - top
+        if (!outside(left, top, w, h)) fill(c.color, left, top, w, h)
+        break
+      }
+      case 'sprite':
+        if (ctx) paintSprite(c.sprite, c.frame, c.x, c.y, c.flip)
+        break
+      case 'panel':
+        if (ctx) paintPanel(c.sprite, c.frame, c.x, c.y, c.w, c.h)
+        break
+      case 'text':
+        written.push({ text: c.text, x: c.x, y: c.y })
+        if (ctx) paintText(c.text, c.x, c.y, c.color, c.font, c.width)
+        break
+    }
+  }
+}
+
+function paintSprite(s: Sprite, frame: number, x: number, y: number, flipX: boolean) {
+  const { width: w, height: h } = s
+  const ox = flipX ? w - 1 - s.origin.x : s.origin.x
+  const left = px(x, originX) - ox * pixelScale
+  const top = px(y, originY) - s.origin.y * pixelScale
+  if (outside(left, top, w * pixelScale, h * pixelScale)) return
+  paint(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale, flipX ? MIRRORED : 0)
+}
+
+function paintPanel(s: Sprite, frame: number, x: number, y: number, width: number, height: number) {
+  if (outside(px(x, originX), px(y, originY), width * pixelScale, height * pixelScale)) return
+  const sx = frame * s.width
+  // The middle pixel stretches; what is before and after it stays.
+  const cx = Math.floor(s.width / 2)
+  const cy = Math.floor(s.height / 2)
+  const xs = [0, cx, cx + 1, s.width]
+  const ys = [0, cy, cy + 1, s.height]
+  const right = s.width - cx - 1
+  const bottom = s.height - cy - 1
+  const dx = [x, x + cx, x + width - right, x + width]
+  const dy = [y, y + cy, y + height - bottom, y + height]
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const left = px(dx[col], originX)
+      const top = px(dy[row], originY)
+      const w = px(dx[col + 1], originX) - left
+      const h = px(dy[row + 1], originY) - top
+      if (w <= 0 || h <= 0 || xs[col + 1] === xs[col] || ys[row + 1] === ys[row]) continue
+      paint(s.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h)
+    }
+  }
+}
+
+function paintText(text: string, x: number, y: number, color: string, f: Font, width?: number) {
+  const h = f.cellHeight
+  let line = 0
+  for (const content of f.lines(text, width)) {
+    let cx = x
+    const top = px(y + line * f.lineHeight, originY)
+    for (const ch of content) {
+      // A space is blank: nothing to stamp.
+      const g = f.glyph(ch)
+      const left = px(cx, originX)
+      if (g && !outside(left, top, g.width * pixelScale, h * pixelScale)) paint(f.tinted(color, g), g.x, g.y, g.width, h, left, top, g.width * pixelScale, h * pixelScale)
+      cx += f.advance(ch)
+    }
+    line++
+  }
+}
+
+/** Is a rectangle of display pixels off the canvas? */
+function outside(left: number, top: number, width: number, height: number) {
+  return left >= canvasWidth || top >= canvasHeight || left + width <= 0 || top + height <= 0
 }
 
 /** A position in game pixels, in display pixels, from an origin in display pixels. */
@@ -219,8 +306,8 @@ function px(v: number, origin: number) {
  * Draws a sprite with its origin pixel on (x, y), turned around that pixel (see `turnedAround`
  * in maps.ts), playing its animation: a sprite placed on a map.
  */
-export function drawPlacedSprite(s: Sprite, x: number, y: number, turn: Turn) {
-  if (!check()) return
+export function drawPlacedSprite(s: Sprite, x: number, y: number, turn: Turn, ms: number) {
+  if (!ctx) return
   const f = turnedAround({ x: -s.origin.x, y: -s.origin.y, width: s.width, height: s.height }, turn)
   const left = px(x, originX) + f.x * pixelScale
   const top = px(y, originY) + f.y * pixelScale
@@ -231,7 +318,7 @@ export function drawPlacedSprite(s: Sprite, x: number, y: number, turn: Turn) {
   // picture's own size, centered where the turned frame goes.
   const dw = s.width * pixelScale
   const dh = s.height * pixelScale
-  paint(s.sheet, s.frameAt(clock()) * s.width, 0, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn)
+  paint(s.sheet, s.frameAt(ms) * s.width, 0, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn)
 }
 
 /**
@@ -414,7 +501,6 @@ export function beginGround() {
 export function endDraw() {
   if (shadows) stopShadows()
   phase = null
-  drawMs = null
   originX = 0
   originY = 0
   lastWritten = written

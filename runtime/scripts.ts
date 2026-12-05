@@ -20,7 +20,7 @@
 // scripts are skipped, keeping their place, and its waits do not count the updates it spends
 // frozen (see `frozen` in world.ts): a service's scripts always run.
 
-import { input, takePress, type Button } from './input'
+import { input, type Button, type Input } from './input'
 import { blame, checkChange, currentPhase, inPhase } from './phase'
 import { currentUpdate } from './time'
 
@@ -393,17 +393,21 @@ const NEXT_UPDATE = new WaitUpdates(1)
 
 class WaitPress extends Waiting {
   readonly what = PRESS
-  constructor(readonly button: Button) {
+  constructor(
+    readonly button: Button,
+    readonly who: Input,
+    private readonly name: string,
+  ) {
     super()
   }
   begin(t: Task) {
     t.n = currentUpdate()
   }
   ready(t: Task) {
-    return currentUpdate() > t.n && input.pressed(this.button)
+    return currentUpdate() > t.n && this.who.pressed(this.button)
   }
   label() {
-    return `press ${this.button}`
+    return `press ${this.button}${this.name}`
   }
 }
 
@@ -450,8 +454,13 @@ export function wait(count = 1): Waitable {
  * that button. One press does one thing.
  */
 export function press(button: Button): Waitable {
+  return pressOf(input, button, '')
+}
+
+/** A wait for a press of one player's button (`player.press`): `name` says whose, for `lucarne.scripts()`. */
+export function pressOf(who: Input, button: Button, name: string): Waitable {
   checkInScript('press()')
-  return new WaitPress(button)
+  return new WaitPress(button, who, name)
 }
 
 /**
@@ -555,9 +564,9 @@ export function wakeScripts(): boolean {
     if (pressWaits > 0) for (const t of list) {
       if (t.done || t.seq > last || t.wait!.what !== PRESS) continue
       if (held(t.owner)) continue
-      const b = (t.wait as WaitPress).button
-      if (!input.pressed(b)) continue
-      takePress(b)
+      const w = t.wait as WaitPress
+      if (!w.who.pressed(w.button)) continue
+      w.who.take(w.button)
       resume(t)
     }
     for (const t of list) {

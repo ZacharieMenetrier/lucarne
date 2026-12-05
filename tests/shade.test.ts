@@ -4,7 +4,8 @@ import { loadGame } from '../runtime/engine'
 import { attachScreen, screen, setScreenSize } from '../runtime/screen'
 import * as shade from '../runtime/shade'
 import { sprite } from '../runtime/sprites'
-import { Actor, drawActorOn, drawWorld, spawn } from '../runtime/world'
+import { Actor, spawn } from '../runtime/world'
+import { drawActorOn, drawWorld } from '../runtime/pictures'
 
 // Reading pixels needs a real canvas: here, the pictures say themselves what they split into.
 vi.mock('../runtime/shade', async (actual) => {

@@ -166,7 +166,10 @@ in `code/` that extends `Actor` is an actor that is never placed (it can be spaw
 - `draw()` draws the actor **around itself**: (0, 0) is where it is, and a sprite drawn at
   (0, 0) puts its origin pixel there (set the origin between a character's feet). Actors
   are drawn from the top of the world down, by `y`: the lower one is in front. An actor
-  without `draw()` draws nothing.
+  without `draw()` draws nothing. `draw()` runs once after each update, for the actors near a
+  player's camera: what it draws is recorded, and every displayed frame paints it between the
+  last two updates (motion stays smooth at 120 Hz). That recording is what a guest online is
+  sent.
 - `spawn(Hero, { x: 160, y: 90, speed: 2 })` creates one, with its position and declared
   values only; never `new`, which throws. `create()` has run when `spawn` returns, and the
   scripts it started have run to their first `yield`.
@@ -317,7 +320,8 @@ export default class Lever extends Actor.with({ door: link(Door) }) {
 ### Camera
 
 `camera.x` and `camera.y` are the world position at the top left of the screen: (0, 0)
-until the game moves the camera. `camera.follow(actor)` keeps an actor in the middle of the
+until the game moves the camera. Each player has their own (`player.camera`, see "Players");
+`camera` is player 1's. `camera.follow(actor)` keeps an actor in the middle of the
 screen; the camera moves at the end of each update, so it shows where the actor ended up.
 Positions are rounded to display pixels once, relative to the camera, so a followed actor
 stays perfectly still while the world scrolls behind it.
@@ -757,7 +761,7 @@ The UI is the game's own code: the engine has no dialogue box, no menu and no HU
 every game wants them differently. It gives what a game cannot write itself:
 
 - **`ui()`** of the game service (`services/game.ts`) draws the UI on the screen itself, over
-  the world, in screen pixels, on every displayed frame, from what the game is now. It is the
+  the world, in screen pixels, after every update, for each player, from what the game is now. It is the
   one UI render: other services expose their drawing as ordinary methods it calls, back to
   front, so the order of the UI is the order of the calls. It only draws.
 - **Scripts** change values; `ui()` shows them (see "Scripts").
@@ -912,6 +916,57 @@ game.frozen = true              // every actor, the ones spawned meanwhile too
 - `lucarne.actors()` shows `frozen: true` on a frozen actor; `lucarne.step` says
   `frozen` for `game.frozen`.
 
+### Players
+
+Every player has their own machine and their own screen: one player per machine, at most 8.
+Player 1 is the person at the machine running the game; the others join online (see
+"Online"). The game has no networking code: a player who joins is simply there.
+
+```ts
+// services/game.ts
+import { Service, joined, left, screen, spawn, type Script } from 'lucarne'
+import Hero from '../actors/hero'
+
+export default class Game extends Service {
+  create() {
+    this.start(this.welcome())
+  }
+
+  *welcome(): Script {
+    for (;;) {
+      const player = yield* joined()          // the next player who joined
+      const hero = spawn(Hero, { x: 40, y: 96 })
+      hero.player = player                    // the hero reads player.input
+      player.camera.follow(hero)
+    }
+  }
+
+  ui() {
+    screen.text(`P${screen.viewer.number}`, 4, 4, '#f4f4f4')   // each player's own UI
+  }
+}
+```
+
+- `players` lists the players in the game now, by number, player 1 first. A game for one
+  player never reads it: `input` and `camera` are player 1's.
+- `yield* joined()` waits for the next player who joins and gives them, once (one script
+  usually waits, in a loop); `yield* left()` the next who leaves. Player 1 never joins nor
+  leaves: they are there from the start (`players[0]`). A player who leaves before the game
+  took them from `joined()` is never heard of.
+- `game.restart()` keeps the players online: the fresh game sees them join again, in number
+  order.
+- `player.number` is 1 to 8: the smallest free one when they joined, theirs until they leave.
+  `player.id` is who they are, the same each time they play from their machine.
+- `player.input` is their buttons (`x`, `y`, `down`, `pressed`), `yield player.press(button)`
+  waits for their press; `player.camera` what their screen shows; `player.music` what they
+  hear (see "Music"); `player.play(sound)` a sound for them alone.
+- Each player sees their own screen: the actors near their camera, and `ui()`, drawn once for
+  each player. `screen.viewer`, in `draw()` and `ui()`, is the player it is drawn for; an
+  actor's `draw()` that reads it is drawn once per player (a marker over your own hero).
+  Anywhere else it throws: what the game does never depends on who looks.
+- Each player's things are the game's to keep: in its saves, under their id
+  (`saves.write(\`player-${player.id}\`, …)`), they are there when that player comes back.
+
 ### Saves
 
 The engine stores saves; what goes in one, when to save, slots and menus are the game's.
@@ -975,7 +1030,8 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `remove`, `move`, `place`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `spawn`, `remove`, `move`, `place`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `screen.viewer` | in `draw()` and `ui()` | throws |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
 | `random()` | everywhere but `draw()`, `ui()`, `until` conditions | throws |
@@ -1122,7 +1178,22 @@ stored at 16 kHz, 16-bit. It reads uncompressed WAV files (whole numbers or floa
 any number of channels) and refuses compressed ones. Its `.json` holds that note; without one, it is a drum. A game's
 instrument with the name of a built-in one replaces it in that game.
 
-How a game plays its music comes later.
+A game plays its songs for each player, by name:
+
+```ts
+import { players, song } from 'lucarne'
+
+players[0].music = song('forest')            // songs/forest.json; a wrong name fails here
+for (const p of players) p.music = song('boss')   // everyone
+hero.player.music = null                     // silence for that hero's player
+```
+
+- **Each player hears their own**: a guest in the forest hears the forest while the host is in
+  town. A game for one player sets `players[0].music`.
+- One song at a time, looping. Setting the song already playing changes nothing (setting it
+  every update is fine); another one fades the old one out quickly and starts from its
+  beginning.
+- The editor's pause (Esc) silences it, and it goes on where it was; ■ stops it.
 
 ### Sounds
 
@@ -1177,24 +1248,36 @@ export default class Hero extends Actor {
   create() { this.start(this.control()) }
   *control(): Script {
     for (;;) {
-      if (input.pressed('action')) jump.play()
+      if (input.pressed('action')) jump.play(this)   // at the hero
       yield wait()
     }
   }
 }
 ```
 
-`play()` has no settings: how loud it is and how it sounds are in the file. The engine
-decides the rest:
+Where it plays is the only thing a play says:
 
-- **A sound played again while it still rings starts over** (the earlier one stops, without
-  a click), as a string struck again does in the music: picking up coins in a row never piles
+```ts
+jump.play()                   // everyone hears it, centered: a sound of the UI
+jump.play(this)               // at this actor, following it while it rings
+jump.play({ x: 40, y: 96 })   // at a point of the world
+player.play(jump)             // only that player hears it
+```
+
+How loud it is and how it sounds are in the file. The engine decides the rest:
+
+- **Each player hears from their own screen**: a sound anywhere on it is at full volume,
+  placed left or right by where it is (never all in one ear); beyond the edge it fades, to
+  silence half a screen further; up and down count as distance only. A sound in another map
+  than the player's camera is not heard.
+- **A sound played again while it still rings starts over** for that player (the earlier one
+  stops, without a click), as a string struck again does in the music: picking up coins in a row never piles
   up into something louder. Different sounds play together.
 - **Repeats are not identical**: each sound is made four times (the first when the game
   starts, the others right after, in the background), and a play picks one that was not the
   last.
 - **Freezing never stops a sound**: frozen actors only start none. The editor's own pause
-  (Esc) and ■ stop every sound.
+  (Esc) and ■ stop every sound. A sound plays in a script or `create()`, never in `draw()`.
   Sounds wait for the first key or touch when the game was opened without one (`?play`): a
   browser plays nothing before.
 
@@ -1210,17 +1293,22 @@ the code has type errors, `step` and `play` reject with them.
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
                                     // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
+await lucarne.step(60, { 1: ['right'], 2: ['action'] })   // each player's buttons
+lucarne.join()                // a player joins, as a guest online would: their number (2 to 8)
+lucarne.leave(2)              // player 2 leaves
+lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
+lucarne.heard(2)              // the sounds player 2 heard during the last steps
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
                               //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { … }, … }]
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
-lucarne.ui()                  // the text on screen: ['♥ 3', 'Want a sword?']
+lucarne.ui()                  // the text on player 1's screen: ['♥ 3', 'Want a sword?']
 lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press action' }]
 lucarne.saves()               // { slot1: { … } }: lucarne.saves.set(key, value), .remove(key), .clear()
 lucarne.seed()                // the seed of this Play
 await lucarne.play({ seed })  // the game again from scratch, with that seed (a fresh one without)
 lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check ([] on iPad)
 lucarne.camera()              // { x: 96, y: 0, map: 'town' }
-await lucarne.picture()       // the frame at game resolution, as a PNG data URL
+await lucarne.picture()       // the frame at game resolution, as a PNG data URL ({ player: 2 }: theirs)
 lucarne.timings()             // milliseconds per update, per drawing, per frame
 ```
 
@@ -1364,19 +1452,22 @@ The engine that games import (`import … from 'lucarne'`, `runtime/index.ts`, w
 empties it, gives it a game, starts it and runs its updates and frames (`engine.ts`: `loadGame`,
 `playGame`, `updateGame`), the loop (`runner.ts`: the update rate, how it slows down when
 behind, restarts), what the engine is doing and so what game code may do (`phase.ts`), the
-world, its actors and the camera (`world.ts`: `Actor.with`, `spawn`, ids and links, smooth
-motion between updates, what a frame draws, the sprites placed on the maps), services
+world, its actors and the cameras (`world.ts`: `Actor.with`, `spawn`, ids and links, smooth
+motion between updates, freezing, the sprites placed on the maps), the players (`players.ts`:
+`joined`, `left`, each player's input, camera and music), what each player sees
+(`pictures.ts`: recording `draw()` and `ui()` after each update, painting between updates) and
+hears (`hearing.ts`: sounds placed from each camera), services
 (`services.ts`), the game object (`game.ts`: freezing, restart, and the settings), where
 actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is
 checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`),
-`screen.ts`, `sprites.ts`, animations (`animation.ts`), shadows (`shade.ts`), `fonts.ts`,
+`screen.ts` (recording drawing calls, painting them), `sprites.ts`, animations (`animation.ts`), shadows (`shade.ts`), `fonts.ts`,
 `input.ts`, scripts and their waits (`scripts.ts`), saves (`saves.ts`), seeded
 randomness (`random.ts`), the clock and the counts of updates the engine goes by (`time.ts`), songs and
 instruments (`sound.ts`: the song format, how a note plays, importing a recording; the
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
 (`sfx.ts`: the format and how a sound is made; the presets are in `editor/sounds/`; `sounds.ts`:
 `sound()` and how a game plays them, `soundworker.ts` making their takes, `audio.ts` the page's
-one audio context), and the
+one audio context), music (`music.ts`: `song()` and playing a player's song), and the
 game's settings (`game.ts`, read from `game.json`). `game.js` holds only the game's code: the editor
 provides the engine when it plays it (`server/build.mjs` explains how). The server checks it
 (`server/rules.mjs`), type-checks it and writes `tsconfig.json` and `lucarne.d.ts` into the game

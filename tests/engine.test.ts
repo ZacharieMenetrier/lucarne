@@ -710,9 +710,9 @@ describe('animations', () => {
         screen.sprite(this.body, 0, 0, { frame: 1 } as never)
       }
     }
+    // Drawing is recorded after each update: the error comes from the update.
     spawn(Hero)
-    attachScreen(fakeCanvas(320, 176).canvas)
-    expect(() => drawGame(1)).toThrow('an animation has its frame already')
+    expect(() => step()).toThrow('an animation has its frame already')
     loadGame({ sprites: [spriteData('hero')] })
     class Hat extends Actor {
       draw() {
@@ -720,7 +720,7 @@ describe('animations', () => {
       }
     }
     spawn(Hat)
-    expect(() => drawGame(1)).toThrow('hero has 1 frame, frame 3 asked')
+    expect(() => step()).toThrow('hero has 1 frame, frame 3 asked')
     expect(() => inPhase('top-level', () => animation(sprite('hero')))).toThrow('create an animation in a field or a method')
   })
 })
