@@ -14,7 +14,7 @@
 import { font, type Font } from './fonts'
 import type { Drawn, Picture } from './pictures'
 import type { Call } from './screen'
-import { findSprite, type Sprite } from './sprites'
+import { findSprite } from './sprites'
 
 /** A picture as text, by part: what two pictures are compared by. */
 export interface Wire {
@@ -45,8 +45,21 @@ export interface Delta {
 /** Two decimals: what a guest needs to place things between display pixels. */
 const r = (v: number) => Math.round(v * 100) / 100
 
+/**
+ * The text of calls already written, by their list: an actor drawn once for every player (see
+ * pictures.ts), and the ground, are the same list in each guest's picture, written once.
+ * A recorded list never changes.
+ */
+const written = new WeakMap<readonly Call[], string>()
+
 /** Calls as text: sprites and fonts by name. */
 export function callsText(calls: readonly Call[]): string {
+  let text = written.get(calls)
+  if (text === undefined) written.set(calls, (text = writeCalls(calls)))
+  return text
+}
+
+function writeCalls(calls: readonly Call[]): string {
   return JSON.stringify(calls.map((c) => {
     switch (c.op) {
       case 'clear':
@@ -75,12 +88,12 @@ export function readCalls(text: string): Call[] {
         out.push({ op: 'rect', x: c[1] as number, y: c[2] as number, w: c[3] as number, h: c[4] as number, color: c[5] as string })
         break
       case 's': {
-        const s = spriteNamed(c[1] as string)
+        const s = findSprite(c[1] as string)
         if (s) out.push({ op: 'sprite', sprite: s, frame: Math.min(c[2] as number, s.frames - 1), x: c[3] as number, y: c[4] as number, flip: c[5] === 1 })
         break
       }
       case 'p': {
-        const s = spriteNamed(c[1] as string)
+        const s = findSprite(c[1] as string)
         if (s) out.push({ op: 'panel', sprite: s, frame: Math.min(c[2] as number, s.frames - 1), x: c[3] as number, y: c[4] as number, w: c[5] as number, h: c[6] as number })
         break
       }
@@ -92,10 +105,6 @@ export function readCalls(text: string): Call[] {
     }
   }
   return out
-}
-
-function spriteNamed(name: string): Sprite | null {
-  return findSprite(name)
 }
 
 function fontNamed(name: string): Font | null {

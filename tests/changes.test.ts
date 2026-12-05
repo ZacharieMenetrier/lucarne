@@ -114,8 +114,8 @@ describe('the project', () => {
     storage.outside('maps/town.json', townByHand)
     storage.outside('songs/town.json', '{}')
     await new Promise((r) => setTimeout(r, 5))
-    expect(project.codeRevision).toBe(4)
-    expect(heard).toBe(4)
+    expect(project.codeRevision).toBe(5)
+    expect(heard).toBe(5)
   })
 
   it('knows what each file is to the pages', () => {

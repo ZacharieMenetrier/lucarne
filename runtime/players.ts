@@ -148,7 +148,12 @@ export function addPlayer(id: string, source: () => Held): Player {
   if (seats.length >= MAX_PLAYERS) throw new Error(`The game is full: ${MAX_PLAYERS} players at most.`)
   let number = 2
   while (seats.some((s) => s.number === number)) number++
-  const seat: Seat = { number, id, source }
+  // Two windows of one machine share its id (two players at one Mac, to try a game online):
+  // the later one is told apart, `<id>-2`, so that what a game keeps under a player's id is
+  // never shared by two players (which window is which goes by the order they join).
+  let unique = id
+  for (let k = 2; seats.some((s) => s.id === unique); k++) unique = `${id}-${k}`
+  const seat: Seat = { number, id: unique, source }
   seats.push(seat)
   seats.sort((a, b) => a.number - b.number)
   const p = new Player(seat, new Input(), addCamera())
@@ -174,11 +179,6 @@ export function removePlayer(number: number) {
   // Never given to the game: it never hears of them.
   if (queued >= 0) joinQueue.splice(queued, 1)
   else leftQueue.push(p)
-}
-
-/** @internal Every player online leaves at once (the session ended): player 1 stays. */
-export function removeGuests() {
-  for (const s of [...seats]) if (s.number !== 1) removePlayer(s.number)
 }
 
 /** @internal The player with that number, if in the game. */

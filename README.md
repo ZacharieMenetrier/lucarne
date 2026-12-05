@@ -997,27 +997,40 @@ code, on these building blocks:
 
 - `yield* net.host()` opens the game to guests and gives its code, once the meeting point has
   one; guests join as players until the game stops or `net.close()` (the code stops working,
-  the players stay). `net.code` is the code while it works.
+  the players stay). `net.code` is the code while it works: null after `net.close()`, and when
+  the meeting point forgot the room (the host's page was hidden a long while). Hosting again
+  then gives a new code, and the players online stay.
 - `yield* net.join(code)` joins the game hosted under that code: this machine's own game stops,
   and the script never goes on. It throws when it cannot, saying why for a person to read: no
-  game with that code, another version of the game (both copies must be the same, sprites and
-  maps included), full (8 players), or no connection.
+  game with that code, another version of the game (both copies must be the same: code, sprites,
+  maps, sounds, songs and instruments, compared by their files when going online), full (8
+  players), or no connection. Stopping the script that joins (a
+  "cancel" in the game's menu) cancels the join, as does a restart: this machine keeps its game.
 - `net.leave(player)` sends a guest away (a "leave" in their menu, which their own UI shows):
-  their machine goes back to its own game.
+  their machine goes back to its own game. A player added with `lucarne.join()` just leaves, one
+  who left already is left alone, and player 1 throws: it is the machine running the game.
+- A guest hears each sound and song with the picture it goes with, not when it arrived.
 - When a visit ends (the host stopped, sent this guest away, or the connection was lost), the
-  guest's game starts again from scratch, and `net.ended` says why: `'closed'` or `'lost'`
-  (null when it never joined). The guest's saves are its own: a game keeps what a guest
-  carries in the host's saves, under their `player.id`.
+  guest's game starts again from scratch, and `net.ended` says why: `'closed'` (a goodbye) or
+  `'lost'` (nothing from the host for 5 seconds, or the connection failed); null when it never
+  joined. The guest's saves are its own: a game keeps what a guest carries in the host's saves,
+  under their `player.id`. Two windows of one machine (trying a game online at one Mac) share
+  its id: the later one to join is told apart as `<id>-2`.
 - When the host restarts (`game.restart()`), the guests stay and join again. When the host
   stops, every guest goes back to its own game.
-- The editor's pause (Esc) on the host stops the game for everyone. The host's window must stay
-  visible: a hidden page gets no frames, and the editor pauses it.
+- A guest whose buttons stop coming for a quarter of a second (their page hidden, a failing
+  connection) holds nothing: a hero never keeps walking on its own.
+- The editor's pause (Esc) on the host stops the game for everyone; the guests stay. The host's
+  window must stay visible: a hidden page gets no frames, and the editor pauses it. A guest the
+  host hears nothing from for 10 seconds is let go (a hidden guest's page still keeps in touch).
 
-The game goes straight between the two browsers (WebRTC: a reliable channel for hello and
-goodbye, one that never resends for the pictures and buttons). Each picture is sent as text,
-sprites by name, and only what changed since the last one the guest confirmed: a few hundred
-bytes per update for a room with a few actors. The play bar shows the code, the guests and
-the bytes sent per update.
+The game goes straight between the two browsers (WebRTC: a reliable channel for hello, goodbye
+and whole pictures, one that never resends for the rest of the pictures and the buttons). Each
+picture is sent as text, sprites by name, and only what changed since the last one the guest
+confirmed (or the last whole one): a few hundred bytes per update for a room with a few actors.
+A guest paints the pictures on a steady clock of its own, a little behind them, so that motion
+stays smooth when they arrive unevenly (`runtime/playout.ts`). The play bar shows the code,
+the guests and the bytes sent per update; on a guest, how far behind it paints.
 
 The **meeting point** is where a host gets its code and a guest finds the host
 (`server/meet.mjs`): only the first messages go through it. `lucarne dev` serves it, so two
@@ -1356,7 +1369,7 @@ lucarne.join()                // a player joins, as a guest online would: their 
 lucarne.leave(2)              // player 2 leaves
 lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
-lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes }: bytes sent per update
+lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind }: bytes per update, a guest's buffer (ms)
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
                               //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { … }, … }]
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
@@ -1500,6 +1513,14 @@ Realtime › TURN Server) given as the secrets `TURN_KEY_ID` and `TURN_KEY_API_T
 `editor/src/play.ts` at the address it prints. It is not deployed yet: games meet only through
 `lucarne dev` for now.
 
+Being open to anyone, the meeting point keeps its secrets and its limits: a host's key and each
+guest's name are 128 random bits, a guest speaks with the host alone, and each address opens at
+most 10 rooms and tries at most 30 codes a minute (requests up to 64 KB, 5,000 rooms, 64 joins
+per room, 100 messages waiting per inbox). Its rooms live in memory: a deploy forgets them, the
+games playing go on, and each host opens its room again under the same code. One Durable Object
+holds every room, so waiting for messages keeps one object awake at most: within the free plan's
+daily duration.
+
 `scripts/fake-game.mjs` makes up a game at the size the engine must hold (150 maps, 15,000
 actors…), to open in the editor or to measure on. The benchmarks are `bench/*.scale.ts`,
 timed by `bench/measure.ts` (vitest has no `bench()` of its own); `bench/biggame.ts` loads
@@ -1524,7 +1545,8 @@ motion between updates, freezing, the sprites placed on the maps), the players (
 `joined`, `left`, each player's input, camera and music), what each player sees
 (`pictures.ts`: recording `draw()` and `ui()` after each update, painting between updates) and
 hears (`hearing.ts`: sounds placed from each camera), playing online (`net.ts`: `net`, the
-host's and the guest's sides; `wire.ts`: pictures as text, only what changed; `webrtc.ts`: the
+host's and the guest's sides; `wire.ts`: pictures as text, only what changed; `playout.ts`: the
+guest's steady clock; `webrtc.ts`: the
 connections, through the meeting point, `server/meet.mjs`), services
 (`services.ts`), the game object (`game.ts`: freezing, restart, and the settings), where
 actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is

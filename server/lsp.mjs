@@ -8,15 +8,9 @@
 // starts again if it dies while the page is still there (the page initializes it again).
 
 import { spawn } from 'node:child_process'
-import { createRequire } from 'node:module'
-import path from 'node:path'
+import { tscPath } from './gametypes.mjs'
 
 const EVENT = 'lucarne:lsp'
-
-function tscPath() {
-  const require = createRequire(import.meta.url)
-  return path.join(path.dirname(require.resolve('typescript/package.json')), 'bin', 'tsc')
-}
 
 /**
  * Relays the language server for each Code page connected to Vite's websocket `server.ws`.

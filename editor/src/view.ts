@@ -23,6 +23,10 @@ const ON_DARK = { outline: 'rgba(255, 255, 255, 0.08)', active: 'rgba(255, 255, 
 const ON_LIGHT = { outline: 'rgba(0, 0, 0, 0.1)', active: 'rgba(0, 0, 0, 0.3)', grid: 'rgba(0, 0, 0, 0.09)', check: 'rgba(0, 0, 0, 0.06)', cursor: '#000000', handle: 'rgba(0, 0, 0, 0.35)', font: '#000000', guide: 'rgba(0, 0, 0, 0.18)' }
 
 const DANGER = '#e0566b'
+/** The origin's handle: the editor's accent. */
+const ACCENT = '#41a6f6'
+/** A point's handle: grey, so a point never passes for the origin. */
+const POINT = '#8b8f99'
 
 export class View extends Viewport {
   showGrid = false
@@ -174,12 +178,19 @@ export class View extends Viewport {
       ctx.strokeRect(x - lw / 2, y - lw / 2, w + lw, h + lw)
     }
 
-    // Origin (Origin tool only): the origin pixel marked, on every sprite.
+    // Origin (Origin tool only): the origin pixel marked, on every sprite. The pixel the
+    // pointer is on shows where a click puts it.
     if (tool === 'origin') {
       for (const { pl, bmp, x, y } of visible) {
         const o = pl.sprite.meta.origin
         if (!o || o.x >= bmp.width || o.y >= bmp.height) continue
-        this.drawMark(x + o.x * z, y + o.y * z, z, lw, true)
+        this.drawMark(x + o.x * z, y + o.y * z, z, 'origin')
+      }
+      const o = editor.origin
+      if (hv && under && under === editor.active && editor.placed && (!o || o.x !== hv.x - editor.placed.x || o.y !== hv.y - editor.placed.y)) {
+        ctx.globalAlpha = 0.5
+        this.drawMark(this.ox + hv.x * z, this.oy + hv.y * z, z, 'origin')
+        ctx.globalAlpha = 1
       }
     }
 
@@ -195,11 +206,11 @@ export class View extends Viewport {
         const now = editor.pointAt(editor.point, f)
         if (before && (!now || before.x !== now.x || before.y !== now.y)) {
           ctx.globalAlpha = 0.45
-          this.drawMark(v.x + before.x * z, v.y + before.y * z, z, lw, false)
+          this.drawMark(v.x + before.x * z, v.y + before.y * z, z, 'ring')
           ctx.globalAlpha = 1
         }
         for (const [name, p] of Object.entries(v.pl.sprite.meta.frames[f]?.points ?? {})) {
-          this.drawMark(v.x + p.x * z, v.y + p.y * z, z, lw, name === editor.point)
+          this.drawMark(v.x + p.x * z, v.y + p.y * z, z, name === editor.point ? 'point' : 'ring')
         }
       }
     }
@@ -263,7 +274,7 @@ export class View extends Viewport {
     }
 
     // Hovered pixel outline for the other tools, on the sprite being edited only.
-    if (hv && under && under === editor.active && tool !== 'select' && tool !== 'move' && tool !== 'pencil' && tool !== 'eraser') {
+    if (hv && under && under === editor.active && tool !== 'select' && tool !== 'move' && tool !== 'pencil' && tool !== 'eraser' && tool !== 'origin') {
       ctx.strokeStyle = colorToCss(editor.color)
       ctx.lineWidth = lw
       ctx.strokeRect(this.ox + hv.x * z + 0.5, this.oy + hv.y * z + 0.5, z - 1, z - 1)
@@ -348,29 +359,58 @@ export class View extends Viewport {
     })
   }
 
+  /** Radius of a mark's handle, in canvas pixels, for a zoom: it grows with the pixels, within bounds. */
+  private markRadius(z: number) {
+    const dpr = this.dpr
+    return Math.min(7 * dpr, Math.max(3 * dpr, z * 0.3))
+  }
+
   /**
-   * A pixel marked, white over black so it shows on any color: outlined, and with `ticks`,
-   * four short ones just outside it, like a reticle: the spot is marked without covering the art.
+   * A pixel marked (the origin, a point), `z` canvas pixels wide at (px, py). The pixel is what
+   * lands on the position in the game, so it is framed, once it is large enough to frame; the
+   * handle sits on its middle, which mirroring and turning go around. The origin and the point
+   * being placed are framed and filled, in the accent and in grey; only the origin has a dot
+   * in its middle, so the two never look alike. Other points are a ring alone. Each line has
+   * a dark halo, so it shows on any color.
    */
-  private drawMark(px: number, py: number, z: number, lw: number, ticks: boolean) {
-    const ctx = this.ctx
-    if (ticks) {
-      const cx = Math.round(px + z / 2 - lw / 2)
-      const cy = Math.round(py + z / 2 - lw / 2)
-      const tick = Math.max(3 * lw, Math.round(z * 0.75))
-      for (const [color, g] of [['#000', lw], ['#fff', 0]] as const) {
-        ctx.fillStyle = color
-        ctx.fillRect(cx - g, py - tick - g, lw + 2 * g, tick + g)
-        ctx.fillRect(cx - g, py + z, lw + 2 * g, tick + g)
-        ctx.fillRect(px - tick - g, cy - g, tick + g, lw + 2 * g)
-        ctx.fillRect(px + z, cy - g, tick + g, lw + 2 * g)
-      }
+  private drawMark(px: number, py: number, z: number, mark: 'origin' | 'point' | 'ring') {
+    const { ctx, dpr } = this
+    const fill = mark === 'origin' ? ACCENT : mark === 'point' ? POINT : null
+    const r = this.markRadius(z)
+    const cx = px + z / 2
+    const cy = py + z / 2
+    ctx.save()
+    // The pixel's frame: a white hairline inside it, a dark one outside, square like the pixel.
+    if (fill && z >= 2 * r + 6 * dpr) {
+      const lw = Math.max(1, Math.round(dpr))
+      ctx.lineWidth = lw
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)'
+      ctx.strokeRect(px - lw / 2, py - lw / 2, z + lw, z + lw)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
+      ctx.strokeRect(px + lw / 2, py + lw / 2, z - lw, z - lw)
     }
-    ctx.lineWidth = lw
-    ctx.strokeStyle = '#000'
-    ctx.strokeRect(px + lw / 2, py + lw / 2, z - lw, z - lw)
+    // The handle, lifted off the art by a soft shadow.
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'
+    ctx.shadowBlur = 3 * dpr
+    ctx.shadowOffsetY = 0.5 * dpr
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.fillStyle = fill ?? 'rgba(0, 0, 0, 0.25)'
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.lineWidth = 1.5 * dpr
     ctx.strokeStyle = '#fff'
-    ctx.strokeRect(px + lw * 1.5, py + lw * 1.5, z - lw * 3, z - lw * 3)
+    ctx.stroke()
+    // The origin's middle: the middle of the pixel (a small handle is a dot already).
+    if (mark !== 'origin' || r < 4.5 * dpr) {
+      ctx.restore()
+      return
+    }
+    ctx.beginPath()
+    ctx.arc(cx, cy, Math.max(1.25 * dpr, r * 0.3), 0, Math.PI * 2)
+    ctx.fillStyle = '#fff'
+    ctx.fill()
+    ctx.restore()
   }
 
   /** A solid box: red hatching anchored to the board, and its outline. */

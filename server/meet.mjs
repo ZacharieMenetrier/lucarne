@@ -4,10 +4,13 @@
 // between them, and the meeting point no longer sees it.
 //
 // `lucarne dev` serves it (`lucarneMeet`), so two windows on the same Mac play together with
-// nothing else. The same `Meeting` runs elsewhere later (a Cloudflare Worker): it knows
-// nothing of the server around it, only requests and answers.
+// nothing else. The same `Meeting` runs online as a Cloudflare Worker (worker.mjs): it knows
+// nothing of the server around it, only requests, answers, and who asks (`client`, to limit
+// how often one address opens rooms or tries codes).
 //
-//   POST /__lucarne/meet/host   { version }              → { code, key, ice }
+//   POST /__lucarne/meet/host   { version, code?, key? }  → { code, key, ice } (with the code
+//                                                           and key of a room the meeting point
+//                                                           forgot: that room again, if free)
 //   POST /__lucarne/meet/join   { code, version }        → { guest, ice } (404: no such room,
 //                                                           409: another version of the game)
 //   POST /__lucarne/meet/send   { code, from, to, key?, data } → {}
@@ -15,40 +18,62 @@
 //   POST /__lucarne/meet/close  { code, key }            → {}: no more guests (the room stays for the ones joining)
 //   POST /__lucarne/meet/end    { code, key }            → {}: the room is gone
 //
-// The host proves it is the host with `key`, given when it opened the room. A room whose host
-// has not asked for its messages for a minute is gone: the host left.
+// The host proves it is the host with `key`, given when it opened the room. A guest is known
+// by `guest`, given when it joined: a secret too, as its messages go through the meeting point.
+// Guests only speak with the host, never with each other. A room whose host has not asked for
+// its messages for a minute is gone: the host left.
+//
+// Everything is in memory: a restart forgets every room. The games already playing go on (they
+// no longer need the meeting point), and each host opens its room again, under the same code.
 
 /** Letters a code is made of: no I or O, which read as 1 and 0. */
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 /** Letters in a code: 24⁵, nearly 8 million rooms. */
 const CODE_LENGTH = 5
+const CODE = /^[A-HJ-NP-Z]{5}$/
 /** How long a request for messages waits for one, in milliseconds. */
 const WAIT_MS = 20000
 /** A room whose host has not asked for messages for this long is gone. */
 const IDLE_MS = 60000
 
+// Limits: a meeting point online is open to anyone, and holds everything in one memory.
+/** The largest request, in bytes: an offer with its addresses is a few kilobytes. */
+export const BODY_LIMIT = 64 * 1024
+/** Rooms open at once. */
+const MAX_ROOMS = 5000
+/** Joins one room takes, tries included: far more than its 8 players. */
+const MAX_JOINS = 64
+/** Messages waiting in one inbox: a join sends about ten. */
+const MAX_QUEUE = 100
+/** What one address may do per minute: open rooms, and try codes. */
+const PER_MINUTE = { host: 10, join: 30 }
+
 export class Meeting {
   /**
    * `ice`: the ICE servers browsers connect through (STUN, TURN), or a function that makes
-   * them (short-lived TURN credentials, see worker.mjs). None locally: two windows on one
-   * machine, or on one network, reach each other directly.
+   * them (TURN credentials, see worker.mjs). None locally: two windows on one machine, or on
+   * one network, reach each other directly. `random` makes codes (tests give their own).
    */
   constructor({ ice = [], random = Math.random, now = Date.now } = {}) {
     this.ice = ice
     this.random = random
     this.now = now
-    /** code → { version, key, open, seen, boxes: Map<who, { queue, waiting }> } */
+    /** code → { version, key, open, seen, guests: Set<guest>, boxes: Map<who, { queue, waiting }> } */
     this.rooms = new Map()
-    this.guests = 0
+    /** `${route} ${client}` → { count, since }: what each address did this minute. */
+    this.counts = new Map()
   }
 
-  /** Answers a request: `route` is what follows /meet/, `body` its JSON. */
-  async handle(route, body) {
+  /** Answers a request: `route` is what follows /meet/, `body` its JSON, `client` who asks. */
+  async handle(route, body, client = '') {
     this.sweep()
+    if (!body || typeof body !== 'object') throw failure(400, 'A request is a JSON object.')
     switch (route) {
       case 'host':
+        this.count('host', client)
         return this.host(body)
       case 'join':
+        this.count('join', client)
         return this.join(body)
       case 'send':
         return this.send(body)
@@ -59,11 +84,20 @@ export class Meeting {
         return {}
       case 'end':
         this.hostOf(body)
-        this.rooms.delete(body.code)
+        this.rooms.delete(normalize(body.code))
         return {}
       default:
         throw failure(404, `No route /meet/${route}.`)
     }
+  }
+
+  /** One more `route` from `client` this minute: too many, and it is refused. */
+  count(route, client) {
+    const key = `${route} ${client}`
+    const now = this.now()
+    let c = this.counts.get(key)
+    if (!c || now - c.since > 60000) this.counts.set(key, (c = { count: 0, since: now }))
+    if (++c.count > PER_MINUTE[route]) throw failure(429, 'Too many tries: wait a minute.')
   }
 
   /** The ICE servers to give a browser now. */
@@ -71,13 +105,24 @@ export class Meeting {
     return typeof this.ice === 'function' ? await this.ice() : this.ice
   }
 
-  async host({ version }) {
-    if (typeof version !== 'string') throw failure(400, 'A room is opened with the version of the game.')
+  async host({ version, code: wanted, key: theirs }) {
+    if (typeof version !== 'string' || version.length > 100) throw failure(400, 'A room is opened with the version of the game.')
+    // A room the meeting point forgot (it restarted, or the host's page was hidden a long
+    // while): the same room again, so the code the players were given still works.
+    if (typeof wanted === 'string' && typeof theirs === 'string' && CODE.test(wanted) && /^[0-9a-f]{32}$/.test(theirs)) {
+      const known = this.rooms.get(wanted)
+      if (known && known.key === theirs) return { code: wanted, key: theirs, ice: await this.iceServers() }
+      if (!known) return this.open(wanted, version, theirs)
+    }
     let code
     do code = Array.from({ length: CODE_LENGTH }, () => LETTERS[Math.floor(this.random() * LETTERS.length)]).join('')
     while (this.rooms.has(code))
-    const key = Array.from({ length: 16 }, () => Math.floor(this.random() * 16).toString(16)).join('')
-    this.rooms.set(code, { version, key, open: true, seen: this.now(), boxes: new Map() })
+    return this.open(code, version, secret())
+  }
+
+  async open(code, version, key) {
+    if (this.rooms.size >= MAX_ROOMS) throw failure(503, 'The meeting point is full: try again later.')
+    this.rooms.set(code, { version, key, open: true, seen: this.now(), guests: new Set(), boxes: new Map() })
     return { code, key, ice: await this.iceServers() }
   }
 
@@ -85,15 +130,25 @@ export class Meeting {
     const room = this.rooms.get(normalize(code))
     if (!room || !room.open) throw failure(404, 'no-room')
     if (room.version !== version) throw failure(409, 'version')
-    const guest = `g${++this.guests}`
+    if (room.guests.size >= MAX_JOINS) throw failure(429, 'Too many joins for that game.')
+    const guest = secret()
+    room.guests.add(guest)
     return { guest, ice: await this.iceServers() }
   }
 
   send({ code, from, to, key, data }) {
     const room = this.rooms.get(normalize(code))
     if (!room) throw failure(404, 'no-room')
-    if (from === 'host' && key !== room.key) throw failure(403, 'Only the host speaks as the host.')
+    // The host speaks to its guests; a guest to the host alone.
+    if (from === 'host') {
+      if (key !== room.key) throw failure(403, 'Only the host speaks as the host.')
+      if (!room.guests.has(to)) throw failure(404, 'No such guest.')
+    } else {
+      if (!room.guests.has(from)) throw failure(403, 'Only a guest who joined speaks as one.')
+      if (to !== 'host') throw failure(403, 'A guest speaks with the host only.')
+    }
     const box = boxOf(room, to)
+    if (box.queue.length >= MAX_QUEUE) throw failure(429, 'Too many messages waiting.')
     box.queue.push({ from, data })
     for (const wake of box.waiting.splice(0)) wake()
     return {}
@@ -105,9 +160,11 @@ export class Meeting {
     if (who === 'host') {
       if (key !== room.key) throw failure(403, 'Only the host reads the host\'s messages.')
       room.seen = this.now()
-    }
+    } else if (!room.guests.has(who)) throw failure(403, 'Only a guest who joined reads its messages.')
     const box = boxOf(room, who)
     if (!box.queue.length) {
+      // One reader waits at a time: an older request answers now (with nothing), the newer waits.
+      for (const wake of box.waiting.splice(0)) wake()
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, WAIT_MS)
         box.waiting.push(() => {
@@ -128,11 +185,17 @@ export class Meeting {
     return room
   }
 
-  /** Forgets the rooms whose host left. */
+  /** Forgets the rooms whose host left, and the counts of past minutes. */
   sweep() {
     const now = this.now()
     for (const [code, room] of this.rooms) if (now - room.seen > IDLE_MS + WAIT_MS) this.rooms.delete(code)
+    for (const [key, c] of this.counts) if (now - c.since > 60000) this.counts.delete(key)
   }
+}
+
+/** 128 random bits, as hex: a host's key, a guest's name. Never guessed. */
+function secret() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 function normalize(code) {
@@ -160,15 +223,25 @@ export function lucarneMeet() {
       server.middlewares.use('/__lucarne/meet', (req, res) => {
         const route = (req.url ?? '').replace(/^\//, '').split('?')[0]
         let text = ''
+        let tooLarge = false
         req.on('data', (chunk) => {
+          // Past the limit, the rest is not kept: the request is refused once it ends.
+          if (tooLarge) return
           text += chunk
-          if (text.length > 64 * 1024) req.destroy()
+          if (text.length > BODY_LIMIT) tooLarge = true
         })
         req.on('end', async () => {
           res.setHeader('Content-Type', 'application/json')
           try {
             if (req.method !== 'POST') throw failure(405, 'POST only.')
-            const answer = await meeting.handle(route, text ? JSON.parse(text) : {})
+            if (tooLarge) throw failure(413, 'Too large.')
+            let body
+            try {
+              body = text ? JSON.parse(text) : {}
+            } catch {
+              throw failure(400, 'Not JSON.')
+            }
+            const answer = await meeting.handle(route, body, req.socket.remoteAddress ?? '')
             res.end(JSON.stringify(answer))
           } catch (err) {
             res.statusCode = err.status ?? 500

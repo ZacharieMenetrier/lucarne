@@ -64,10 +64,6 @@ export interface OwnerState {
   ticks(): number
 }
 
-export interface Owner {
-  readonly [engineState]: OwnerState
-}
-
 /**
  * The owner whose code runs now, outside scripts too: the actor being built or created, the
  * service being built or created. An animation takes its clock from it (see animation.ts).
@@ -83,11 +79,6 @@ export function asOwner<T>(owner: OwnerState, fn: () => T): T {
   } finally {
     context = before
   }
-}
-
-/** The kind of owner whose code runs now, or null (the engine, a module's top level). */
-export function ownerKind(): 'actor' | 'service' | null {
-  return context?.kind ?? null
 }
 
 /** The owner whose code runs now, or null. */
@@ -400,11 +391,8 @@ class WaitPress extends Waiting {
   ) {
     super()
   }
-  begin(t: Task) {
-    t.n = currentUpdate()
-  }
-  ready(t: Task) {
-    return currentUpdate() > t.n && this.who.pressed(this.button)
+  ready() {
+    return this.who.pressed(this.button)
   }
   label() {
     return `press ${this.button}${this.name}`
@@ -415,13 +403,9 @@ class WaitUntil extends Waiting {
   constructor(readonly condition: () => boolean) {
     super()
   }
-  begin(t: Task) {
-    t.n = currentUpdate()
-  }
-  ready(t: Task) {
-    // Never in the update it was yielded in, even if already true: a reaction is always for
-    // the next update (see "No same-update reactions" in the README).
-    if (currentUpdate() <= t.n) return false
+  ready() {
+    // Never in the update it was yielded in, even if already true: the wake phase only looks at
+    // the scripts that waited before it began (see "No same-update reactions" in the README).
     return inPhase('condition', this.condition) === true
   }
   label() {
@@ -608,8 +592,17 @@ export function waitingScripts(): { by: string; waiting: string }[] {
   return waiting.filter((t) => !t.done && t.wait).map((t) => ({ by: t.owner.label(), waiting: t.wait!.label(t) }))
 }
 
+/** How many times the scripts were forgotten: a wait settled from outside (see net.ts) finds its world gone. */
+let generation = 0
+
+/** @internal The scripts' world now: it changes when they are all forgotten (a new game, a restart). */
+export function scriptsGeneration() {
+  return generation
+}
+
 /** Forgets every script, without running their finally blocks: the world is thrown away. */
 export function resetScripts() {
+  generation++
   waiting = []
   seq = 0
   pressWaits = 0

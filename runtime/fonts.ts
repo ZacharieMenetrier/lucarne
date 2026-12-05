@@ -153,8 +153,13 @@ export class Font {
   lines(text: string, width = Infinity): string[] {
     const out: string[] = []
     for (const paragraph of text.split('\n')) {
+      // Spaces that start a paragraph are kept (a menu's "  Start" under "> Quit"); spaces where
+      // a line wraps are the break.
+      const words = paragraph.split(' ')
+      const indent = words.findIndex((w) => w !== '')
+      if (indent > 0) words.splice(0, indent + 1, ' '.repeat(indent) + words[indent])
       let line = ''
-      for (const word of paragraph.split(' ')) {
+      for (const word of words) {
         const tried = line === '' ? word : `${line} ${word}`
         if (line !== '' && this.lineWidth(tried) > width) {
           out.push(line)

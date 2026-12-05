@@ -16,7 +16,7 @@
 
 import type { Session } from './session'
 import { renderOnChange } from './model'
-import { Autosave, type SaveStatus } from './autosave'
+import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
 import { Instruments } from './instruments'
@@ -362,8 +362,7 @@ export class MusicPage {
   }
 
   private setStatus(s: SaveStatus) {
-    this.status.dataset.status = s
-    this.status.textContent = { saved: 'Saved', pending: 'Edited', saving: 'Saving…', error: 'Error' }[s]
+    showSaveStatus(this.status, s)
   }
 
   // --- Instruments -------------------------------------------------------------

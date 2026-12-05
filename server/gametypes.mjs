@@ -57,7 +57,7 @@ export async function writeGameTypes(gameDir) {
 }
 
 /** The tsc of the engine's TypeScript: its JavaScript launcher, run with node. */
-function tscPath() {
+export function tscPath() {
   const require = createRequire(import.meta.url)
   return path.join(path.dirname(require.resolve('typescript/package.json')), 'bin', 'tsc')
 }

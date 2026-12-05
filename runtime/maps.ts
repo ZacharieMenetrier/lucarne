@@ -325,18 +325,17 @@ export function maybeMap(name: string): MapRect | null {
  * each map's order. The same order every time, so updates run in the same order too.
  */
 export function placements(): (Placement & { map: string; localX: number; localY: number })[] {
-  return maps
-    .map((m) => m.data)
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, localX: t.x, localY: t.y, x: m.x * size + t.x, y: m.y * size + t.y })))
+  return mapsByName().flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, localX: t.x, localY: t.y, x: m.x * size + t.x, y: m.y * size + t.y })))
 }
 
 /** Every sprite placed on the maps, in the world (game pixels), map by map, by name. */
 export function placedSprites(): (SpritePlacement & { map: string; turn: Turn })[] {
-  return maps
-    .map((m) => m.data)
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .flatMap((m) => m.sprites.map((s) => ({ sprite: s.sprite, map: m.name, x: m.x * size + s.x, y: m.y * size + s.y, turn: s.turn ?? 0 })))
+  return mapsByName().flatMap((m) => m.sprites.map((s) => ({ sprite: s.sprite, map: m.name, x: m.x * size + s.x, y: m.y * size + s.y, turn: s.turn ?? 0 })))
+}
+
+/** The maps by name: the order what they place is created in, the same every time. */
+function mapsByName(): MapData[] {
+  return maps.map((m) => m.data).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
 function rectOf(m: MapData): MapRect {

@@ -54,18 +54,13 @@ export function song(name: string): Song {
 
 /** @internal Called by `loadGame`: the game's songs, and the instruments they play with. */
 export function setSongs(list: SongEntry[], from: (name: string) => Instrument | undefined) {
-  const keep = new Map([...songs].map(([name, s]) => [name, s]))
+  const keep = songs
   songs = new Map(list.map(({ name, song: data }) => {
     const old = keep.get(name)
     // The same song object across restarts: the one playing goes on (see `hearMusic`).
     return [name, old && JSON.stringify(old.data) === JSON.stringify(data) ? old : new Song(name, data)]
   }))
   instruments = from
-}
-
-/** @internal The song named so, or null (a guest hears what the host names). */
-export function findSong(name: string): Song | null {
-  return songs.get(name) ?? null
 }
 
 // --- What this machine hears ------------------------------------------------------
@@ -128,11 +123,6 @@ function fadeOut() {
   try {
     v.source.stop(t + FADE)
   } catch {}
-}
-
-/** @internal The song this machine plays now, by name. */
-export function heardSong(): string | null {
-  return playing
 }
 
 /** Stops the music (the game stopped, or a guest left). */

@@ -545,14 +545,22 @@ export declare const net: {
   /**
    * Joins the game hosted under `code`. On success, this machine's game stops and it shows
    * the host's: the script never goes on. Throws when it cannot (no game with that code,
-   * another version of the game, full, no connection): the message says why.
+   * another version of the game, full, no connection): the message says why. A script stopped
+   * while it joins (a "cancel" in the game's menu) cancels the join.
    */
   join(code: string): Script<void>;
   /** Takes no more guests: the code stops working. The players online stay. */
   close(): void;
-  /** Sends a guest away (a "leave" in their menu, or the host's choice): their machine goes back to its own game. */
+  /**
+   * Sends a player away (a "leave" in their menu, or the host's choice): a guest's machine goes
+   * back to its own game. A player who already left is left alone; player 1 is this machine.
+   */
   leave(player: Player): void;
-  /** The code guests join with while hosting, else null. */
+  /**
+   * The code guests join with while hosting, else null: after `net.close()`, and when the
+   * meeting point forgot the room (the host's page was hidden a long while). Host again for a
+   * new code; the players online stay.
+   */
   readonly code: string | null;
   /**
    * Why this machine's last visit to another's game ended, once its own game started again:

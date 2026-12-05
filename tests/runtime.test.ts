@@ -287,6 +287,19 @@ describe('drawing off screen', () => {
     for (let i = 0; i < 5; i++) drawWorld(1)
     expect(calls.filter((c) => c[0] === 'rect').length).toBe(5)
   })
+
+  it('finds an actor on screen whose header box is far from its feet', () => {
+    const calls = screenAt(100, 60, 1)
+    // The grid lists an actor by its box: it is looked for that far around the screen.
+    class Lever extends Actor.with({ box: { x: 0, y: -400, width: 8, height: 8 } }) {
+      draw() {
+        screen.rect(0, 0, 1, 1, '#fff')
+      }
+    }
+    for (let i = 0; i < 40; i++) spawn(Lever, { x: 10 + i, y: 30 })
+    for (let i = 0; i < 3; i++) drawWorld(1)
+    expect(calls.filter((c) => c[0] === 'rect').length).toBe(120)
+  })
 })
 
 describe('maps', () => {
@@ -672,6 +685,10 @@ describe('text', () => {
     expect(f.lineWidth('ab')).toBe(4 + 5)
     expect(f.lines('ab ab ab', 21)).toEqual(['ab ab', 'ab'])
     expect(f.lines('a\nb')).toEqual(['a', 'b'])
+    // A paragraph's first spaces are kept (a menu lined up under "> "); those of a wrap are not.
+    expect(f.lines('  ab\n> ab')).toEqual(['  ab', '> ab'])
+    expect(f.measure('  ab').width).toBe(f.lineWidth('  ab'))
+    expect(f.lines('ab ab  ab', 21)).toEqual(['ab ab', 'ab'])
     expect(f.measure('ab ab ab', 21)).toEqual({ width: 21, height: 12 })
   })
 

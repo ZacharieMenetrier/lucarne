@@ -135,29 +135,18 @@ function filesOf(name: string): { png: string; json: string | null } {
   return { png: `${base}.png`, json: `${base}.json` }
 }
 
-function mapFrom(name: string, text: string): GameMap {
+/** Reads a file of a `kind` ("map"), saying which one could not be read. */
+const reader = <T>(kind: string, parse: (name: string, text: string) => T) => (name: string, text: string): T => {
   try {
-    return parseMap(name, text)
+    return parse(name, text)
   } catch (err) {
-    throw new Error(`The map "${name}" could not be read: ${(err as Error).message}`)
+    throw new Error(`The ${kind} "${name}" could not be read: ${(err as Error).message}`)
   }
 }
 
-function soundFrom(name: string, text: string): Sound {
-  try {
-    return parseSound(text)
-  } catch (err) {
-    throw new Error(`The sound "${name}" could not be read: ${(err as Error).message}`)
-  }
-}
-
-function songFrom(name: string, text: string): Song {
-  try {
-    return parseSong(text)
-  } catch (err) {
-    throw new Error(`The song "${name}" could not be read: ${(err as Error).message}`)
-  }
-}
+const mapFrom = reader('map', parseMap)
+const soundFrom = reader('sound', (_, text) => parseSound(text))
+const songFrom = reader('song', (_, text) => parseSong(text))
 
 /** What a file is made into, or the error that stopped it. */
 function attempt<T>(make: () => T): T | Error {
@@ -170,22 +159,29 @@ function attempt<T>(make: () => T): T | Error {
 
 /**
  * Does the game's code run with that file (see `codeRevision`)? Its sources too: one that
- * does not build changes no game.js, and the build's error is what to show.
+ * does not build changes no game.js, and the build's error is what to show. The sounds and
+ * songs too: `sound('jump')` or `song('forest')` at the top of a file throws while it is missing.
  */
 function runsWith(path: string, file: FileKind | null) {
   if (isCodeSource(path)) return true
   const kind = file?.kind
-  return kind === 'code' || kind === 'item' || kind === 'sound' || kind === 'settings'
+  return kind === 'code' || kind === 'item' || kind === 'sound' || kind === 'song' || kind === 'settings'
+}
+
+/** The names of the <name>.<ext> files among `files`, sorted (a name the editor cannot use is left out). */
+function namesOf(files: Iterable<string>, ext: string): string[] {
+  const out: string[] = []
+  for (const f of files) {
+    const name = f.endsWith(`.${ext}`) ? f.slice(0, -ext.length - 1) : ''
+    if (NAME_RE.test(name)) out.push(name)
+  }
+  return out.sort()
 }
 
 /** The <name>.json files of a folder, by name (sorted), read in one go. */
 async function readJsonFiles(storage: Storage, dir: string): Promise<[string, Uint8Array][]> {
   const files = await storage.readAll(dir)
-  return [...files.keys()]
-    .map((f) => /^(.+)\.json$/.exec(f)?.[1])
-    .filter((n): n is string => n !== undefined && NAME_RE.test(n))
-    .sort()
-    .map((name) => [name, files.get(`${name}.json`)!])
+  return namesOf(files.keys(), 'json').map((name) => [name, files.get(`${name}.json`)!])
 }
 
 export class Project {
@@ -202,8 +198,8 @@ export class Project {
   private readonly listeners = new Set<(path: string) => void>()
   /**
    * Counts the changes to what the game's code runs with, its maps aside: the code, the
-   * sprites, tilesets and fonts, the sounds and the settings (what `loadGameFrom` loads), whether a
-   * page saved them or another app changed them. Running the code takes a second in a large
+   * sprites, tilesets and fonts, the sounds, the songs and the settings (what `loadGameFrom`
+   * loads), whether a page saved them or another app changed them. Running the code takes a second in a large
    * game (the World page runs it to draw the actors): it runs again only when this moved.
    */
   codeRevision = 0
@@ -379,11 +375,7 @@ export class Project {
    * ("fonts/<name>"). */
   async listBoard(): Promise<string[]> {
     const [sprites, tiles, fonts] = await Promise.all([this.listSprites(), this.storage.list(TILES_DIR), this.storage.list(FONTS_DIR)])
-    const images = (files: string[], prefix: string) => files
-      .map((f) => /^(.+)\.png$/.exec(f)?.[1])
-      .filter((n): n is string => n !== undefined && NAME_RE.test(n))
-      .sort()
-      .map((n) => prefix + n)
+    const images = (files: string[], prefix: string) => namesOf(files, 'png').map((n) => prefix + n)
     return [...sprites, ...images(tiles, TILESET_PREFIX), ...images(fonts, FONT_PREFIX)]
   }
 
@@ -506,10 +498,7 @@ export class Project {
 
   /** Map names: maps/<name>.json. */
   async listMaps(): Promise<string[]> {
-    return (await this.storage.list(MAPS_DIR))
-      .map((f) => /^(.+)\.json$/.exec(f)?.[1])
-      .filter((n): n is string => n !== undefined && NAME_RE.test(n))
-      .sort()
+    return namesOf(await this.storage.list(MAPS_DIR), 'json')
   }
 
   /** A map; null when there is none, its error when it cannot be read. */
@@ -560,10 +549,7 @@ export class Project {
   }
 
   private async instrumentNames(ext: string): Promise<string[]> {
-    return (await this.storage.list(INSTRUMENTS_DIR))
-      .map((f) => new RegExp(`^(.+)\\.${ext}$`).exec(f)?.[1])
-      .filter((n): n is string => n !== undefined && NAME_RE.test(n))
-      .sort()
+    return namesOf(await this.storage.list(INSTRUMENTS_DIR), ext)
   }
 
   // Only the music page reads the instruments, and it shows what it reads: they are held as
@@ -606,10 +592,7 @@ export class Project {
 
   /** Song names: songs/<name>.json. */
   async listSongs(): Promise<string[]> {
-    return (await this.storage.list(SONGS_DIR))
-      .map((f) => /^(.+)\.json$/.exec(f)?.[1])
-      .filter((n): n is string => n !== undefined && NAME_RE.test(n))
-      .sort()
+    return namesOf(await this.storage.list(SONGS_DIR), 'json')
   }
 
   /** A song; null when there is none, its error when it cannot be read. */
@@ -632,10 +615,7 @@ export class Project {
 
   /** Sound names: sounds/<name>.json (the game's own). */
   async listSounds(): Promise<string[]> {
-    return (await this.storage.list(SOUNDS_DIR))
-      .map((f) => /^(.+)\.json$/.exec(f)?.[1])
-      .filter((n): n is string => n !== undefined && NAME_RE.test(n))
-      .sort()
+    return namesOf(await this.storage.list(SOUNDS_DIR), 'json')
   }
 
   /** A sound; null when there is none, its error when it cannot be read. */

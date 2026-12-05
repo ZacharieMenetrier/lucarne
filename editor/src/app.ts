@@ -7,7 +7,7 @@ import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../server/layout.mjs
 import { SHADE, hexToColor, isHex } from './color'
 import { h, openDialog, toast } from './dialog'
 import { Editor, type ToolId } from './editor'
-import { Autosave, type SaveStatus } from './autosave'
+import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { FramesPanel } from './frames'
 import { icon } from './icons'
 import { createEditorSwitch, createMenu, currentPage } from './menu'
@@ -482,8 +482,7 @@ export class App {
     })
     return h('div', { id: 'image-card-points', className: 'card-points' },
       h('div', { className: 'float-card-row' }, h('span', {}, 'Points'), add),
-      h('div', { id: 'image-card-point-list', className: 'card-point-list' }),
-      h('p', { id: 'image-card-point-note', className: 'float-card-note muted' }))
+      h('div', { id: 'image-card-point-list', className: 'card-point-list' }))
   }
 
   private renderPoints() {
@@ -491,11 +490,6 @@ export class App {
     const list = $('image-card-point-list')
     const names = ed.pointNames
     const chosen = ed.tool === 'point' ? ed.point : null
-    const placed = chosen !== null && ed.pointAt(chosen) !== null
-    const frames = ed.sprite?.meta.frames.length ?? 0
-    $('image-card-point-note').textContent = !chosen ? '' : !placed
-      ? `Click the sprite to place ${chosen} on every frame.`
-      : frames > 1 ? `Click to move ${chosen} on this frame.` : `Click to move ${chosen}.`
     const key = JSON.stringify([ed.active, names, chosen])
     // A name being typed stays as it is.
     if (key === this.pointsKey || list.contains(document.activeElement)) return
@@ -726,8 +720,6 @@ export class App {
   }
 
   private renderStatus(s: SaveStatus) {
-    const el = $('save-status')
-    el.dataset.status = s
-    el.textContent = { saved: 'Saved', pending: 'Edited', saving: 'Saving…', error: 'Error' }[s]
+    showSaveStatus($('save-status'), s)
   }
 }

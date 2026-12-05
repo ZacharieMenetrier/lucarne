@@ -29,8 +29,9 @@ import { heardBy } from './hearing'
 import { hearMusic, stopMusic } from './music'
 import { checkChange } from './phase'
 import { pictureOf, type Picture } from './pictures'
-import { addPlayer, localId, playerNumbered, removePlayer, type Player } from './players'
-import { Waiting, type Script } from './scripts'
+import { Playout } from './playout'
+import { Player, addPlayer, localId, playerNumbered, removePlayer } from './players'
+import { Waiting, scriptsGeneration, type Script } from './scripts'
 import type { Call } from './screen'
 import { findSound } from './sounds'
 import { apply, diff, fromWire, toWire, type Delta, type Wire } from './wire'
@@ -39,22 +40,40 @@ import { apply, diff, fromWire, toWire, type Delta, type Wire } from './wire'
 
 /** One machine connected to another: a reliable channel, and a fast one that may lose messages. */
 export interface Peer {
-  /** Sends on the reliable channel: never lost, in order. */
+  /** Sends on the reliable channel: never lost, in order (throws when it cannot). */
   sendControl(text: string): void
   /** Sends on the play channel: never resent (a late picture is worth nothing), in any order. */
   sendPlay(text: string): void
   onControl: (text: string) => void
   onPlay: (text: string) => void
-  /** The connection ended (`lost`: it was not closed by the other side). */
+  /** The connection ended (`lost`: the other side closed it without a last word, or it failed). */
   onClose: (lost: boolean) => void
-  close(): void
+  /**
+   * Ends the connection. A `lastWord` (a goodbye) is sent first on the reliable channel, and
+   * the connection stays until the other side closed it (or a while), so that it arrives: the
+   * side that hears it closes at once.
+   */
+  close(lastWord?: string): void
 }
+
+/** The goodbye: the visit ends, and the side that hears it closes the connection. */
+const BYE = JSON.stringify({ t: 'bye' })
+/** The host sends a picture, or this, at least this often: silence for LOST_MS means lost. */
+const BEAT_MS = 500
+/** A guest who hears nothing from the host for this long has lost it (a paused host still beats). */
+const LOST_MS = 5000
+/** A guest the host hears nothing from for this long is gone (a hidden guest's page still beats). */
+const GONE_MS = 10000
 
 /** What makes connections: WebRTC through a meeting point (webrtc.ts), or the tests' own. */
 export interface Network {
-  /** Opens a room for this version of the game: its code. Each guest comes through `onPeer`. */
-  host(version: string, onPeer: (peer: Peer) => void): Promise<string>
-  /** No more guests: the code stops working. */
+  /**
+   * Opens a room for this version of the game: its code. Each guest comes through `onPeer`.
+   * `onLost`: the meeting point forgot the room (the host did not ask it for a long while), so
+   * the code stopped working. While a room is open, hosting again gives its code.
+   */
+  host(version: string, onPeer: (peer: Peer) => void, onLost: () => void): Promise<string>
+  /** No more guests: the code stops working, and hosting again opens a new room. */
   closeRoom(): void
   /** Connects to the host of the room `code`; rejects with what went wrong, for a person to read. */
   join(code: string, version: string): Promise<Peer>
@@ -69,14 +88,22 @@ export interface Watcher {
 }
 
 let network: Network | null = null
-/** The version of the game: guests of another version cannot join. */
-let gameVersion = ''
+/** The version of the game (guests of another version cannot join), worked out once and only
+ * when this machine goes online (it reads every file). */
+let versionOf: () => Promise<string> = async () => ''
+let version: Promise<string> | null = null
 let watcher: Watcher | null = null
 
-/** Sets what makes connections, and the version of the game (the editor, at each Play). */
-export function setNetwork(n: Network | null, version: string) {
+/** Sets what makes connections, and how to know the version of the game (the editor, at each Play). */
+export function setNetwork(n: Network | null, versionOfGame: () => Promise<string>) {
   network = n
-  gameVersion = version
+  versionOf = versionOfGame
+  version = null
+}
+
+/** The version of the game playing: guests of another version cannot join. */
+function gameVersion(): Promise<string> {
+  return (version ??= versionOf())
 }
 
 /** Sets what happens when this machine joins a game (the runner). */
@@ -86,17 +113,25 @@ export function setWatcher(w: Watcher | null) {
 
 // --- The game's side -----------------------------------------------------------------
 
-/** Waits for something done outside the game (a connection), at the start of an update. */
+/**
+ * Waits for something done outside the game (a connection), at the start of an update. What
+ * it waits for learns whether a script still wants it (`wanted`): one that was stopped, or a
+ * game that was started again, never sees what it asked for.
+ */
 class Pending<T> extends Waiting {
   settled = false
   value: T | undefined
   error: unknown = null
+  /** The script stopped waiting before it was settled (stopped, or its owner removed). */
+  private abandoned = false
+  /** The scripts' world it was asked in: a restart or a new game forgets every script. */
+  private readonly world = scriptsGeneration()
   constructor(
-    promise: Promise<T>,
     private readonly name: string,
+    start: (self: Pending<T>) => Promise<T>,
   ) {
     super()
-    promise.then(
+    start(this).then(
       (v) => {
         this.settled = true
         this.value = v
@@ -113,6 +148,13 @@ class Pending<T> extends Waiting {
   label() {
     return this.name
   }
+  end() {
+    if (!this.settled) this.abandoned = true
+  }
+  /** A script still waits for it, in the game it was asked in. */
+  get wanted() {
+    return !this.abandoned && scriptsGeneration() === this.world
+  }
 }
 
 /** Why the last session of this machine as a guest ended, for the game to say. */
@@ -127,7 +169,16 @@ export const net = {
    */
   *host(): Script<string> {
     if (hosting?.open) return hosting.code
-    const w = new Pending(openRoom(), 'net.host()')
+    // Two scripts asking at once get the same room.
+    let room = opening
+    if (!room) {
+      const made = (room = opening = openRoom())
+      const done = () => {
+        if (opening === made) opening = null
+      }
+      made.then(done, done)
+    }
+    const w = new Pending('net.host()', () => room)
     yield w
     if (w.error) throw w.error
     return w.value!
@@ -136,12 +187,13 @@ export const net = {
   /**
    * Joins the game hosted under `code`. On success, this machine's game stops and it shows
    * the host's: the script never goes on. Throws when it cannot (no game with that code,
-   * another version of the game, full, no connection): the message says why.
+   * another version of the game, full, no connection): the message says why. A script stopped
+   * while it joins (a "cancel" in the game's menu) cancels the join.
    */
   *join(code: string): Script<void> {
     if (typeof code !== 'string' || !code.trim()) throw new Error('net.join(code): the code is text, as net.host() gave it.')
-    if (hosting) throw new Error('net.join(): this game is hosting: it cannot join another.')
-    const w = new Pending(joinRoom(code), 'net.join()')
+    if (hosting?.open || guests.size) throw new Error('net.join(): this game is hosting: it cannot join another.')
+    const w = new Pending<void>('net.join()', (self) => joinRoom(code, self))
     yield w
     if (w.error) throw w.error
   },
@@ -154,13 +206,26 @@ export const net = {
     network?.closeRoom()
   },
 
-  /** Sends a guest away (a "leave" in their menu, or the host's choice): their machine goes back to its own game. */
+  /**
+   * Sends a player away (a "leave" in their menu, or the host's choice): a guest's machine goes
+   * back to its own game. A player who already left is left alone; player 1 is this machine.
+   */
   leave(player: Player) {
     checkChange('net.leave()')
-    for (const g of guests) if (g.number === player.number) g.part()
+    if (!(player instanceof Player)) throw new Error(`net.leave(${String(player)}): a player, as joined() gave it.`)
+    if (player.number === 1) throw new Error('net.leave(player 1): player 1 is the machine running the game, and never leaves. To stop playing online, let the game end.')
+    if (!player.here) return
+    const guest = [...guests].find((g) => g.number === player.number)
+    // A guest goes home; a player added by the AI handle (lucarne.join()) just leaves.
+    if (guest) guest.part()
+    else removePlayer(player.number)
   },
 
-  /** The code guests join with while hosting, else null. */
+  /**
+   * The code guests join with while hosting, else null: after `net.close()`, and when the
+   * meeting point forgot the room (the host's page was hidden a long while). Host again for a
+   * new code; the players online stay.
+   */
   get code(): string | null {
     return hosting?.open ? hosting.code : null
   },
@@ -184,33 +249,52 @@ class Guest {
   /** What they hold now, and what they pressed since the last update (a quick tap counts). */
   private held: Held = { buttons: [] }
   private pressed = new Set<Button>()
+  /** The number of their last message of buttons, and when it came. */
+  private lastInput = -1
+  private heardAt = 0
+  /** When anything came from them last (a guest silent for GONE_MS is gone). */
+  aliveAt = performance.now()
+  /** When the last picture (or beat) went to them. */
+  sentAt = 0
   /** The last picture they said they have, and the ones sent since, by number. */
   ack = -1
   readonly sent = new Map<number, Wire>()
+  /**
+   * The last whole picture, sent on the reliable channel: they will have it, so the next ones
+   * are differences from it until they confirm one. (A whole picture is large: on the fast
+   * channel, losing any of its pieces would lose it all, and every try would be another.)
+   */
+  whole = -1
   /** The sounds heard in the pictures they have not acknowledged: [picture, sounds]. */
   readonly sounds: [number, [string, number, number, number][]][] = []
 
   constructor(readonly peer: Peer) {}
 
   /** Their buttons for the next update: what they hold, and what they tapped since. */
-  take(): Held {
+  take(now: number): Held {
+    // Gone quiet (their page hidden, the connection failing): they hold nothing any more. The
+    // last message before the silence may be lost, and a held button would stay held for good.
+    if (now - this.heardAt > SILENT_MS) this.held = { buttons: [] }
     const buttons = new Set(this.held.buttons)
     for (const b of this.pressed) buttons.add(b)
     this.pressed.clear()
     return { buttons, stick: this.held.stick }
   }
 
-  input(bits: number, stick: { x: number; y: number } | null, ack: number) {
+  /** A message of buttons, the `n`th: they come in any order, and an older one changes nothing. */
+  input(n: number, bits: number, stick: { x: number; y: number } | null, ack: number, now: number) {
+    if (ack > this.ack) this.ack = ack
+    if (!(n > this.lastInput)) return
+    this.lastInput = n
+    this.heardAt = now
     const buttons = BUTTONS.filter((_, i) => bits & (1 << i))
     for (const b of buttons) this.pressed.add(b)
-    this.held = { buttons, stick }
-    if (ack > this.ack) this.ack = ack
+    this.held = { buttons, stick: stick && { x: clamp(stick.x), y: clamp(stick.y) } }
   }
 
   /** Ends their visit: they go back to their own game. */
   part() {
-    this.peer.sendControl(JSON.stringify({ t: 'bye' }))
-    this.peer.close()
+    this.peer.close(BYE)
     this.gone()
   }
 
@@ -220,7 +304,16 @@ class Guest {
   }
 }
 
+/** A guest who sent no buttons for this long holds none: about 15 messages in a row lost. */
+const SILENT_MS = 250
+
+const clamp = (v: number) => Math.max(-1, Math.min(1, Number(v) || 0))
+
 let hosting: { code: string; open: boolean } | null = null
+/** The room being opened, while the meeting point has not answered. */
+let opening: Promise<string> | null = null
+/** Counts the times online play stopped (`shutdownNet`): an answer from before is too late. */
+let session = 0
 const guests = new Set<Guest>()
 /** Each picture sent gets the next number: guests acknowledge by it (updates start again at a restart). */
 let sequence = 0
@@ -229,7 +322,11 @@ let bytesPerUpdate = 0
 
 async function openRoom(): Promise<string> {
   if (!network) throw new Error('Playing online needs `lucarne dev`: there is no meeting point here.')
-  const code = await network.host(gameVersion, welcome)
+  const started = session
+  const code = await network.host(await gameVersion(), welcome, () => {
+    if (hosting?.code === code) hosting.open = false
+  })
+  if (started !== session) throw new Error('net.host(): the game stopped.')
   hosting = { code, open: true }
   return code
 }
@@ -238,25 +335,55 @@ async function openRoom(): Promise<string> {
 function welcome(peer: Peer) {
   const g = new Guest(peer)
   guests.add(g)
+  beat ??= setInterval(beatGuests, BEAT_MS)
   peer.onControl = (text) => {
+    g.aliveAt = performance.now()
     const msg = JSON.parse(text) as { t: string; id?: string }
     if (msg.t === 'hello' && !g.number) {
       try {
-        g.number = addPlayer(String(msg.id ?? 'guest'), () => g.take()).number
+        g.number = addPlayer(String(msg.id ?? 'guest').slice(0, 64), () => g.take(performance.now())).number
       } catch (err) {
-        peer.sendControl(JSON.stringify({ t: 'refused', why: (err as Error).message }))
-        peer.close()
         guests.delete(g)
+        peer.close(JSON.stringify({ t: 'refused', why: (err as Error).message }))
         return
       }
       peer.sendControl(JSON.stringify({ t: 'welcome', number: g.number }))
+    } else if (msg.t === 'bye') {
+      // They left: their side waits for this one to close.
+      g.gone()
+      peer.close()
     }
   }
   peer.onPlay = (text) => {
-    const msg = JSON.parse(text) as { t: string; b: number; sx?: number; sy?: number; ack: number }
-    if (msg.t === 'in') g.input(msg.b, msg.sx === undefined ? null : { x: msg.sx, y: msg.sy ?? 0 }, msg.ack)
+    g.aliveAt = performance.now()
+    const msg = JSON.parse(text) as { t: string; n: number; b: number; sx?: number; sy?: number; ack: number }
+    if (msg.t === 'in') g.input(msg.n, msg.b, msg.sx === undefined ? null : { x: msg.sx, y: msg.sy ?? 0 }, msg.ack, g.aliveAt)
   }
   peer.onClose = () => g.gone()
+}
+
+/** Ticks while guests are online, even when the game is paused. */
+let beat: ReturnType<typeof setInterval> | null = null
+
+/**
+ * The host keeps in touch: a guest who got nothing for a while gets a beat (the game is
+ * paused, not lost), and a guest silent for GONE_MS (or who never said hello) is let go.
+ */
+function beatGuests() {
+  const now = performance.now()
+  for (const g of [...guests]) {
+    if (now - g.aliveAt > GONE_MS) g.part()
+    else if (g.number && now - g.sentAt >= BEAT_MS) {
+      g.sentAt = now
+      try {
+        g.peer.sendPlay('{"t":"beat"}')
+      } catch {}
+    }
+  }
+  if (!guests.size && beat) {
+    clearInterval(beat)
+    beat = null
+  }
 }
 
 /** After each update: every guest gets their picture, what they heard, and their music. */
@@ -269,55 +396,88 @@ export function sendPictures() {
     if (!p) continue
     const pic = pictureOf(p)
     if (!pic) continue
-    const w = toWire(pic)
-    const base = g.sent.get(g.ack) ?? null
-    const heard = heardBy(p).map((h) => [h.sound.name, Math.round(h.volume * 100) / 100, Math.round(h.pan * 100) / 100, h.start ? 1 : 0] as [string, number, number, number])
-    g.sounds.push([seq, heard])
-    while (g.sounds.length && (g.sounds[0][0] <= g.ack || g.sounds.length > 120)) g.sounds.shift()
-    const packet = JSON.stringify({ t: 'pic', u: seq, b: base ? g.ack : -1, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null })
-    g.peer.sendPlay(packet)
-    bytes += packet.length
-    g.sent.set(seq, w)
-    for (const k of g.sent.keys()) if (k < g.ack || k < seq - 120) g.sent.delete(k)
+    try {
+      const w = toWire(pic)
+      // From the last picture they confirmed, else from the last whole one (on its way, sure
+      // to arrive), else a whole picture, on the reliable channel.
+      const from = g.sent.has(g.ack) ? g.ack : g.sent.has(g.whole) ? g.whole : -1
+      const base = from === -1 ? null : g.sent.get(from)!
+      const heard = heardBy(p).map((h) => [h.sound.name, Math.round(h.volume * 100) / 100, Math.round(h.pan * 100) / 100, h.start ? 1 : 0] as [string, number, number, number])
+      g.sounds.push([seq, heard])
+      while (g.sounds.length && (g.sounds[0][0] <= g.ack || g.sounds.length > 120)) g.sounds.shift()
+      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null })
+      if (base) g.peer.sendPlay(packet)
+      else {
+        g.peer.sendControl(packet)
+        g.whole = seq
+      }
+      g.sentAt = performance.now()
+      bytes += packet.length
+      g.sent.set(seq, w)
+      for (const k of g.sent.keys()) if ((k < g.ack || k < seq - 120) && k !== g.whole) g.sent.delete(k)
+      // A whole picture they have long confirmed past, or that is too old to build on, is let go.
+      if (g.whole !== -1 && (g.whole < g.ack || g.whole < seq - 120)) {
+        g.sent.delete(g.whole)
+        g.whole = -1
+      }
+    } catch (err) {
+      // One guest's connection never stops the game (a picture it cannot take): that guest
+      // goes back to its own game, the others play on.
+      console.error(`A guest (player ${g.number}) could not be sent their picture: they leave.`, err)
+      g.part()
+    }
   }
   bytesPerUpdate = bytesPerUpdate * 0.95 + bytes * 0.05
 }
 
 /** Ends hosting and every visit: the game stopped. */
 export function shutdownNet() {
-  for (const g of [...guests]) {
-    g.peer.sendControl(JSON.stringify({ t: 'bye' }))
-    g.peer.close()
-  }
+  for (const g of [...guests]) g.peer.close(BYE)
   guests.clear()
+  if (beat) clearInterval(beat)
+  beat = null
   hosting = null
+  opening = null
+  session++
   watching?.leave()
   network?.shutdown()
 }
 
 /** How the connection is doing, for the play bar. */
-export function netStats(): { role: 'host' | 'guest' | null; code: string | null; guests: number; bytes: number } {
-  return { role: hosting ? 'host' : watching ? 'guest' : null, code: net.code, guests: guests.size, bytes: Math.round(bytesPerUpdate) }
+export function netStats(): { role: 'host' | 'guest' | null; code: string | null; guests: number; bytes: number; behind: number } {
+  return { role: hosting ? 'host' : watching ? 'guest' : null, code: net.code, guests: guests.size, bytes: Math.round(bytesPerUpdate), behind: watching?.behind ?? 0 }
 }
 
 // --- Joining -----------------------------------------------------------------------------
 
 let watching: Guesting | null = null
 
-async function joinRoom(code: string): Promise<void> {
+async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
   if (!network) throw new Error('Playing online needs `lucarne dev`: there is no meeting point here.')
-  if (!watcher) throw new Error('net.join(): no game is running here.')
-  const peer = await network.join(code.trim().toUpperCase(), gameVersion)
+  const runner = watcher
+  if (!runner) throw new Error('net.join(): no game is running here.')
+  // The script that asked was stopped (a "cancel"), the game started again or stopped while
+  // connecting: the connection is let go, and this machine keeps its own game.
+  const unwanted = () => !asked.wanted || watcher !== runner || hosting?.open || guests.size > 0
+  const peer = await network.join(code.trim().toUpperCase(), await gameVersion())
+  if (unwanted()) {
+    peer.close(BYE)
+    throw new Error('net.join(): the join was cancelled.')
+  }
+  const early: string[] = []
   const number = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => {
-      peer.close()
+      peer.close(BYE)
       reject(new Error('The host did not answer.'))
     }, 10000)
     peer.onControl = (text) => {
       const msg = JSON.parse(text) as { t: string; number?: number; why?: string }
+      // A whole picture may come right after the welcome: the visit reads it.
+      if (msg.t === 'pic') return early.push(text)
       clearTimeout(timer)
       if (msg.t === 'welcome') resolve(msg.number!)
       else {
+        // Refused (full), or a goodbye: the host waits for this side to close.
         peer.close()
         reject(new Error(msg.why ?? 'The host refused.'))
       }
@@ -328,24 +488,42 @@ async function joinRoom(code: string): Promise<void> {
     }
     peer.sendControl(JSON.stringify({ t: 'hello', id: localId() }))
   })
+  if (unwanted()) {
+    // The host made them a player already: a goodbye takes them out.
+    peer.close(BYE)
+    throw new Error('net.join(): the join was cancelled.')
+  }
   ended = null
   const view = new Guesting(peer, number)
+  for (const text of early) view.hear(text)
   watching = view
-  watcher.watch(view)
+  runner.watch(view)
 }
 
 /** This machine as a guest: what it shows and hears of the host's game, and the buttons it sends. */
 export class Guesting {
-  /** The picture to paint now, and when it came (the painter goes from the last to it). */
+  /** The last picture that came (the AI handle's `picture()`). */
   picture: Picture | null = null
-  arrivedAt = 0
   /** Called once when the visit ends. */
   onEnd: (why: Ended) => void = () => {}
   private latest = -1
   private readonly have = new Map<number, Wire>()
   private readonly known = new Map<string, Call[]>()
+  /** The pictures on this machine's own steady clock (see playout.ts). */
+  private readonly playout = new Playout()
   private soundsDone = -1
+  /**
+   * What is heard with each update, until its picture is shown: the sounds, and the song. A
+   * sound plays with what made it, not when its picture came, a little earlier.
+   */
+  private readonly sounds = new Map<number, [string, number, number, number][]>()
+  private readonly songs = new Map<number, string | null>()
   private lastSent = 0
+  /** When anything came from the host last: silence for LOST_MS ends the visit. */
+  private heardAt = performance.now()
+  private readonly beat: ReturnType<typeof setInterval>
+  /** Each message of buttons is numbered: the host keeps the latest (they come in any order). */
+  private inputs = 0
   private over = false
 
   constructor(
@@ -353,37 +531,90 @@ export class Guesting {
     /** Its player number in the host's game. */
     readonly number: number,
   ) {
-    peer.onPlay = (text) => this.receive(text)
-    peer.onControl = (text) => {
-      if ((JSON.parse(text) as { t: string }).t === 'bye') this.end('closed')
-    }
+    peer.onPlay = (text) => this.hear(text)
+    peer.onControl = (text) => this.hear(text)
     peer.onClose = (lost) => this.end(lost ? 'lost' : 'closed')
+    // Also while this page is hidden (no frames then, but timers, slowed): the host hears this
+    // machine is still there, and this machine notices a host gone quiet.
+    this.beat = setInterval(() => {
+      const now = performance.now()
+      if (now - this.heardAt > LOST_MS) {
+        this.peer.close()
+        this.end('lost')
+      } else if (now - this.lastSent >= BEAT_MS) this.sendInput(now)
+    }, BEAT_MS)
   }
 
-  private receive(text: string) {
-    const msg = JSON.parse(text) as { t: string; u: number; b: number; d: Delta; s: [number, [string, number, number, number][]][]; m: string | null }
-    if (msg.t !== 'pic' || msg.u <= this.latest) return
+  /** A message from the host: a picture, a beat, or the goodbye. */
+  hear(text: string) {
+    this.heardAt = performance.now()
+    const msg = JSON.parse(text) as { t: string }
+    if (msg.t === 'pic') this.receive(msg as Packet, text.length)
+    else if (msg.t === 'bye') {
+      // The host waits for this side to close.
+      this.peer.close()
+      this.end('closed')
+    }
+  }
+
+  private receive(msg: Packet, size: number) {
+    // Late: not shown. A whole picture is kept all the same: the next ones are made from it.
+    if (msg.u <= this.latest && msg.b !== -1) return
     const base = msg.b === -1 ? null : this.have.get(msg.b)
     if (msg.b !== -1 && !base) return
     const w = apply(base ?? null, msg.d)
+    if (msg.u <= this.latest) {
+      this.have.set(msg.u, w)
+      return
+    }
     this.have.set(msg.u, w)
     for (const k of this.have.keys()) if (k < msg.u - 120) this.have.delete(k)
     this.latest = msg.u
     if (this.known.size > 4000) this.known.clear()
     this.picture = fromWire(w, msg.u, this.known)
-    this.arrivedAt = performance.now()
-    bytesPerUpdate = bytesPerUpdate * 0.95 + text.length * 0.05
+    this.playout.add(msg.u, this.picture, performance.now())
+    bytesPerUpdate = bytesPerUpdate * 0.95 + size * 0.05
     for (const [seq, list] of msg.s) {
       if (seq <= this.soundsDone) continue
+      this.sounds.set(seq, list)
+      this.soundsDone = seq
+    }
+    this.songs.set(msg.u, msg.m)
+    // Not shown for long (this page hidden): what was not heard by then never will be.
+    for (const k of this.sounds.keys()) if (k < msg.u - 120) this.sounds.delete(k)
+    for (const k of this.songs.keys()) if (k < msg.u - 120) this.songs.delete(k)
+  }
+
+  /** The picture to paint at `now` (a frame's time), and how far between its updates; what goes with it is heard. */
+  shownAt(now: number) {
+    const shown = this.playout.at(now)
+    if (!shown) return null
+    const u = shown.picture.update
+    // In update order (the order they came). Half a second late is too late: they are dropped.
+    for (const [seq, list] of this.sounds) {
+      if (seq > u) break
+      this.sounds.delete(seq)
+      if (seq <= u - 30) continue
       for (const [name, volume, pan, start] of list) {
         const s = findSound(name)
         if (!s) continue
         if (start) s.sound(volume, pan)
         else s.move(volume, pan)
       }
-      this.soundsDone = seq
     }
-    hearMusic(msg.m)
+    let song: string | null | undefined
+    for (const [seq, name] of this.songs) {
+      if (seq > u) break
+      song = name
+      this.songs.delete(seq)
+    }
+    if (song !== undefined) hearMusic(song)
+    return shown
+  }
+
+  /** How far behind the host this machine paints, in milliseconds. */
+  get behind() {
+    return this.playout.behind
   }
 
   /** Sends this machine's buttons, and the last picture it has (at most once per update's time). */
@@ -393,30 +624,44 @@ export class Guesting {
     const held = readKeyboard()
     let bits = 0
     for (const b of held.buttons) bits |= 1 << BUTTONS.indexOf(b)
-    const msg: Record<string, number> = { b: bits, ack: this.latest }
+    const msg: Record<string, number> = { n: ++this.inputs, b: bits, ack: this.latest }
     if (held.stick) {
       msg.sx = Math.round(held.stick.x * 100) / 100
       msg.sy = Math.round(held.stick.y * 100) / 100
     }
-    this.peer.sendPlay(JSON.stringify({ t: 'in', ...msg }))
+    try {
+      this.peer.sendPlay(JSON.stringify({ t: 'in', ...msg }))
+    } catch {
+      // The connection is closing: the visit ends with it.
+    }
   }
 
   /** This machine leaves (■, or the window closes). */
   leave() {
     if (this.over) return
-    this.peer.sendControl(JSON.stringify({ t: 'bye' }))
-    this.peer.close()
+    this.peer.close(BYE)
     this.end('closed')
   }
 
   private end(why: Ended) {
     if (this.over) return
     this.over = true
+    clearInterval(this.beat)
     if (watching === this) watching = null
     stopMusic()
     ended = why
     this.onEnd(why)
   }
+}
+
+/** A picture as sent: its number, the one it is made from (-1: none), what changed, the sounds and music. */
+interface Packet {
+  t: 'pic'
+  u: number
+  b: number
+  d: Delta
+  s: [number, [string, number, number, number][]][]
+  m: string | null
 }
 
 /** Forgets the last visit's end (a new Play). */

@@ -186,7 +186,7 @@ export class Runner implements Watcher {
     const frame = (time: number) => {
       if (generation !== this.generation || this.guesting !== view) return
       view.sendInput(time)
-      this.present()
+      this.present(time)
       this.frame = requestAnimationFrame(frame)
     }
     this.frame = requestAnimationFrame(frame)
@@ -346,13 +346,14 @@ export class Runner implements Watcher {
     return true
   }
 
-  /** Draws the world as it is shown on this frame. False if the game failed. */
-  private present() {
+  /** Draws the world as it is shown on this frame (`time`: the frame's). False if the game failed. */
+  private present(time = performance.now()) {
     const start = performance.now()
     const view = this.guesting
     if (view) {
-      // Between the picture before and the last one, by the time since it came.
-      if (view.picture) paintPicture(view.picture, Math.min(1, (performance.now() - view.arrivedAt) / STEP))
+      // The host's pictures, on this machine's own steady clock (see playout.ts).
+      const shown = view.shownAt(time)
+      if (shown) paintPicture(shown.picture, shown.alpha)
       average(this.timings, 'draw', performance.now() - start)
       return true
     }

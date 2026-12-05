@@ -15,6 +15,12 @@ import { ChangedOnDisk } from './storage'
 
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error'
 
+/** Shows a page's save status in its bar. */
+export function showSaveStatus(el: HTMLElement, s: SaveStatus) {
+  el.dataset.status = s
+  el.textContent = { saved: 'Saved', pending: 'Edited', saving: 'Saving…', error: 'Error' }[s]
+}
+
 /** How long after the last edit it is saved. */
 const SAVE_MS = 400
 /** How long after a change on disk it is read again: a sprite's PNG and JSON come apart. */

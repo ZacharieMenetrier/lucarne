@@ -60,11 +60,6 @@ export function refusal(what: string): string {
   }
 }
 
-/** Is the engine drawing (the world, the UI, or the editor's pictures)? */
-export function drawing() {
-  return phase === 'draw' || phase === 'ui' || phase === 'picture'
-}
-
 // --- Who did it ----------------------------------------------------------------
 //
 // An error stops the game. It names who threw it (`guard k3f9a2x1`, `guard (spawned)`,

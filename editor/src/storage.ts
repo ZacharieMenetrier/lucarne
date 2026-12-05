@@ -42,16 +42,11 @@ export class ChangedOnDisk extends Error {
   }
 }
 
-const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
 export async function readText(storage: Storage, path: string): Promise<string | null> {
   const data = await storage.read(path)
   return data ? decoder.decode(data) : null
-}
-
-export function writeText(storage: Storage, path: string, text: string): Promise<void> {
-  return storage.write(path, encoder.encode(text))
 }
 
 export function splitPath(path: string): string[] {

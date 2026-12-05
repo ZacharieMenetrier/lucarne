@@ -24,7 +24,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
 import { typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, TSCONFIG_FILE } from './layout.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, TSCONFIG_FILE, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
@@ -167,7 +167,7 @@ export function gameBuilder(folder, logger) {
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
    * when it is code. */
   function changed(rel) {
-    if (!isSource(rel)) return
+    if (!isCodeSource(rel)) return
     clearTimeout(timer)
     timer = setTimeout(() => void build(), 80)
   }
@@ -178,11 +178,6 @@ export function gameBuilder(folder, logger) {
   }
 
   return { build, changed, sourceMap }
-}
-
-/** Is it a file the game's code is built or checked from? */
-function isSource(rel) {
-  return /^(actors|services|code)\//.test(rel) && rel.endsWith('.ts')
 }
 
 /** A path of the source map, relative to the game folder ("actors/hero.ts"). */

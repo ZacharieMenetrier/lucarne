@@ -7,8 +7,8 @@
 // anywhere, even at the top of a file.
 //
 // A sprite may have a box, drawn on it in the editor with the Box tool: the body that walls
-// and other actors stop. An actor has it when its code takes it, `box = sprite('hero').box`,
-// never by its name (see `Actor`).
+// and other actors stop. An actor has it when its header takes it,
+// `Actor.with({ box: sprite('hero').box })`, never by its name (see `Actor`).
 //
 // A sprite may have points, placed on each frame in its card: where another sprite is
 // attached (a hand, a hat). The engine only says where they are; the game draws what it

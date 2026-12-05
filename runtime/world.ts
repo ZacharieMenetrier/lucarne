@@ -35,7 +35,7 @@ import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
 import { beginUpdate, currentUpdate, endUpdate, isUpdating } from './time'
-import { EMPTY_SCHEMA, checkValues, copyValue, extendSchema, isPlace, type Decl, type Place, type Schema } from './values'
+import { EMPTY_SCHEMA, checkBox, checkValues, copyValue, extendSchema, isFileValue, type Declaration, type Decl, type Place, type Schema } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
 const track: typeof engineState = engineState
@@ -129,18 +129,8 @@ export function freezeGame(on: boolean) {
   checkChange('setting game.frozen')
   if (typeof on !== 'boolean') throw new Error(`game.frozen = ${String(on)}: it is true or false.`)
   if (on === isAllFrozen()) return
-  const now = currentUpdate()
-  for (const a of actors) {
-    const k = a[track]
-    if (k.running && k.ranAt < now && isUpdating()) k.countedAt = now
-    k.ran = k.clock()
-    k.ranAt = now
-  }
   setAllFrozen(on)
-  for (const a of actors) {
-    const k = a[track]
-    k.running = !k.frozen && !on
-  }
+  for (const a of actors) a[track].settle()
 }
 
 /** Is `game.frozen` on? */
@@ -223,11 +213,6 @@ export function trackOf(actor: Actor): Track {
   return actor[track]
 }
 
-/** @internal Every camera, player 1's first. */
-export function allCameras(): readonly Camera[] {
-  return cameras
-}
-
 // --- Motion -----------------------------------------------------------------
 //
 // A frame shows each actor between where it was before the last update and where it is.
@@ -239,7 +224,7 @@ export function allCameras(): readonly Camera[] {
 // `movedAt` and `jumpedAt` count updates as time.ts does (`currentUpdate`). An update starts
 // before the scripts it wakes (`startUpdate`), so a script that moves an actor (a cutscene)
 // or places it (a door) does it in that update: drawn on the way, or jumping, with the camera,
-// exactly as when the actor does it in its own `update()`.
+// exactly as when the actor's own script does it.
 
 /** The actors that moved in this update (each once): how far they went sets `lastStep`. */
 const moved: Track[] = []
@@ -345,7 +330,7 @@ export class Actor {
     Object.defineProperty(this, track, { value: k })
     k.x = m.x
     k.y = m.y
-    k.box = schemaOf(new.target).box
+    k.box = boxReach(schemaOf(new.target).box)
     for (const d of schemaOf(new.target).declarations) {
       const v = m.values[d.name]
       if (d.kind === 'link') defineLink(this, d.name, m.picture ? null : (v as string | null))
@@ -397,11 +382,8 @@ export class Actor {
   }
   set box(v: Box | null) {
     checkChange('setting box')
-    if (v) checkBox(this, v)
     const k = this[track]
-    k.box = v ? Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height }) : null
-    // The grid lists an actor by its box: so far from its feet, it is still found to draw.
-    if (v) reach = Math.max(reach, Math.abs(v.x), Math.abs(v.y), Math.abs(v.x + v.width), Math.abs(v.y + v.height))
+    k.box = boxReach(checkBox(v, `${nameOf(this)}.box = ${JSON.stringify(v)}`))
     relist(k)
   }
 
@@ -579,9 +561,13 @@ function checkPosition(actor: Actor, name: 'x' | 'y', v: unknown) {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${nameOf(actor)}.${name} = ${String(v)}: a position is a number.`)
 }
 
-function checkBox(actor: Actor, b: Box) {
-  const ok = [b.x, b.y, b.width, b.height].every((n) => typeof n === 'number' && Number.isFinite(n)) && b.width >= 0 && b.height >= 0
-  if (!ok) throw new Error(`${nameOf(actor)}.box = ${JSON.stringify(b)}: a box is { x, y, width, height }, numbers, its size not below 0.`)
+/**
+ * The grid lists an actor by its box (see `relist`): an actor whose box is far from its feet
+ * is found to be drawn only if the pictures look that far around the screen.
+ */
+function boxReach(b: Readonly<Box> | null): Readonly<Box> | null {
+  if (b) noteReach(Math.max(Math.abs(b.x), Math.abs(b.y), Math.abs(b.x + b.width), Math.abs(b.y + b.height)))
+  return b
 }
 
 /** An actor's name, for an error: `guard k3f9a2x1`, `guard (spawned)`. */
@@ -621,7 +607,7 @@ export function spawn<T extends Actor>(Type: abstract new (...a: any) => T, valu
       const known = schema.declarations.map((x) => x.name).join(', ') || 'none'
       throw new Error(`spawn(${Type.name}): "${name}" is not declared in its header (its declarations: ${known}). Plain fields cannot be set from outside.`)
     }
-    all[name] = d.kind === 'link' ? linkId(v, `spawn(${Type.name}).${name}`) : checkSpawnValue(Type, d.kind, d.options, name, v)
+    all[name] = d.kind === 'link' ? linkId(v, `spawn(${Type.name}).${name}`) : checkSpawnValue(Type, d, v)
   }
   const actor = make(Type as unknown as typeof Actor, { x, y, id: null, values: all, picture: false })
   join(actor)
@@ -629,17 +615,9 @@ export function spawn<T extends Actor>(Type: abstract new (...a: any) => T, valu
   return actor as unknown as T
 }
 
-function checkSpawnValue(Type: Function, kind: string, options: readonly string[] | undefined, name: string, v: unknown): unknown {
-  const ok =
-    kind === 'number' ? typeof v === 'number' && Number.isFinite(v)
-    : kind === 'text' ? typeof v === 'string'
-    : kind === 'flag' ? typeof v === 'boolean'
-    : kind === 'lines' ? Array.isArray(v) && v.every((s) => typeof s === 'string')
-    : kind === 'place' ? v === null || isPlace(v)
-    : kind === 'oneOf' ? options!.includes(v as string)
-    : kind === 'sprite' ? v instanceof Sprite
-    : true
-  if (!ok) throw new Error(`spawn(${Type.name}): "${name}" is declared as ${kind}, not ${JSON.stringify(v) ?? String(v)}.`)
+function checkSpawnValue(Type: Function, d: Declaration, v: unknown): unknown {
+  // As a map file holds it, but a sprite itself rather than its name.
+  if (d.kind === 'sprite' ? !(v instanceof Sprite) : !isFileValue(d, v)) throw new Error(`spawn(${Type.name}): "${d.name}" is declared as ${d.kind}, not ${JSON.stringify(v) ?? String(v)}.`)
   return copyValue(v)
 }
 

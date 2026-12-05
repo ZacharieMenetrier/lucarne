@@ -101,6 +101,20 @@ export class Instruments {
     if (r) this.loaded.set(name, instrument(r.data, r.note, this.volume(name)))
   }
 
+  /**
+   * What the game's own instruments are made of, in a fixed order: to tell two copies of a game
+   * apart (the engine's instruments are the engine's, the same everywhere).
+   */
+  ownParts(): BlobPart[] {
+    const parts: BlobPart[] = []
+    for (const name of [...this.ownRecordings.keys()].sort()) {
+      const r = this.ownRecordings.get(name)!
+      parts.push(JSON.stringify([name, r.note, r.volume ?? null]), new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength) as BlobPart)
+    }
+    parts.push(JSON.stringify([...this.volumes].sort()))
+    return parts
+  }
+
   /** Its volume in this game, in dB. */
   volume(name: string): number {
     // The game's own recording, even of a built-in name, is another sound: 0 unless set.

@@ -110,9 +110,8 @@ export function emptySong(): Song {
   return { tempo: DEFAULT_TEMPO, time: DEFAULT_TIME, instruments: [] }
 }
 
-/** Steps in one bar, and in one beat, of the song. */
+/** Steps in one bar of the song. */
 export const barSteps = (song: Song) => TIMES[song.time].bar
-export const beatSteps = (song: Song) => TIMES[song.time].beat
 
 /**
  * Reads a song file: `"instruments": { "flute": [notes], … }`, each instrument a key, so a

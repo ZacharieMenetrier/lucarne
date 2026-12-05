@@ -93,14 +93,6 @@ export class Input {
 /** Player 1's buttons: the person at the machine running the game. */
 export const input = new Input()
 
-/**
- * A script takes this update's press of the button, for player 1 (`input`). Kept for the
- * engine's tests; scripts take presses through `press()`.
- */
-export function takePress(button: Button, who: Input = input) {
-  who.take(button)
-}
-
 // --- The keyboard and gamepads of this machine ------------------------------------
 
 const held = new Set<string>()

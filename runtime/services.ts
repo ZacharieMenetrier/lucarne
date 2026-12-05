@@ -20,7 +20,7 @@
 // ground under the maps, its `ui()` the one UI render. Other services expose their drawing as
 // ordinary methods that `ui()` calls, so the order of the UI is the order of the calls.
 
-import { blame, currentPhase, inPhase } from './phase'
+import { blame, currentPhase } from './phase'
 import { asOwner, engineState, startScript, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { currentUpdate, time } from './time'
 
@@ -189,14 +189,4 @@ export function createServices() {
 /** The service named `game`, which draws the ground and the UI, or null. */
 export function gameService(): (Service & { draw?(): void; ui?(): void }) | null {
   return serviceNamed('game') as (Service & { draw?(): void; ui?(): void }) | null
-}
-
-/** The name of a service's file, or null. */
-export function serviceName(Type: Function): string | null {
-  return names.get(Type) ?? null
-}
-
-/** Runs `fn` in the editor's picture phase (see actortypes.ts in the editor). */
-export function inPicture<T>(fn: () => T): T {
-  return inPhase('picture', fn)
 }

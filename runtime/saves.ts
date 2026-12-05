@@ -14,7 +14,7 @@
 // game folder, never synced). A store that fails (full, denied) does not stop the game:
 // memory keeps the value, and the editor says so.
 
-import { checkChange, refusal, currentPhase } from './phase'
+import { checkChange } from './phase'
 import { engineState } from './scripts'
 
 /** Where saves are kept between plays: the editor's IndexedDB, or memory (node, tests). */
@@ -80,7 +80,7 @@ export const saves = {
    * same throws. Save an actor's id, not the actor.
    */
   write(key: string, value: unknown): void {
-    checkWriting('saves.write()')
+    checkChange('saves.write()')
     checkKey(key)
     checkJson(value, `saves.write(${JSON.stringify(key)})`, '')
     const json = JSON.stringify(value)
@@ -96,17 +96,11 @@ export const saves = {
 
   /** Removes the save under `key` (nothing when there is none). */
   remove(key: string): void {
-    checkWriting('saves.remove()')
+    checkChange('saves.remove()')
     checkKey(key)
     if (!memory.delete(key)) return
     store.remove(key).catch(onFailure)
   },
-}
-
-function checkWriting(what: string) {
-  const p = currentPhase()
-  if (p === 'draw' || p === 'ui' || p === 'condition' || p === 'top-level' || p === 'picture') throw new Error(refusal(what))
-  checkChange(what)
 }
 
 /**

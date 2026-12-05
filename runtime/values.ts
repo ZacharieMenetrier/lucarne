@@ -183,7 +183,8 @@ export function extendSchema(parent: Schema, header: Record<string, unknown>, pa
   return { declarations, defaults, box }
 }
 
-function checkBox(v: unknown, where: string): Readonly<Box> | null {
+/** A box, frozen (null for none); throws, saying `where`, for anything else. */
+export function checkBox(v: unknown, where: string): Readonly<Box> | null {
   if (v === null || v === undefined) return null
   const b = v as Box
   const ok = typeof b === 'object' && [b.x, b.y, b.width, b.height].every((n) => typeof n === 'number' && Number.isFinite(n)) && b.width >= 0 && b.height >= 0

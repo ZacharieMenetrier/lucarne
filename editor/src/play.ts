@@ -252,7 +252,7 @@ export class Player {
         resetSeats()
         resetNet()
         // Online play meets through `lucarne dev` for now: guests must have the same game.
-        setNetwork(this.storage.kind === 'server' ? new WebNetwork('/__lucarne/meet') : null, await gameVersion(code, data))
+        setNetwork(this.storage.kind === 'server' ? new WebNetwork('/__lucarne/meet') : null, () => gameVersion(code, data))
         await openSaves(new IndexedSaves(this.storage.label), (err) => {
           this.saveFailure = `A save could not be kept (it stays until the editor closes): ${describe(err)}`
           console.error(err)
@@ -393,7 +393,7 @@ export class Player {
     const net = netStats()
     this.online.hidden = net.role === null
     if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${net.guests} guest${net.guests === 1 ? '' : 's'} · ${net.bytes} B/update`
-    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.bytes} B/update`
+    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.bytes} B/update · ${net.behind} ms buffered`
     const t = this.runner?.timings
     if (!t || this.runner?.paused) return
     if (t.frame > 0) this.hz.textContent = `${Math.round(1000 / t.frame)} Hz`
@@ -601,7 +601,7 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
     loadFonts(project, items(isFont)),
     loadTilesets(project, items(isTileset)),
   ])
-  return {
+  const data: GameData = {
     settings,
     palette: project.palette,
     shadows: project.shadows,
@@ -613,31 +613,31 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
     tilesets,
     maps: [...maps.values()].map((map) => readOrThrow(map.value)),
   }
+  // The files as read for this Play, kept as they are (nothing is copied): its version is
+  // worked out from them only if it goes online.
+  const files = [...board].map(([name, f]) => [name, f.value] as [string, SpriteFiles]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  sourcesOf.set(data, { files, instruments: instruments.ownParts() })
+  return data
 }
+
+/** What each game's data was read from: its sprites' files, and its own instruments. */
+const sourcesOf = new WeakMap<GameData, { files: [string, SpriteFiles][]; instruments: BlobPart[] }>()
 
 /**
  * The version of a game, to play together: guests must have the same code and the same files
- * (sprites, maps, sounds, songs), since they paint and play from their own copy.
+ * (sprites, maps, sounds, songs, instruments), since they paint and play from their own copy.
+ * From the files' bytes, never from decoded pictures: two browsers may decode a PNG to colors
+ * a hair apart, and would see two versions of one game.
  */
 async function gameVersion(code: string, data: GameData): Promise<string> {
   const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.sounds, data.songs])]
   for (const m of data.maps ?? []) parts.push(JSON.stringify({ ...m, cells: Array.from(m.cells) }))
-  for (const s of data.sprites ?? []) parts.push(JSON.stringify({ ...s, sheet: undefined }), await pixelsOf(s.sheet))
-  for (const t of data.tilesets ?? []) parts.push(t.name, await pixelsOf(t.sheet))
-  for (const f of data.fonts ?? []) parts.push(f.name, await pixelsOf(f.sheet))
+  const sources = sourcesOf.get(data)
+  for (const [name, f] of sources?.files ?? []) parts.push(JSON.stringify([name, f.json, f.png?.length ?? -1]), ...(f.png ? [f.png as BlobPart] : []))
+  parts.push(...(sources?.instruments ?? []))
   const bytes = await new Blob(parts).arrayBuffer()
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return Array.from(hash.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-/** A picture's pixels, to compare two copies of a game. */
-async function pixelsOf(sheet: CanvasImageSource): Promise<BlobPart> {
-  const s = sheet as { width: number; height: number }
-  if (!s.width || !s.height) return ''
-  const c = new OffscreenCanvas(s.width, s.height)
-  const ctx = c.getContext('2d')!
-  ctx.drawImage(sheet, 0, 0)
-  return ctx.getImageData(0, 0, s.width, s.height).data
 }
 
 /** The instruments of each game, kept between plays: the engine's are fetched once. */
@@ -777,7 +777,7 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *   lucarne.leave(2)              // player 2 leaves
  *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
- *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes }: bytes per update
+ *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind }: bytes per update, a guest's buffer in ms
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
  *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
@@ -850,6 +850,7 @@ function installHandle(player: Player) {
       const r = runner()
       // A guest shows the host's picture.
       const pic = r.watching ? r.shownPicture : pictureOf(numbered(options.player ?? 1))
+      if (r.watching && !pic) throw new Error('picture(): this machine joined a game, and no picture came from the host yet.')
       const canvas = new OffscreenCanvas(r.width, r.height)
       attachScreen(canvas)
       try {
