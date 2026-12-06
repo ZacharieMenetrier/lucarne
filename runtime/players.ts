@@ -19,9 +19,9 @@
 // again, in number order. The machine running the game is always there: player 1 never
 // joins nor leaves.
 
-import { Input, input, setSource, type Button, type Held } from './input'
+import { Input, input, setSource, type Button, type Held, type Pointer } from './input'
 import { checkChange } from './phase'
-import { Waiting, pressOf, type Script, type Waitable } from './scripts'
+import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
 import { Song } from './music'
 import type { Sound } from './sounds'
 import { Camera, addCamera, camera, dropCamera } from './world'
@@ -33,7 +33,7 @@ export const MAX_PLAYERS = 8
 export interface Seat {
   readonly number: number
   readonly id: string
-  /** Where their buttons come from; null for player 1 (this machine's keyboard). */
+  /** Where their buttons come from; null for player 1 (this machine's keyboard, gamepads and screen). */
   readonly source: (() => Held) | null
 }
 
@@ -94,7 +94,17 @@ export class Player {
 
   /** Waits until this player presses the button (as `press()` does for player 1). */
   press(button: Button): Waitable {
-    return pressOf(this.input, button, this.number === 1 ? '' : ` (player ${this.number})`)
+    return pressOf(this.input, button, this.whose())
+  }
+
+  /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
+  tap(area?: ScreenArea): Script<Pointer> {
+    return tapOf(this.input, area, this.whose())
+  }
+
+  /** Whose a wait is, for `lucarne.scripts()`: nobody's name for player 1. */
+  private whose() {
+    return this.number === 1 ? '' : ` (player ${this.number})`
   }
 }
 

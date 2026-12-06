@@ -1,51 +1,211 @@
-// What a player does, as actions rather than keys: the game never sees a key.
+// What a player does: a controller's buttons, and pointers (fingers and the mouse). The game
+// never sees a key, a gamepad's index or a DOM event.
 //
-// Keyboard: arrows or WASD (the same keys as ZQSD on an AZERTY keyboard),
-// Space or Enter for the action. Gamepad: left stick or D-pad, A (bottom) button.
+// The controller is a fixed one, a SNES pad: a D-pad, four face buttons, two shoulders,
+// select and start, all digital. The face buttons are named by where they are (`south`,
+// `east`, `west`, `north`), not by the letters printed on them: the letters differ between
+// pads (A is the bottom button on an Xbox pad, the right one on a Nintendo pad), the places
+// don't. A game that writes "Press A" reads `input.device` and draws the right letter.
+// Keyboard and gamepads map onto it the same way in every game (KEYS, PAD): there is nothing
+// to configure. Digital like a SNES: a stick moves the D-pad, never by a fraction, so a game
+// plays the same with a keyboard, a gamepad, or the touch controls it draws.
+//
+// Pointers are positions on the game's screen, in game pixels. The engine never decides what
+// a touch means: the game knows where it drew its buttons, and finds what is under a finger
+// in the world with the camera and `actorsIn()`.
+//
 // The state is read once per update, so it never changes in the middle of one.
 //
+// The game's code can hold buttons too (`input.hold`): the touch controls a game draws press
+// the same buttons as the keyboard and the pad, so everything that reads buttons works with
+// them.
+//
 // Each player has their own (`player.input`): `input` is player 1's, the person at the
-// machine running the game. A guest's buttons come over the network (see net.ts): the
-// guest's keyboard is read on the guest's machine, the same way.
+// machine running the game. A guest's buttons and pointers come over the network (see net.ts):
+// read on the guest's machine, the same way.
 
-export type Button = 'left' | 'right' | 'up' | 'down' | 'action'
+import { checkChange } from './phase'
+
+export type Button =
+  | 'left'
+  | 'right'
+  | 'up'
+  | 'down'
+  | 'south'
+  | 'east'
+  | 'west'
+  | 'north'
+  | 'l'
+  | 'r'
+  | 'select'
+  | 'start'
 
 /** Every button, in a fixed order (the network sends them as bits in this order). */
-export const BUTTONS: readonly Button[] = ['left', 'right', 'up', 'down', 'action']
+export const BUTTONS: readonly Button[] = ['left', 'right', 'up', 'down', 'south', 'east', 'west', 'north', 'l', 'r', 'select', 'start']
 
-/** Physical keys (`KeyboardEvent.code`, independent of the keyboard layout). */
+/**
+ * What a player used last: the keyboard, a gamepad (by who made it, so its letters can be
+ * drawn; 'gamepad' when it is not recognised), a finger or the mouse. A game shows its touch
+ * controls on 'touch', and draws its prompts for the pad in hand.
+ */
+export type Device = 'keyboard' | 'xbox' | 'playstation' | 'nintendo' | 'gamepad' | 'touch' | 'mouse'
+
+/** Every device, in a fixed order (the network sends one by its place here). */
+export const DEVICES: readonly Device[] = ['keyboard', 'xbox', 'playstation', 'nintendo', 'gamepad', 'touch', 'mouse']
+
+/**
+ * Physical keys (`KeyboardEvent.code`, the same places on every layout: Q W / A S / Z X on
+ * QWERTY are A Z / Q S / W X on AZERTY). The left hand is on the buttons, laid out as a pad's
+ * (the shoulders on top, then the face buttons), the right hand on the arrows: the layout
+ * emulators use. Esc is left to the editor, which pauses with it.
+ */
 const KEYS: Record<string, Button> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
   ArrowUp: 'up',
   ArrowDown: 'down',
-  KeyA: 'left',
-  KeyD: 'right',
-  KeyW: 'up',
-  KeyS: 'down',
-  Space: 'action',
-  Enter: 'action',
+  KeyZ: 'south',
+  KeyX: 'east',
+  KeyA: 'west',
+  KeyS: 'north',
+  KeyQ: 'l',
+  KeyW: 'r',
+  ShiftLeft: 'select',
+  ShiftRight: 'select',
+  Enter: 'start',
 }
 
-const STICK_DEADZONE = 0.25
+/**
+ * A gamepad's buttons, by the browser's standard mapping, which numbers them by place: 0 is
+ * the bottom face button whatever is printed on it. Each side's bumper and trigger are the
+ * same shoulder: a SNES has one on each side.
+ */
+const PAD: readonly (readonly [number, Button])[] = [
+  [0, 'south'],
+  [1, 'east'],
+  [2, 'west'],
+  [3, 'north'],
+  [4, 'l'],
+  [5, 'r'],
+  [6, 'l'],
+  [7, 'r'],
+  [8, 'select'],
+  [9, 'start'],
+  [12, 'up'],
+  [13, 'down'],
+  [14, 'left'],
+  [15, 'right'],
+]
 
-/** What a player holds for an update: the buttons, and the stick (when it is used). */
+/** How far the left stick must go to press a direction: halfway, like a D-pad pressed. */
+const STICK_PRESS = 0.5
+
+/** A pointer as read for one update: where it is, and whether it presses. */
+export interface PointerAt {
+  /** The same for as long as the finger touches (the mouse keeps one). */
+  id: number
+  /** On the game's screen, in game pixels (whole numbers; outside it while a drag goes past its edges). */
+  x: number
+  y: number
+  /** Touching, or the mouse's button held. */
+  down: boolean
+}
+
+/** What a player holds for an update. */
 export interface Held {
   buttons: Iterable<Button>
-  /** The stick, from -1 to 1 each way; null when it is at rest (the buttons say the direction). */
-  stick?: { x: number; y: number } | null
+  /** The pointers on the screen (none when not given). */
+  pointers?: readonly PointerAt[]
+  /** What they used last: unchanged when not given. */
+  device?: Device
 }
 
-/** One player's buttons, as the game reads them (`player.input`). */
+/**
+ * A finger on the screen, or the mouse: where it is, on the screen, in game pixels. The same
+ * object for as long as it touches, so a script can follow a drag:
+ *
+ *   const finger = yield* tap(PIECE)
+ *   while (finger.down) { this.x = camera.x + finger.x; yield wait() }
+ *
+ * The mouse is there whenever it is over the screen, pressing or not (to hover); a finger only
+ * while it touches, and for the update it is lifted (`released`).
+ */
+export class Pointer {
+  #x = 0
+  #y = 0
+  #down = false
+  #began = false
+  #ended = false
+  #taken = false
+
+  /** @internal Made by the engine only. */
+  constructor(readonly id: number) {}
+
+  /** Where it is on the screen, in game pixels: `ui()`'s coordinates. In the world, add the camera's. */
+  get x(): number {
+    return this.#x
+  }
+  get y(): number {
+    return this.#y
+  }
+  /** Touching, or the mouse's button held. */
+  get down(): boolean {
+    return this.#down
+  }
+  /**
+   * It started touching just now (true for one update only). Not when a script waiting for a
+   * tap took it (`yield* tap(area)`): one tap does one thing.
+   */
+  get pressed(): boolean {
+    return this.#began && !this.#taken
+  }
+  /** It was lifted just now (true for one update only). */
+  get released(): boolean {
+    return this.#ended
+  }
+
+  /** @internal Where it is for this update, and whether it presses now. */
+  feed(at: PointerAt | null) {
+    const was = this.#down
+    if (at) {
+      this.#x = at.x
+      this.#y = at.y
+    }
+    this.#down = at?.down ?? false
+    this.#began = this.#down && !was
+    this.#ended = !this.#down && was
+    this.#taken = false
+  }
+
+  /** @internal A script takes this update's press: `pressed` is false until the next update. */
+  take() {
+    this.#taken = true
+  }
+}
+
+/** One player's buttons and pointers, as the game reads them (`player.input`). */
 export class Input {
-  /** Horizontal direction, from -1 (left) to 1 (right). */
+  /** Horizontal direction: -1 (left), 0 or 1 (right). */
   x = 0
-  /** Vertical direction, from -1 (up) to 1 (down). */
+  /** Vertical direction: -1 (up), 0 or 1 (down). */
   y = 0
+  /** What the player used last (see `Device`). */
+  device: Device = 'keyboard'
   private now = new Set<Button>()
   private before = new Set<Button>()
   /** Presses a script took this update (see `take`): actors no longer see them. */
   private readonly taken = new Set<Button>()
+  /** What the game's code holds for the next update (see `hold`). */
+  private readonly holding = new Set<Button>()
+  private list: Pointer[] = []
+
+  /**
+   * The fingers on the screen, and the mouse when it is over it, in the order they came: each
+   * with `x`, `y` (game pixels, on the screen), `down`, `pressed` and `released`.
+   */
+  get pointers(): readonly Pointer[] {
+    return this.list
+  }
 
   /** Is the button held? */
   down(button: Button): boolean {
@@ -53,11 +213,28 @@ export class Input {
   }
 
   /**
-   * Was the button pressed just now (true for one update only)? Not when a script waiting
-   * for that press took it (`yield press(button)`): one press does one thing.
+   * Was the button pressed just now (true for one update only)? Not when a script waiting for
+   * that press took it (`yield press(button)`): one press does one thing.
    */
   pressed(button: Button): boolean {
     return this.now.has(button) && !this.before.has(button) && !this.taken.has(button)
+  }
+
+  /**
+   * Holds these buttons for the next update, as if the player held them too: a game's own
+   * controls (a touch pad drawn on the screen, read from the pointers) press the same buttons
+   * as the keyboard and the gamepads, so `press()`, `input.pressed` and a script taking a press
+   * work with them unchanged. Held for one update: call it on every update the buttons stay
+   * held (in a script's loop), and they are let go when it stops.
+   *
+   *   if (fingerOn(A)) player.input.hold('east')
+   */
+  hold(...buttons: Button[]) {
+    checkChange('input.hold()')
+    for (const b of buttons) {
+      if (!BUTTONS.includes(b)) throw new Error(`input.hold(${JSON.stringify(b)}): no such button. The buttons are ${BUTTONS.join(', ')}.`)
+      this.holding.add(b)
+    }
   }
 
   /**
@@ -72,62 +249,141 @@ export class Input {
   feed(held: Held) {
     this.before = this.now
     this.now = new Set(held.buttons)
+    for (const b of this.holding) this.now.add(b)
+    this.holding.clear()
     this.taken.clear()
-    const stick = held.stick
-    const digitalX = (this.now.has('right') ? 1 : 0) - (this.now.has('left') ? 1 : 0)
-    const digitalY = (this.now.has('down') ? 1 : 0) - (this.now.has('up') ? 1 : 0)
-    this.x = stick ? stick.x : digitalX
-    this.y = stick ? stick.y : digitalY
+    if (held.device) this.device = held.device
+    this.x = (this.now.has('right') ? 1 : 0) - (this.now.has('left') ? 1 : 0)
+    this.y = (this.now.has('down') ? 1 : 0) - (this.now.has('up') ? 1 : 0)
+    this.feedPointers(held.pointers ?? [])
   }
 
-  /** @internal Nothing held, nothing pressed. */
+  /**
+   * The pointers of this update: the ones still there are the same objects, moved; a new id
+   * is a new pointer; one that is gone while it pressed stays one more update, `released`.
+   */
+  private feedPointers(at: readonly PointerAt[]) {
+    const next: Pointer[] = []
+    for (const a of at) {
+      const p = this.list.find((q) => q.id === a.id) ?? new Pointer(a.id)
+      p.feed(a)
+      next.push(p)
+    }
+    for (const p of this.list) {
+      if (next.includes(p) || !p.down) continue
+      p.feed(null)
+      next.push(p)
+    }
+    this.list = next
+  }
+
+  /** @internal Nothing held, nothing pressed, no pointer. */
   reset() {
     this.now = new Set()
     this.before = new Set()
     this.taken.clear()
+    this.holding.clear()
+    this.list = []
     this.x = 0
     this.y = 0
   }
 }
 
-/** Player 1's buttons: the person at the machine running the game. */
+/** Player 1's buttons and pointers: the person at the machine running the game. */
 export const input = new Input()
 
-// --- The keyboard and gamepads of this machine ------------------------------------
+// --- The keyboard, gamepads, fingers and mouse of this machine -----------------------
 
 const held = new Set<string>()
-/** Keys pressed since the last update, even if already released: a quick tap still counts. */
+/** Keys pressed since the last read, even if already released: a quick tap still counts. */
 const tapped = new Set<string>()
 
-/** What this machine's keyboard and gamepads hold now (taps since the last read included). */
-export function readKeyboard(): Held {
+/** A pointer of this machine, as the events left it. */
+interface Contact extends PointerAt {
+  /** It touched since the last read: down for that read, even if lifted already (a quick tap). */
+  tapped: boolean
+  mouse: boolean
+}
+/** The fingers and the mouse on the screen, by pointer id, in the order they came. */
+const contacts = new Map<number, Contact>()
+
+/** The screen the pointers are on: the canvas, and the game's size in game pixels. */
+interface Surface {
+  canvas: HTMLCanvasElement
+  width: number
+  height: number
+}
+let surface: Surface | null = null
+
+/** What this machine used last (see `Device`); its first guess is the screen's (see `firstDevice`). */
+let device: Device = 'keyboard'
+/** Each gamepad's buttons at the last read, by index: a new press says the pad is in hand. */
+const padsBefore = new Map<number, number>()
+
+/** What this machine's keyboard, gamepads, fingers and mouse hold now (taps since the last read included). */
+export function readLocal(): Held {
   const buttons = new Set<Button>()
   for (const code of [...held, ...tapped]) {
     const b = KEYS[code]
     if (b) buttons.add(b)
   }
   tapped.clear()
-  let stick: { x: number; y: number } | null = null
+  // Every gamepad plays for this machine's player: one player per machine.
   for (const pad of (typeof navigator !== 'undefined' && navigator.getGamepads?.()) || []) {
     if (!pad) continue
+    let bits = 0
+    for (const [i, b] of PAD) {
+      if (!pad.buttons[i]?.pressed) continue
+      buttons.add(b)
+      bits |= 1 << BUTTONS.indexOf(b)
+    }
     const [ax = 0, ay = 0] = pad.axes
-    if (Math.hypot(ax, ay) > STICK_DEADZONE) stick = { x: ax, y: ay }
-    const pressed = (i: number) => pad.buttons[i]?.pressed ?? false
-    if (pressed(0)) buttons.add('action')
-    if (pressed(12) || ay < -0.5) buttons.add('up')
-    if (pressed(13) || ay > 0.5) buttons.add('down')
-    if (pressed(14) || ax < -0.5) buttons.add('left')
-    if (pressed(15) || ax > 0.5) buttons.add('right')
+    const stick: [boolean, Button][] = [
+      [ax < -STICK_PRESS, 'left'],
+      [ax > STICK_PRESS, 'right'],
+      [ay < -STICK_PRESS, 'up'],
+      [ay > STICK_PRESS, 'down'],
+    ]
+    for (const [on, b] of stick) {
+      if (!on) continue
+      buttons.add(b)
+      bits |= 1 << BUTTONS.indexOf(b)
+    }
+    if (bits & ~(padsBefore.get(pad.index) ?? 0)) device = padKind(pad.id)
+    padsBefore.set(pad.index, bits)
   }
-  return { buttons, stick }
+  const pointers: PointerAt[] = []
+  for (const c of contacts.values()) {
+    pointers.push({ id: c.id, x: c.x, y: c.y, down: c.down || c.tapped })
+    c.tapped = false
+    // A lifted finger is gone: the game sees it released at the next update.
+    if (!c.down && !c.mouse) contacts.delete(c.id)
+  }
+  return { buttons, pointers, device }
+}
+
+/**
+ * Who made a gamepad, from the name the browser gives it: Chrome and Firefox put the maker's
+ * USB id in it (Microsoft 045e, Sony 054c, Nintendo 057e), Safari the pad's own name.
+ */
+export function padKind(id: string): Device {
+  if (/057e|nintendo|pro controller|joy-con/i.test(id)) return 'nintendo'
+  if (/054c|sony|playstation|dualshock|dualsense|^wireless controller/i.test(id)) return 'playstation'
+  if (/045e|microsoft|xbox|xinput/i.test(id)) return 'xbox'
+  return 'gamepad'
+}
+
+/** Before anything is used: a touch screen without a mouse is played with fingers, anything else with keys. */
+function firstDevice(): Device {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard'
 }
 
 // --- Where each player's buttons come from -----------------------------------------
 
 /** Players other than player 1, and where their buttons come from (a guest's last message). */
 const sources = new Map<Input, () => Held>()
-/** Buttons held by a script instead of a player's (`lucarne.step`), by player. */
-const forced = new Map<Input, Set<Button>>()
+/** What a script holds instead of a player (`lucarne.step`), by player. */
+const forced = new Map<Input, Held>()
 
 /** @internal Where a player's buttons come from (null: nowhere, the player left). */
 export function setSource(who: Input, source: (() => Held) | null) {
@@ -138,18 +394,18 @@ export function setSource(who: Input, source: (() => Held) | null) {
   }
 }
 
-/** Reads every player's buttons: called by the loop before each update. */
+/** Reads every player's buttons and pointers: called by the loop before each update. */
 export function sampleInput() {
-  input.feed(forced.has(input) ? { buttons: forced.get(input)! } : readKeyboard())
-  for (const [who, source] of sources) who.feed(forced.has(who) ? { buttons: forced.get(who)! } : source())
+  input.feed(forced.get(input) ?? readLocal())
+  for (const [who, source] of sources) who.feed(forced.get(who) ?? source())
 }
 
 /**
- * Holds these buttons instead of reading the player's (null: back to the player): player 1's
- * unless another is given. Used to drive a game from a script: the AI handle, tests.
+ * Holds these buttons and pointers instead of reading the player's (null: back to the player):
+ * player 1's unless another is given. Used to drive a game from a script: the AI handle, tests.
  */
-export function forceInput(buttons: Iterable<Button> | null, who: Input = input) {
-  if (buttons) forced.set(who, new Set(buttons))
+export function forceInput(what: Held | null, who: Input = input) {
+  if (what) forced.set(who, what)
   else forced.delete(who)
 }
 
@@ -157,9 +413,11 @@ export function forceInput(buttons: Iterable<Button> | null, who: Input = input)
 export function resetInput() {
   held.clear()
   tapped.clear()
+  contacts.clear()
   forced.clear()
   sources.clear()
   input.reset()
+  input.device = device
 }
 
 function onKeyDown(e: KeyboardEvent) {
@@ -168,6 +426,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (!(e.code in KEYS)) return
   held.add(e.code)
   tapped.add(e.code)
+  device = 'keyboard'
   e.preventDefault()
 }
 
@@ -178,20 +437,97 @@ function onKeyUp(e: KeyboardEvent) {
 function onBlur() {
   held.clear()
   tapped.clear()
+  contacts.clear()
 }
 
-/** Starts or stops listening to the keyboard (only while a game runs, or a guest watches one). */
-export function listenInput(on: boolean) {
+/** Where a pointer event is on the game's screen, in game pixels. */
+function placeOf(e: PointerEvent): { x: number; y: number } {
+  const s = surface!
+  const r = s.canvas.getBoundingClientRect()
+  return {
+    x: Math.floor(((e.clientX - r.left) / r.width) * s.width),
+    y: Math.floor(((e.clientY - r.top) / r.height) * s.height),
+  }
+}
+
+function onPointerDown(e: PointerEvent) {
+  // The mouse's left button only: the right one and the wheel stay the browser's.
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  const mouse = e.pointerType === 'mouse'
+  // A finger keeps its events when it slides off the screen (the mouse too, while pressed).
+  surface?.canvas.setPointerCapture?.(e.pointerId)
+  contacts.set(e.pointerId, { id: e.pointerId, ...placeOf(e), down: true, tapped: true, mouse })
+  // A press says what is in hand; a mouse that only moves does not (a nudged mouse must not
+  // turn a game's prompts into mouse ones).
+  device = mouse ? 'mouse' : 'touch'
+  e.preventDefault()
+}
+
+function onPointerMove(e: PointerEvent) {
+  const c = contacts.get(e.pointerId)
+  if (c) Object.assign(c, placeOf(e))
+  else if (e.pointerType === 'mouse') contacts.set(e.pointerId, { id: e.pointerId, ...placeOf(e), down: false, tapped: false, mouse: true })
+}
+
+function onPointerUp(e: PointerEvent) {
+  const c = contacts.get(e.pointerId)
+  if (!c) return
+  Object.assign(c, placeOf(e))
+  c.down = false
+}
+
+function onPointerLeave(e: PointerEvent) {
+  // The mouse off the screen, not pressing: no longer there. (A pressing one is captured.)
+  const c = contacts.get(e.pointerId)
+  if (c?.mouse && !c.down) contacts.delete(e.pointerId)
+}
+
+function onPointerCancel(e: PointerEvent) {
+  const c = contacts.get(e.pointerId)
+  if (c) c.down = false
+}
+
+/** A long press on a phone would open the browser's menu over the game. */
+function onContextMenu(e: Event) {
+  e.preventDefault()
+}
+
+const POINTER_EVENTS = {
+  pointerdown: onPointerDown,
+  pointermove: onPointerMove,
+  pointerup: onPointerUp,
+  pointerleave: onPointerLeave,
+  pointercancel: onPointerCancel,
+  contextmenu: onContextMenu,
+} as unknown as Record<string, (e: Event) => void>
+
+/**
+ * Starts listening to the keyboard, and to the pointers on the game's screen (the canvas,
+ * showing `width` × `height` game pixels), or stops (null): only while a game runs, or a
+ * guest watches one.
+ */
+export function listenInput(on: Surface | null) {
+  if (surface) for (const [type, fn] of Object.entries(POINTER_EVENTS)) surface.canvas.removeEventListener(type, fn)
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onBlur)
+  surface = on
   if (on) {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
-  } else {
-    window.removeEventListener('keydown', onKeyDown)
-    window.removeEventListener('keyup', onKeyUp)
-    window.removeEventListener('blur', onBlur)
+    for (const [type, fn] of Object.entries(POINTER_EVENTS)) on.canvas.addEventListener(type, fn)
+    // Fingers on the game never scroll or zoom the page, nor select it.
+    on.canvas.style.touchAction = 'none'
+    on.canvas.style.userSelect = 'none'
+    on.canvas.style.setProperty('-webkit-user-select', 'none')
+    on.canvas.style.setProperty('-webkit-touch-callout', 'none')
   }
   held.clear()
   tapped.clear()
+  contacts.clear()
   input.reset()
 }
+
+device = firstDevice()
+input.device = device

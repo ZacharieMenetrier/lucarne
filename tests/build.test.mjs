@@ -92,8 +92,8 @@ describe('the rules of game code', () => {
 
   it('refuse async, await and for await, at their place', async () => {
     expect(await broken({ 'actors/hero.ts': actor('  async go() {\n    await 1\n  }') })).toEqual([
-      'actors/hero.ts:3:3 Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.',
-      'actors/hero.ts:4:5 Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.',
+      'actors/hero.ts:3:3 Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.',
+      'actors/hero.ts:4:5 Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.',
     ])
   })
 

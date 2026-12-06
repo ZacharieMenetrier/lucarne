@@ -46,7 +46,7 @@ async function play(seed) {
   await openSaves(store)
   globalThis.__lucarne = engine
   const data = gameData()
-  runner = new Runner({ width: 0, height: 0, getContext: () => null }, (err) => { throw err }, (s) => playGame(data, () => import(`${pathToFileURL(path.join(dir, 'game.js')).href}?v=${++imports}`), s), seed, { width: 320, height: 176 })
+  runner = new Runner({ width: 0, height: 0, getContext: () => null, style: { setProperty() {} }, addEventListener() {}, removeEventListener() {} }, (err) => { throw err }, (s) => playGame(data, () => import(`${pathToFileURL(path.join(dir, 'game.js')).href}?v=${++imports}`), s), seed, { width: 320, height: 176 })
   await runner.start()
 }
 
@@ -83,7 +83,7 @@ describe('the example game', () => {
     expect(describeServices().menus.options).toEqual(['New game', 'Continue'])
 
     // 2. New game: the next update, the world runs.
-    await step(1, ['action'])
+    await step(1, ['south'])
     await step(1)
     expect(engine.game.frozen).toBe(false)
     const startX = actor('hero').x
@@ -95,7 +95,7 @@ describe('the example game', () => {
     await step(5, ['right'])
     expect(describeServices().inventory.coins).toBe(2)
     await step(1)
-    await step(1, ['action'])
+    await step(1, ['south'])
     expect(describeServices().inventory.items).toEqual(['key'])
     expect(actor('chest')).toMatchObject({ id: 'chest001', isOpen: true })
 
@@ -104,13 +104,13 @@ describe('the example game', () => {
     await stepUntil(() => actor('hero').x >= 200, ['right'])
     await step(20, ['up'])
     await step(1)
-    await step(1, ['action'])
+    await step(1, ['south'])
     expect(engine.game.frozen).toBe(true)
     for (const line of ['Halt!', 'The chest is yours, traveler.', 'Your progress is saved.']) {
       await stepUntil(() => describeServices().dialogue.text === line && describeServices().dialogue.shown >= line.length)
       expect(writtenText().map((t) => t.text)).toContain(line)
       await step(1)
-      await step(1, ['action'])
+      await step(1, ['south'])
     }
     await step(2)
     expect(engine.game.frozen).toBe(false)
@@ -124,7 +124,7 @@ describe('the example game', () => {
     await stepUntil(() => describeServices().menus.options.length === 2)
     await step(1, ['down'])
     await step(1)
-    await step(1, ['action'])
+    await step(1, ['south'])
     await step(1)
     expect(actor('chest').isOpen).toBe(true)
     expect(describeServices().inventory.items).toEqual(['key'])

@@ -28,7 +28,7 @@ beforeEach(() => loadGame({ sprites: [spriteData('hero'), spriteData('walk', [50
 
 /** Updates the game `n` times with these buttons held, as the runner does. */
 function step(n = 1, buttons: string[] = []) {
-  forceInput(buttons as never)
+  forceInput({ buttons: buttons as never })
   try {
     for (let i = 0; i < n; i++) {
       sampleInput()
@@ -273,16 +273,16 @@ describe('scripts', () => {
       *look(): Script {
         for (;;) {
           yield wait()
-          seen.push(input.pressed('action'), input.down('action'))
+          seen.push(input.pressed('south'), input.down('south'))
         }
       }
       *talk(): Script {
-        yield press('action')
+        yield press('south')
         log.push('talked')
       }
     }
     spawn(Hero)
-    step(1, ['action'])
+    step(1, ['south'])
     expect(log).toEqual(['talked'])
     // The script took the press: the other one sees the button held, not pressed.
     expect(seen).toEqual([false, true])
@@ -365,7 +365,7 @@ describe('scripts', () => {
   it('refuse a wrong yield, a function given to start(), and a finally block that waits', () => {
     class Hero extends Actor {}
     const h = spawn(Hero)
-    expect(() => h.start((function* () { yield 5 })() as never)).toThrow('A script yields wait(), press(), until(), a signal, a script handle, an animation\'s play() or shows(), or another script — got 5.')
+    expect(() => h.start((function* () { yield 5 })() as never)).toThrow('A script yields wait(), press(), tap(), until(), a signal, a script handle, an animation\'s play() or shows(), or another script — got 5.')
     function* patrol(): Script {
       yield wait()
     }
@@ -486,19 +486,19 @@ describe('freezing', () => {
         this.start(this.talk())
       }
       *talk(): Script {
-        yield press('action')
+        yield press('south')
         log.push('talked')
       }
     }
     await play({})
     const t = spawn(Talker)
     t.frozen = true
-    step(1, ['action'])
+    step(1, ['south'])
     expect(log).toEqual([])
-    expect(input.pressed('action')).toBe(true)
+    expect(input.pressed('south')).toBe(true)
     t.frozen = false
     step(1)
-    step(1, ['action'])
+    step(1, ['south'])
     expect(log).toEqual(['talked'])
   })
 

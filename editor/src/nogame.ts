@@ -128,7 +128,7 @@ class Night extends Service {
       else if (tick % 150 === 0) lookTarget = [-1, 0, 1, 0][Math.floor(tick / 150) % 4]
       if (tick % 6 === 0) look += Math.sign(lookTarget - look)
 
-      if (input.pressed('action') || (!shooting && tick >= nextShooting)) {
+      if (input.pressed('south') || input.pointers.some((p) => p.pressed) || (!shooting && tick >= nextShooting)) {
         shooting = { x: CX - 10 + Math.floor(Math.random() * 50), y: AY - 36 }
         nextShooting = tick + 240 + Math.floor(Math.random() * 300)
       }

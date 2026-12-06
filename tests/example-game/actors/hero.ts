@@ -18,7 +18,7 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box('sol
       if (input.x !== 0) this.body.flipX = input.x < 0
       this.move(input.x * this.speed, input.y * this.speed)
       for (const coin of this.touching(Coin)) coin.collect()   // whoever moves checks
-      if (input.pressed('action')) this.interact()
+      if (input.pressed('south')) this.interact()
       yield wait()
     }
   }

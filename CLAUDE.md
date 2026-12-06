@@ -91,6 +91,8 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
   `lucarne.typeErrors()` what blocks Play, `await lucarne.play({ seed })` a fresh start, and
   `await lucarne.picture()` the frame at game resolution. `lucarne.join()` adds a player, and
   `step(n, { 2: ['right'] })` holds their buttons: coop is tested without a network.
+  `step(1, { pointers: [{ x, y }] })` is a finger on the screen (game pixels), and `device`
+  sets `input.device`: touch controls are tested without a touch screen.
 - To test playing online between two pages, the Browser pane cannot (its WebRTC never
   connects): drive two headless Chrome processes, one page each (a hidden page gets no
   frames), with `--allow-loopback-in-peer-connection` and

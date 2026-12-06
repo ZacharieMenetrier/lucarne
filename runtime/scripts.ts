@@ -3,7 +3,7 @@
 //
 //   *talk(): Script {
 //     this.line = 'Want a sword?'
-//     yield press('action')          // until the action button is pressed again
+//     yield press('south')           // until the south button is pressed again
 //     this.line = ''
 //     yield wait(30)                 // half a second: 30 updates
 //   }
@@ -20,14 +20,14 @@
 // scripts are skipped, keeping their place, and its waits do not count the updates it spends
 // frozen (see `frozen` in world.ts): a service's scripts always run.
 
-import { input, type Button, type Input } from './input'
+import { input, type Button, type Input, type Pointer } from './input'
 import { blame, checkChange, currentPhase, inPhase } from './phase'
 import { currentUpdate } from './time'
 
 /** Declared for TypeScript only: what makes a value something a script can yield. */
 declare const waitable: unique symbol
 
-/** What a script yields: `wait()`, `press()`, `until()`, a signal, a script's handle, an animation's `play()` or `shows()`. */
+/** What a script yields: `wait()`, `press()`, `tap()`, `until()`, a signal, a script's handle, an animation's `play()` or `shows()`. */
 export interface Waitable {
   readonly [waitable]: true
 }
@@ -271,7 +271,7 @@ function run(t: Task, value: unknown, throwing: boolean, error?: unknown) {
         continue
       }
       throwing = true
-      error = new Error(`A script yields wait(), press(), until(), a signal, a script handle, an animation's play() or shows(), or another script — got ${describeValue(v)}.`)
+      error = new Error(`A script yields wait(), press(), tap(), until(), a signal, a script handle, an animation's play() or shows(), or another script — got ${describeValue(v)}.`)
     }
   } finally {
     t.active = false
@@ -382,8 +382,14 @@ class WaitUpdates extends Waiting {
 
 const NEXT_UPDATE = new WaitUpdates(1)
 
-class WaitPress extends Waiting {
+/** A wait that takes what it waited for (a press, a tap): the wake phase runs these first. */
+abstract class Taking extends Waiting {
   readonly what = PRESS
+  /** @internal Takes it, now that it is ready: nobody else sees it this update. */
+  abstract take(): void
+}
+
+class WaitPress extends Taking {
   constructor(
     readonly button: Button,
     readonly who: Input,
@@ -394,8 +400,51 @@ class WaitPress extends Waiting {
   ready() {
     return this.who.pressed(this.button)
   }
+  take() {
+    this.who.take(this.button)
+  }
   label() {
     return `press ${this.button}${this.name}`
+  }
+}
+
+/** A rectangle of the screen, in game pixels: (x, y) its top left. */
+export interface ScreenArea {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+class WaitTap extends Taking {
+  /** The pointer it took, once woken. */
+  pointer: Pointer | null = null
+  constructor(
+    readonly who: Input,
+    readonly area: ScreenArea | null,
+    private readonly name: string,
+  ) {
+    super()
+  }
+  /** The first pointer that started touching in the area this update, if any. */
+  private found(): Pointer | null {
+    const a = this.area
+    for (const p of this.who.pointers) {
+      if (!p.pressed) continue
+      if (!a || (p.x >= a.x && p.x < a.x + a.width && p.y >= a.y && p.y < a.y + a.height)) return p
+    }
+    return null
+  }
+  ready() {
+    return this.found() !== null
+  }
+  take() {
+    this.pointer = this.found()
+    this.pointer?.take()
+  }
+  label() {
+    const a = this.area
+    return `tap${a ? ` ${a.x},${a.y} ${a.width}×${a.height}` : ''}${this.name}`
   }
 }
 
@@ -445,6 +494,29 @@ export function press(button: Button): Waitable {
 export function pressOf(who: Input, button: Button, name: string): Waitable {
   checkInScript('press()')
   return new WaitPress(button, who, name)
+}
+
+/**
+ * Waits until a finger touches the screen, or the mouse clicks, inside `area` (on the screen,
+ * in game pixels: `ui()`'s coordinates), or anywhere without one, and gives that pointer:
+ * `const finger = yield* tap(PLAY)`. Like `press`, a new touch, after the wait started, and the
+ * script takes it: `pointer.pressed` is false for it, so the tap that opens a menu does not
+ * also walk the hero there. The pointer stays the same object while it touches (`down`).
+ */
+export function* tap(area?: ScreenArea): Script<Pointer> {
+  return yield* tapOf(input, area, '')
+}
+
+/** A wait for a tap of one player's (`player.tap`): `name` says whose, for `lucarne.scripts()`. */
+export function* tapOf(who: Input, area: ScreenArea | undefined, name: string): Script<Pointer> {
+  checkInScript('tap()')
+  if (area !== undefined) {
+    const ok = area !== null && typeof area === 'object' && [area.x, area.y, area.width, area.height].every(Number.isFinite)
+    if (!ok) throw new Error(`tap(${describeValue(area)}): an area of the screen, in game pixels: tap({ x: 8, y: 8, width: 40, height: 16 }), or tap() for anywhere.`)
+  }
+  const w = new WaitTap(who, area ?? null, name)
+  yield w
+  return w.pointer!
 }
 
 /**
@@ -544,13 +616,13 @@ export function wakeScripts(): boolean {
   waiting = []
   const last = seq
   try {
-    // Presses first, so that the script that waits for one takes it.
+    // Presses and taps first, so that the script that waits for one takes it.
     if (pressWaits > 0) for (const t of list) {
       if (t.done || t.seq > last || t.wait!.what !== PRESS) continue
       if (held(t.owner)) continue
-      const w = t.wait as WaitPress
-      if (!w.who.pressed(w.button)) continue
-      w.who.take(w.button)
+      const w = t.wait as Taking
+      if (!w.ready(t)) continue
+      w.take()
       resume(t)
     }
     for (const t of list) {

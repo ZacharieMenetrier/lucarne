@@ -24,7 +24,7 @@
 // When the host stops, or sends a guest away (`net.leave(player)`), or the connection is
 // lost, the guest's game starts again from scratch, and `net.ended` says why.
 
-import { BUTTONS, readKeyboard, type Button, type Held } from './input'
+import { BUTTONS, DEVICES, readLocal, type Button, type Held, type PointerAt } from './input'
 import { heardBy } from './hearing'
 import { hearMusic, stopMusic } from './music'
 import { checkChange } from './phase'
@@ -249,6 +249,8 @@ class Guest {
   /** What they hold now, and what they pressed since the last update (a quick tap counts). */
   private held: Held = { buttons: [] }
   private pressed = new Set<Button>()
+  /** Their pointers that pressed since the last update, by id: a quick tap counts too. */
+  private touched = new Map<number, PointerAt>()
   /** The number of their last message of buttons, and when it came. */
   private lastInput = -1
   private heardAt = 0
@@ -270,26 +272,47 @@ class Guest {
 
   constructor(readonly peer: Peer) {}
 
-  /** Their buttons for the next update: what they hold, and what they tapped since. */
+  /** Their buttons and pointers for the next update: what they hold, and what they tapped since. */
   take(now: number): Held {
     // Gone quiet (their page hidden, the connection failing): they hold nothing any more. The
     // last message before the silence may be lost, and a held button would stay held for good.
-    if (now - this.heardAt > SILENT_MS) this.held = { buttons: [] }
+    if (now - this.heardAt > SILENT_MS) this.held = { buttons: [], device: this.held.device }
     const buttons = new Set(this.held.buttons)
     for (const b of this.pressed) buttons.add(b)
     this.pressed.clear()
-    return { buttons, stick: this.held.stick }
+    const pointers = [...(this.held.pointers ?? [])]
+    for (const [id, p] of this.touched) {
+      const i = pointers.findIndex((q) => q.id === id)
+      if (i < 0) pointers.push(p)
+      else if (!pointers[i].down) pointers[i] = { ...pointers[i], down: true }
+    }
+    this.touched.clear()
+    return { buttons, pointers, device: this.held.device }
   }
 
-  /** A message of buttons, the `n`th: they come in any order, and an older one changes nothing. */
-  input(n: number, bits: number, stick: { x: number; y: number } | null, ack: number, now: number) {
+  /**
+   * A message of buttons, the `n`th: they come in any order, and an older one changes nothing.
+   * `bits` are the buttons (BUTTONS' order), `pointers` [id, x, y, down (1 or 0)] each,
+   * `device` a place in DEVICES. What a guest sends is checked: they could send anything.
+   */
+  input(n: number, bits: number, pointers: unknown, device: unknown, ack: number, now: number) {
     if (ack > this.ack) this.ack = ack
     if (!(n > this.lastInput)) return
     this.lastInput = n
     this.heardAt = now
     const buttons = BUTTONS.filter((_, i) => bits & (1 << i))
     for (const b of buttons) this.pressed.add(b)
-    this.held = { buttons, stick: stick && { x: clamp(stick.x), y: clamp(stick.y) } }
+    const at: PointerAt[] = []
+    if (Array.isArray(pointers)) {
+      for (const p of pointers.slice(0, MAX_POINTERS)) {
+        if (!Array.isArray(p) || !p.slice(0, 3).every(Number.isFinite)) continue
+        const [id, x, y, down] = p as number[]
+        at.push({ id: Math.trunc(id), x: Math.trunc(clamp(x)), y: Math.trunc(clamp(y)), down: down === 1 })
+      }
+    }
+    for (const p of at) if (p.down) this.touched.set(p.id, p)
+    const d = typeof device === 'number' ? DEVICES[device] : undefined
+    this.held = { buttons, pointers: at, device: d ?? this.held.device }
   }
 
   /** Ends their visit: they go back to their own game. */
@@ -307,7 +330,11 @@ class Guest {
 /** A guest who sent no buttons for this long holds none: about 15 messages in a row lost. */
 const SILENT_MS = 250
 
-const clamp = (v: number) => Math.max(-1, Math.min(1, Number(v) || 0))
+/** A guest's fingers at once: more is no game's, only a broken or hostile guest's. */
+const MAX_POINTERS = 10
+/** How far off the screen a guest's pointer may be, in game pixels (a drag past its edges). */
+const FAR = 10000
+const clamp = (v: number) => Math.max(-FAR, Math.min(FAR, v))
 
 let hosting: { code: string; open: boolean } | null = null
 /** The room being opened, while the meeting point has not answered. */
@@ -356,8 +383,8 @@ function welcome(peer: Peer) {
   }
   peer.onPlay = (text) => {
     g.aliveAt = performance.now()
-    const msg = JSON.parse(text) as { t: string; n: number; b: number; sx?: number; sy?: number; ack: number }
-    if (msg.t === 'in') g.input(msg.n, msg.b, msg.sx === undefined ? null : { x: msg.sx, y: msg.sy ?? 0 }, msg.ack, g.aliveAt)
+    const msg = JSON.parse(text) as { t: string; n: number; b: number; p?: unknown; d?: unknown; ack: number }
+    if (msg.t === 'in') g.input(msg.n, msg.b, msg.p, msg.d, msg.ack, g.aliveAt)
   }
   peer.onClose = () => g.gone()
 }
@@ -617,18 +644,18 @@ export class Guesting {
     return this.playout.behind
   }
 
-  /** Sends this machine's buttons, and the last picture it has (at most once per update's time). */
+  /**
+   * Sends this machine's buttons, pointers and the device it uses, and the last picture it has
+   * (at most once per update's time).
+   */
   sendInput(now: number) {
     if (this.over || now - this.lastSent < 1000 / 60 - 1) return
     this.lastSent = now
-    const held = readKeyboard()
+    const held = readLocal()
     let bits = 0
     for (const b of held.buttons) bits |= 1 << BUTTONS.indexOf(b)
-    const msg: Record<string, number> = { n: ++this.inputs, b: bits, ack: this.latest }
-    if (held.stick) {
-      msg.sx = Math.round(held.stick.x * 100) / 100
-      msg.sy = Math.round(held.stick.y * 100) / 100
-    }
+    const msg: Record<string, unknown> = { n: ++this.inputs, b: bits, d: DEVICES.indexOf(held.device!), ack: this.latest }
+    if (held.pointers?.length) msg.p = held.pointers.map((p) => [p.id, p.x, p.y, p.down ? 1 : 0])
     try {
       this.peer.sendPlay(JSON.stringify({ t: 'in', ...msg }))
     } catch {

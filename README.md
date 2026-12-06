@@ -99,8 +99,8 @@ Every change is saved automatically, about 0.4 s after the last stroke.
 ## Playing
 
 **Play**, at the right of the top bar (⌘↵), plays the game in the editor. Esc pauses and resumes, ■ goes back
-to the editor. Arrows or WASD (ZQSD on AZERTY) move, Space or Enter is the action;
-a gamepad works too. The play bar shows how long an update and a frame take (an update
+to the editor. The arrows move, the letters under the left hand are the pad's buttons, and
+gamepads, fingers and the mouse work too (see "Input"). The play bar shows how long an update and a frame take (an update
 has 16.7 ms), the seed of this Play, the game's type errors when it has some, and a **Saves**
 menu (see "Saves"). A game whose updates take longer than 16.7 ms slows down rather than
 stutter: each frame still shows one update, and the time that could not be caught up is dropped.
@@ -891,7 +891,7 @@ export default class Dialogue extends Service {
       for (const line of lines) {
         this.text = line
         for (this.shown = 0; this.shown < line.length; this.shown += 0.5) yield wait()
-        yield press('action')
+        yield press('south')
       }
     } finally {
       this.text = ''
@@ -953,6 +953,106 @@ export default class Chest extends Actor {
   maps alone and there is no UI.
 - A class in `code/` that extends `Service` is a build error: services live in `services/`.
 
+### Input
+
+What a player does, as the game reads it: a controller's buttons, and pointers on the
+screen. The game never sees a key, a gamepad or an event.
+
+The controller is a SNES pad, the same for every game: a D-pad, four face buttons, two
+shoulders, select and start, all digital. The face buttons are named by where they are, not by
+the letter printed on them, which differs between pads.
+
+| Button | Keyboard (physical keys) | Gamepad | Xbox | PlayStation | Nintendo |
+| --- | --- | --- | --- | --- | --- |
+| `left` `right` `up` `down` | arrows | D-pad, left stick | | | |
+| `south` | Z | bottom face button | A | ✕ | B |
+| `east` | X | right face button | B | ○ | A |
+| `west` | A | left face button | X | □ | Y |
+| `north` | S | top face button | Y | △ | X |
+| `l` `r` | Q, W | bumpers and triggers | LB/LT, RB/RT | L1/L2, R1/R2 | L/ZL, R/ZR |
+| `select` | Shift | back | View | Create | − |
+| `start` | Enter | start | Menu | Options | + |
+
+- The keys are places, not letters: on AZERTY they are W X / Q S / A Z. The left hand is on the
+  buttons, laid out as a pad's (shoulders on top), the right hand on the arrows. Esc is the
+  editor's pause.
+- Every gamepad plays for the machine's player (one player per machine, see "Players"). A stick
+  presses a direction past halfway: there is no analog value, so a game plays the same with
+  keys, a pad or the touch controls it draws.
+- `input.x` and `input.y` are -1, 0 or 1. `input.down(button)` holds,
+  `input.pressed(button)` is true for the update it was pressed in (a tap quicker than an update
+  still counts).
+- `input.device` is what the player used last: `'keyboard'`, `'xbox'`, `'playstation'`,
+  `'nintendo'`, `'gamepad'` (a pad not recognised), `'touch'` or `'mouse'`. A game draws its
+  prompts from it ("Press A" is `east` on a Nintendo pad, `south` on an Xbox one) and shows its
+  touch controls on `'touch'`. A press changes it, a mouse that only moves does not. Before
+  anything is pressed, it is `'touch'` on a touch screen without a mouse, `'keyboard'` elsewhere.
+
+**Pointers** are the fingers on the screen and the mouse: `input.pointers`, in the order they
+came, each with `x` and `y` (on the screen, in game pixels: `ui()`'s coordinates), `down`,
+`pressed` and `released` (one update each), and `id`. A pointer is the same object for as
+long as it touches. The mouse is there whenever it is over the screen, pressing or not (to
+hover); its left button presses. A finger is there while it touches, and for the update it is
+lifted (`released`).
+
+Nothing is touchable on its own: the engine never decides what a touch means. A button is
+where the game drew it, and the code that draws it and the script that waits for it read the
+same rectangle. What is under a finger in the world is found with the camera and `actorsIn()`:
+
+```ts
+// code/menu.ts
+export const PLAY = { x: 120, y: 90, width: 80, height: 16 }
+export const inside = (p: Pointer, r: ScreenArea) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height
+
+// services/game.ts
+ui() {
+  const over = screen.viewer.input.pointers.some((p) => inside(p, PLAY))   // hover
+  screen.panel(sprite(over ? 'button-lit' : 'button'), PLAY.x, PLAY.y, PLAY.width, PLAY.height)
+}
+*title(): Script {
+  yield* tap(PLAY)                   // a touch or a click in PLAY, taken: nothing else sees it
+  this.start(this.play())
+}
+
+// in an actor's script: a tap in the world, a finger wide
+const p = yield* tap()
+const near = { x: camera.x + p.x - 4, y: camera.y + p.y - 4, width: 8, height: 8 }
+const chest = actorsIn(near, Chest)[0]
+while (p.down) yield wait()          // the same pointer, until it is lifted (a drag follows p.x, p.y)
+```
+
+- `yield* tap(area)` waits for a touch or a click that starts in that rectangle of the screen
+  (or anywhere, `tap()`) and gives its pointer. Like `press`, it takes it: `pointer.pressed` is
+  false for everything else, so the tap that turns a dialogue's page does not also walk the
+  hero there. `yield* player.tap(area)` waits for one player's.
+- A finger covers about 20 game pixels on a phone: make what is tapped that large.
+- Touch controls (a D-pad and buttons drawn on the screen) are the game's: drawn in `ui()` when
+  `input.device` is `'touch'`, and turned into buttons by a script with `input.hold`. A game
+  without them is not played with fingers alone.
+
+`input.hold(...buttons)` holds buttons for the next update, as if the player held them too. A
+game's own controls press the same buttons as the keyboard and the pads, so `press()`,
+`input.pressed` and everything that reads buttons work with them unchanged. They are held for
+one update: a script holds them on every update they stay held, and they are let go when it
+stops. Changing the game, it works in scripts and `create()`, not in `draw()` or `ui()`.
+
+```ts
+// services/touch.ts: a touch pad of the game's own, drawn by its ui()
+*read(): Script {
+  for (;;) {
+    for (const player of players) {
+      for (const p of player.input.pointers) {
+        if (p.down && inside(p, A)) player.input.hold('east')
+        if (p.down && inside(p, LEFT)) player.input.hold('left')
+      }
+    }
+    yield wait()
+  }
+}
+```
+- Each player's pointers are their own, in their screen's pixels (online too): in the world,
+  through their `player.camera`.
+
 ### Scripts
 
 A script is a `function*` started with `start()`: the only way game code runs over time. It
@@ -974,6 +1074,7 @@ create() { this.start(this.patrol()) }              // with the (): a running sc
 | --- | --- |
 | `wait(n)` | …n updates later (n a whole number, 1 or more; `wait()` the next update). An actor's script counts only the updates in which it ran, not the ones it spent frozen. |
 | `press(button)` | …in which that button is newly pressed, after the wait started (the press that started a conversation never skips its first line). The script takes the press. |
+| `yield* tap(area)` | …in which a finger touches, or the mouse clicks, in that area of the screen (or anywhere, `tap()`), after the wait started; gives that pointer. The script takes the tap (see "Input"). |
 | `until(fn)` | …at which `fn()` is true, checked at the script's turn from the next update on (even if true already). `fn` only reads. |
 | a signal | …after its next `emit()`, which wakes it once, at the next update. |
 | a script's handle | …after that script ended (returned, stopped, its owner removed). |
@@ -982,8 +1083,8 @@ create() { this.start(this.patrol()) }              // with the (): a running sc
 
 - **Exact timing.** Every waiting script resumes at the start of an update, one at a time,
   in the order it started waiting, and runs to its next `yield`. Scripts waiting for a press
-  go first and take it: one press does one thing, so other scripts and `input.pressed` don't
-  see it (`input.down` is still true). What a script does is part of that update: an actor it
+  or a tap go first and take it: one press does one thing, so other scripts and `input.pressed`
+  (`pointer.pressed`) don't see it (`input.down` is still true). What a script does is part of that update: an actor it
   moves is drawn on the way, one it places jumps there with the camera. So a script moves the
   same way on every display, and when an AI steps the game.
 - **No same-update reactions.** A signal emitted or a condition made true during an update
@@ -1066,8 +1167,9 @@ export default class Game extends Service {
   order.
 - `player.number` is 1 to 8: the smallest free one when they joined, theirs until they leave.
   `player.id` is who they are, the same each time they play from their machine.
-- `player.input` is their buttons (`x`, `y`, `down`, `pressed`), `yield player.press(button)`
-  waits for their press; `player.camera` what their screen shows; `player.music` what they
+- `player.input` is their buttons and pointers (`x`, `y`, `down`, `pressed`, `pointers`,
+  `device`, `hold`), `yield player.press(button)` waits for their press, `yield* player.tap(area)` for
+  their tap; `player.camera` what their screen shows; `player.music` what they
   hear (see "Music"); `player.play(sound)` a sound for them alone.
 - Each player sees their own screen: the actors near their camera, and `ui()`, drawn once for
   each player. `screen.viewer`, in `draw()` and `ui()`, is the player it is drawn for; an
@@ -1428,7 +1530,7 @@ export default class Hero extends Actor {
   create() { this.start(this.control()) }
   *control(): Script {
     for (;;) {
-      if (input.pressed('action')) jump.play(this)   // at the hero
+      if (input.pressed('south')) jump.play(this)    // at the hero
       yield wait()
     }
   }
@@ -1473,7 +1575,11 @@ the code has type errors, `step` and `play` reject with them.
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
                                     // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
-await lucarne.step(60, { 1: ['right'], 2: ['action'] })   // each player's buttons
+await lucarne.step(60, { 1: ['right'], 2: ['south'] })    // each player's buttons
+await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger at (40, 20) on the screen: a tap
+                                    // (down: false hovers, as the mouse; a list keeps each pointer's id
+                                    //  by its place, so steps that move it drag; device 'touch')
+await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
 lucarne.join()                // a player joins, as a guest online would: their number (2 to 8)
 lucarne.leave(2)              // player 2 leaves
 lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
@@ -1485,7 +1591,7 @@ lucarne.boxes()               // [{ actor: 'slime', id, kind: 'box' | 'area', ta
                               //    the physics boxes, then the areas the last update occupied, in the world
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
 lucarne.ui()                  // the text on player 1's screen: ['♥ 3', 'Want a sword?']
-lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press action' }]
+lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press south' }]
 lucarne.saves()               // { slot1: { … } }: lucarne.saves.set(key, value), .remove(key), .clear()
 lucarne.seed()                // the seed of this Play
 await lucarne.play({ seed })  // the game again from scratch, with that seed (a fresh one without)
@@ -1502,7 +1608,7 @@ updates left. In play mode, the **Boxes** button draws the boxes over the game: 
 outlined, areas filled, in their tag's color.
 
 If the game has no file in `actors/`, `services/` or `code/` yet, ▶ shows a little night scene
-instead (the arrows and the action key do something there too).
+instead (the arrows, the south button and a tap do something there too).
 
 The iPad has no server: it plays the `game.js` it gets from GitHub, with the sprites as they
 are on the iPad. Code is written on the Mac (the Code page, or any other editor); sprites can

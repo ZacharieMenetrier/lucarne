@@ -46,30 +46,87 @@ declare class Box implements Rect {
   /** The same rectangle with another tag. */
   as(tag: Tag): Box;
 }
-type Button = 'left' | 'right' | 'up' | 'down' | 'action';
-/** One player's buttons, as the game reads them (`player.input`). */
+type Button = 'left' | 'right' | 'up' | 'down' | 'south' | 'east' | 'west' | 'north' | 'l' | 'r' | 'select' | 'start';
+/**
+ * What a player used last: the keyboard, a gamepad (by who made it, so its letters can be
+ * drawn; 'gamepad' when it is not recognised), a finger or the mouse. A game shows its touch
+ * controls on 'touch', and draws its prompts for the pad in hand.
+ */
+type Device = 'keyboard' | 'xbox' | 'playstation' | 'nintendo' | 'gamepad' | 'touch' | 'mouse';
+/**
+ * A finger on the screen, or the mouse: where it is, on the screen, in game pixels. The same
+ * object for as long as it touches, so a script can follow a drag:
+ *
+ *   const finger = yield* tap(PIECE)
+ *   while (finger.down) { this.x = camera.x + finger.x; yield wait() }
+ *
+ * The mouse is there whenever it is over the screen, pressing or not (to hover); a finger only
+ * while it touches, and for the update it is lifted (`released`).
+ */
+declare class Pointer {
+  #private;
+  readonly id: number;
+  /** Where it is on the screen, in game pixels: `ui()`'s coordinates. In the world, add the camera's. */
+  get x(): number;
+  get y(): number;
+  /** Touching, or the mouse's button held. */
+  get down(): boolean;
+  /**
+   * It started touching just now (true for one update only). Not when a script waiting for a
+   * tap took it (`yield* tap(area)`): one tap does one thing.
+   */
+  get pressed(): boolean;
+  /** It was lifted just now (true for one update only). */
+  get released(): boolean;
+}
+/** One player's buttons and pointers, as the game reads them (`player.input`). */
 declare class Input {
-  /** Horizontal direction, from -1 (left) to 1 (right). */
+  /** Horizontal direction: -1 (left), 0 or 1 (right). */
   x: number;
-  /** Vertical direction, from -1 (up) to 1 (down). */
+  /** Vertical direction: -1 (up), 0 or 1 (down). */
   y: number;
+  /** What the player used last (see `Device`). */
+  device: Device;
   private now;
   private before;
   /** Presses a script took this update (see `take`): actors no longer see them. */
   private readonly taken;
+  /** What the game's code holds for the next update (see `hold`). */
+  private readonly holding;
+  private list;
+  /**
+   * The fingers on the screen, and the mouse when it is over it, in the order they came: each
+   * with `x`, `y` (game pixels, on the screen), `down`, `pressed` and `released`.
+   */
+  get pointers(): readonly Pointer[];
   /** Is the button held? */
   down(button: Button): boolean;
   /**
-   * Was the button pressed just now (true for one update only)? Not when a script waiting
-   * for that press took it (`yield press(button)`): one press does one thing.
+   * Was the button pressed just now (true for one update only)? Not when a script waiting for
+   * that press took it (`yield press(button)`): one press does one thing.
    */
   pressed(button: Button): boolean;
+  /**
+   * Holds these buttons for the next update, as if the player held them too: a game's own
+   * controls (a touch pad drawn on the screen, read from the pointers) press the same buttons
+   * as the keyboard and the gamepads, so `press()`, `input.pressed` and a script taking a press
+   * work with them unchanged. Held for one update: call it on every update the buttons stay
+   * held (in a script's loop), and they are let go when it stops.
+   *
+   *   if (fingerOn(A)) player.input.hold('east')
+   */
+  hold(...buttons: Button[]): void;
+  /**
+   * The pointers of this update: the ones still there are the same objects, moved; a new id
+   * is a new pointer; one that is gone while it pressed stays one more update, `released`.
+   */
+  private feedPointers;
 }
-/** Player 1's buttons: the person at the machine running the game. */
+/** Player 1's buttons and pointers: the person at the machine running the game. */
 export declare const input: Input;
 /** Declared for TypeScript only: what makes a value something a script can yield. */
 declare const waitable: unique symbol;
-/** What a script yields: `wait()`, `press()`, `until()`, a signal, a script's handle, an animation's `play()` or `shows()`. */
+/** What a script yields: `wait()`, `press()`, `tap()`, `until()`, a signal, a script's handle, an animation's `play()` or `shows()`. */
 interface Waitable {
   readonly [waitable]: true;
 }
@@ -86,6 +143,13 @@ interface ScriptHandle extends Waitable {
 declare abstract class Waiting implements Waitable {
   readonly [waitable]: true;
 }
+/** A rectangle of the screen, in game pixels: (x, y) its top left. */
+interface ScreenArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 /**
  * Waits `count` updates (60 per second); `wait()` waits for the next one. An actor's script
  * counts only the updates in which it ran: not the ones it spent frozen.
@@ -98,6 +162,14 @@ export declare function wait(count?: number): Waitable;
  * that button. One press does one thing.
  */
 export declare function press(button: Button): Waitable;
+/**
+ * Waits until a finger touches the screen, or the mouse clicks, inside `area` (on the screen,
+ * in game pixels: `ui()`'s coordinates), or anywhere without one, and gives that pointer:
+ * `const finger = yield* tap(PLAY)`. Like `press`, a new touch, after the wait started, and the
+ * script takes it: `pointer.pressed` is false for it, so the tap that opens a menu does not
+ * also walk the hero there. The pointer stays the same object while it touches (`down`).
+ */
+export declare function tap(area?: ScreenArea): Script<Pointer>;
 /**
  * Waits until `condition()` is true, checked at the start of each later update, at the
  * script's turn. The condition only reads: changing the game in it throws.
@@ -471,6 +543,10 @@ declare class Player {
   play(s: Sound): void;
   /** Waits until this player presses the button (as `press()` does for player 1). */
   press(button: Button): Waitable;
+  /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
+  tap(area?: ScreenArea): Script<Pointer>;
+  /** Whose a wait is, for `lucarne.scripts()`: nobody's name for player 1. */
+  private whose;
 }
 export declare const players: readonly Player[];
 /**
@@ -688,4 +764,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Random, Rect, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Waitable };

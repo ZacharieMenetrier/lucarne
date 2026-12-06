@@ -17,7 +17,7 @@ import { drawGame, emptyWorld, updateGame } from './engine'
 import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net'
 import { paintPicture } from './pictures'
 import { placeSprites } from './world'
-import { forceInput, listenInput, sampleInput, type Button, type Input } from './input'
+import { forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './audio'
 import { attachScreen } from './screen'
@@ -142,7 +142,7 @@ export class Runner implements Watcher {
     if (this.stopped) return
     setWatcher(this)
     attachScreen(this.canvas, this._scale)
-    listenInput(!this._paused)
+    listenInput(this._paused ? null : this.surface)
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
     renewAudio()
     makeSounds()
@@ -150,6 +150,11 @@ export class Runner implements Watcher {
     if (!this.present()) return
     this.last = performance.now()
     if (!this._paused) this.schedule()
+  }
+
+  /** The game's screen, for the pointers: the canvas and the game's size. */
+  private get surface() {
+    return { canvas: this.canvas, width: this.width, height: this.height }
   }
 
   /** Is this machine showing another's game (as a guest online)? */
@@ -176,7 +181,7 @@ export class Runner implements Watcher {
     placeSprites()
     this.guesting = view
     this._paused = false
-    listenInput(true)
+    listenInput(this.surface)
     view.onEnd = () => {
       if (this.guesting !== view) return
       this.guesting = null
@@ -197,7 +202,7 @@ export class Runner implements Watcher {
     this._paused = true
     this.generation++
     cancelAnimationFrame(this.frame)
-    listenInput(false)
+    listenInput(null)
     stopSounds()
     muteMusic(true)
   }
@@ -206,7 +211,7 @@ export class Runner implements Watcher {
     if (this.stopped || !this._paused || this.guesting) return
     this._paused = false
     muteMusic(false)
-    listenInput(true)
+    listenInput(this.surface)
     this.last = performance.now()
     this.lag = 0
     this.generation++
@@ -222,7 +227,7 @@ export class Runner implements Watcher {
     shutdownNet()
     this.guesting = null
     setWatcher(null)
-    listenInput(false)
+    listenInput(null)
     stopSounds()
     stopMusic()
     muteMusic(false)
@@ -230,26 +235,28 @@ export class Runner implements Watcher {
   }
 
   /**
-   * Runs `count` updates at once, with these buttons held instead of the players': player 1's
-   * (a list), or each player's by number (`{ 1: ['right'], 2: ['action'] }`). Then shows the
-   * result. The game stays paused: a script drives it, update by update, the same way every
-   * time (the AI handle, tests). Its sounds are not heard, only listed (see hearing.ts):
-   * played all at once, they would be noise. Rejects with the game's error when it fails, and
-   * runs no update after that one. A `game.restart()` counts as the update it happened in; the
-   * next ones run on the game started again.
+   * Runs `count` updates at once, with what a script holds instead of the players: player 1's
+   * (a list of buttons, or `{ buttons, pointers, device }`), or each player's by number
+   * (`{ 1: ['right'], 2: { pointers: [{ x: 40, y: 20 }] } }`). Pointers press for all of these
+   * updates (`down: false` only hovers, as the mouse does); each keeps its place in the list as
+   * its id, so steps that move it drag. Then shows the result. The game stays paused: a script
+   * drives it, update by update, the same way every time (the AI handle, tests). Its sounds are
+   * not heard, only listed (see hearing.ts): played all at once, they would be noise. Rejects
+   * with the game's error when it fails, and runs no update after that one. A `game.restart()`
+   * counts as the update it happened in; the next ones run on the game started again.
    */
-  async step(count: number, buttons: Iterable<Button> | Record<number, Button[]> = []): Promise<void> {
+  async step(count: number, holding: Hold | Record<number, Hold> = []): Promise<void> {
     if (this.guesting) throw new Error('This machine shows another\'s game: it runs no update of its own.')
     this.pause()
     await this.restarting
     if (!this.stopped) {
-      const byPlayer: Record<number, Button[]> = Symbol.iterator in Object(buttons) ? { 1: [...(buttons as Iterable<Button>)] } : (buttons as Record<number, Button[]>)
+      const byPlayer = isHold(holding) ? { 1: holding } : holding
       const held = () => {
         const out: Input[] = []
-        for (const [n, list] of Object.entries(byPlayer)) {
+        for (const [n, hold] of Object.entries(byPlayer)) {
           const p = playerNumbered(Number(n))
           if (!p) throw new Error(`step(): there is no player ${n} (lucarne.join() adds one).`)
-          forceInput(list, p.input)
+          forceInput(heldOf(hold), p.input)
           out.push(p.input)
         }
         return out
@@ -417,6 +424,31 @@ export class Runner implements Watcher {
     this.onError(err)
   }
 
+}
+
+/** What a script holds for a player in `step()`: buttons, or buttons, pointers and the device used. */
+export type Hold =
+  | Button[]
+  | {
+      buttons?: Button[]
+      /** On the screen, in game pixels; pressing unless `down: false`. */
+      pointers?: { x: number; y: number; down?: boolean }[]
+      /** The device the game sees in `input.device` ('touch' when pointers are given). */
+      device?: Device
+    }
+
+function isHold(h: Hold | Record<number, Hold>): h is Hold {
+  return Array.isArray(h) || 'buttons' in h || 'pointers' in h || 'device' in h
+}
+
+/** What a hold gives the player: a pointer's id is its place in the list. */
+function heldOf(hold: Hold): Held {
+  if (Array.isArray(hold)) return { buttons: hold }
+  const pointers = (hold.pointers ?? []).map((p, i) => {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error(`step(): a pointer is { x, y } in game pixels, got ${JSON.stringify(p)}.`)
+    return { id: i, x: Math.floor(p.x), y: Math.floor(p.y), down: p.down ?? true }
+  })
+  return { buttons: hold.buttons ?? [], pointers, device: hold.device ?? (pointers.length ? 'touch' : undefined) }
 }
 
 function byValue(a: number, b: number) {

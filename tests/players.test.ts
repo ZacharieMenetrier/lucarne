@@ -46,7 +46,7 @@ async function play(mod: GameModule) {
 /** Updates the game `n` times, each player holding the buttons given for them. */
 function step(n = 1, buttons: Record<number, string[]> = {}) {
   for (let i = 0; i < n; i++) {
-    for (const [k, b] of Object.entries(buttons)) forceInput(b as never, players.find((p) => p.number === Number(k))!.input)
+    for (const [k, b] of Object.entries(buttons)) forceInput({ buttons: b as never }, players.find((p) => p.number === Number(k))!.input)
     sampleInput()
     updateGame()
   }
@@ -144,7 +144,7 @@ describe('each player', () => {
     const log: string[] = []
     class Game extends Service {
       *waitFor(p: Player): Script {
-        yield p.press('action')
+        yield p.press('south')
         log.push(`pressed ${p.number}`)
       }
     }
@@ -152,10 +152,10 @@ describe('each player', () => {
     const two = addPlayer('a', none)
     const g = use(Game)
     g.start(g.waitFor(two))
-    expect(waitingScripts()).toEqual([{ by: 'service game', waiting: 'press action (player 2)' }])
-    step(1, { 1: ['action'] })
+    expect(waitingScripts()).toEqual([{ by: 'service game', waiting: 'press south (player 2)' }])
+    step(1, { 1: ['south'] })
     expect(log).toEqual([])
-    step(1, { 2: ['right', 'action'] })
+    step(1, { 2: ['right', 'south'] })
     expect(log).toEqual(['pressed 2'])
     step(1, { 2: ['right'] })
     expect([two.input.x, players[0].input.x]).toEqual([1, 0])

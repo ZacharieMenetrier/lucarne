@@ -12,7 +12,7 @@ export default class Dialogue extends Service {
       for (const line of lines) {
         this.text = line
         for (this.shown = 0; this.shown < line.length; this.shown += 0.5) yield wait()
-        yield press('action')
+        yield press('south')
       }
     } finally {
       this.text = ''

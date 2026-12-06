@@ -24,10 +24,25 @@ export function fakeContext(calls?: unknown[][]) {
   }
 }
 
+/**
+ * A canvas that records what is drawn on it, and the events listened to on it: `send` fires
+ * one (a pointer's, at display pixels: the canvas is shown at its own size, from (0, 0)).
+ */
 export function fakeCanvas(width: number, height: number, calls?: unknown[][]) {
   const ctx = fakeContext(calls)
-  const canvas = { width, height, getContext: () => ctx } as unknown as HTMLCanvasElement
-  return { canvas, ctx }
+  const listeners = new Map<string, (e: unknown) => void>()
+  const canvas = {
+    width,
+    height,
+    getContext: () => ctx,
+    style: { setProperty() {} },
+    addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
+    removeEventListener: (type: string) => listeners.delete(type),
+    setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: canvas.width, height: canvas.height }),
+  }
+  const send = (type: string, e: Record<string, unknown>) => listeners.get(type)?.({ preventDefault() {}, button: 0, pointerId: 1, pointerType: 'touch', ...e })
+  return { canvas: canvas as unknown as HTMLCanvasElement, ctx, send }
 }
 
 // Fonts tint their sheet on small canvases of their own: those draw nothing here.

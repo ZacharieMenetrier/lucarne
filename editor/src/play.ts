@@ -18,9 +18,8 @@ import { describeGameError, loadGame, playGame, type GameData, type GameModule }
 import { screenSize } from '../../runtime/game'
 import type { TilesetData } from '../../runtime/maps'
 import type { FontData } from '../../runtime/fonts'
-import type { Button } from '../../runtime/input'
 import { waitingScripts } from '../../runtime/scripts'
-import { Runner } from '../../runtime/runner'
+import { Runner, type Hold } from '../../runtime/runner'
 import { freshSeed } from '../../runtime/random'
 import { allSaves, openSaves, savesFromOutside } from '../../runtime/saves'
 import { attachScreen, writtenText } from '../../runtime/screen'
@@ -831,7 +830,9 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *
  *   await lucarne.step(60, ['right'])   // one second with "right" held, then shows the result
  *                                       // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
- *   await lucarne.step(60, { 1: ['right'], 2: ['action'] })   // each player's buttons
+ *   await lucarne.step(60, { 1: ['right'], 2: ['south'] })    // each player's buttons
+ *   await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger on the screen (game pixels): a tap
+ *   await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
  *   lucarne.join()                // a player joins, as a guest would: their number (2 to 8)
  *   lucarne.leave(2)              // player 2 leaves
  *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
@@ -840,7 +841,7 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.boxes()               // [{ actor: 'hero', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]: physics boxes, and the areas the last update occupied
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
- *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
+ *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press south' }]
  *   lucarne.saves()               // { slot1: { … } }; lucarne.saves.set(key, value), .remove(key), .clear()
  *   lucarne.seed()                // the seed of this Play
  *   await lucarne.play({ seed })  // the game again from scratch (?play&seed=42 too)
@@ -871,7 +872,7 @@ function installHandle(player: Player) {
     return p
   }
   ;(window as unknown as { lucarne: unknown }).lucarne = {
-    async step(count = 1, buttons: Button[] | Record<number, Button[]> = []) {
+    async step(count = 1, buttons: Hold | Record<number, Hold> = []) {
       checkTypes()
       heardSounds()
       const r = runner()

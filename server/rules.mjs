@@ -145,13 +145,13 @@ function checkFile(ast, file, report) {
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':
         // A method is reported where it is named: its function starts at its parameters.
-        if (node.async) report(key === 'value' && parent && (parent.type === 'MethodDefinition' || parent.type === 'Property') ? parent.start : node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.')
+        if (node.async) report(key === 'value' && parent && (parent.type === 'MethodDefinition' || parent.type === 'Property') ? parent.start : node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.')
         break
       case 'AwaitExpression':
-        report(node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.')
+        report(node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.')
         break
       case 'ForOfStatement':
-        if (node.await) report(node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), until() or a signal.')
+        if (node.await) report(node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.')
         break
       case 'ClassDeclaration':
       case 'ClassExpression':

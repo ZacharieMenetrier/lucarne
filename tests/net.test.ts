@@ -348,7 +348,7 @@ describe('hosting', () => {
     hostEnd.onPlay(JSON.stringify({ t: 'in', n: 2, b: 0b10000, ack: 3 }))
     hostEnd.onPlay(JSON.stringify({ t: 'in', n: 3, b: 0, ack: 3 }))
     step(1)
-    expect(players[1].input.pressed('action')).toBe(true)
+    expect(players[1].input.pressed('south')).toBe(true)
 
     // The guest leaves.
     guestEnd.close()
@@ -413,10 +413,20 @@ describe('hosting', () => {
       now += 200
       step(1)
       expect(players[1].input.x).toBe(0)
-      // A stick out of range is brought back in.
-      hostEnd.onPlay(JSON.stringify({ t: 'in', n: 6, b: 0, sx: 40, sy: -3, ack: -1 }))
+      // Their pointers and device: a quick tap between two updates still counts, and what a
+      // guest could send wrong (not numbers, too many fingers, an unknown device) is left out.
+      now += 1
+      const tap = (n: number, p: unknown, d: unknown) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, b: 0, p, d, ack: -1 }))
+      tap(6, [[7, 40, 20, 1], ['x', 1, 2, 1]], 5)
+      tap(7, [[7, 41, 21, 0]], 5)
       step(1)
-      expect([players[1].input.x, players[1].input.y]).toEqual([1, -1])
+      const [finger] = players[1].input.pointers
+      expect([players[1].input.pointers.length, finger.id, finger.x, finger.y, finger.pressed, players[1].input.device]).toEqual([1, 7, 41, 21, true, 'touch'])
+      step(1)
+      expect([finger.down, finger.released]).toEqual([false, true])
+      tap(8, Array.from({ length: 50 }, (_, i) => [i, 0, 0, 1]), 99)
+      step(1)
+      expect([players[1].input.pointers.length, players[1].input.device]).toEqual([10, 'touch'])
     } finally {
       clock.mockRestore()
     }

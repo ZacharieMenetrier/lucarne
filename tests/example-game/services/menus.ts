@@ -11,7 +11,7 @@ export default class Menus extends Service {
       for (;;) {
         if (input.pressed('up')) this.pick = (this.pick + options.length - 1) % options.length
         if (input.pressed('down')) this.pick = (this.pick + 1) % options.length
-        if (input.pressed('action')) return this.pick
+        if (input.pressed('south')) return this.pick
         yield wait()
       }
     } finally {
