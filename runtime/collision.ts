@@ -172,6 +172,67 @@ function aroundCorner(x: number, y: number, box: Box, axis: 'x' | 'y', left: num
 }
 
 /**
+ * How long a piece of a straight line is, in game pixels, when its walls are looked up (see
+ * `clearLine`): about a tile, so each piece looks at a few cells, and a long line costs what
+ * its length does, not the area of the rectangle around it.
+ */
+const PIECE = 16
+
+/**
+ * Could a box at (x, y) go straight by (dx, dy) without entering a wall? The box is swept along
+ * the line, so it answers "could it walk there", not only "can it see there"; a box running
+ * along a wall's edge does not enter it. Walls the box is already in are ignored, as `move`
+ * ignores them. Corners are not nudged around: a line that clips one is not clear.
+ */
+export function clearLine(x: number, y: number, box: Box, dx: number, dy: number, walls: Walls): boolean {
+  const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / PIECE))
+  for (let i = 0; i < pieces; i++) {
+    // The walls around this piece of the line: the box swept from one end of it to the other.
+    const ax = x + (dx * i) / pieces
+    const ay = y + (dy * i) / pieces
+    const bx = x + (dx * (i + 1)) / pieces
+    const by = y + (dy * (i + 1)) / pieces
+    found.clear()
+    walls(Math.min(ax, bx) + box.x, Math.min(ay, by) + box.y, Math.max(ax, bx) + box.x + box.width, Math.max(ay, by) + box.y + box.height, found)
+    for (let j = 0; j < found.length; j++) if (crosses(x, y, box, dx, dy, found.at(j))) return false
+  }
+  return true
+}
+
+/**
+ * Does a box going straight from (x, y) by (dx, dy) enter the wall `s`, which it is not in at
+ * the start? The wall grown by the box is where its feet must not go; the line enters it when
+ * the parts of the way spent inside it along x and along y overlap.
+ */
+function crosses(x: number, y: number, box: Box, dx: number, dy: number, s: Rect): boolean {
+  if (overlaps(s, x + box.x, y + box.y, x + box.x + box.width, y + box.y + box.height)) return false
+  // Written out per axis, not looped over: this runs for every wall near every line asked.
+  let enter = 0
+  let exit = 1
+  const xlo = s.x - box.x - box.width + EPS
+  const xhi = s.x + s.width - box.x - EPS
+  if (dx === 0) {
+    if (x <= xlo || x >= xhi) return false
+  } else {
+    const a = (xlo - x) / dx
+    const b = (xhi - x) / dx
+    enter = Math.max(enter, Math.min(a, b))
+    exit = Math.min(exit, Math.max(a, b))
+  }
+  const ylo = s.y - box.y - box.height + EPS
+  const yhi = s.y + s.height - box.y - EPS
+  if (dy === 0) {
+    if (y <= ylo || y >= yhi) return false
+  } else {
+    const a = (ylo - y) / dy
+    const b = (yhi - y) / dy
+    enter = Math.max(enter, Math.min(a, b))
+    exit = Math.min(exit, Math.max(a, b))
+  }
+  return enter < exit
+}
+
+/**
  * Moves a box at (x, y) by (dx, dy) among `walls`: along x, then along y, each stopping at
  * the first wall, and around corners it only clips. Returns where it ends, and whether it
  * went the whole way.

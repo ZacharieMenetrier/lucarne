@@ -908,6 +908,58 @@ describe('walls', () => {
     expect(w.y).toBe(36)
   })
 
+  it('tell whether an actor could go straight somewhere: its box swept along the line', () => {
+    // A wall from x 32 to 48, y 16 to 32, in a map 96 × 48.
+    world(walls(['......', '..#...', '......']))
+    const w = spawn(Walker, { x: 8, y: 30 })
+    expect(w.canReach(88, 30)).toBe(false)
+    // Below it, and along its top edge: touching is not entering.
+    w.place(8, 44)
+    expect(w.canReach(88, 44)).toBe(true)
+    w.place(8, 16)
+    expect(w.canReach(88, 16)).toBe(true)
+    // Outside the maps is a wall.
+    expect(w.canReach(120, 16)).toBe(false)
+    // Asking moves nothing.
+    expect([w.x, w.y]).toEqual([8, 16])
+  })
+
+  it('sweep the box: a line the feet clear can be closed to the body', () => {
+    world(walls(['......', '..#...', '......']))
+    // Passing under the wall's corner, rising: the feet clear it, the box's top does not.
+    const w = spawn(Walker, { x: 20, y: 50 })
+    expect(w.canReach(60, 30)).toBe(false)
+    const feet = spawn(Actor, { x: 20, y: 50 })
+    expect(feet.canReach(60, 30)).toBe(true)
+  })
+
+  it('look at the walls that never move, not at actors', () => {
+    world(walls(['......', '......', '......']))
+    class Rock extends Actor.with({ box: { x: -8, y: -8, width: 16, height: 8 } }) {}
+    spawn(Rock, { x: 48, y: 30 })
+    const w = spawn(Walker, { x: 8, y: 30 })
+    expect(w.canReach(88, 30)).toBe(true)
+    expect(w.move(80, 0)).toBe(false)
+  })
+
+  it('let an actor inside a wall see its way out of it', () => {
+    world(walls(['......', '..#...', '......']))
+    const w = spawn(Walker, { x: 40, y: 30 })
+    expect(w.canReach(88, 30)).toBe(true)
+    expect(w.canReach(40, 46)).toBe(true)
+  })
+
+  it('find a wall at the far end of a long line', () => {
+    // 32 tiles wide: one wall, from x 448 to 464.
+    const row = '.'.repeat(32)
+    world(walls([row, row.slice(0, 28) + '#' + row.slice(29), row]))
+    const w = spawn(Walker, { x: 8, y: 30 })
+    expect(w.canReach(500, 30)).toBe(false)
+    expect(w.canReach(442, 30)).toBe(true)
+    expect(w.canReach(500, 44)).toBe(true)
+    expect(() => w.canReach(NaN, 30)).toThrow('canReach(NaN, 30): a place is two numbers')
+  })
+
   it('nudge as far going east as going north: half the largest side of the box', () => {
     world(walls(['......', '...###', '......', '...###', '......']))
     // Feet from y 47 to 53 are 5 pixels into the wall below: half of 10, though the box is

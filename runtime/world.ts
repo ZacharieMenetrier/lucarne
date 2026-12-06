@@ -27,7 +27,7 @@
 // A map also places sprites, with no code (see "Placed sprites" below): drawn among the
 // actors by `y`, and solid by the box drawn on them.
 
-import { collide, type Box, type Rects } from './collision'
+import { clearLine, collide, type Box, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
 import { mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
 import { blame, checkChange, currentPhase } from './phase'
@@ -461,6 +461,19 @@ export class Actor {
   }
 
   /**
+   * Could it go straight to (x, y), its box swept along the line, without a wall in the way?
+   * An enemy that can't stops instead of walking into the wall. The walls are the ones that
+   * never move (solid tiles, placed sprites, outside the maps): actors are not, since the one
+   * it goes to would always be in the way and the others move. Without a box, its feet go.
+   */
+  canReach(x: number, y: number): boolean {
+    checkLive(this)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`${nameOf(this)}.canReach(${x}, ${y}): a place is two numbers.`)
+    const k = this[track]
+    return clearLine(k.x, k.y, k.box ?? NO_BOX, x - k.x, y - k.y, fixedWalls)
+  }
+
+  /**
    * Moves straight to (x, y), with no in-between: a teleport, a door to another room.
    * Walls do not stop it (and an actor placed inside a wall can walk out of it).
    */
@@ -840,15 +853,7 @@ let mover: Actor | null = null
  * looked at (see grid.ts).
  */
 function walls(left: number, top: number, right: number, bottom: number, out: Rects) {
-  solidsIn(left, top, right, bottom, out)
-  if (scenery.length) {
-    sceneryNearMove.length = 0
-    for (const s of sceneryGrid.near(left, top, right, bottom, sceneryNearMove)) {
-      const w = s.wall
-      if (!w || w.x > right || w.x + w.width < left || w.y > bottom || w.y + w.height < top) continue
-      out.add(w.x, w.y, w.width, w.height)
-    }
-  }
+  fixedWalls(left, top, right, bottom, out)
   nearMove.length = 0
   for (const k of grid.near(left, top, right, bottom, nearMove)) {
     const b = k.box
@@ -859,6 +864,25 @@ function walls(left: number, top: number, right: number, bottom: number, out: Re
     out.add(x, y, b.width, b.height)
   }
 }
+
+/**
+ * The walls that never move: the solid tiles, everything outside the maps, the boxes of the
+ * sprites placed on the maps. What `canReach` looks at.
+ */
+function fixedWalls(left: number, top: number, right: number, bottom: number, out: Rects) {
+  solidsIn(left, top, right, bottom, out)
+  if (scenery.length) {
+    sceneryNearMove.length = 0
+    for (const s of sceneryGrid.near(left, top, right, bottom, sceneryNearMove)) {
+      const w = s.wall
+      if (!w || w.x > right || w.x + w.width < left || w.y > bottom || w.y + w.height < top) continue
+      out.add(w.x, w.y, w.width, w.height)
+    }
+  }
+}
+
+/** A box of no size: an actor without one asks whether its feet could go there. */
+const NO_BOX: Readonly<Box> = Object.freeze({ x: 0, y: 0, width: 0, height: 0 })
 
 /** The actors the grid found near a move (kept, not to allocate). */
 const nearMove: Track[] = []

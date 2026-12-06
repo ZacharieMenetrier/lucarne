@@ -250,6 +250,13 @@ export declare class Actor {
    */
   move(dx: number, dy: number): boolean;
   /**
+   * Could it go straight to (x, y), its box swept along the line, without a wall in the way?
+   * An enemy that can't stops instead of walking into the wall. The walls are the ones that
+   * never move (solid tiles, placed sprites, outside the maps): actors are not, since the one
+   * it goes to would always be in the way and the others move. Without a box, its feet go.
+   */
+  canReach(x: number, y: number): boolean;
+  /**
    * Moves straight to (x, y), with no in-between: a teleport, a door to another room.
    * Walls do not stop it (and an actor placed inside a wall can walk out of it).
    */

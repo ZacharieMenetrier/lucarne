@@ -708,6 +708,22 @@ write in the code.
   tile wide, or a door, does not need lining up to the pixel, whichever way it goes in.
 - `place(x, y)` ignores walls, and an actor placed inside one (or inside another actor) can
   always walk out of it.
+- `this.canReach(x, y)` says whether the actor could go **straight** to (x, y) without a wall
+  in the way, its box swept along the line (its feet when it has none): an enemy that can't
+  stops instead of walking into the wall. It looks at the walls that never move (solid
+  tiles, placed sprites, outside the maps), not at actors: the one it goes to would always
+  be in the way, and the others move. Running along a wall's edge is not entering it; a
+  corner clipped is (no nudging), and a wall it is already in does not count.
+
+  ```ts
+  *chase(): Script {
+    for (;;) {
+      const hero = find(Hero)
+      if (hero && this.canReach(hero.x, hero.y)) this.move(Math.sign(hero.x - this.x), Math.sign(hero.y - this.y))
+      yield wait()
+    }
+  }
+  ```
 
 ```json
 {
