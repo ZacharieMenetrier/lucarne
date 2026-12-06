@@ -12,7 +12,7 @@
 //         yield wait()
 //       }
 //     }
-//     draw() { screen.sprite(sprite('hero'), 0, 0) }                       // around itself
+//     draw() { screen.sprite(sprite('hero')) }                             // around itself
 //   }
 
 export { game, type Game } from './game'
@@ -20,11 +20,13 @@ export { Actor, actorsIn, byId, camera, find, spawn, type Area, type Camera, typ
 export { joined, left, players, type Player } from './players'
 export { net, type Ended } from './net'
 export { Service, use } from './services'
-export { type Box } from './collision'
+export { type Box, type Rect } from './collision'
+export { type Tag } from './tags'
+export { type BoxInit } from './values'
 export { map, mapAt, type MapRect } from './maps'
 export { flag, link, lines, number, oneOf, place, text, type Decl, type Kind, type Place } from './values'
 export { input, type Button, type Input } from './input'
-export { screen, type SpriteOptions } from './screen'
+export { screen } from './screen'
 export { sprite, type Sprite } from './sprites'
 export { animation, type Animation, type AnimationOptions } from './animation'
 export { sound, type Sound } from './sounds'

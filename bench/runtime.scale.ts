@@ -12,13 +12,15 @@ import { attachScreen } from '../runtime/screen'
 import { sprite } from '../runtime/sprites'
 import { wait, type Script } from '../runtime/scripts'
 import { updateGame } from '../runtime/engine'
+import { DEFAULT_SETTINGS } from '../runtime/game'
 import { Actor, camera, find, spawn } from '../runtime/world'
 import { drawWorld } from '../runtime/pictures'
 import { screen } from '../runtime/screen'
 
 const T = 16
 const sheet = {} as CanvasImageSource
-const spriteData = { name: 'body', frameWidth: 16, frameHeight: 16, durations: [100, 100], origin: { x: 8, y: 15 }, box: { x: 4, y: 12, width: 8, height: 4 }, sheet }
+const body = { tag: 0, x: 4, y: 12, width: 8, height: 4 }
+const spriteData = { name: 'body', frameWidth: 16, frameHeight: 16, durations: [100, 100], origin: { x: 8, y: 15 }, boxes: [[body], [body]], sheet }
 
 /** `count` maps of 80 × 64 tiles side by side, rows of 15, ground with walls around. */
 function maps(count: number): MapData[] {
@@ -38,14 +40,14 @@ function maps(count: number): MapData[] {
 }
 
 function world(mapCount: number) {
-  const solid = Array.from({ length: 8 }, (_, c) => ({ column: c, row: 3, x: 0, y: 0, width: T, height: T }))
-  loadGame({ sprites: [spriteData], tilesets: [{ name: 'ground', sheet, solid }], maps: maps(mapCount) })
+  const boxes = Array.from({ length: 8 }, (_, c) => ({ column: c, row: 3, tag: 0, x: 0, y: 0, width: T, height: T }))
+  loadGame({ settings: { ...DEFAULT_SETTINGS, tags: ['solid', 'hurt', 'blade'] }, sprites: [spriteData], tilesets: [{ name: 'ground', sheet, boxes }], maps: maps(mapCount) })
   attachScreen(fakeCanvas(320 * 6, 176 * 6).canvas, 6)
 }
 
 class Thing extends Actor {
   draw() {
-    screen.sprite(sprite('body'), 0, 0)
+    screen.sprite(sprite('body'))
   }
 }
 
@@ -61,7 +63,30 @@ class Walker extends Actor.with({ box: { x: -4, y: -3, width: 8, height: 4 } }) 
     }
   }
   draw() {
-    screen.sprite(sprite('body'), 0, 0)
+    screen.sprite(sprite('body'))
+  }
+}
+
+/**
+ * A walker that also occupies where it can be hurt, every update, larger than its body; one in
+ * ten holds a blade out and checks what it cuts (see "Areas" in world.ts).
+ */
+class Fighter extends Actor.with({ box: { x: -4, y: -3, width: 8, height: 4 } }) {
+  #a = 0
+  fights = false
+  cut = 0
+  create() {
+    this.start(this.walk())
+  }
+  *walk(): Script {
+    for (;;) {
+      yield wait()
+      if (!this.move(Math.cos(this.#a) * 0.5, Math.sin(this.#a) * 0.5)) this.#a += 1.3
+      this.occupy('hurt', { x: -6, y: -14, width: 12, height: 14 })
+      if (!this.fights) continue
+      this.occupy('blade', { x: 4, y: -10, width: 10, height: 4 })
+      this.cut += this.touching(Fighter, 'blade', 'hurt').length
+    }
   }
 }
 
@@ -113,6 +138,22 @@ describe('#10 collisions, 5,000 walkers on one map', () => {
       prepare() {
         world(1)
         for (let i = 0; i < 5000; i++) spawn(Walker, { x: 32 + (i % 70) * 17, y: 40 + Math.floor(i / 70) * 13 })
+      },
+    },
+  )
+})
+
+describe('#20 areas: 5,000 walkers occupying a hurt area each update, 500 checking a blade', () => {
+  measure(
+    'one update',
+    updateGame,
+    {
+      prepare() {
+        world(1)
+        for (let i = 0; i < 5000; i++) {
+          const f = spawn(Fighter, { x: 32 + (i % 70) * 17, y: 40 + Math.floor(i / 70) * 13 })
+          f.fights = i % 10 === 0
+        }
       },
     },
   )

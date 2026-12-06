@@ -32,7 +32,7 @@ function gameData() {
   const sheet = {}
   const sprites = fs.readdirSync(path.join(dir, 'sprites')).filter((f) => f.endsWith('.json')).map((f) => {
     const meta = JSON.parse(fs.readFileSync(path.join(dir, 'sprites', f), 'utf8'))
-    return { name: f.slice(0, -5), frameWidth: meta.frameWidth, frameHeight: meta.frameHeight, durations: meta.frames.map((x) => x.duration), origin: meta.origin, box: meta.box, sheet }
+    return { name: f.slice(0, -5), frameWidth: meta.frameWidth, frameHeight: meta.frameHeight, durations: meta.frames.map((x) => x.duration), origin: meta.origin, boxes: meta.frames.map((x) => x.boxes ?? []), sheet }
   })
   const maps = fs.readdirSync(path.join(dir, 'maps')).map((f) => parseMap(f.slice(0, -5), fs.readFileSync(path.join(dir, 'maps', f), 'utf8')))
   // Every cell inked half: enough to write with (what is written is what the test reads).

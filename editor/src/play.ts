@@ -30,12 +30,13 @@ import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalI
 import { netStats, resetNet, setNetwork } from '../../runtime/net'
 import { WebNetwork } from '../../runtime/webrtc'
 import { time } from '../../runtime/time'
-import { camera, gameFrozen } from '../../runtime/world'
+import { camera, gameFrozen, worldBoxes } from '../../runtime/world'
 import { paintPicture, pictureOf } from '../../runtime/pictures'
 import type { Bitmap } from './bitmap'
 import { TRANSPARENT } from './color'
 import { h, toast } from './dialog'
 import { icon } from './icons'
+import { tagColor, tagFill } from './tagcolors'
 import { currentPage, dropdown } from './menu'
 import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
@@ -44,7 +45,7 @@ import { IndexedSaves } from './saves'
 import { Instruments } from './instruments'
 import { mapStack, type CodePlace, type SourceMap } from './code'
 import { openCode } from './codelinks'
-import { describeActors, describeServices } from './handle'
+import { describeActors, describeBoxes, describeServices } from './handle'
 import { composeSheet, defaultMeta, fontName, isFont, isTileset, parseMeta, tilesetName, type SpriteMeta } from './sprite'
 import { readText, type Storage } from './storage'
 import { ACTORS_DIR, GAME_CODE_FILE } from '../../server/layout.mjs'
@@ -86,6 +87,10 @@ export class Player {
   private readonly root: HTMLElement
   private readonly stage: HTMLElement
   private readonly canvas: HTMLCanvasElement
+  /** The boxes drawn over the game (the Boxes button), and whether they are shown. */
+  private readonly boxesCanvas: HTMLCanvasElement
+  private readonly boxesButton: HTMLButtonElement
+  private boxesShown = false
   private readonly message: HTMLElement
   private readonly caption: HTMLElement
   private readonly pauseButton: HTMLButtonElement
@@ -155,6 +160,7 @@ export class Player {
       onclick: () => this.stop(),
     })
     this.canvas = h('canvas', { className: 'play-canvas' })
+    this.boxesCanvas = h('canvas', { className: 'play-boxes', hidden: true })
     this.message = h('div', { className: 'play-message', hidden: true })
     this.caption = h('div', { className: 'play-caption', hidden: true })
     this.pausedNote = h('button', {
@@ -165,7 +171,7 @@ export class Player {
       onclick: () => this.togglePause(),
     })
     this.stage = h('div', { className: 'play-stage' },
-      h('div', { className: 'play-screen' }, this.canvas, this.caption), this.message, this.pausedNote)
+      h('div', { className: 'play-screen' }, h('div', { className: 'play-canvas-wrap' }, this.canvas, this.boxesCanvas), this.caption), this.message, this.pausedNote)
     this.status = h('span', { className: 'play-status', role: 'status' })
     this.hz = h('span', { className: 'play-hz', title: 'How often the screen shows a frame' })
     this.online = h('span', { className: 'play-hz', title: 'Online: the code to join, the guests, and the bytes sent each update', hidden: true })
@@ -199,6 +205,13 @@ export class Player {
       'aria-expanded': 'false',
     }, 'Saves')
     const saves = h('div', { className: 'menu' }, this.savesButton, this.savesMenu)
+    this.boxesButton = h('button', {
+      type: 'button',
+      className: 'play-saves',
+      title: "Boxes: each actor's physics box (outlined) and the areas it occupied in the last update (filled), in their tag's color",
+      'aria-pressed': 'false',
+      onclick: () => this.toggleBoxes(),
+    }, 'Boxes')
     this.closeSaves = dropdown(saves, this.savesButton, this.savesMenu, () => this.renderSaves())
     this.root = h('div', { id: 'play-mode', hidden: true },
       h('header', { className: 'page-bar play-bar' },
@@ -206,6 +219,7 @@ export class Player {
         this.infoButton,
         this.hz, this.online, this.errorsLabel,
         h('span', { className: 'spacer' }),
+        this.boxesButton,
         saves,
         this.restartButton, this.stepButton, this.pauseButton,
         stop),
@@ -476,6 +490,51 @@ export class Player {
     if (text !== null) this.caption.hidden = true
   }
 
+  /** Shows the boxes over the game, or stops showing them. */
+  private toggleBoxes() {
+    this.boxesShown = !this.boxesShown
+    this.boxesButton.setAttribute('aria-pressed', String(this.boxesShown))
+    this.boxesButton.classList.toggle('active', this.boxesShown)
+    this.boxesCanvas.hidden = !this.boxesShown
+    if (this.boxesShown) this.drawBoxes()
+  }
+
+  /**
+   * Draws the boxes of the world over the game, at every display frame while they are shown:
+   * physics boxes outlined, areas filled, in their tag's color, where player 1's camera is.
+   * A guest has no world of its own: it shows none.
+   */
+  private drawBoxes = () => {
+    if (!this.boxesShown) return
+    requestAnimationFrame(this.drawBoxes)
+    const c = this.boxesCanvas
+    if (c.width !== this.canvas.width || c.height !== this.canvas.height) {
+      c.width = this.canvas.width
+      c.height = this.canvas.height
+    }
+    const ctx = c.getContext('2d')!
+    ctx.clearRect(0, 0, c.width, c.height)
+    const r = this.runner
+    if (!r || r.watching || this.root.hidden) return
+    const s = r.scale
+    const ox = Math.round(-camera.x * s)
+    const oy = Math.round(-camera.y * s)
+    const lw = Math.max(1, Math.round(s / 3))
+    for (const b of worldBoxes()) {
+      const x = ox + Math.round(b.x * s)
+      const y = oy + Math.round(b.y * s)
+      const w = ox + Math.round((b.x + b.width) * s) - x
+      const h = oy + Math.round((b.y + b.height) * s) - y
+      if (b.kind === 'area') {
+        ctx.fillStyle = tagFill(b.slot, 0.35)
+        ctx.fillRect(x, y, w, h)
+      }
+      ctx.strokeStyle = tagColor(b.slot)
+      ctx.lineWidth = lw
+      ctx.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw)
+    }
+  }
+
   /** Shows whether the game runs or is paused (the AI handle pauses it too), its seed and its errors. */
   renderBar() {
     const r = this.runner
@@ -532,8 +591,8 @@ export class Player {
     const box = this.stage.getBoundingClientRect()
     const height = box.height - (this.caption.hidden ? 0 : this.caption.offsetHeight + CAPTION_GAP)
     r.fit(Math.floor(box.width * dpr), Math.floor(height * dpr))
-    this.canvas.style.width = `${this.canvas.width / dpr}px`
-    this.canvas.style.height = `${this.canvas.height / dpr}px`
+    this.canvas.style.width = this.boxesCanvas.style.width = `${this.canvas.width / dpr}px`
+    this.canvas.style.height = this.boxesCanvas.style.height = `${this.canvas.height / dpr}px`
   }
 }
 
@@ -672,7 +731,7 @@ function loadTilesets(project: Project, items: [string, SpriteFiles][]): Promise
   return Promise.all(
     items.map(async ([name, files]) => {
       const sprite = await project.spriteFrom(name, files)
-      return { name: tilesetName(name), sheet: toCanvas(sprite.frames[0]), solid: sprite.meta.solid, above: sprite.meta.above }
+      return { name: tilesetName(name), sheet: toCanvas(sprite.frames[0]), boxes: sprite.meta.boxes, above: sprite.meta.above }
     }),
   )
 }
@@ -756,7 +815,7 @@ function toSpriteData(name: string, meta: SpriteMeta, sheet: CanvasImageSource):
     frameHeight: meta.frameHeight,
     durations: meta.frames.map((f) => f.duration),
     origin: meta.origin,
-    box: meta.box,
+    ...(meta.frames.some((f) => f.boxes) && { boxes: meta.frames.map((f) => f.boxes ?? []) }),
     ...(meta.frames.some((f) => f.points) && { points: meta.frames.map((f) => f.points ?? {}) }),
     sheet,
   }
@@ -779,6 +838,7 @@ export function toFontData(name: string, sheet: Bitmap): FontData {
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
  *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind }: bytes per update, a guest's buffer in ms
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
+ *   lucarne.boxes()               // [{ actor: 'hero', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]: physics boxes, and the areas the last update occupied
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
  *   lucarne.scripts()             // [{ by: 'service dialogue', waiting: 'press action' }]
  *   lucarne.saves()               // { slot1: { … } }; lucarne.saves.set(key, value), .remove(key), .clear()
@@ -837,6 +897,7 @@ function installHandle(player: Player) {
     heard: (n = 1) => heardLog(numbered(n).number),
     online: netStats,
     actors: describeActors,
+    boxes: describeBoxes,
     services: describeServices,
     camera: () => ({ x: camera.x, y: camera.y, map: camera.map }),
     ui: () => writtenText().map((t) => t.text),

@@ -2,7 +2,7 @@ import { Actor, screen, sprite, text, use } from 'lucarne'
 import Inventory from '../services/inventory'
 import Progress from '../services/progress'
 
-export default class Chest extends Actor.with({ box: sprite('chest').box, item: text('key') }) {
+export default class Chest extends Actor.with({ box: sprite('chest').box('solid'), item: text('key') }) {
   isOpen = false
 
   open() {
@@ -14,5 +14,5 @@ export default class Chest extends Actor.with({ box: sprite('chest').box, item: 
 
   showOpen() { this.isOpen = true }
 
-  draw() { screen.sprite(sprite('chest'), 0, 0, { frame: this.isOpen ? 1 : 0 }) }
+  draw() { screen.sprite(sprite('chest', this.isOpen ? 1 : 0)) }
 }

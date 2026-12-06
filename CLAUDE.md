@@ -38,9 +38,10 @@ header, `Actor.with({ … })`, declares what the editor can set (`number`, `text
 `lines`, `place`, `oneOf`, `link`, a sprite) and its box; its plain fields are its own state,
 never shown. A map holds where each placed actor starts, its id and its own values. A value is
 the header's default, then the map, then `spawn`'s values: the last set wins
-(`runtime/values.ts`). What is drawn belongs to the art: a sprite's box is drawn on it
-(`sprites/<name>.json`), and an actor has a box only when its header takes one
-(`box: sprite('hero').box`), never by its name.
+(`runtime/values.ts`). What is drawn belongs to the art: a sprite's boxes are drawn on its
+frames, each with a tag (`sprites/<name>.json`, tags named in game.json), and an actor has a
+physics box only when its header takes one (`box: sprite('hero').box('solid')`), never by its
+name. Other boxes (a blade, where it is hurt) are areas its scripts `occupy` every update.
 
 - Anything the editor sets is data, never written into the code; anything the code declares
   gets its default in the header, never in a file. Nothing becomes editable unless declared.
@@ -83,7 +84,8 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
   saves, which live in the browser. In play mode, `window.lucarne` drives the game without
   the keyboard or screenshots (README: "Driving a game from a script"):
   `await lucarne.step(n, buttons)` runs n updates with those buttons held (exact, works with
-  the page hidden), `lucarne.actors()` lists the actors and their state, `lucarne.services()`
+  the page hidden), `lucarne.actors()` lists the actors and their state, `lucarne.boxes()`
+  their boxes and the areas they occupied (hits checked without a picture), `lucarne.services()`
   the services', `lucarne.ui()` the text on screen, `lucarne.scripts()` what each script waits
   on, `lucarne.saves()` the saves,
   `lucarne.typeErrors()` what blocks Play, `await lucarne.play({ seed })` a fresh start, and

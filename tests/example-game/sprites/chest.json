@@ -1,1 +1,1 @@
-{"version":1,"frameWidth":16,"frameHeight":16,"frames":[{"duration":400},{"duration":400}],"origin":{"x":8,"y":15},"box":{"x":2,"y":10,"width":12,"height":6}}
+{"version":1,"frameWidth":16,"frameHeight":16,"frames":[{"duration":400,"boxes":[{"tag":0,"x":2,"y":10,"width":12,"height":6}]},{"duration":400,"boxes":[{"tag":0,"x":2,"y":10,"width":12,"height":6}]}],"origin":{"x":8,"y":15}}

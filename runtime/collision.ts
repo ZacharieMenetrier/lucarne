@@ -2,16 +2,19 @@
 //
 //   this.move(input.x, input.y)   // in a script: slides along walls by itself
 //
-// An actor's box is its header's (`Actor.with({ box: sprite('hero').box })`), usually drawn
-// on a sprite with the Box tool. It is a rectangle placed around the actor's feet (its
+// An actor's box is its header's (`Actor.with({ box: sprite('hero').box('solid') })`), usually
+// drawn on a sprite with the Box tool. It is a rectangle placed around the actor's feet (its
 // position, the origin of its sprite), the same on every frame: a box that changed with the
-// animation would push the actor into walls.
+// animation would push the actor into walls. Its tag says what it collides with (see tags.ts).
 //
-// The walls are given by the caller (see `move` in world.ts): the solid parts of tiles,
-// everything outside the maps, and the boxes of the other actors. A move goes along x,
+// The walls are given by the caller (see `move` in world.ts): the boxes of tiles, everything
+// outside the maps, the boxes of placed sprites and of the other actors, those whose tag
+// collides with the mover's. A move goes along x,
 // then along y, each stopping at the nearest wall on its way: what the wall stops on one
 // axis, the other keeps, so an actor slides along walls. The way is swept, not stepped, so
 // no speed goes through a wall, however thin.
+
+import { tagName, tagSlot, type Tag } from './tags'
 
 /** A rectangle in the world, in game pixels. */
 export interface Rect {
@@ -50,12 +53,41 @@ export class Rects {
   }
 }
 
-/** An actor's box: a rectangle in game pixels, (x, y) its top left relative to the feet. */
-export interface Box {
-  x: number
-  y: number
-  width: number
-  height: number
+/**
+ * A box: a rectangle in game pixels, (x, y) its top left relative to where it belongs (an
+ * actor's feet, a sprite's origin), and its tag (see tags.ts). Drawn on the art with the Box
+ * tool, it is read with `sprite.box(tag)`; an actor's `box` is one. Frozen, so that the
+ * engine always knows where an actor's is: `as()` gives the same rectangle with another tag.
+ *
+ *   this.box = this.box!.as('flying')    // the same feet, now crossing water
+ */
+export class Box implements Rect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  /** @internal Its tag's slot. */
+  readonly slot: number
+
+  /** @internal */
+  constructor(x: number, y: number, width: number, height: number, slot: number) {
+    this.x = x
+    this.y = y
+    this.width = width
+    this.height = height
+    this.slot = slot
+    Object.freeze(this)
+  }
+
+  /** Its tag. */
+  get tag(): Tag {
+    return tagName(this.slot)
+  }
+
+  /** The same rectangle with another tag. */
+  as(tag: Tag): Box {
+    return new Box(this.x, this.y, this.width, this.height, tagSlot(tag, `box.as(${JSON.stringify(tag)})`))
+  }
 }
 
 /** Pushes into `out` the walls that touch a rectangle of the world (left, top, right, bottom). */
@@ -87,7 +119,7 @@ const path = new Rects()
 const found = new Rects()
 
 /** A box at (x, y): its edges. */
-function edges(x: number, y: number, box: Box) {
+function edges(x: number, y: number, box: Rect) {
   return { l: x + box.x, r: x + box.x + box.width, t: y + box.y, b: y + box.y + box.height }
 }
 
@@ -102,7 +134,7 @@ function overlaps(s: Rect, l: number, t: number, r: number, b: number) {
  * wall of the way (more does not matter: a wall off the way stops nothing); else they are
  * looked up.
  */
-function reach(x: number, y: number, box: Box, axis: 'x' | 'y', d: number, among?: Rects): number {
+function reach(x: number, y: number, box: Rect, axis: 'x' | 'y', d: number, among?: Rects): number {
   if (!d) return 0
   const { l, t, r, b } = edges(x, y, box)
   if (!among) {
@@ -133,7 +165,7 @@ function reach(x: number, y: number, box: Box, axis: 'x' | 'y', d: number, among
  * After a move along `axis` stopped against a wall with `left` still to go: if the box
  * only clips the wall's corner, how far to slide across (signed), at most `left`; else 0.
  */
-function aroundCorner(x: number, y: number, box: Box, axis: 'x' | 'y', left: number): number {
+function aroundCorner(x: number, y: number, box: Rect, axis: 'x' | 'y', left: number): number {
   const { l, t, r, b } = edges(x, y, box)
   const ahead = Math.sign(left)
   // The walls touching the box on the side it was going to.
@@ -184,7 +216,7 @@ const PIECE = 16
  * along a wall's edge does not enter it. Walls the box is already in are ignored, as `move`
  * ignores them. Corners are not nudged around: a line that clips one is not clear.
  */
-export function clearLine(x: number, y: number, box: Box, dx: number, dy: number, walls: Walls): boolean {
+export function clearLine(x: number, y: number, box: Rect, dx: number, dy: number, walls: Walls): boolean {
   const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / PIECE))
   for (let i = 0; i < pieces; i++) {
     // The walls around this piece of the line: the box swept from one end of it to the other.
@@ -204,7 +236,7 @@ export function clearLine(x: number, y: number, box: Box, dx: number, dy: number
  * the start? The wall grown by the box is where its feet must not go; the line enters it when
  * the parts of the way spent inside it along x and along y overlap.
  */
-function crosses(x: number, y: number, box: Box, dx: number, dy: number, s: Rect): boolean {
+function crosses(x: number, y: number, box: Rect, dx: number, dy: number, s: Rect): boolean {
   if (overlaps(s, x + box.x, y + box.y, x + box.x + box.width, y + box.y + box.height)) return false
   // Written out per axis, not looped over: this runs for every wall near every line asked.
   let enter = 0
@@ -237,7 +269,7 @@ function crosses(x: number, y: number, box: Box, dx: number, dy: number, s: Rect
  * the first wall, and around corners it only clips. Returns where it ends, and whether it
  * went the whole way.
  */
-export function collide(x: number, y: number, box: Box, dx: number, dy: number, walls: Walls) {
+export function collide(x: number, y: number, box: Rect, dx: number, dy: number, walls: Walls) {
   solidsIn = walls
   // The walls of both steps at once, around the whole move: looking them up (the tiles, the
   // actors near) is most of a move's cost, and the step along y stays inside that area.

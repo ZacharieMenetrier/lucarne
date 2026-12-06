@@ -57,18 +57,18 @@ stops at GitHub's limit: it says when to sync again, and goes on where it stoppe
 
 ```
 my-game/
-  game.json          { "columns": 20, "rows": 11, "tileSize": 16 }   // every one optional
+  game.json          { "columns": 20, "rows": 11, "tileSize": 16,    // every one optional
+                       "tags": ["solid", "water"], "collide": [[0, 0], [0, 1]] }   // see "Boxes and tags"
   palette.json       { "colors": ["#1a1c2c", …], "shadows": { "#ffd4a3": "#ffaa5e", … } }
   board.json         where each sprite sits on the editor's board, and its color
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
-                       "frames": [{ "duration": 100 }],  // each may list its points (see "Points")
+                       "frames": [{ "duration": 100 }],  // each may list its points and its boxes
                        "origin": { "x": 8, "y": 15 },    // optional, a pixel
-                       "box": { "x": 3, "y": 12, "width": 10, "height": 4 },   // optional (see "Walls")
                        "place": true }   // optional: placed on maps by itself (see "Placing sprites on maps")
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
-  tiles/outdoor.json its solid tiles (see "Walls") and those drawn above the actors (see
-                     "Maps"), only when it has some
+  tiles/outdoor.json the boxes of its tiles (see "Boxes and tags") and the tiles drawn above
+                     the actors (see "Maps"), only when it has some
   maps/town.json     a map: its place in the world, its tiles, and the actors and sprites placed
                      on it (see "Maps")
   fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (see "Text and UI")
@@ -114,7 +114,7 @@ Nothing runs on its own but `create()`, `draw()` and `ui()`: what runs over time
 // actors/hero.ts
 import { Actor, camera, input, number, screen, sprite, wait, type Script } from 'lucarne'
 
-export default class Hero extends Actor.with({ box: sprite('hero').box, speed: number(1.25) }) {
+export default class Hero extends Actor.with({ box: sprite('hero').box('solid'), speed: number(1.25) }) {
   create() {                                      // once, in the world, its values set
     camera.follow(this)
     this.start(this.control())
@@ -127,7 +127,7 @@ export default class Hero extends Actor.with({ box: sprite('hero').box, speed: n
     }
   }
 
-  draw() { screen.sprite(sprite('hero'), 0, 0) }  // around itself
+  draw() { screen.sprite(sprite('hero')) }        // around itself: its origin on its feet
 }
 ```
 
@@ -180,13 +180,16 @@ in `code/` that extends `Actor` is an actor that is never placed (it can be spaw
   drawn. Called by its own script, that script ends there too, as `return` would. After that,
   `move`, `place`, `start` and `touching` throw; its fields can still be read (`.removed` says).
 - `this.touching(Coin)` gives the actors whose box overlaps this one's (its feet when it has
-  none), in creation order. **Whoever moves does the checking; passive things only have
-  methods**: the hero checks `this.touching(Coin)` and calls `coin.collect()`, and coins,
-  chests, signs and spikes cost nothing per update.
+  none), in creation order, whatever their tags. **Whoever moves does the checking; passive
+  things only have methods**: the hero checks `this.touching(Coin)` and calls
+  `coin.collect()`, and coins, chests, signs and spikes cost nothing per update. With two
+  tags, `this.touching(Slime, 'blade', 'hurt')` gives the slimes whose `hurt` area overlaps
+  one of this actor's `blade` areas (see "Areas: hits and hurts").
 - `this.id` is a placed actor's permanent id (null for one spawned), `this.map` the name of
   the map under its feet (null outside every map).
-- An actor has a box when its header gives it one, usually a sprite's (see "Walls"). Walls
-  and the other actors' boxes stop it; without one, it goes through everything.
+- An actor has a box when its header gives it one, usually a sprite's (see "Boxes and
+  tags"). The walls and the other actors' boxes whose tags collide with its own stop it;
+  without one, it goes through everything.
 - Something that only stands there (a table, a tree) is no actor: a map places its sprite
   directly, with no code (see "Placing sprites on maps").
 - An actor draws only itself: the UI is the game service's `ui()` (see "Text and UI").
@@ -197,6 +200,8 @@ in `code/` that extends `Actor` is an actor that is never placed (it can be spaw
   order: the ones whose box overlaps it, and the ones without a box whose feet are in it
   (edges that only touch do not count). `actorsIn(area, Cat)` keeps only cats. It is what
   "who is in front of me", "what did the explosion reach" or "is the door's way clear" ask.
+  `actorsIn(area, Slime, 'hurt')` asks the areas slimes occupied instead (see "Areas: hits
+  and hurts").
 - Every actor always runs: the engine never puts the far ones to sleep. An actor that should
   rest away from the player waits for the room: `yield until(() => this.map === camera.map)`
   (see "Camera").
@@ -229,7 +234,7 @@ An actor's header declares what the editor can set, and nothing else is editable
 
 ```ts
 export default class Guard extends Actor.with({
-  box: sprite('guard').box,        // the engine's box: walls stop it (not editable)
+  box: sprite('guard').box('solid'),   // the engine's box: walls stop it (not editable)
   face: sprite('guard'),           // a sprite, picked per placed guard
   speed: number(0.5),
   mode: oneOf('idle', 'patrol'),   // typed 'idle' | 'patrol', a dropdown in the editor
@@ -342,19 +347,30 @@ With `actor.map`, they are how an actor decides to rest:
 
 ### Sprites
 
-Sprites are drawn by name. Their origin pixel lands on the position given, and their frames
-play in a loop by themselves: in an actor's `draw()` on that actor's own clock (a frozen
-actor's hold still, see "Freezing"), elsewhere on `time.ms`.
+A sprite, in the code, is a **picture**: one frame of a sprite's art, at a place, maybe
+mirrored. It never plays by itself and never changes: `at()` gives the same frame elsewhere.
+Drawing it is one call, its origin pixel where it is placed, around the actor drawing it.
 
 ```ts
-screen.sprite(sprite('coin'), 0, 0)                      // playing, looping
-screen.sprite(sprite('hero'), 0, 0, { flipX: true })     // mirrored
-screen.sprite(sprite('chest'), 0, 0, { frame: 1 })       // one frame (from 0; one it has)
-screen.panel(sprite('panel'), 8, 8, 120, 40)             // a box of any size
+screen.sprite(sprite('chest'))                       // frame 0, its origin on the actor's feet
+screen.sprite(sprite('chest', 1))                    // frame 1 (from 0; one it has)
+screen.sprite(sprite('hero').at(0, -4, true))        // 4 pixels higher, mirrored (facing west)
+screen.sprite(this.body.sprite)                      // what an animation shows now, where it is
+screen.panel(sprite('panel'), 8, 8, 120, 40)         // a box of any size
 ```
 
-`screen.panel` draws a sprite at any size by stretching its middle row and middle column:
-a window frame drawn once fits any text.
+- `sprite(name, frame?)` is that frame (0 if left out), at (0, 0), not mirrored: the same
+  value each time. `s.at(x, y, flipX?)` is the same frame with its origin on (x, y), mirrored
+  around its origin pixel when `flipX` (not if left out). `s.frame`, `s.x`, `s.y`, `s.flipX`
+  say which and where; `s.name`, `s.width`, `s.height`, `s.origin`, `s.frames` and
+  `s.durations` are its art's.
+- What plays over time is an animation (see "Animation"): a coin that spins keeps one in a
+  field. A sprite drawn by itself shows its frame, always.
+- `s.box(tag)` and `s.point(name)` read what is drawn on its frame, placed and mirrored as
+  the picture is (see "Boxes and tags", "Points").
+
+`screen.panel` draws a sprite's frame at any size by stretching its middle row and middle
+column: a window frame drawn once fits any text.
 
 Positions are in game pixels and may have decimals. Actors are drawn on the display's own
 pixels: a whole number puts them on the game's pixel grid, a fraction places them between
@@ -367,11 +383,11 @@ a file (and in an actor's header).
 
 ### Animation
 
-When timing matters, an **animation** is a sprite and its own clock. Actors have no built-in
-animation: an actor that switches sprites keeps one in a field.
+What plays over time is an **animation**: a clock, what it plays, and where. Actors have no
+built-in animation: an actor that plays keeps one in a field.
 
 ```ts
-export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
+export default class Hero extends Actor.with({ box: sprite('hero-idle').box('solid') }) {
   body = animation(sprite('hero-idle'))
 
   *attack(): Script {
@@ -381,14 +397,15 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
 
   *walk(): Script {
     for (;;) {
+      if (input.x) this.body.flipX = input.x < 0         // where it is: x, y, flipX
       yield this.body.shows(1, sprite('hero-walk'))     // a foot lands: frame 1 begins
       footstep.play()
     }
   }
 
   draw() {
-    screen.sprite(this.body, 0, 0)                        // at its own frame
-    screen.sprite(sprite('hat'), 0, -6, { frame: this.body.frame })   // a layer that follows it
+    screen.sprite(this.body.sprite)                       // the frame it shows, where it is
+    screen.sprite(sprite('hat', this.body.frame).at(0, -6))   // a layer that follows it
   }
 }
 ```
@@ -396,9 +413,12 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
 - `animation(s, { speed })` plays `s` in a loop, on the clock of whoever makes it (a field,
   `create()`, a script): an actor's holds still while that actor is frozen; a service's always
   plays. At the top of a file it throws: make it in a field or a method.
-- `anim.sprite` is what it plays, `anim.frame` the frame to show now (from 0), computed from
-  how long it has played and the durations drawn in the editor: never advanced by an update,
-  so `draw()` reads it without changing anything.
+- `anim.sprite` is the frame it shows now, where it is: a sprite like any other, drawn with
+  `screen.sprite(anim.sprite)`, its boxes and points those of that frame. `anim.frame` is that
+  frame (from 0), computed from how long it has played and the durations drawn in the
+  editor: never advanced by an update, so `draw()` reads it without changing anything.
+- `anim.x`, `anim.y` and `anim.flipX` are where it is, around its owner (an actor's feet): (0,
+  0), not mirrored, at first. Set them in scripts, like everything that changes.
 - `anim.play(s)` plays another sprite from its first frame; with the sprite playing already
   it does nothing (calling it every update is fine). Yielded, it waits until `s` has played
   once (with the sprite playing already: until the end of the pass under way), or until
@@ -407,10 +427,6 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box }) {
   found from how far it played, so a frame shorter than an update is never missed.
 - `anim.speed`: 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the
   animation jump, and waits scale with it.
-- `screen.sprite(anim, …)` takes no `frame` (it has one); a layer that follows an animation
-  passes its frame, and must have that many frames, or it throws naming the sprite.
-- `anim.point(name)` is where a point of what it plays is, at the frame it shows (see
-  "Points").
 
 ### Points
 
@@ -421,9 +437,9 @@ on the point. A hat is then drawn once, and sits on every frame of every body th
 
 ```ts
 draw() {
-  screen.sprite(this.body, 0, 0)
-  const head = this.body.point('hat')                   // at the frame the body shows
-  screen.sprite(this.hat, head.x, head.y)               // the hat's origin on it
+  screen.sprite(this.body.sprite)
+  const head = this.body.sprite.point('hat')            // at the frame the body shows, where it is
+  screen.sprite(this.hat.at(head.x, head.y))            // the hat's origin on it
 }
 ```
 
@@ -433,9 +449,10 @@ draw() {
   faintly, to move it along as the frames are drawn. The chosen row's trash deletes it from
   every frame; a double click on its name renames it.
 - Every frame has every point: a frame added takes them where they were.
-- `sprite(name).point(name, frame?)` and `anim.point(name)` give `{ x, y }`, relative to the
-  sprite's origin, as everything drawn around an actor is. Mirrored (`flipX`), a point is at
-  `-x`. A name the sprite has no point for throws, naming the ones it has.
+- `s.point(name)` gives `{ x, y }` on the sprite's frame, around what draws it, as
+  everything drawn around an actor is: relative to the origin, moved by where the sprite is
+  placed, at `-x` when it is mirrored. A name the sprite has no point for throws, naming the
+  ones it has.
 - The engine only says where a point is. What is drawn there, in front or behind, mirrored or
   not, is the game's code: a chain (a body, its head, the head's hat) is each sprite drawn
   on the point of the one before.
@@ -508,8 +525,8 @@ Positions and sizes are in tiles. A cell is `[tileset, column, row]`, the tilese
 place in `tilesets` and the tile by its column and row in that tileset, so a tileset can
 grow downward without moving the tiles maps use; `null` is empty. A turned tile has a 4th
 number, left out when it is 0: its quarter turns clockwise (1 to 3), plus 4 when it is
-mirrored left to right first (`[0, 3, 1, 5]`: mirrored, then a quarter turn). Its solid part
-turns with it.
+mirrored left to right first (`[0, 3, 1, 5]`: mirrored, then a quarter turn). Its boxes
+turn with it.
 `tiles/<name>.json` lists the tiles above the actors by column and row:
 `"above": [{ "column": 1, "row": 4 }]`.
 
@@ -631,10 +648,12 @@ needs no code: everything it is belongs to its art, as a tile's does.
 - It is drawn among the actors, from the top of the world down by `y`, like them: the hero
   walks behind the bookshelf and in front of it. At the same `y`, the actor is in front. An
   animated sprite plays, its shadow falls on the ground.
-- Its **box**, drawn on the sprite with the Box tool (X), is a wall, like a solid tile's:
-  actors stop against it. A sprite without one (a rug) is walked over.
+- Its **boxes**, drawn on the sprite's first frame (its card's **Boxes**), are walls, like a
+  tile's: the actors whose tag collides with theirs stop against them (a pond's `water` box
+  stops walkers, not flyers; see "Boxes and tags"). A sprite without one (a rug) is walked
+  over.
 - Like a tile, it can be **turned**: mirrored, and by quarter turns, around its origin pixel.
-  Its box turns with it: one chair drawn once faces both ways.
+  Its boxes turn with it: one chair drawn once faces both ways.
 - It is not an actor: it has no code and no values, and `find`, `actorsIn` and
   `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens,
   a sign to read) is an actor, with its code: write `actors/chest.ts`, and place it as an
@@ -666,54 +685,75 @@ as a tile's 4th, see "Maps": `5` is mirrored, then a quarter turn):
   ]
 ```
 
-### Walls
+### Boxes and tags
 
-An actor with a box slides along walls and other actors by itself: there is nothing to
-write in the code.
+A **box** is a rectangle drawn on the art, on the Pixels page: on a sprite's frame, or on a
+tile. Every box has a **tag**, which says what it is (`solid`, `hurt`, `water`). The code
+reads them from the art; nothing is declared for them.
 
-- The box is drawn on a **sprite**, on the Pixels page, with the Box tool (X): a drag draws
-  it from corner to corner, a click gives the sprite one over its whole frame (or takes it
-  away); ⌘Z undoes. It is saved in `sprites/<name>.json`, in the frame's pixels, and stays
-  on the art when the origin moves. One box per sprite, the same on every frame of the
-  animation (one that changed would push the actor into walls). Feet a bit narrower than
-  the sprite and a few pixels high suit a top-down game: the head can pass in front of a
-  wall.
+- They are placed as points are, in the image's card: its **Boxes** list one per tag, in the
+  tag's color. **+** names one by its tag: one of the game's (offered as it is typed), or a
+  new word, as the code writes it (`blade`), which becomes a tag of the game. A row chooses
+  its box to draw; the chosen one has its trash (every frame, or every tile) and a double
+  click renames its tag, in the whole game. A game has 32 tag slots: the art keeps each box's
+  slot and `game.json` the names, so a box keeps its tag when it is renamed (the code's old
+  name is then a type error, until it is renamed there too). The first slot is the default
+  tag, `solid` unless renamed, the tag of a box written in code without one.
+- On a sprite, a box is drawn on the **frame shown**, one per tag at most: a drag draws it
+  from corner to corner, again to draw it anew, and a click in it takes it off that frame; ⌘Z
+  undoes. A new box is drawn on every frame at first, as a new point is placed. A frame may
+  lack a tag another has: a frame of a hit without a `hurt` box. Boxes are saved in each frame
+  of `sprites/<name>.json`, in the frame's pixels, and stay on the art when the origin moves:
+  `{ "duration": 100, "boxes": [{ "tag": 0, "x": 3, "y": 12, "width": 10, "height": 4 }] }`.
+- On a tileset, a box is drawn on a tile, one per tag at most: a click on a tile without one
+  covers it, a drag draws part of it (its bottom half, a post in its middle), a click in it
+  takes it off. Every map using that tile then has it.
+- `s.box(tag)` is the box of that tag on the sprite's frame, placed and mirrored as the
+  picture is, `{ x, y, width, height, tag }`; null when the frame has none. A tag the game
+  has not throws: `lucarne dev` writes the game's tags into its `lucarne.d.ts`, so a
+  misspelled one is a type error first.
+- `box.as(tag)` is the same rectangle with another tag.
+
+**Physics.** An actor's **box** is its body: one, the same on every frame, never mirrored
+(one that changed would push the actor into walls). Its tag says what it collides with.
+
 - An actor has the box its header gives it, and none otherwise:
-  `Actor.with({ box: sprite('hero').box })`. `sprite(name).box` is relative to the sprite's
-  origin, which is where the actor stands (an actor draws its sprite at (0, 0)); null when
-  none is drawn. An actor drawn with several sprites takes the box of the one that is its
-  body; its header can also write one, `box: { x: -5, y: -4, width: 10, height: 4 }`. A class
-  that extends it inherits it, and may give its own. `x`, `y` and `box` are the engine's: a
-  field named so is refused by TypeScript.
-- `this.box` is each actor's own, `{ x, y, width, height }`, (x, y) its top left relative to
-  the feet: the code may change it as the game runs (a hero crouching) by setting a new
-  one, `this.box = { ...this.box, height: 3 }`, or set it to `null`. A box is frozen:
-  changing one in place throws, since the engine would not know it moved.
-- **Every box is solid to every other**: actors stop against each other as against walls.
-  An actor that should be walked through (a coin, a trigger) has no box.
-- The walls are the **solid tiles**, the boxes of the **sprites placed on the maps** (see
-  "Placing sprites on maps"), and everything **outside the maps**: the camera never
-  leaves the maps, so nothing that collides does either. Two maps that touch are open to
-  each other. A game with no maps has no walls.
-- A tile's solid part is one rectangle inside it: the whole tile, its bottom half, a post
-  in its middle… It is set in the tileset, with the Box tool (X): a click makes a tile
-  solid on its whole area (or not solid again), a drag draws its rectangle. Every map
-  using that tile then has the wall.
-- `move(dx, dy)` goes along x, then along y, each stopping at the first wall on its way: an
-  actor pushed into a wall diagonally slides along it. The way is swept, so no speed goes
-  through a wall, however thin. It returns `true` when the actor went the whole way and
-  `false` when a wall stopped it (an enemy turns around).
+  `Actor.with({ box: sprite('hero').box('solid') })`, the box of the sprite's first frame,
+  relative to its origin, which is where the actor stands (an actor draws its sprite at (0,
+  0)). Its header can also write one, `box: { x: -5, y: -4, width: 10, height: 4 }`, of the
+  first tag unless it names one (`tag: 'flying'`). A class that extends it inherits it, and
+  may give its own. `x`, `y` and `box` are the engine's: a field named so is refused by
+  TypeScript.
+- `this.box` is each actor's own: the code may change it as the game runs (a hero crouching)
+  by setting a new one, or set it to `null`. A hero that flies keeps its feet and changes
+  its tag: `this.box = this.box!.as('flying')`. A box is frozen: changing one in place throws,
+  since the engine would not know it moved.
+- The **collision matrix**, on the Settings page, says which tags block each other: one
+  check per pair, both ways (water blocks a walker exactly when a walker is blocked by
+  water). By default only the first tag collides with itself. In `game.json`, `collide`
+  lists the pairs of slots: `"collide": [[0, 0], [0, 1]]`. A tag that collides with nothing
+  (a coin's) is walked through, and walks through everything.
+- The walls are the boxes of the **tiles** and of the **sprites placed on the maps** (see
+  "Placing sprites on maps"), and everything **outside the maps**, which stops every box:
+  the camera never leaves the maps, so nothing that collides does either. Two maps that touch
+  are open to each other. A game with no maps has no walls.
+- `move(dx, dy)` goes along x, then along y, each stopping at the first wall or actor's box
+  on its way whose tag collides with the mover's: an actor pushed into a wall diagonally
+  slides along it. The way is swept, so no speed goes through a wall, however thin. It
+  returns `true` when the actor went the whole way and `false` when something stopped it (an
+  enemy turns around).
 - An actor that runs into the corner of a wall by at most half its box's largest side is
   nudged around it, at its own speed, instead of stopping dead: walking into a corridor one
   tile wide, or a door, does not need lining up to the pixel, whichever way it goes in.
 - `place(x, y)` ignores walls, and an actor placed inside one (or inside another actor) can
   always walk out of it.
 - `this.canReach(x, y)` says whether the actor could go **straight** to (x, y) without a wall
-  in the way, its box swept along the line (its feet when it has none): an enemy that can't
-  stops instead of walking into the wall. It looks at the walls that never move (solid
-  tiles, placed sprites, outside the maps), not at actors: the one it goes to would always
-  be in the way, and the others move. Running along a wall's edge is not entering it; a
-  corner clipped is (no nudging), and a wall it is already in does not count.
+  in the way, its box swept along the line (its feet when it has none, as the first tag): an
+  enemy that can't stops instead of walking into the wall. It looks at the walls that never
+  move (tiles, placed sprites, outside the maps) whose tags collide with its box's, not at
+  actors: the one it goes to would always be in the way, and the others move. Running along
+  a wall's edge is not entering it; a corner clipped is (no nudging), and a wall it is
+  already in does not count.
 
   ```ts
   *chase(): Script {
@@ -724,19 +764,71 @@ write in the code.
     }
   }
   ```
+- The matrix is only for what blocks: `touching()` and `actorsIn()` find what they are asked
+  for, whatever is checked.
 
 ```json
 {
   "version": 1,
-  "solid": [
-    { "column": 0, "row": 2, "x": 0, "y": 0, "width": 16, "height": 16 },
-    { "column": 3, "row": 2, "x": 0, "y": 8, "width": 16, "height": 8 }
+  "boxes": [
+    { "column": 0, "row": 2, "tag": 0, "x": 0, "y": 0, "width": 16, "height": 16 },
+    { "column": 3, "row": 2, "tag": 1, "x": 0, "y": 8, "width": 16, "height": 8 }
   ]
 }
 ```
 
-`tiles/<name>.json` lists the solid tiles by column and row, like the cells of a map, with
-their rectangle in pixels inside the tile. It exists only when some tile is solid.
+`tiles/<name>.json` lists the boxes of the tiles by column and row, like the cells of a map,
+with their tag's slot and their rectangle in pixels inside the tile. It exists only when
+some tile has one.
+
+### Areas: hits and hurts
+
+A blade that cuts, the spot where a slime can be hurt, a smell a guard notices: what an actor
+**occupies** for queries, besides its body. Like drawing, it is immediate: an area lives the
+update it is occupied in, so an actor occupies what it occupies every update, from a script,
+and nothing is ever left behind.
+
+```ts
+export default class Slime extends Actor.with({ box: sprite('slime-idle').box('solid') }) {
+  look = animation(sprite('slime-idle'))
+
+  create() { this.start(this.live()) }
+
+  *live(): Script {
+    for (;;) {
+      this.occupy('hurt', this.look.sprite.box('hurt'))     // null on frames without one: nothing
+      for (const h of this.touching(Hero, 'hurt', 'hurt')) h.hurtBy(this)
+      yield wait()
+    }
+  }
+
+  draw() { screen.sprite(this.look.sprite) }
+}
+
+// in the hero's script that holds the sword
+if (this.striking) this.occupy('blade', this.sword.sprite.box('blade'))
+for (const s of this.touching(Slime, 'blade', 'hurt')) s.hurtBy(this)
+```
+
+- `this.occupy(tag, area)`: `area` is `{ x, y, width, height }` relative to the actor where it
+  is now, as a box is; a sprite's box is one (`this.look.sprite.box('hurt')`), and any
+  rectangle the code makes is too. `null` occupies nothing: the art's frames without that
+  box give invincibility frames, with no code. An actor may occupy several areas, of several
+  tags.
+- **Queries read the update before.** When every script has run, the areas are frozen; the
+  next update's queries see them all, whoever occupied first. An area occupied for a single
+  update is seen by everyone, once. Areas occupied in `create()` are seen in the first update.
+- `this.touching(Type, mine, theirs)` gives the actors of that class whose area tagged
+  `theirs` overlaps one of this actor's tagged `mine`, in creation order, itself left out.
+  `actorsIn(area, Type, tag)` gives the actors whose area tagged so overlaps a rectangle of
+  the world (an explosion).
+- Areas never block anything: physics is `box`'s.
+- An area lives one update: a script that waits (`yield wait(60)`) occupies nothing
+  meanwhile, so an actor keeps what it occupies in a loop of its own, next to what it does.
+  A frozen actor occupies nothing. A blade held over five updates hits five times: what
+  counts as a new hit (a list of who was hit, invincibility frames) is the game's.
+- Drawing and occupying are separate calls: a ghost one player sees still hurts everyone,
+  and a hero blinking after a hit is still there.
 
 ### Text and UI
 
@@ -920,7 +1012,8 @@ game.frozen = true              // every actor, the ones spawned meanwhile too
 
 - A frozen actor's scripts don't run (they keep their place), its `wait(n)` does not count,
   its animations hold their frame. It is still drawn, still solid, found by queries, and a
-  service (or another actor's script) can still move, place or remove it: a cutscene.
+  service (or another actor's script) can still move, place or remove it: a cutscene. Its
+  scripts occupy nothing while it is frozen (see "Areas: hits and hurts").
 - An actor runs when neither its own `frozen` nor `game.frozen` is set. Turning `game.frozen`
   off never touches an actor's own: the villager frozen during a conversation stays frozen.
 - Services are never frozen: a menu's script goes on while the world waits behind it.
@@ -1117,7 +1210,7 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `remove`, `move`, `place`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `spawn`, `remove`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
 | `screen.viewer` | in `draw()` and `ui()` | throws |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
@@ -1387,7 +1480,9 @@ lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music:
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
 lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind }: bytes per update, a guest's buffer (ms)
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
-                              //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { … }, … }]
+                              //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { …, tag: 'solid' }, … }]
+lucarne.boxes()               // [{ actor: 'slime', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]:
+                              //    the physics boxes, then the areas the last update occupied, in the world
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
 lucarne.ui()                  // the text on player 1's screen: ['♥ 3', 'Want a sword?']
 lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press action' }]
@@ -1401,8 +1496,10 @@ lucarne.timings()             // milliseconds per update, per drawing, per frame
 ```
 
 An actor shows its declared values, then its plain fields that have a JSON form (an actor as
-`{ actor, id }`, an animation as `{ sprite, frame, speed }`, a signal as `"signal"`); `wait`
-in `scripts()` says the updates left.
+`{ actor, id }`, an animation as `{ sprite, frame, speed }` and where it is when it moved, a
+box as `{ x, y, width, height, tag }`, a signal as `"signal"`); `wait` in `scripts()` says the
+updates left. In play mode, the **Boxes** button draws the boxes over the game: physics boxes
+outlined, areas filled, in their tag's color.
 
 If the game has no file in `actors/`, `services/` or `code/` yet, ▶ shows a little night scene
 instead (the arrows and the action key do something there too).
@@ -1444,7 +1541,7 @@ never disagree.
 | Pencil, eraser, fill, eyedropper | B, E, G, I | toolbar |
 | Line, rectangle, filled rectangle | L, R, ⇧R (⇧: snap angle or square) | toolbar |
 | Origin, on a sprite: click a pixel (click it again to clear) | O | its card |
-| Box, on a sprite: drag to draw its box, click to give it one over its frame or take it away; Solid, on a tileset: click a tile to make it solid or not, drag to draw its solid part | X | its card |
+| A box, chosen in its card's Boxes: on a sprite, drag to draw it on the frame shown; on a tileset, click a tile to cover it, drag to draw part of it; click in a box to take it off | | its card |
 | Above the actors, on a tileset: click a tile to draw it over the actors or not, drag to do the same to every tile crossed | U | its card |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Move a sprite on the board | V, or drag its name with any tool | same |
@@ -1482,16 +1579,16 @@ the image being drawn: picking a tileset on the board shows the Tilesets tab, it
 
 **Tilesets** have their own tab in the list. They sit on the board and are drawn
 like sprites, with their tile grid shown; they are 8 tiles wide, add or remove rows from a
-corner, and have no animation. With the Box tool, their solid tiles show hatched in red, as do the sprites' boxes; with the Above tool, their tiles above the actors show tinted in blue, marked ▲. 
+corner, and have no animation. While a box is chosen, the tiles' boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for the one being drawn, outlined for the others; with the Above tool, their tiles above the actors show tinted in blue, marked ▲. 
 
 **The image's card**, small, over the canvas at the bottom right, shows the image being
-drawn: its name, its size, and its own tools, which the toolbar does not have. A sprite's
-are Origin (O) and Box (X), its **Points** (see "Points"), and its **Place on maps** switch; **Animation**, at the right
-of its name, shows or hides the panel of its frames and their speed under the canvas (A),
-lit while it shows; a tileset's, Solid (X, the box tool on
-its tiles) and Above (U). A tileset or a font is one image: no animation, and a font has
-no card. Opening another kind of image while
-one of these tools is in use gives the pencil back.
+drawn: its name and size, and for a sprite how many frames it has, a view toggle that shows
+or hides the panel of its frames and their speed under the canvas (A), and its **Place on
+maps** switch. Then what is placed on it, a row each, marked as the board marks it: a
+sprite's **Origin** (O, where it is at the row's end) and its **Points**, a tileset's **Above
+the actors** (U), and every image's **Boxes** (see "Points", "Boxes and tags"). A row chooses what it places and the
+tool with it. A font has no card. Opening another kind of image while one of these tools is
+in use gives the pencil back.
 
 The switch at the left of the top bar goes between the editors, in the order a game is
 made: **Pixels** (sprites and tilesets, their origins and boxes), **World**, **Music**,

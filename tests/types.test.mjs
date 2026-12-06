@@ -91,6 +91,23 @@ export class Old extends Actor {
     expect(await typeCheck(d)).toEqual([])
   }, 60000)
 
+  it("names the game's tags: a tag it has not is a type error, naming the ones it has", async () => {
+    const d = await folder({
+      'game.json': '{ "tags": ["solid", "", "hurt"] }\n',
+      'actors/slime.ts': `import { Actor, type Script, wait } from 'lucarne'
+export default class Slime extends Actor.with({ box: { x: 0, y: 0, width: 4, height: 4, tag: 'solid' } }) {
+  *live(): Script {
+    this.occupy('hurt', null)
+    this.occupy('hrut', null)
+    yield wait()
+  }
+}
+`,
+    })
+    expect(fs.readFileSync(path.join(d, 'lucarne.d.ts'), 'utf8')).toContain("type Tag = 'solid' | 'hurt';")
+    expect((await typeCheck(d)).map((e) => [e.line, e.message.split('\n')[0]])).toEqual([[5, expect.stringContaining(`'"hrut"' is not assignable to parameter of type 'Tag'`)]])
+  }, 60000)
+
   it('has no DOM: a game cannot reach the browser', async () => {
     const d = await folder({ 'code/a.ts': 'export const w = document.title\n' })
     expect((await typeCheck(d)).map((e) => e.message)).toEqual([expect.stringContaining("Cannot find name 'document'")])

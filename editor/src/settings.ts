@@ -1,4 +1,5 @@
-// The settings page (#settings): the game's own settings (game.json), and GitHub sync.
+// The settings page (#settings): the game's own settings (game.json), its collision matrix,
+// and GitHub sync.
 
 import { h } from './dialog'
 import {
@@ -12,7 +13,9 @@ import {
   type GitHubSettings,
 } from './github'
 import { DEFAULT_SETTINGS, SETTING_LIMITS, screenSize, settingsError, type GameSettings } from '../../runtime/game'
+import { normalCollide } from '../../runtime/tags'
 import { createEditorSwitch, createMenu, onPage } from './menu'
+import { tagColor } from './tagcolors'
 import type { Storage } from './storage'
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new'
@@ -33,6 +36,7 @@ export interface GameSettingsAccess {
  */
 export function buildSettingsPage(storage: Storage, onSaved: () => void, game: GameSettingsAccess) {
   const gameForm = buildGameForm(game)
+  const matrix = buildCollisionMatrix(game)
   const field = (props: Record<string, unknown>) =>
     h('input', { type: 'text', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, ...props })
 
@@ -133,13 +137,14 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
 
   const page = h('div', { id: 'settings-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Settings')),
-    h('div', { className: 'page-body' }, gameForm.el, form),
+    h('div', { className: 'page-body' }, gameForm.el, matrix.el, form),
   )
   document.body.append(page)
 
   onPage((p) => {
     if (p !== 'settings') return
     gameForm.fill()
+    matrix.fill()
     fill()
     setStatus('')
   })
@@ -151,7 +156,7 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
  * cannot change once a map exists, since every map would be cut differently.
  */
 function buildGameForm(game: GameSettingsAccess) {
-  const number = (name: keyof GameSettings) => {
+  const number = (name: keyof typeof SETTING_LIMITS) => {
     const { min, max } = SETTING_LIMITS[name]
     return h('input', { type: 'number', name, min, max, inputMode: 'numeric' })
   }
@@ -188,7 +193,7 @@ function buildGameForm(game: GameSettingsAccess) {
     setStatus('')
   }
   function read(): GameSettings {
-    return { columns: Number(columns.value), rows: Number(rows.value), tileSize: Number(tileSize.value) }
+    return { ...game.settings(), columns: Number(columns.value), rows: Number(rows.value), tileSize: Number(tileSize.value) }
   }
   const check = (s: GameSettings) => {
     const err = settingsError(s)
@@ -223,4 +228,63 @@ function buildGameForm(game: GameSettingsAccess) {
     ).finally(() => (save.disabled = false))
   })
   return { el: form, fill }
+}
+
+/**
+ * The collision matrix (game.json's `collide`, see runtime/tags.ts): which tags block each
+ * other when actors move. One check per pair of named tags, half a grid since it is symmetric;
+ * each change is saved at once. Tags are named in the image card's Boxes, on the Pixels page.
+ */
+function buildCollisionMatrix(game: GameSettingsAccess) {
+  const grid = h('div', { className: 'collide-grid' })
+  const status = h('p', { className: 'settings-status', role: 'status' })
+  const fill = () => {
+    const s = game.settings()
+    const named = s.tags.map((name, slot) => ({ name, slot })).filter((t) => t.name)
+    const on = new Set(s.collide.map(([a, b]) => `${a},${b}`))
+    const table = h('table', { className: 'collide-table' })
+    // The columns go from the last tag to the first, so the checks make a triangle under them.
+    const cols = [...named].reverse()
+    table.append(h('tr', {}, h('th', {}), ...cols.map((t) => h('th', { className: 'collide-col', title: t.name }, h('span', {}, h('i', { style: `background: ${tagColor(t.slot)}` }), t.name)))))
+    for (const row of named) {
+      const tr = h('tr', {}, h('th', { className: 'collide-row' }, h('i', { style: `background: ${tagColor(row.slot)}` }), row.name))
+      for (const col of cols) {
+        if (col.slot < row.slot) {
+          tr.append(h('td', {}))
+          continue
+        }
+        const a = Math.min(row.slot, col.slot)
+        const b = Math.max(row.slot, col.slot)
+        const box = h('input', {
+          type: 'checkbox',
+          checked: on.has(`${a},${b}`),
+          title: row.slot === col.slot ? `${row.name} blocks ${row.name}` : `${row.name} and ${col.name} block each other`,
+          'aria-label': `${row.name} collides with ${col.name}`,
+          onchange: () => {
+            const now = game.settings()
+            const pairs = now.collide.filter(([x, y]) => x !== a || y !== b)
+            if (box.checked) pairs.push([a, b])
+            status.textContent = ''
+            game.save({ ...now, collide: normalCollide(pairs) }).catch((err: Error) => {
+              status.textContent = `Could not save: ${err.message}`
+              status.dataset.kind = 'error'
+            })
+          },
+        })
+        tr.append(h('td', {}, box))
+      }
+      table.append(tr)
+    }
+    grid.replaceChildren(table)
+    status.textContent = ''
+  }
+  const el = h('section', { className: 'settings-form' },
+    h('h2', {}, 'Collisions'),
+    h('p', { className: 'muted' },
+      'Which tags block each other when actors move: an actor\'s box, and the boxes drawn on tiles and placed sprites. ',
+      'Queries (touching, actorsIn) find what they ask for, whatever is checked here. Tags are named in the image card\'s Boxes, on the Pixels page.'),
+    grid,
+    status,
+  )
+  return { el, fill }
 }

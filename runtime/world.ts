@@ -1,6 +1,6 @@
 // The world: the game's actors, the camera, and the order in which they are drawn.
 //
-//   export default class Hero extends Actor.with({ box: sprite('hero').box, speed: number(1.25) }) {
+//   export default class Hero extends Actor.with({ box: sprite('hero').box('solid'), speed: number(1.25) }) {
 //     create() {                                       // once, in the world, its values set
 //       camera.follow(this)
 //       this.start(this.control())
@@ -11,7 +11,7 @@
 //         yield wait()                                 // the next update
 //       }
 //     }
-//     draw() { screen.sprite(sprite('hero'), 0, 0) }   // around itself: (0, 0) is where it is
+//     draw() { screen.sprite(sprite('hero')) }          // around itself: (0, 0) is where it is
 //   }
 //
 // Actors are created with `spawn(Hero, { x: 100, y: 80 })`, or placed on a map. Either way
@@ -25,17 +25,18 @@
 // created, is shown where it is, with no in-between. Drawing itself is in pictures.ts.
 //
 // A map also places sprites, with no code (see "Placed sprites" below): drawn among the
-// actors by `y`, and solid by the box drawn on them.
+// actors by `y`, and walls by the boxes drawn on them.
 
-import { clearLine, collide, type Box, type Rects } from './collision'
+import { clearLine, collide, type Box, type Rect, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
 import { mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
 import { blame, checkChange, currentPhase } from './phase'
 import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
+import { bit, collidesWith, tagName, tagSlot, type Tag } from './tags'
 import { beginUpdate, currentUpdate, endUpdate, isUpdating } from './time'
-import { EMPTY_SCHEMA, checkBox, checkValues, copyValue, extendSchema, isFileValue, type Declaration, type Decl, type Place, type Schema } from './values'
+import { EMPTY_SCHEMA, checkBox, checkValues, copyValue, extendSchema, isFileValue, type BoxInit, type Declaration, type Decl, type Place, type Schema } from './values'
 
 /** Where the engine keeps its own state on each actor (a symbol: games never see it). */
 const track: typeof engineState = engineState
@@ -51,7 +52,10 @@ export class Track implements Listed, OwnerState {
   /** Its position and box, behind `x`, `y` and `box`: setting one keeps the grid up to date. */
   x = 0
   y = 0
-  box: Readonly<Box> | null = null
+  box: Box | null = null
+  /** The areas it occupied in the update before (see "Areas"), when `heldAt` is the snapshot's. */
+  held: Occupied[] = []
+  heldAt = -1
   /** Its permanent id when placed on a map, null when spawned. */
   id: string | null = null
   /** In the world (not removed): listed in the grid. The editor's pictures never are. */
@@ -147,10 +151,11 @@ let ids = new Map<string, Actor>()
 //
 // A table, a tree, a bookshelf: a sprite placed on a map, with no code. Everything it is
 // belongs to its art, as a tile's does: its picture, its origin (where it stands) and its
-// box, drawn on the sprite. Like a tile, the map may turn it (mirrored, quarter turns),
-// around its origin: its box turns with it. It is drawn among the actors, by `y` (the hero walks behind the
-// bookshelf and in front of it), and its box is a wall, like a solid tile's: the actors stop
-// against it. It is not an actor: it has no `update`, no values, and `find`, `actorsIn` and
+// boxes, drawn on the sprite's first frame. Like a tile, the map may turn it (mirrored, quarter
+// turns), around its origin: its boxes turn with it. It is drawn among the actors, by `y` (the
+// hero walks behind the bookshelf and in front of it), and its boxes are walls, like a tile's:
+// the actors whose tag collides with theirs stop against them (a pond's "water" box stops
+// walkers, not flyers). It is not an actor: it has no `update`, no values, and `find`, `actorsIn` and
 // `lucarne.actors()` never see it. Something the game reads or changes (a chest that opens)
 // is an actor, with its code.
 //
@@ -165,8 +170,8 @@ export interface Scenery extends Listed {
   readonly y: number
   /** How it is turned around its origin. */
   readonly turn: Turn
-  /** Its box in the world, or null when none is drawn on the sprite. */
-  readonly wall: { x: number; y: number; width: number; height: number } | null
+  /** Its boxes in the world, with their tag's slot: none when none is drawn on the sprite. */
+  readonly walls: readonly { x: number; y: number; width: number; height: number; slot: number }[]
   /** Its place in depth: placed sprites go behind the actors at the same `y`. */
   readonly order: number
 }
@@ -261,6 +266,9 @@ export type ValuesOf<S> = {
   -readonly [K in keyof S as K extends 'box' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never
 }
 
+/** A class of actors, for queries: `find(Hero)`, `this.touching(Slime)`. */
+type ActorClass<T extends Actor> = abstract new (...a: any) => T
+
 /** A class's schema, kept on the class by `Actor.with` (inherited like any static). */
 const SCHEMA = Symbol('lucarne.schema')
 
@@ -302,10 +310,11 @@ export class Actor {
   /**
    * A class with these declarations added: what the editor can set on each placed actor, and
    * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
-   * `box` is the engine's box (not editable); every other key is a declaration made with
-   * `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a sprite.
+   * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`. Every other
+   * key is a declaration made with `number()`, `text()`, `flag()`, `lines()`, `place()`,
+   * `oneOf()`, `link()`, or a sprite.
    */
-  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Readonly<Box> | null>>(
+  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | null>>(
     this: C,
     header: S,
   ): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & { readonly [declared]?: ValuesOf<S> }) {
@@ -370,17 +379,19 @@ export class Actor {
   }
 
   /**
-   * Its box: `{ x, y, width, height }` in game pixels, (x, y) its top left relative to the
-   * actor's position. Walls stop it, and so do the boxes of other actors. Null: it goes
-   * through everything, and nothing bumps into it. Its header gives it one, usually a
-   * sprite's: `Actor.with({ box: sprite('hero').box })`. It may change as the game runs (a hero
-   * crouching), for this actor alone, by setting a new one: the box is frozen, so that the
-   * engine always knows where it is.
+   * Its physics box: `{ x, y, width, height, tag }` in game pixels, (x, y) its top left
+   * relative to the actor's position, never mirrored. Walls stop it, and the boxes of other
+   * actors, those whose tag collides with its own (the collision matrix, on the Settings page).
+   * Null: it goes through everything, and nothing bumps into it. Its header gives it one,
+   * usually a sprite's: `Actor.with({ box: sprite('hero').box('solid') })`. It may change as
+   * the game runs, for this actor alone, by setting a new one: a hero crouching, or flying,
+   * the same rectangle with another tag (`this.box = this.box!.as('flying')`). A box written
+   * by hand has the first tag unless it names one.
    */
-  get box(): Readonly<Box> | null {
+  get box(): Box | null {
     return this[track].box
   }
-  set box(v: Box | null) {
+  set box(v: Box | BoxInit | null) {
     checkChange('setting box')
     const k = this[track]
     k.box = boxReach(checkBox(v, `${nameOf(this)}.box = ${JSON.stringify(v)}`))
@@ -432,9 +443,9 @@ export class Actor {
 
   /**
    * Moves by (dx, dy), drawn smoothly between its two positions. An actor with a `box`
-   * slides along walls and other actors' boxes, and around the corners it only clips.
-   * Returns whether it went the whole way (false: something stopped it, to turn around for
-   * instance).
+   * slides along the walls and the other actors' boxes whose tags collide with its own, and
+   * around the corners it only clips. Returns whether it went the whole way (false: something
+   * stopped it, to turn around for instance).
    */
   move(dx: number, dy: number): boolean {
     checkLive(this)
@@ -450,6 +461,7 @@ export class Actor {
       return true
     }
     mover = this
+    moverMask = collidesWith(box.slot)
     const to = collide(k.x, k.y, box, dx, dy, walls)
     mover = null
     // Both at once: listed in the grid once.
@@ -463,14 +475,43 @@ export class Actor {
   /**
    * Could it go straight to (x, y), its box swept along the line, without a wall in the way?
    * An enemy that can't stops instead of walking into the wall. The walls are the ones that
-   * never move (solid tiles, placed sprites, outside the maps): actors are not, since the one
-   * it goes to would always be in the way and the others move. Without a box, its feet go.
+   * never move (tiles, placed sprites, outside the maps) whose tags collide with its box's:
+   * actors are not, since the one it goes to would always be in the way and the others move.
+   * Without a box, its feet go, as the first tag.
    */
   canReach(x: number, y: number): boolean {
     checkLive(this)
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`${nameOf(this)}.canReach(${x}, ${y}): a place is two numbers.`)
     const k = this[track]
+    moverMask = collidesWith(k.box?.slot ?? 0)
     return clearLine(k.x, k.y, k.box ?? NO_BOX, x - k.x, y - k.y, fixedWalls)
+  }
+
+  /**
+   * Occupies an area for this update: `area` (`{ x, y, width, height }`, relative to the
+   * actor where it is now, as a box is) is a `tag` for queries, a blade, a spot where it can be
+   * hurt. It lives this update only: an actor occupies what it occupies every update, from a
+   * script (`for (;;) { this.occupy('hurt', this.body.sprite.box('hurt')); yield wait() }`).
+   * Null occupies nothing (a frame without that box). Queries see the areas of the update
+   * before, once every actor occupied its own (see `touching`): who occupied first never
+   * matters. Areas never block anything: physics is `box`'s.
+   */
+  occupy(tag: Tag, area: Rect | null): void {
+    checkLive(this)
+    checkChange('occupy()')
+    const slot = tagSlot(tag, `${nameOf(this)}.occupy(${JSON.stringify(tag)}, …)`)
+    if (area === null || area === undefined) return
+    const ok = typeof area === 'object' && [area.x, area.y, area.width, area.height].every((n) => typeof n === 'number' && Number.isFinite(n)) && area.width >= 0 && area.height >= 0
+    if (!ok) throw new Error(`${nameOf(this)}.occupy(${JSON.stringify(tag)}, ${JSON.stringify(area)}): an area is { x, y, width, height }, numbers, its size not below 0 (or null).`)
+    const k = this[track]
+    const e = (filling[filled] ??= { k, slot, l: 0, t: 0, r: 0, b: 0, cells: null, seen: 0 })
+    e.k = k
+    e.slot = slot
+    e.l = k.x + area.x
+    e.t = k.y + area.y
+    e.r = e.l + area.width
+    e.b = e.t + area.height
+    filled++
   }
 
   /**
@@ -511,12 +552,21 @@ export class Actor {
 
   /**
    * The actors whose box overlaps this one's (its feet when it has none), in creation order,
-   * itself left out. With a class, only those of that class (or extending it). Whoever moves
-   * does the checking: `for (const coin of this.touching(Coin)) coin.collect()`.
+   * itself left out, whatever their tags: the collision matrix only says what blocks. With a
+   * class, only those of that class (or extending it). Whoever moves does the checking:
+   * `for (const coin of this.touching(Coin)) coin.collect()`.
+   *
+   * With two tags, the areas occupied in the update before (see `occupy`) instead: the actors
+   * of that class whose area tagged `theirs` overlaps one of this actor's tagged `mine`.
+   *
+   *   for (const s of this.touching(Slime, 'blade', 'hurt')) s.hurtBy(this)
    */
-  touching<T extends Actor = Actor>(Type?: abstract new (...a: any) => T): T[] {
+  touching<T extends Actor = Actor>(Type?: ActorClass<T>): T[]
+  touching<T extends Actor>(Type: ActorClass<T>, mine: Tag, theirs: Tag): T[]
+  touching<T extends Actor = Actor>(Type?: ActorClass<T>, mine?: Tag, theirs?: Tag): T[] {
     checkLive(this)
     const k = this[track]
+    if (mine !== undefined || theirs !== undefined) return areasTouching(this, Type, mine, theirs) as T[]
     const b = k.box
     const out: Actor[] = []
     if (b) {
@@ -578,7 +628,7 @@ function checkPosition(actor: Actor, name: 'x' | 'y', v: unknown) {
  * The grid lists an actor by its box (see `relist`): an actor whose box is far from its feet
  * is found to be drawn only if the pictures look that far around the screen.
  */
-function boxReach(b: Readonly<Box> | null): Readonly<Box> | null {
+function boxReach(b: Box | null): Box | null {
   if (b) noteReach(Math.max(Math.abs(b.x), Math.abs(b.y), Math.abs(b.x + b.width), Math.abs(b.y + b.height)))
   return b
 }
@@ -821,13 +871,18 @@ export function placeSprites() {
   list.forEach((p, i) => {
     const s = findSprite(p.sprite)
     if (!s) throw new Error(`maps/${p.map}.json places the sprite "${p.sprite}", but there is no sprites/${p.sprite}.png.`)
-    const b = s.box && turnedAround(s.box, p.turn)
+    const walls: Scenery['walls'][number][] = []
+    for (const box of s.art.boxes[0]) {
+      if (!box || box.width <= 0 || box.height <= 0) continue
+      const b = turnedAround({ x: box.x, y: box.y, width: box.width, height: box.height }, p.turn)
+      walls.push({ x: p.x + b.x, y: p.y + b.y, width: b.width, height: b.height, slot: box.slot })
+    }
     const item: Scenery = {
       sprite: s,
       x: p.x,
       y: p.y,
       turn: p.turn,
-      wall: b && b.width > 0 && b.height > 0 ? { x: p.x + b.x, y: p.y + b.y, width: b.width, height: b.height } : null,
+      walls,
       // Negative, in the maps' order: behind every actor at the same y, and among themselves
       // in the same order on every display.
       order: i - list.length,
@@ -845,19 +900,22 @@ const sceneryNearMove: Scenery[] = []
 
 /** The actor moving (its own box is not a wall to it). */
 let mover: Actor | null = null
+/** The tags the box moving (or asking `canReach`) collides with, as a mask (see tags.ts). */
+let moverMask = 0
 
 /**
- * The walls of a move: the solid tiles, everything outside the maps, the boxes of the
- * sprites placed on the maps, and every other actor's box. All bodies are solid to each other, with no option: an actor that should
- * be walked through (a coin, a trigger) has no box. Only the actors near the move are
- * looked at (see grid.ts).
+ * The walls of a move, those whose tags collide with the mover's (`moverMask`): the boxes of
+ * tiles, everything outside the maps, the boxes of the sprites placed on the maps, and the
+ * other actors' boxes. An actor that should be walked through (a coin, a trigger) has a box
+ * whose tag collides with nothing, or none. Only the actors near the move are looked at (see
+ * grid.ts).
  */
 function walls(left: number, top: number, right: number, bottom: number, out: Rects) {
   fixedWalls(left, top, right, bottom, out)
   nearMove.length = 0
   for (const k of grid.near(left, top, right, bottom, nearMove)) {
     const b = k.box
-    if (!b || k.actor === mover) continue
+    if (!b || k.actor === mover || !(moverMask & bit(b.slot))) continue
     const x = k.x + b.x
     const y = k.y + b.y
     if (x > right || x + b.width < left || y > bottom || y + b.height < top) continue
@@ -866,23 +924,25 @@ function walls(left: number, top: number, right: number, bottom: number, out: Re
 }
 
 /**
- * The walls that never move: the solid tiles, everything outside the maps, the boxes of the
- * sprites placed on the maps. What `canReach` looks at.
+ * The walls that never move, those whose tags collide with `moverMask`: the boxes of tiles,
+ * everything outside the maps, the boxes of the sprites placed on the maps. What `canReach`
+ * looks at.
  */
 function fixedWalls(left: number, top: number, right: number, bottom: number, out: Rects) {
-  solidsIn(left, top, right, bottom, out)
+  solidsIn(left, top, right, bottom, out, moverMask)
   if (scenery.length) {
     sceneryNearMove.length = 0
     for (const s of sceneryGrid.near(left, top, right, bottom, sceneryNearMove)) {
-      const w = s.wall
-      if (!w || w.x > right || w.x + w.width < left || w.y > bottom || w.y + w.height < top) continue
-      out.add(w.x, w.y, w.width, w.height)
+      for (const w of s.walls) {
+        if (!(moverMask & bit(w.slot)) || w.x > right || w.x + w.width < left || w.y > bottom || w.y + w.height < top) continue
+        out.add(w.x, w.y, w.width, w.height)
+      }
     }
   }
 }
 
 /** A box of no size: an actor without one asks whether its feet could go there. */
-const NO_BOX: Readonly<Box> = Object.freeze({ x: 0, y: 0, width: 0, height: 0 })
+const NO_BOX: Rect = Object.freeze({ x: 0, y: 0, width: 0, height: 0 })
 
 /** The actors the grid found near a move (kept, not to allocate). */
 const nearMove: Track[] = []
@@ -992,6 +1052,9 @@ export function resetWorld() {
   grid.clear()
   scenery = []
   sceneryGrid.clear()
+  filled = 0
+  readableCount = 0
+  areaGrid.clear()
   reach = 0
   lastStep = 0
   moved.length = 0
@@ -1054,17 +1117,25 @@ export interface Area {
 
 /**
  * The actors in a part of the world, in creation order: the ones whose box overlaps it,
- * and the ones without a box whose feet are in it. With a class, only actors of that class
- * (or of a class that extends it). Edges that only touch do not count.
+ * and the ones without a box whose feet are in it, whatever their tags. With a class, only
+ * actors of that class (or of a class that extends it). Edges that only touch do not count.
  *
  *   // what stands just in front of the hero, facing east
  *   const ahead = actorsIn({ x: this.x + 6, y: this.y - 4, width: 8, height: 8 })
  *
+ * With a tag, the actors of that class whose area tagged so, occupied in the update before
+ * (see `occupy`), overlaps it: `actorsIn(blast, Slime, 'hurt')`.
+ *
  * The engine looks only near the area, however many actors the world holds.
  */
 export function actorsIn(area: Area): Actor[]
-export function actorsIn<T extends Actor>(area: Area, Type: abstract new () => T): T[]
-export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
+export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[]
+export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[]
+export function actorsIn(area: Area, Type?: ActorClass<Actor>, tag?: Tag): Actor[] {
+  if (tag !== undefined) {
+    const slot = tagSlot(tag, `actorsIn(area, ${Type?.name ?? 'Actor'}, ${JSON.stringify(tag)})`)
+    return areasIn(area.x, area.y, area.x + area.width, area.y + area.height, slot, Type ?? null, null)
+  }
   const l = area.x
   const t = area.y
   const r = area.x + area.width
@@ -1089,6 +1160,7 @@ export function actorsIn(area: Area, Type?: abstract new () => Actor): Actor[] {
  */
 export function startUpdate() {
   beginUpdate()
+  snapshotAreas()
   moved.length = 0
   for (const c of cameras) {
     c.fromX = c.x
@@ -1135,4 +1207,112 @@ export function endWorldUpdate() {
 /** The game has started (its first frame is next): `camera.moved` counts from here. */
 export function settleCamera() {
   for (const c of cameras) c.lastMap = c.inMap
+}
+
+// --- Areas ------------------------------------------------------------------
+//
+// What an actor occupies, for queries: a blade, the spot where it can be hurt, a smell. Like
+// drawing, it is immediate: an area lives the update it is occupied in, and an actor occupies
+// what it occupies every update, from a script. Nothing is kept, so nothing is forgotten: an
+// area no script occupies anymore is gone.
+//
+// Queries read the areas of the update before, frozen once every script has run
+// (`snapshotAreas`, as the next update starts): every actor sees every area, whoever occupied
+// first, and an area occupied for a single update is seen by all, once. Areas made in the
+// start sequence (create()) are seen in the first update.
+
+/** @internal An area occupied in an update: whose, its tag's slot, where in the world. */
+export interface Occupied extends Listed {
+  k: Track
+  slot: number
+  l: number
+  t: number
+  r: number
+  b: number
+}
+
+/** The areas occupied in the update under way: the first `filled` (kept from update to update, not to allocate). */
+let filling: Occupied[] = []
+let filled = 0
+/** The areas of the update before: the first `readableCount`, what queries read. */
+let readable: Occupied[] = []
+let readableCount = 0
+/** Counts the snapshots: a track's `held` is this one's when its `heldAt` says so. */
+let snapshots = 0
+const areaGrid = new Grid<Occupied>()
+const areasFound: Occupied[] = []
+
+/** Freezes the areas occupied since the last snapshot: from now on, what queries read. */
+function snapshotAreas() {
+  const was = readable
+  readable = filling
+  readableCount = filled
+  filling = was
+  filled = 0
+  snapshots++
+  areaGrid.clear()
+  for (let i = 0; i < readableCount; i++) {
+    const e = readable[i]
+    e.cells = null
+    areaGrid.set(e, e.l, e.t, e.r, e.b)
+    const k = e.k
+    if (k.heldAt !== snapshots) {
+      k.heldAt = snapshots
+      k.held.length = 0
+    }
+    k.held.push(e)
+  }
+}
+
+/** The actors of `Type` (any, with null) with an area tagged `slot` overlapping the rectangle, `except` left out. */
+function areasIn(l: number, t: number, r: number, b: number, slot: number, Type: ActorClass<Actor> | null, except: Track | null, out: Actor[] = [], seen?: Set<Track>): Actor[] {
+  areasFound.length = 0
+  for (const e of areaGrid.near(l, t, r, b, areasFound)) {
+    const k = e.k
+    if (e.slot !== slot || k === except || k.removed || seen?.has(k)) continue
+    if (Type && !(k.actor instanceof Type)) continue
+    if (!(e.l < r && e.r > l && e.t < b && e.b > t)) continue
+    if (seen) seen.add(k)
+    else if (out.includes(k.actor)) continue
+    out.push(k.actor)
+  }
+  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
+  return out
+}
+
+/** `actor.touching(Type, mine, theirs)`: the areas of the update before. */
+function areasTouching(actor: Actor, Type: ActorClass<Actor> | undefined, mine: Tag | undefined, theirs: Tag | undefined): Actor[] {
+  const where = `${nameOf(actor)}.touching(${Type?.name ?? 'Actor'}, ${JSON.stringify(mine)}, ${JSON.stringify(theirs)})`
+  if (mine === undefined || theirs === undefined) throw new Error(`${where}: with tags, give two, its own and theirs: this.touching(Slime, 'blade', 'hurt').`)
+  const ms = tagSlot(mine, where)
+  const ts = tagSlot(theirs, where)
+  const k = actor[track]
+  const out: Actor[] = []
+  if (k.heldAt !== snapshots) return out
+  const seen = new Set<Track>()
+  for (const e of k.held) if (e.slot === ms) areasIn(e.l, e.t, e.r, e.b, ts, Type ?? null, k, out, seen)
+  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
+  return out
+}
+
+/**
+ * @internal The boxes of the world, for `lucarne.boxes()` and the play overlay: each actor's
+ * physics box, and the areas occupied in the last update, in world pixels.
+ */
+export function worldBoxes(): { actor: Actor; kind: 'box' | 'area'; tag: string; slot: number; x: number; y: number; width: number; height: number }[] {
+  const out: ReturnType<typeof worldBoxes> = []
+  for (const a of actors) {
+    const k = a[track]
+    if (k.removed || !k.box) continue
+    out.push({ actor: a, kind: 'box', tag: tagName(k.box.slot), slot: k.box.slot, x: k.x + k.box.x, y: k.y + k.box.y, width: k.box.width, height: k.box.height })
+  }
+  // Between updates, the areas the last one occupied (they become what queries read next).
+  const list = isUpdating() ? readable : filling
+  const count = isUpdating() ? readableCount : filled
+  for (let i = 0; i < count; i++) {
+    const e = list[i]
+    if (e.k.removed) continue
+    out.push({ actor: e.k.actor, kind: 'area', tag: tagName(e.slot), slot: e.slot, x: e.l, y: e.t, width: e.r - e.l, height: e.b - e.t })
+  }
+  return out
 }

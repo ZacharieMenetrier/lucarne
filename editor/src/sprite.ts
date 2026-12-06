@@ -5,12 +5,15 @@
 //
 //   sprites/hero.png
 //   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
-//                        "frames": [{ "duration": 100, "points": { "hand": { "x": 12, "y": 9 } } }],
-//                        "origin": { "x": 8, "y": 15 },
-//                        "box": { "x": 3, "y": 10, "width": 10, "height": 6 } }
+//                        "frames": [{ "duration": 100, "points": { "hand": { "x": 12, "y": 9 } },
+//                                     "boxes": [{ "tag": 0, "x": 3, "y": 10, "width": 10, "height": 6 }] }],
+//                        "origin": { "x": 8, "y": 15 } }
 //
-// The box is in the frame's pixels, like the origin: it stays on the art when the origin
-// moves. The runtime makes it relative to the origin (runtime/sprites.ts).
+// Boxes are drawn on each frame (the card's Boxes list), one per tag at most: the tag by its slot
+// (see runtime/tags.ts, the names are game.json's). A frame may lack a tag another has (a
+// frame of a hit with no hurt box). They are in the frame's pixels, like the origin: they
+// stay on the art when the origin moves. The runtime makes them relative to the origin
+// (runtime/sprites.ts).
 //
 // Points are named pixels where another sprite is attached in the game (a hand, a hat): its
 // origin goes on them. They are per frame, as a hand moves in a walk, so each frame lists
@@ -18,24 +21,22 @@
 
 import { Bitmap, blit, extract } from './bitmap'
 import { TILESET_COLUMNS, type TileBox, type TileCell } from '../../runtime/maps'
+import type { BoxData } from '../../runtime/sprites'
+import { TAG_SLOTS } from '../../runtime/tags'
 
 export type { TileBox, TileCell }
 
-/** A sprite's box, in its frame's pixels. */
-export interface SpriteBox {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+/** A box of a sprite's frame: its tag's slot, and its rectangle in the frame's pixels. */
+export type SpriteBox = BoxData
 
 /** A sprite's points on one frame, by name, in the frame's pixels. */
 export type FramePoints = Record<string, { x: number; y: number }>
 
-/** One animation frame: its duration in milliseconds, and its points, if the sprite has some. */
+/** One animation frame: its duration in milliseconds, its points, if the sprite has some, and its boxes, if it has some (by tag, in order). */
 export interface FrameMeta {
   duration: number
   points?: FramePoints
+  boxes?: SpriteBox[]
 }
 
 export interface SpriteMeta {
@@ -46,13 +47,11 @@ export interface SpriteMeta {
   frames: FrameMeta[]
   /** Origin pixel of the sprite (where it is anchored in the game), if set. */
   origin?: { x: number; y: number }
-  /** The sprite's box, in the frame's pixels, if drawn: the body of an actor whose code takes it. */
-  box?: SpriteBox
   /** Placed on maps by itself, with no code (a table, a tree): listed with the actors in the
    * world editor. Only the editor reads it; the game places whatever a map names. */
   place?: true
-  /** A tileset's solid tiles (tiles/<name>.json), sorted by row then column. */
-  solid?: TileBox[]
+  /** A tileset's tile boxes (tiles/<name>.json), sorted by row, column, then tag. */
+  boxes?: TileBox[]
   /** A tileset's tiles drawn over the actors (tiles/<name>.json), sorted by row then column. */
   above?: TileCell[]
 }
@@ -69,8 +68,8 @@ export interface Sprite {
  * Tilesets (tiles/<name>.png) sit on the board like sprites, under the name "tiles/<name>":
  * a tileset and a sprite may then share a name. A tileset is one image: the game's tile
  * size says how to cut it, so it has no animation and no origin. Its JSON
- * (tiles/<name>.json) only says which tiles are solid and which are drawn above the actors,
- * and exists only when some are.
+ * (tiles/<name>.json) only says the boxes drawn on its tiles and which tiles are drawn above
+ * the actors, and exists only when there are some.
  */
 export const TILESET_PREFIX = 'tiles/'
 
@@ -145,27 +144,51 @@ function positiveInt(v: unknown, fallback: number) {
 
 /** Reads a sprite JSON, tolerating missing fields (and ignoring unknown ones). */
 export function parseMeta(text: string): SpriteMeta {
-  const raw = JSON.parse(text) as Partial<SpriteMeta>
+  const raw = JSON.parse(text) as Partial<SpriteMeta> & { box?: Partial<SpriteBox> }
   const frames: FrameMeta[] = Array.isArray(raw.frames) && raw.frames.length
     ? raw.frames.map((f) => ({ duration: positiveInt(f?.duration, 100) }))
     : [{ duration: 100 }]
   const points = Array.isArray(raw.frames) ? framePoints(raw.frames.map((f) => f?.points), frames.length) : []
   points.forEach((p, i) => (frames[i].points = p))
+  frames.forEach((f, i) => {
+    const boxes = readBoxes(Array.isArray(raw.frames) ? raw.frames[i]?.boxes : undefined)
+    if (boxes.length) f.boxes = boxes
+  })
+  // An older sprite had one box, the same on every frame: the first tag's.
+  const old = readBoxes(raw.box ? [{ ...raw.box, tag: 0 }] : [])[0]
+  if (old) for (const f of frames) if (!f.boxes?.some((b) => b.tag === 0)) f.boxes = sortBoxes([...(f.boxes ?? []), { ...old }])
   const o = raw.origin
   const origin = o && Number.isInteger(o.x) && Number.isInteger(o.y) ? { x: o.x, y: o.y } : undefined
-  const b = raw.box
-  const box = b && [b.x, b.y, b.width, b.height].every(Number.isInteger) && b.width > 0 && b.height > 0
-    ? { x: b.x, y: b.y, width: b.width, height: b.height }
-    : undefined
   return {
     version: 1,
     frameWidth: positiveInt(raw.frameWidth, 16),
     frameHeight: positiveInt(raw.frameHeight, 16),
     frames,
     ...(origin && { origin }),
-    ...(box && { box }),
     ...(raw.place === true && { place: true as const }),
   }
+}
+
+/** A frame's boxes as read: whole numbers, a size, a tag slot, one per tag (the last kept). */
+function readBoxes(raw: unknown): SpriteBox[] {
+  const byTag = new Map<number, SpriteBox>()
+  for (const b of Array.isArray(raw) ? (raw as Partial<SpriteBox>[]) : []) {
+    if (!b || ![b.tag, b.x, b.y, b.width, b.height].every(Number.isInteger)) continue
+    const { tag, x, y, width, height } = b as SpriteBox
+    if (tag < 0 || tag >= TAG_SLOTS || width <= 0 || height <= 0) continue
+    byTag.set(tag, { tag, x, y, width, height })
+  }
+  return sortBoxes([...byTag.values()])
+}
+
+/** Boxes by tag. */
+export function sortBoxes<T extends { tag: number }>(boxes: T[]): T[] {
+  return boxes.sort((a, b) => a.tag - b.tag)
+}
+
+/** The tags of a sprite's boxes, on any frame, in order. */
+export function boxTags(meta: SpriteMeta): number[] {
+  return [...new Set(meta.frames.flatMap((f) => (f.boxes ?? []).map((b) => b.tag)))].sort((a, b) => a - b)
 }
 
 /**
@@ -190,7 +213,7 @@ function framePoints(raw: unknown[], count: number): FramePoints[] {
   })))
 }
 
-/** A point's name is what the code writes, `anim.point('hand')`: a word, letters, digits, `-`, `_`. */
+/** A point's name is what the code writes, `anim.sprite.point('hand')`: a word, letters, digits, `-`, `_`. */
 export function isPointName(name: string) {
   return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)
 }
@@ -202,8 +225,8 @@ export function pointNames(meta: SpriteMeta): string[] {
 
 /** Readable JSON: one line per frame, for clean Git diffs. */
 export function serializeMeta(meta: SpriteMeta): string {
-  const obj = (o: object): string =>
-    `{ ${Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${v && typeof v === 'object' ? obj(v) : JSON.stringify(v)}`).join(', ')} }`
+  const value = (v: unknown): string => (Array.isArray(v) ? `[${v.map(value).join(', ')}]` : v && typeof v === 'object' ? obj(v) : JSON.stringify(v))
+  const obj = (o: object): string => `{ ${Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${value(v)}`).join(', ')} }`
   const list = (items: object[]) =>
     items.length === 1 ? `[${obj(items[0])}]` : `[\n${items.map((i) => `    ${obj(i)}`).join(',\n')}\n  ]`
   const lines = [
@@ -212,7 +235,6 @@ export function serializeMeta(meta: SpriteMeta): string {
     `  "frameHeight": ${meta.frameHeight}`,
     `  "frames": ${list(meta.frames)}`,
     ...(meta.origin ? [`  "origin": ${obj(meta.origin)}`] : []),
-    ...(meta.box ? [`  "box": ${obj(meta.box)}`] : []),
     ...(meta.place ? ['  "place": true'] : []),
   ]
   return `{\n${lines.join(',\n')}\n}\n`
@@ -232,28 +254,34 @@ export function composeSheet(sprite: Sprite): Bitmap {
 
 /** What tiles/<name>.json says of a tileset's tiles. */
 export interface TilesetTiles {
-  solid: TileBox[]
+  boxes: TileBox[]
   above: TileCell[]
 }
 
 /**
- * Reads tiles/<name>.json: the solid tiles, each one rectangle inside its tile, and the tiles
- * drawn above the actors. Rectangles that do not fit in a tile of `tileSize` are cut to it,
- * empty ones are dropped, and a tile listed twice keeps its last one.
+ * Reads tiles/<name>.json: the boxes of the tiles, each one rectangle inside its tile with
+ * its tag's slot, and the tiles drawn above the actors. Rectangles that do not fit in a tile of
+ * `tileSize` are cut to it, empty ones are dropped, and a tag listed twice for a tile keeps its
+ * last one. (An older tileset's `solid` tiles are boxes of the first tag.)
  */
 export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles {
-  const raw = JSON.parse(text) as { solid?: unknown; above?: unknown }
+  const raw = JSON.parse(text) as { boxes?: unknown; solid?: unknown; above?: unknown }
   const byTile = new Map<string, TileBox>()
   const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : NaN)
-  for (const b of Array.isArray(raw?.solid) ? (raw.solid as Record<string, unknown>[]) : []) {
+  const listed: Record<string, unknown>[] = [
+    ...(Array.isArray(raw?.solid) ? (raw.solid as Record<string, unknown>[]).map((b) => ({ ...b, tag: 0 })) : []),
+    ...(Array.isArray(raw?.boxes) ? (raw.boxes as Record<string, unknown>[]) : []),
+  ]
+  for (const b of listed) {
     const column = int(b?.column)
     const row = int(b?.row)
+    const tag = int(b?.tag)
     const x = Math.max(0, int(b?.x))
     const y = Math.max(0, int(b?.y))
     const width = Math.min(tileSize - x, int(b?.width) - (x - int(b?.x)))
     const height = Math.min(tileSize - y, int(b?.height) - (y - int(b?.y)))
-    if (!(column >= 0 && column < TILESET_COLUMNS && row >= 0 && width > 0 && height > 0)) continue
-    byTile.set(`${column},${row}`, { column, row, x, y, width, height })
+    if (!(column >= 0 && column < TILESET_COLUMNS && row >= 0 && tag >= 0 && tag < TAG_SLOTS && width > 0 && height > 0)) continue
+    byTile.set(`${column},${row},${tag}`, { column, row, tag, x, y, width, height })
   }
   const above = new Map<string, TileCell>()
   for (const c of Array.isArray(raw?.above) ? (raw.above as Record<string, unknown>[]) : []) {
@@ -261,20 +289,21 @@ export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles 
     const row = int(c?.row)
     if (column >= 0 && column < TILESET_COLUMNS && row >= 0) above.set(`${column},${row}`, { column, row })
   }
-  return { solid: sortTileBoxes([...byTile.values()]), above: sortTileBoxes([...above.values()]) }
+  return { boxes: sortTileBoxes([...byTile.values()]), above: sortTileBoxes([...above.values()]) }
 }
 
-export function sortTileBoxes<T extends TileCell>(boxes: T[]): T[] {
-  return boxes.sort((a, b) => a.row - b.row || a.column - b.column)
+/** By row, then column (then tag, for boxes). */
+export function sortTileBoxes<T extends TileCell & { tag?: number }>(boxes: T[]): T[] {
+  return boxes.sort((a, b) => a.row - b.row || a.column - b.column || (a.tag ?? 0) - (b.tag ?? 0))
 }
 
-/** tiles/<name>.json: one line per tile, for clean Git diffs; a list only when it has tiles. */
-export function serializeTilesetTiles({ solid, above }: TilesetTiles): string {
+/** tiles/<name>.json: one line per box or tile, for clean Git diffs; a list only when it has some. */
+export function serializeTilesetTiles({ boxes, above }: TilesetTiles): string {
   const box = (b: TileBox) =>
-    `    { "column": ${b.column}, "row": ${b.row}, "x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height} }`
+    `    { "column": ${b.column}, "row": ${b.row}, "tag": ${b.tag}, "x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height} }`
   const cell = (c: TileCell) => `    { "column": ${c.column}, "row": ${c.row} }`
   const lists: string[] = []
-  if (solid.length) lists.push(['  "solid": [', sortTileBoxes([...solid]).map(box).join(',\n'), '  ]'].join('\n'))
+  if (boxes.length) lists.push(['  "boxes": [', sortTileBoxes([...boxes]).map(box).join(',\n'), '  ]'].join('\n'))
   if (above.length) lists.push(['  "above": [', sortTileBoxes([...above]).map(cell).join(',\n'), '  ]'].join('\n'))
   return ['{', '  "version": 1,', lists.join(',\n'), '}', ''].join('\n')
 }

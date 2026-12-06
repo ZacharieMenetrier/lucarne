@@ -34,7 +34,7 @@ export async function loadBigGame(options: Record<string, number> = {}): Promise
       frameHeight: meta.frameHeight,
       durations: meta.frames.map((f: { duration: number }) => f.duration),
       origin: meta.origin ?? null,
-      box: meta.box ?? null,
+      boxes: meta.frames.map((f: { boxes?: SpriteData['boxes'] }) => f.boxes ?? []),
       sheet,
     })
   }
@@ -43,7 +43,7 @@ export async function loadBigGame(options: Record<string, number> = {}): Promise
   const data = {
     settings: JSON.parse(text('game.json')),
     sprites,
-    tilesets: [{ name: 'ground', sheet, solid: JSON.parse(text('tiles/ground.json')).solid }],
+    tilesets: [{ name: 'ground', sheet, boxes: JSON.parse(text('tiles/ground.json')).boxes }],
     maps,
   }
   await playGame(data, async () => (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`)) as GameModule, 1)

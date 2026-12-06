@@ -8,6 +8,7 @@ import { Bitmap, blit } from './bitmap'
 import type { Editor } from './editor'
 import { toImageData } from './png'
 import { isFont, isTileset } from './sprite'
+import { tagColor, tagFill } from './tagcolors'
 import { FONT_CHARACTERS, FONT_COLUMNS, Font, measureGlyphs } from '../../runtime/fonts'
 import { darkerIn } from '../../runtime/shade'
 import { fontCell } from './font'
@@ -38,7 +39,8 @@ export class View extends Viewport {
    */
   seeShade = false
   private checkerPattern: { tint: string; size: number; pattern: CanvasPattern } | null = null
-  private hatchPattern: { size: number; pattern: CanvasPattern } | null = null
+  /** The hatching of each tag's boxes, by slot. */
+  private hatchPatterns = new Map<number, { size: number; pattern: CanvasPattern }>()
 
   /** One canvas per sprite redrawn every frame. Never shared: Safari may
    * draw a canvas lazily, showing whatever it contains at the end. */
@@ -215,19 +217,23 @@ export class View extends Viewport {
       }
     }
 
-    // Boxes (Box tool only): the tilesets' solid tiles and the sprites' bodies, hatched, so
-    // the art shows through.
+    // Boxes (Box tool only): the tiles' boxes and the boxes of each sprite's frame shown, in
+    // their tag's color: the tag being drawn hatched, so the art shows through, the others
+    // outlined.
     if (tool === 'box') {
+      const draw = (slot: number, bx: number, by: number, w: number, h: number) => {
+        if (slot === editor.tag) this.drawSolid(bx, by, w, h, lw, slot)
+        else this.drawOutline(bx, by, w, h, lw, slot)
+      }
       for (const { name, pl, x, y } of visible) {
-        const box = pl.sprite.meta.box
         if (!isTileset(name)) {
-          if (box) this.drawSolid(x + box.x * z, y + box.y * z, box.width * z, box.height * z, lw)
+          for (const b of pl.sprite.meta.frames[editor.shownIndex(name)]?.boxes ?? []) draw(b.tag, x + b.x * z, y + b.y * z, b.width * z, b.height * z)
           continue
         }
-        for (const b of pl.sprite.meta.solid ?? []) {
+        for (const b of pl.sprite.meta.boxes ?? []) {
           const bx = x + (b.column * editor.tileSize + b.x) * z
           const by = y + (b.row * editor.tileSize + b.y) * z
-          this.drawSolid(bx, by, b.width * z, b.height * z, lw)
+          draw(b.tag, bx, by, b.width * z, b.height * z)
         }
       }
     }
@@ -413,15 +419,16 @@ export class View extends Viewport {
     ctx.restore()
   }
 
-  /** A solid box: red hatching anchored to the board, and its outline. */
-  private drawSolid(x: number, y: number, w: number, h: number, lw: number) {
+  /** A box of the tag being drawn: hatching in its tag's color anchored to the board, and its outline. */
+  private drawSolid(x: number, y: number, w: number, h: number, lw: number, slot: number) {
     const { ctx } = this
     const size = Math.max(6, Math.round(6 * this.dpr))
-    if (this.hatchPattern?.size !== size) {
+    let hatch = this.hatchPatterns.get(slot)
+    if (hatch?.size !== size) {
       const tile = document.createElement('canvas')
       tile.width = tile.height = size
       const t = tile.getContext('2d')!
-      t.strokeStyle = DANGER
+      t.strokeStyle = tagColor(slot)
       t.lineWidth = Math.max(1, Math.round(this.dpr))
       t.beginPath()
       // A diagonal, and the corners that continue it, so the stripes join across tiles.
@@ -430,15 +437,22 @@ export class View extends Viewport {
         t.lineTo(o + size, 0)
       }
       t.stroke()
-      this.hatchPattern = { size, pattern: ctx.createPattern(tile, 'repeat')! }
+      hatch = { size, pattern: ctx.createPattern(tile, 'repeat')! }
+      this.hatchPatterns.set(slot, hatch)
     }
-    const { pattern } = this.hatchPattern
+    const { pattern } = hatch
     pattern.setTransform(new DOMMatrix().translate(this.ox, this.oy))
-    ctx.fillStyle = 'rgba(224, 86, 107, 0.18)'
+    ctx.fillStyle = tagFill(slot, 0.18)
     ctx.fillRect(x, y, w, h)
     ctx.fillStyle = pattern
     ctx.fillRect(x, y, w, h)
-    ctx.strokeStyle = DANGER
+    this.drawOutline(x, y, w, h, lw, slot)
+  }
+
+  /** A box of another tag than the one being drawn: its outline, in its tag's color. */
+  private drawOutline(x: number, y: number, w: number, h: number, lw: number, slot: number) {
+    const { ctx } = this
+    ctx.strokeStyle = tagColor(slot)
     ctx.lineWidth = lw
     ctx.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw)
   }

@@ -85,7 +85,7 @@ const ACTORS = {
   hero: `import { Actor, camera, input, number, screen, sprite, wait, type Script } from 'lucarne'
 import Coin from './coin'
 
-export default class Hero extends Actor.with({ box: sprite('hero').box, speed: number(1.5) }) {
+export default class Hero extends Actor.with({ box: sprite('hero').box('solid'), speed: number(1.5) }) {
   create() {
     camera.follow(this)
     this.start(this.control())
@@ -99,12 +99,12 @@ export default class Hero extends Actor.with({ box: sprite('hero').box, speed: n
     }
   }
 
-  draw() { screen.sprite(sprite('hero'), 0, 0) }
+  draw() { screen.sprite(sprite('hero')) }
 }
 `,
   villager: `import { Actor, lines, number, screen, sprite, time, wait, type Script } from 'lucarne'
 
-export default class Villager extends Actor.with({ box: sprite('villager').box, speed: number(0.5), lines: lines('Hello!') }) {
+export default class Villager extends Actor.with({ box: sprite('villager').box('solid'), speed: number(0.5), lines: lines('Hello!') }) {
   #turn = 0
 
   create() { this.start(this.wander()) }
@@ -116,20 +116,20 @@ export default class Villager extends Actor.with({ box: sprite('villager').box, 
     }
   }
 
-  draw() { screen.sprite(sprite('villager'), 0, 0) }
+  draw() { screen.sprite(sprite('villager')) }
 }
 `,
   tree: `import { Actor, screen, sprite } from 'lucarne'
 
-export default class Tree extends Actor.with({ box: sprite('tree').box }) {
-  draw() { screen.sprite(sprite('tree'), 0, 0) }
+export default class Tree extends Actor.with({ box: sprite('tree').box('solid') }) {
+  draw() { screen.sprite(sprite('tree')) }
 }
 `,
   // No script: whoever moves does the checking (the hero).
   coin: `import { Actor, number, screen, sprite } from 'lucarne'
 
 export default class Coin extends Actor.with({ value: number(1) }) {
-  draw() { screen.sprite(sprite('coin'), 0, 0) }
+  draw() { screen.sprite(sprite('coin')) }
 }
 `,
 }
@@ -178,8 +178,9 @@ export function fakeGame(options = {}) {
   const boxed = { hero: 3, villager: 9, tree: 6 }
   for (const [name, color] of [['hero', '#ffcd75'], ['villager', '#b13e53'], ['tree', '#38b764'], ['coin', '#ffcd75']]) {
     files.set(`sprites/${name}.png`, png(16 * 4, 16, blob(16, 16, 4, color, rnd)))
-    const box = boxed[name] !== undefined ? `, "box": { "x": 4, "y": 12, "width": 8, "height": 4 }` : ''
-    files.set(`sprites/${name}.json`, `{ "version": 1, "frameWidth": 16, "frameHeight": 16, "frames": [{ "duration": 120 }, { "duration": 120 }, { "duration": 120 }, { "duration": 120 }], "origin": { "x": 8, "y": 15 }${box} }\n`)
+    const box = boxed[name] !== undefined ? `, "boxes": [{ "tag": 0, "x": 4, "y": 12, "width": 8, "height": 4 }]` : ''
+    const frame = `{ "duration": 120${box} }`
+    files.set(`sprites/${name}.json`, `{ "version": 1, "frameWidth": 16, "frameHeight": 16, "frames": [${[frame, frame, frame, frame].join(', ')}], "origin": { "x": 8, "y": 15 } }\n`)
   }
   for (let i = 0; i < o.sprites - 4; i++) {
     const w = 8 + Math.floor(rnd() * 4) * 8
@@ -191,8 +192,8 @@ export function fakeGame(options = {}) {
   const ts = new Uint32Array(8 * t * 4 * t)
   for (let y = 0; y < 4 * t; y++) for (let x = 0; x < 8 * t; x++) ts[y * 8 * t + x] = rgba(PALETTE[(Math.floor(x / t) + Math.floor(y / t) * 8) % 16])
   files.set('tiles/ground.png', png(8 * t, 4 * t, ts))
-  const solid = Array.from({ length: 8 }, (_, c) => `    { "column": ${c}, "row": 3, "x": 0, "y": 0, "width": ${t}, "height": ${t} }`)
-  files.set('tiles/ground.json', `{\n  "version": 1,\n  "solid": [\n${solid.join(',\n')}\n  ]\n}\n`)
+  const solid = Array.from({ length: 8 }, (_, c) => `    { "column": ${c}, "row": 3, "tag": 0, "x": 0, "y": 0, "width": ${t}, "height": ${t} }`)
+  files.set('tiles/ground.json', `{\n  "version": 1,\n  "boxes": [\n${solid.join(',\n')}\n  ]\n}\n`)
 
   // The maps side by side, rows of 15: each one ground with walls around and a few inside,
   // and its share of the actors (the hero in the first map).

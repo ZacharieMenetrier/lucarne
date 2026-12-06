@@ -8,7 +8,7 @@
 // art itself is never resampled: a sprite's pixels are always whole squares.
 //
 // Drawing is recorded, then painted. The game's `draw()` and `ui()` run once per update, and
-// what they draw is kept as a list of calls (`Call`), each sprite at the frame it shows then:
+// what they draw is kept as a list of calls (`Call`), each sprite at its frame:
 // the world's picture of that update (see pictures.ts). Each displayed frame paints the last
 // pictures, between the last two updates. A guest online paints the same calls, sent by the
 // game's host, from its own copy of the sprites.
@@ -20,9 +20,7 @@
 import { Font, font as gameFont, type TextOptions } from './fonts'
 import { darkCss, darkOf, gameHasShade, splitOf } from './shade'
 import { MIRRORED, turnedAround, type Turn } from './maps'
-import { isAnimation, type Animation } from './animation'
-import type { Sprite } from './sprites'
-import { time } from './time'
+import { Sprite } from './sprites'
 
 import type { Player } from './players'
 
@@ -36,8 +34,6 @@ export type Call =
 
 /** Where the calls go now, or null outside recording (the screen cannot be used then). */
 let calls: Call[] | null = null
-/** The clock sprites play on, in milliseconds: the actor's being drawn, else `time.ms`. */
-let drawMs: number | null = null
 /** Whom the screen is drawn for now (`screen.viewer`), and whether the code read it. */
 let viewing: unknown = null
 let viewerRead = false
@@ -66,21 +62,19 @@ function reach(x: number, y: number, w: number, h: number) {
 }
 
 /**
- * Records what `draw` draws into `into`, on a clock (an actor's, in milliseconds; null:
- * `time.ms`), for `viewer` (`screen.viewer`). Returns whether the code read `screen.viewer`:
- * then what it drew is for that viewer alone.
+ * Records what `draw` draws into `into`, for `viewer` (`screen.viewer`). Returns whether the
+ * code read `screen.viewer`: then what it drew is for that viewer alone.
  */
-export function recordCalls(into: Call[], clockMs: number | null, viewer: unknown, draw: () => void): boolean {
-  const before = { calls, drawMs, viewing, viewerRead }
+export function recordCalls(into: Call[], viewer: unknown, draw: () => void): boolean {
+  const before = { calls, viewing, viewerRead }
   calls = into
-  drawMs = clockMs
   viewing = viewer
   viewerRead = false
   try {
     draw()
     return viewerRead
   } finally {
-    ;({ calls, drawMs, viewing, viewerRead } = before)
+    ;({ calls, viewing, viewerRead } = before)
   }
 }
 
@@ -115,45 +109,29 @@ export const screen = {
   },
 
   /**
-   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping:
-   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`.
-   * An animation (see animation.ts) is drawn at its own frame. `frame` picks one: a layer
-   * drawn over an animation passes its frame, `{ frame: this.body.frame }`, and has that many
-   * frames.
+   * Draws a sprite: its frame, its origin pixel where it is placed (`sprite('chest').at(0, -4)`),
+   * around the actor drawing it in its `draw()`, on the world in the ground's, on the screen in
+   * `ui()`. An animation's is `anim.sprite`, the frame it shows where it is.
    */
-  sprite(drawn: Sprite | Animation, x: number, y: number, options: SpriteOptions = {}) {
+  sprite(s: Sprite) {
     const c = record()
-    let s: Sprite
-    let frame: number
-    if (isAnimation(drawn)) {
-      if (options.frame !== undefined) throw new Error(`screen.sprite(): an animation has its frame already (${drawn.sprite.name}): pass its sprite to pick a frame.`)
-      s = drawn.sprite
-      frame = drawn.frame
-    } else {
-      s = drawn
-      if (options.frame === undefined) frame = s.frameAt(clock())
-      else {
-        frame = options.frame
-        if (!Number.isInteger(frame) || frame < 0 || frame >= s.frames) throw new Error(`screen.sprite(): ${s.name} has ${s.frames} frame${s.frames === 1 ? '' : 's'}, frame ${frame} asked.`)
-      }
-    }
-    const flip = options.flipX ?? false
+    if (!(s instanceof Sprite)) throw new Error(`screen.sprite() takes a sprite: screen.sprite(sprite('hero')), or an animation's, screen.sprite(this.body.sprite).`)
     // Mirrored, the origin pixel stays under (x, y): it moves to the other side of the frame.
-    const ox = flip ? s.width - 1 - s.origin.x : s.origin.x
-    frames?.push({ x: x - ox, y: y - s.origin.y, width: s.width, height: s.height })
-    reach(x - ox, y - s.origin.y, s.width, s.height)
-    c.push({ op: 'sprite', sprite: s, frame, x, y, flip })
+    const ox = s.flipX ? s.width - 1 - s.origin.x : s.origin.x
+    frames?.push({ x: s.x - ox, y: s.y - s.origin.y, width: s.width, height: s.height })
+    reach(s.x - ox, s.y - s.origin.y, s.width, s.height)
+    c.push({ op: 'sprite', sprite: s, frame: s.frame, x: s.x, y: s.y, flip: s.flipX })
   },
 
   /**
-   * Draws a sprite as a box of any size, its top left on (x, y): its middle row and middle
-   * column stretch, its edges and corners stay as drawn. A window frame is drawn once and
-   * fits any text.
+   * Draws a sprite's frame as a box of any size, its top left on (x, y): its middle row and
+   * middle column stretch, its edges and corners stay as drawn. A window frame is drawn once
+   * and fits any text.
    */
   panel(s: Sprite, x: number, y: number, width: number, height: number) {
     const c = record()
     reach(x, y, width, height)
-    c.push({ op: 'panel', sprite: s, frame: s.frameAt(clock()), x, y, w: width, h: height })
+    c.push({ op: 'panel', sprite: s, frame: s.frame, x, y, w: width, h: height })
   },
 
   /**
@@ -167,17 +145,6 @@ export const screen = {
     reach(x, y, size.width, size.height)
     c.push(options.width === undefined ? { op: 'text', text, x, y, color, font: f } : { op: 'text', text, x, y, color, font: f, width: options.width })
   },
-}
-
-export interface SpriteOptions {
-  /** Frame to show (from 0), instead of playing its frames: never with an animation, which has its own. */
-  frame?: number
-  /** Mirrors the sprite left to right (a character facing west, drawn facing east). */
-  flipX?: boolean
-}
-
-function clock() {
-  return drawMs ?? time.ms
 }
 
 /**
@@ -248,7 +215,7 @@ function paintSprite(s: Sprite, frame: number, x: number, y: number, flipX: bool
   const left = px(x, originX) - ox * pixelScale
   const top = px(y, originY) - s.origin.y * pixelScale
   if (outside(left, top, w * pixelScale, h * pixelScale)) return
-  paint(s.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale, flipX ? MIRRORED : 0)
+  paint(s.art.sheet, frame * w, 0, w, h, left, top, w * pixelScale, h * pixelScale, flipX ? MIRRORED : 0)
 }
 
 function paintPanel(s: Sprite, frame: number, x: number, y: number, width: number, height: number) {
@@ -270,7 +237,7 @@ function paintPanel(s: Sprite, frame: number, x: number, y: number, width: numbe
       const w = px(dx[col + 1], originX) - left
       const h = px(dy[row + 1], originY) - top
       if (w <= 0 || h <= 0 || xs[col + 1] === xs[col] || ys[row + 1] === ys[row]) continue
-      paint(s.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h)
+      paint(s.art.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h)
     }
   }
 }
@@ -307,6 +274,7 @@ function px(v: number, origin: number) {
  * in maps.ts), playing its animation: a sprite placed on a map.
  */
 export function drawPlacedSprite(s: Sprite, x: number, y: number, turn: Turn, ms: number) {
+  const a = s.art
   if (!ctx) return
   const f = turnedAround({ x: -s.origin.x, y: -s.origin.y, width: s.width, height: s.height }, turn)
   const left = px(x, originX) + f.x * pixelScale
@@ -318,7 +286,7 @@ export function drawPlacedSprite(s: Sprite, x: number, y: number, turn: Turn, ms
   // picture's own size, centered where the turned frame goes.
   const dw = s.width * pixelScale
   const dh = s.height * pixelScale
-  paint(s.sheet, s.frameAt(ms) * s.width, 0, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn)
+  paint(a.sheet, a.frameAt(ms) * s.width, 0, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn)
 }
 
 /**

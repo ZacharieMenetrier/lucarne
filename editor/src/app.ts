@@ -18,6 +18,7 @@ import { isPlaying } from './play'
 import type { Session } from './session'
 import { isFont, isTileset, shownName } from './sprite'
 import { SpriteList } from './spritelist'
+import { tagColor } from './tagcolors'
 import { View } from './view'
 import { renderOnChange } from './model'
 
@@ -33,20 +34,6 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'move', label: 'Move sprite', key: 'V' },
 ]
 
-/** The image's own tools, in its card rather than with the others: not every kind of image
- * has them. A sprite has an origin and a box (the body of an actor whose code takes it); a
- * tileset, solid tiles (the same tool) and tiles above the actors; a font, neither. */
-const IMAGE_TOOLS = {
-  sprite: [
-    { id: 'origin', label: 'Origin', key: 'O', title: 'Origin: the pixel it is anchored by in the game' },
-    { id: 'box', label: 'Box', key: 'X', title: 'Box: its body, for an actor whose code takes it, or a wall on the maps' },
-  ],
-  tileset: [
-    { id: 'box', label: 'Solid', key: 'X', title: 'Solid: a click makes a tile a wall, a drag draws part of one' },
-    { id: 'above', label: 'Above', key: 'U', title: 'Above: tiles drawn over the actors' },
-  ],
-} satisfies Record<string, { id: ToolId; label: string; key: string; title: string }[]>
-
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 /** The autosave's keys besides the board's items (by board name): those names cannot be one. */
@@ -56,6 +43,112 @@ const PALETTE_KEY = PALETTE_FILE
 const SETTINGS_KEY = SETTINGS_FILE
 
 // ---------------------------------------------------------------------------
+
+/**
+ * The mark a row of the image card starts with, as the board marks what it places: the origin
+ * a blue dot, a point a grey one, tiles above the actors a blue ▲, a box a square in its tag's
+ * color (`box` alone: a new one, its tag not named yet).
+ */
+type Marker = 'origin' | 'point' | 'above' | 'box' | string
+
+function marker(m: Marker) {
+  const known = ['origin', 'point', 'above', 'box'].includes(m)
+  return h('span', {
+    className: `card-mark card-mark-${known ? m : 'box'}`,
+    ...(known ? {} : { style: `--mark: ${m}` }),
+    'aria-hidden': 'true',
+  })
+}
+
+/** A list of the image card (its points, its boxes): a title and its +, and the rows. */
+function cardList(kind: string, title: string, addTitle: string, add: () => void) {
+  const singular = kind.replace(/e?s$/, '')
+  return h('div', { id: `image-card-${kind}`, className: 'card-points' },
+    h('div', { className: 'card-points-head' },
+      h('span', {}, title),
+      h('button', { type: 'button', className: 'icon', title: addTitle, 'aria-label': `Add a ${singular}`, html: icon('add'), onclick: add })),
+    h('div', { id: `image-card-${singular}-list`, className: 'card-point-list' }))
+}
+
+/**
+ * A row of the image card: one button that chooses what it places (and the tool with it), lit
+ * while chosen, then its trash. The origin and the tiles above have neither name nor trash.
+ */
+function cardRow(r: {
+  id: string
+  marker: Marker
+  name: string
+  /** Not a name the code writes (Origin, Above the actors): in the text's font. */
+  plain?: boolean
+  /** What it is, quiet, at its end: where the origin is. */
+  value?: string
+  on: boolean
+  title: string
+  choose: () => void
+  rename?: () => void
+  deleteTitle?: string
+  remove?: () => void
+}) {
+  return h('div', { className: `card-point${r.on ? ' active' : ''}`, 'data-id': r.id },
+    h('button', {
+      type: 'button',
+      className: `card-point-name${r.plain ? ' plain' : ''}`,
+      title: r.title,
+      onclick: r.choose,
+      ...(r.rename ? { ondblclick: r.rename } : {}),
+    }, marker(r.marker), h('span', {}, r.name), ...(r.value ? [h('span', { className: 'card-point-value' }, r.value)] : [])),
+    ...(r.on && r.remove ? [h('button', {
+      type: 'button',
+      className: 'icon',
+      title: r.deleteTitle,
+      'aria-label': r.deleteTitle,
+      html: icon('trash'),
+      onclick: r.remove,
+    })] : []))
+}
+
+/** Is a name being typed in this list? It is then not drawn again under the cursor. */
+function isTyping(list: HTMLElement) {
+  return !!document.activeElement && list.querySelector('input') === document.activeElement
+}
+
+/**
+ * A field in a list of the image card, in the place of the row `id` (a rename) or at its end
+ * (a new one), shaped as a row: Enter keeps it, Esc or leaving it empty forgets it.
+ */
+function nameField(f: { list: HTMLElement; id: string | null; marker: Marker; value: string; placeholder: string; label: string; datalist?: string; done: (name: string) => void }) {
+  const row = f.id === null ? null : f.list.querySelector(`[data-id="${CSS.escape(f.id)}"]`)
+  const input = h('input', {
+    type: 'text',
+    value: f.value,
+    placeholder: f.placeholder,
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: false,
+    ...(f.datalist ? { list: f.datalist } : {}),
+    'aria-label': f.label,
+  })
+  const el = h('label', { className: 'card-point card-point-field' }, marker(f.marker), input)
+  let finished = false
+  const finish = (keep: boolean) => {
+    if (finished) return
+    finished = true
+    el.remove()
+    f.done(keep ? input.value.trim() : '')
+  }
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true)
+    else if (e.key === 'Escape') finish(false)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  })
+  input.addEventListener('blur', () => finish(true))
+  if (row) row.replaceWith(el)
+  else f.list.append(el)
+  input.focus()
+  input.select()
+}
 
 export class App {
   readonly editor: Editor
@@ -84,6 +177,7 @@ export class App {
     this.editor = new Editor(project.palette)
     this.editor.shadows = project.shadows
     this.editor.tileSize = project.settings.tileSize
+    this.editor.tags = [...project.settings.tags]
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
     try {
       this.view.showChecker = localStorage.getItem('lucarne.checker') === '1'
@@ -126,6 +220,11 @@ export class App {
       this.list.scheduleThumb(name)
     }
     this.editor.onMoved = () => this.saver.edited(BOARD_KEY)
+    // Tags are the game's (game.json), named here, in the card's Boxes.
+    this.editor.onTags = (tags) => {
+      this.project.settings = { ...this.project.settings, tags: [...tags] }
+      void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
+    }
     project.onChange((path) => {
       const file = project.kindOf(path)
       if (file?.kind === 'item') this.saver.changed(file.name)
@@ -285,6 +384,7 @@ export class App {
     const loaded = await this.project.loadSettings()
     if (loaded.same) return true
     this.project.settings = loaded.value
+    this.editor.loadTags(loaded.value.tags)
     this.setTileSize(loaded.value.tileSize)
     loaded.hold()
     return true
@@ -422,48 +522,45 @@ export class App {
    * itself. A font has none.
    */
   private buildCard() {
-    const tool = (t: { id: ToolId; label: string; key: string; title: string }) =>
-      h('button', {
-        type: 'button',
-        className: 'card-tool',
-        title: `${t.title} (${t.key})`,
-        'data-tool': t.id,
-        onclick: () => this.editor.setTool(t.id),
-      }, h('span', { html: icon(t.id) }), t.label)
     const place = h('input', {
       type: 'checkbox',
       className: 'switch',
       'aria-labelledby': 'image-card-place',
       onchange: () => this.editor.setPlaceable(place.checked),
     })
+    // How the sprite is shown, not what it is: a view toggle, as the board's (grid,
+    // checkerboard), lit while the panel of its frames is open under the canvas. It says how
+    // many frames there are, which is what it shows. Never a switch: switches say what the
+    // image is (placed on maps).
+    const frames = h('button', {
+      type: 'button',
+      id: 'anim-toggle',
+      className: 'card-view-toggle',
+      title: 'Show its frames and their speed, under the canvas (A)',
+      'aria-pressed': 'false',
+      onclick: () => this.toggleFrames(),
+    }, h('span', { html: icon('frames') }), h('span', { id: 'anim-toggle-count' }))
+    // Top down: what the image is (its name, its size, its frames, whether it is placed on
+    // maps as it is), then what is placed on it, each a row that chooses it: a sprite's origin
+    // and points, a tileset's tiles above, every image's boxes.
     const card = h('section', { id: 'image-card', className: 'float-card', 'aria-label': 'Image', hidden: true },
-      h('div', { className: 'float-card-head' },
+      h('header', { className: 'image-card-head' },
         h('h2', { id: 'image-card-name' }),
-        h('span', { id: 'image-card-size', className: 'muted' }),
-        // How the sprite is shown, not what it is: a view toggle, lit while the panel of its
-        // frames is open, named because it was hard to find as a lone icon.
-        h('button', {
-          type: 'button',
-          id: 'anim-toggle',
-          className: 'view-toggle',
-          title: 'The panel of its frames and their speed, under the canvas (A)',
-          'aria-pressed': 'false',
-          onclick: () => this.toggleFrames(),
-        }, h('span', { html: icon('frames') }), 'Animation')),
-      h('div', { id: 'image-card-sprite', className: 'card-tools' }, ...IMAGE_TOOLS.sprite.map(tool)),
-      h('div', { id: 'image-card-tileset', className: 'card-tools' }, ...IMAGE_TOOLS.tileset.map(tool)),
-      this.buildPoints(),
-
+        h('div', { className: 'image-card-meta' }, h('span', { id: 'image-card-size' }), frames)),
       h('label', {
         id: 'image-card-place-row',
-        className: 'float-card-row',
+        className: 'image-card-place',
         title: 'Listed with the actors in the World editor, to place on the maps as it is: a table, a tree',
-      }, h('span', { id: 'image-card-place' }, 'Place on maps'), place))
+      }, h('span', { id: 'image-card-place' }, 'Place on maps'), place),
+      h('div', { id: 'image-card-tool', className: 'card-point-list' }),
+      this.buildPoints(),
+      this.buildBoxes())
     $('stage').append(card)
   }
 
-  /** The key the points list was last drawn for: drawn again only when it changes. */
+  /** The keys the points and boxes lists were last drawn for: drawn again only when they change. */
   private pointsKey = ''
+  private boxesKey = ''
 
   /**
    * A sprite's points, in its card: where the game attaches another sprite (a hand, a hat).
@@ -472,17 +569,7 @@ export class App {
    * has its trash; a double click on its name renames it.
    */
   private buildPoints() {
-    const add = h('button', {
-      type: 'button',
-      className: 'icon',
-      title: 'Add a point: where the game attaches another sprite (a hand, a hat)',
-      'aria-label': 'Add a point',
-      html: icon('add'),
-      onclick: () => this.namePoint(null),
-    })
-    return h('div', { id: 'image-card-points', className: 'card-points' },
-      h('div', { className: 'float-card-row' }, h('span', {}, 'Points'), add),
-      h('div', { id: 'image-card-point-list', className: 'card-point-list' }))
+    return cardList('points', 'Points', 'Add a point: where the game attaches another sprite (a hand, a hat)', () => this.namePoint(null))
   }
 
   private renderPoints() {
@@ -492,67 +579,99 @@ export class App {
     const chosen = ed.tool === 'point' ? ed.point : null
     const key = JSON.stringify([ed.active, names, chosen])
     // A name being typed stays as it is.
-    if (key === this.pointsKey || list.contains(document.activeElement)) return
+    if (key === this.pointsKey || isTyping(list)) return
     this.pointsKey = key
-    list.replaceChildren(...names.map((name) => {
-      const on = name === chosen
-      return h('div', { className: `card-point${on ? ' active' : ''}` },
-        h('button', {
-          type: 'button',
-          className: 'card-point-name',
-          title: on ? 'Double-click to rename it' : `Place ${name}: click the sprite`,
-          onclick: () => ed.choosePoint(name),
-          ondblclick: () => this.namePoint(name),
-        }, name),
-        ...(on ? [h('button', {
-          type: 'button',
-          className: 'icon danger',
-          title: `Delete ${name}, on every frame`,
-          'aria-label': `Delete ${name}`,
-          html: icon('trash'),
-          onclick: () => ed.deletePoint(name),
-        })] : []))
-    }))
+    list.replaceChildren(...names.map((name) => cardRow({
+      id: name,
+      marker: 'point',
+      name,
+      on: name === chosen,
+      title: name === chosen ? 'Double-click to rename it' : `Place ${name}: click the sprite`,
+      choose: () => ed.choosePoint(name),
+      rename: () => this.namePoint(name),
+      deleteTitle: `Delete ${name}, on every frame`,
+      remove: () => ed.deletePoint(name),
+    })))
   }
 
-  /** A field in the list to name a new point (`from` null) or rename one. Enter keeps it, Esc
-   * or leaving it empty forgets it. */
+  /** A field in the list to name a new point (`from` null) or rename one. */
   private namePoint(from: string | null) {
-    const list = $('image-card-point-list')
-    const row = from === null ? null : [...list.children].find((r) => r.textContent === from)
-    const field = h('input', {
-      type: 'text',
-      className: 'card-point-field',
+    nameField({
+      list: $('image-card-point-list'),
+      id: from,
+      marker: 'point',
       value: from ?? '',
       placeholder: 'hand, hat…',
-      autocomplete: 'off',
-      autocapitalize: 'off',
-      spellcheck: false,
-      'aria-label': from === null ? 'New point' : `Rename ${from}`,
+      label: from === null ? 'New point' : `Rename ${from}`,
+      done: (name) => {
+        this.pointsKey = ''
+        const why = name ? (from === null ? this.editor.addPoint(name) : this.editor.renamePoint(from, name)) : null
+        if (why) toast(why)
+        this.render()
+      },
     })
-    let done = false
-    const finish = (keep: boolean) => {
-      if (done) return
-      done = true
-      const name = field.value.trim()
-      field.remove()
-      this.pointsKey = ''
-      const why = keep && name ? (from === null ? this.editor.addPoint(name) : this.editor.renamePoint(from, name)) : null
-      if (why) toast(why)
-      this.render()
-    }
-    field.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') finish(true)
-      else if (e.key === 'Escape') finish(false)
-      else return
-      e.preventDefault()
-      e.stopPropagation()
+  }
+
+  /**
+   * The image's boxes, in its card, as its points are: one per tag, in the tag's color. A row
+   * chooses its box and the Box tool with it: a drag on the image draws it on the frame shown
+   * (on a tileset, in the tile pressed), a click in it takes it off. + names a new one: a tag
+   * of the game, or a new tag, drawn on every frame by its first drag. The chosen row has its
+   * trash; a double click on its name renames the tag, in the whole game.
+   */
+  private buildBoxes() {
+    const el = cardList('boxes', 'Boxes', 'Add a box: a body, a blade, where it can be hurt, a wall, water', () => this.nameBox(null))
+    el.append(h('datalist', { id: 'image-card-box-tags' }))
+    return el
+  }
+
+  private renderBoxes() {
+    const ed = this.editor
+    const list = $('image-card-box-list')
+    const slots = ed.boxList
+    const chosen = ed.tool === 'box' ? ed.tag : null
+    const tileset = !!ed.sprite && isTileset(ed.sprite.name)
+    const key = JSON.stringify([ed.active, ed.tags, slots, chosen])
+    if (key === this.boxesKey || isTyping(list)) return
+    this.boxesKey = key
+    list.replaceChildren(...slots.map((slot) => {
+      const name = ed.tags[slot] || `#${slot}`
+      return cardRow({
+        id: String(slot),
+        marker: tagColor(slot),
+        name,
+        on: slot === chosen,
+        title: slot === chosen
+          ? 'Double-click to rename the tag, in the whole game'
+          : tileset ? `Draw ${name}: click a tile, or drag in it` : `Draw ${name}: drag on the sprite`,
+        choose: () => ed.chooseBox(slot),
+        rename: () => this.nameBox(slot),
+        deleteTitle: tileset ? `Delete ${name}, on every tile` : `Delete ${name}, on every frame`,
+        remove: () => ed.deleteBox(slot),
+      })
+    }))
+    // + offers the game's tags this image has no box of.
+    $('image-card-box-tags').replaceChildren(...ed.tags.filter((n, i) => n && !slots.includes(i)).map((n) => h('option', { value: n })))
+  }
+
+  /** A field in the list to name a new box (`slot` null) by its tag, or rename a tag. */
+  private nameBox(slot: number | null) {
+    const from = slot === null ? '' : this.editor.tags[slot]
+    nameField({
+      list: $('image-card-box-list'),
+      id: slot === null ? null : String(slot),
+      marker: slot === null ? 'box' : tagColor(slot),
+      value: from,
+      placeholder: 'solid, hurt, water…',
+      label: slot === null ? 'New box: its tag' : `Rename ${from}`,
+      datalist: slot === null ? 'image-card-box-tags' : undefined,
+      done: (name) => {
+        this.boxesKey = ''
+        const why = name ? (slot === null ? this.editor.addBox(name) : this.editor.renameTag(slot, name)) : null
+        if (why) toast(why)
+        this.render()
+      },
     })
-    field.addEventListener('blur', () => finish(true))
-    if (row) row.replaceWith(field)
-    else list.append(field)
-    field.focus()
-    field.select()
   }
 
   private toggleFrames() {
@@ -567,18 +686,51 @@ export class App {
     card.hidden = !sprite || isFont(sprite.name)
     if (card.hidden || !sprite) return
     const tileset = isTileset(sprite.name)
-    $('image-card-name').textContent = shownName(sprite.name)
+    const name = $('image-card-name')
+    name.textContent = shownName(sprite.name)
+    name.title = shownName(sprite.name)
+    const { frameWidth: w, frameHeight: hgt } = sprite.meta
+    const ts = ed.tileSize
+    $('image-card-size').textContent = tileset ? `${w} × ${hgt} · ${w / ts} × ${hgt / ts} tiles` : `${w} × ${hgt}`
     const frames = sprite.meta.frames.length
-    $('image-card-size').textContent = `${sprite.meta.frameWidth}×${sprite.meta.frameHeight}${frames > 1 ? ` · ${frames} frames` : ''}`
-    $('image-card-sprite').hidden = tileset
-    $('image-card-tileset').hidden = !tileset
+    const toggle = $('anim-toggle')
+    toggle.hidden = tileset
+    toggle.classList.toggle('active', this.frames.opened)
+    toggle.setAttribute('aria-pressed', String(this.frames.opened))
+    $('anim-toggle-count').textContent = `${frames} frame${frames > 1 ? 's' : ''}`
     $('image-card-place-row').hidden = tileset
+    card.querySelector<HTMLInputElement>('#image-card-place-row input')!.checked = ed.placeable
     $('image-card-points').hidden = tileset
     if (!tileset) this.renderPoints()
-    $('anim-toggle').hidden = tileset
-    $('anim-toggle').classList.toggle('active', this.frames.opened)
-    $('anim-toggle').setAttribute('aria-pressed', String(this.frames.opened))
-    card.querySelector<HTMLInputElement>('#image-card-place-row input')!.checked = ed.placeable
+    // The image's own one thing, before its lists: a sprite's origin (the pixel it is
+    // anchored by, not a point the game attaches to), a tileset's tiles above the actors.
+    const one = $('image-card-tool')
+    const origin = ed.origin
+    const oneKey = JSON.stringify([tileset, ed.tool, origin])
+    if (one.dataset.key !== oneKey) {
+      one.dataset.key = oneKey
+      one.replaceChildren(tileset
+        ? cardRow({
+          id: 'above',
+          marker: 'above',
+          name: 'Above the actors',
+          plain: true,
+          on: ed.tool === 'above',
+          title: 'Tiles drawn over the actors: click a tile, or drag over tiles (U)',
+          choose: () => ed.setTool('above'),
+        })
+        : cardRow({
+          id: 'origin',
+          marker: 'origin',
+          name: 'Origin',
+          plain: true,
+          value: origin ? `${origin.x}, ${origin.y}` : 'none',
+          on: ed.tool === 'origin',
+          title: 'The pixel it is anchored by in the game: click it on the sprite, again to clear it (O)',
+          choose: () => ed.setTool('origin'),
+        }))
+    }
+    this.renderBoxes()
   }
 
   private buildSelectionBar() {
@@ -605,7 +757,7 @@ export class App {
 
   private bindKeys() {
     const input = attachInput(this.view.canvas, this.view, this.editor)
-    const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', m: 'select', o: 'origin', v: 'move', x: 'box', u: 'above' }
+    const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', m: 'select', o: 'origin', v: 'move', u: 'above' }
 
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement

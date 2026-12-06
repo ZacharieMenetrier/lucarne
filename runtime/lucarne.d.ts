@@ -16,12 +16,35 @@ interface Game {
   restart(): never;
 }
 export declare const game: Game;
-/** An actor's box: a rectangle in game pixels, (x, y) its top left relative to the feet. */
-interface Box {
+/**
+ * A tag's name, as the image card's Boxes list names it. In a game folder, lucarne.d.ts lists the
+ * game's own (see server/gametypes.mjs): `'solid' | 'water' | 'hurt'`.
+ */
+type Tag = string;
+/** A rectangle in the world, in game pixels. */
+interface Rect {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+/**
+ * A box: a rectangle in game pixels, (x, y) its top left relative to where it belongs (an
+ * actor's feet, a sprite's origin), and its tag (see tags.ts). Drawn on the art with the Box
+ * tool, it is read with `sprite.box(tag)`; an actor's `box` is one. Frozen, so that the
+ * engine always knows where an actor's is: `as()` gives the same rectangle with another tag.
+ *
+ *   this.box = this.box!.as('flying')    // the same feet, now crossing water
+ */
+declare class Box implements Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Its tag. */
+  get tag(): Tag;
+  /** The same rectangle with another tag. */
+  as(tag: Tag): Box;
 }
 type Button = 'left' | 'right' | 'up' | 'down' | 'action';
 /** One player's buttons, as the game reads them (`player.input`). */
@@ -92,41 +115,53 @@ declare class Signal extends Waiting {
 }
 /** A new signal: usually a field of a service or an actor. */
 export declare function signal(): Signal;
+/**
+ * One frame of a sprite, at a place: what `sprite()` and `anim.sprite` give, and what
+ * `screen.sprite()` draws. It never changes; `at()` gives another.
+ */
 declare class Sprite {
-  readonly name: string;
+  /** The frame it shows, from 0. */
+  readonly frame: number;
+  /** Where its origin pixel goes, around what draws it (an actor's feet, in its `draw()`). */
+  readonly x: number;
+  readonly y: number;
+  /** Mirrored left to right, around its origin pixel (a character facing west, drawn facing east). */
+  readonly flipX: boolean;
+  /** Its name: sprites/<name>.png. */
+  get name(): string;
   /** Size of one frame, in pixels. */
-  readonly width: number;
-  readonly height: number;
-  /** The pixel placed on the position given to `screen.sprite` (top left if not set). */
-  readonly origin: {
+  get width(): number;
+  get height(): number;
+  /** The pixel placed on (x, y), in the frame (its top left if not set). */
+  get origin(): {
     readonly x: number;
     readonly y: number;
   };
-  /**
-   * Its box, relative to its origin (where an actor drawing it at (0, 0) stands), as an
-   * actor's `box` is; null if none is drawn. Frozen, like an actor's.
-   */
-  readonly box: Readonly<Box> | null;
+  /** Number of frames. */
+  get frames(): number;
   /** Duration of each frame, in milliseconds. */
-  readonly durations: readonly number[];
+  get durations(): readonly number[];
   /** Duration of the whole animation, in milliseconds. */
-  readonly duration: number;
+  get duration(): number;
+  /** The same frame with its origin on (x, y), mirrored when `flipX` (not mirrored if left out). */
+  at(x: number, y: number, flipX?: boolean): Sprite;
   /**
-   * Where a point placed on it in the editor is, on frame `frame` (from 0), relative to its
-   * origin: draw what it holds there, its own origin on it. Drawn mirrored (`flipX`), the
-   * point is at `-x`. An animation gives the point at the frame it shows: `anim.point('hand')`.
+   * Its box tagged `tag` on its frame, where it is placed and mirrored as the picture is, or
+   * null when this frame has none (a frame of a hit without a hurt box: the hero can't be hurt
+   * then). Throws for a tag the game has not.
    */
-  point(name: string, frame?: number): Readonly<{
+  box(tag: Tag): Box | null;
+  /**
+   * Where its point named `name` is on its frame, placed and mirrored as the picture is: draw
+   * what it holds there, its own origin on it. Every frame has every point of its sprite.
+   */
+  point(name: string): Readonly<{
     x: number;
     y: number;
   }>;
-  /** Number of animation frames. */
-  get frames(): number;
-  /** The frame shown `ms` milliseconds into the animation, looping. */
-  frameAt(ms: number): number;
 }
-/** The sprite named `name` (sprites/<name>.png). */
-export declare function sprite(name: string): Sprite;
+/** The sprite named `name` (sprites/<name>.png), at frame `frame` (from 0), its origin on (0, 0). */
+export declare function sprite(name: string, frame?: number): Sprite;
 /** What a declaration holds, which says how the editor edits it. */
 type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite';
 /**
@@ -169,10 +204,19 @@ export declare function oneOf<const T extends readonly string[]>(...options: T):
  * actor that was removed.
  */
 export declare function link<T>(Type: abstract new (...a: any) => T): Decl<T | null>;
+/**
+ * A box written in code: a rectangle, and its tag (the first tag, "solid", when it names
+ * none), as `{ x, y, width, height, tag }`. A box read from the art (`sprite.box(tag)`) is one.
+ */
+type BoxInit = Rect & {
+  tag?: Tag;
+};
 /** Declared for TypeScript only: the values an actor's header declares, for `spawn`'s values. */
 declare const declared: unique symbol;
 /** The values a header declares, as the actor has them. */
 type ValuesOf<S> = { -readonly [K in keyof S as K extends 'box' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never; };
+/** A class of actors, for queries: `find(Hero)`, `this.touching(Slime)`. */
+type ActorClass<T extends Actor> = abstract new (...a: any) => T;
 /**
  * Something in the game's world, with a position that means something. Extend it, declare
  * what the editor may set in its header (`Actor.with({ … })`), place it on maps or `spawn` it.
@@ -193,10 +237,11 @@ export declare class Actor {
   /**
    * A class with these declarations added: what the editor can set on each placed actor, and
    * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
-   * `box` is the engine's box (not editable); every other key is a declaration made with
-   * `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a sprite.
+   * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`. Every other
+   * key is a declaration made with `number()`, `text()`, `flag()`, `lines()`, `place()`,
+   * `oneOf()`, `link()`, or a sprite.
    */
-  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Readonly<Box> | null>>(this: C, header: S): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & {
+  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | null>>(this: C, header: S): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & {
     readonly [declared]?: ValuesOf<S>;
   });
   /**
@@ -214,15 +259,17 @@ export declare class Actor {
   get y(): number;
   set y(v: number);
   /**
-   * Its box: `{ x, y, width, height }` in game pixels, (x, y) its top left relative to the
-   * actor's position. Walls stop it, and so do the boxes of other actors. Null: it goes
-   * through everything, and nothing bumps into it. Its header gives it one, usually a
-   * sprite's: `Actor.with({ box: sprite('hero').box })`. It may change as the game runs (a hero
-   * crouching), for this actor alone, by setting a new one: the box is frozen, so that the
-   * engine always knows where it is.
+   * Its physics box: `{ x, y, width, height, tag }` in game pixels, (x, y) its top left
+   * relative to the actor's position, never mirrored. Walls stop it, and the boxes of other
+   * actors, those whose tag collides with its own (the collision matrix, on the Settings page).
+   * Null: it goes through everything, and nothing bumps into it. Its header gives it one,
+   * usually a sprite's: `Actor.with({ box: sprite('hero').box('solid') })`. It may change as
+   * the game runs, for this actor alone, by setting a new one: a hero crouching, or flying,
+   * the same rectangle with another tag (`this.box = this.box!.as('flying')`). A box written
+   * by hand has the first tag unless it names one.
    */
-  get box(): Readonly<Box> | null;
-  set box(v: Box | null);
+  get box(): Box | null;
+  set box(v: Box | BoxInit | null);
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null;
   /** The name of the map under its feet now, or null outside every map. */
@@ -244,18 +291,29 @@ export declare class Actor {
   start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
   /**
    * Moves by (dx, dy), drawn smoothly between its two positions. An actor with a `box`
-   * slides along walls and other actors' boxes, and around the corners it only clips.
-   * Returns whether it went the whole way (false: something stopped it, to turn around for
-   * instance).
+   * slides along the walls and the other actors' boxes whose tags collide with its own, and
+   * around the corners it only clips. Returns whether it went the whole way (false: something
+   * stopped it, to turn around for instance).
    */
   move(dx: number, dy: number): boolean;
   /**
    * Could it go straight to (x, y), its box swept along the line, without a wall in the way?
    * An enemy that can't stops instead of walking into the wall. The walls are the ones that
-   * never move (solid tiles, placed sprites, outside the maps): actors are not, since the one
-   * it goes to would always be in the way and the others move. Without a box, its feet go.
+   * never move (tiles, placed sprites, outside the maps) whose tags collide with its box's:
+   * actors are not, since the one it goes to would always be in the way and the others move.
+   * Without a box, its feet go, as the first tag.
    */
   canReach(x: number, y: number): boolean;
+  /**
+   * Occupies an area for this update: `area` (`{ x, y, width, height }`, relative to the
+   * actor where it is now, as a box is) is a `tag` for queries, a blade, a spot where it can be
+   * hurt. It lives this update only: an actor occupies what it occupies every update, from a
+   * script (`for (;;) { this.occupy('hurt', this.body.sprite.box('hurt')); yield wait() }`).
+   * Null occupies nothing (a frame without that box). Queries see the areas of the update
+   * before, once every actor occupied its own (see `touching`): who occupied first never
+   * matters. Areas never block anything: physics is `box`'s.
+   */
+  occupy(tag: Tag, area: Rect | null): void;
   /**
    * Moves straight to (x, y), with no in-between: a teleport, a door to another room.
    * Walls do not stop it (and an actor placed inside a wall can walk out of it).
@@ -269,10 +327,17 @@ export declare class Actor {
   remove(): void;
   /**
    * The actors whose box overlaps this one's (its feet when it has none), in creation order,
-   * itself left out. With a class, only those of that class (or extending it). Whoever moves
-   * does the checking: `for (const coin of this.touching(Coin)) coin.collect()`.
+   * itself left out, whatever their tags: the collision matrix only says what blocks. With a
+   * class, only those of that class (or extending it). Whoever moves does the checking:
+   * `for (const coin of this.touching(Coin)) coin.collect()`.
+   *
+   * With two tags, the areas occupied in the update before (see `occupy`) instead: the actors
+   * of that class whose area tagged `theirs` overlaps one of this actor's tagged `mine`.
+   *
+   *   for (const s of this.touching(Slime, 'blade', 'hurt')) s.hurtBy(this)
    */
-  touching<T extends Actor = Actor>(Type?: abstract new (...a: any) => T): T[];
+  touching<T extends Actor = Actor>(Type?: ActorClass<T>): T[];
+  touching<T extends Actor>(Type: ActorClass<T>, mine: Tag, theirs: Tag): T[];
 }
 /** What `spawn` can set on an actor: its position, and what its header declares. */
 type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
@@ -337,16 +402,20 @@ interface Area {
 }
 /**
  * The actors in a part of the world, in creation order: the ones whose box overlaps it,
- * and the ones without a box whose feet are in it. With a class, only actors of that class
- * (or of a class that extends it). Edges that only touch do not count.
+ * and the ones without a box whose feet are in it, whatever their tags. With a class, only
+ * actors of that class (or of a class that extends it). Edges that only touch do not count.
  *
  *   // what stands just in front of the hero, facing east
  *   const ahead = actorsIn({ x: this.x + 6, y: this.y - 4, width: 8, height: 8 })
  *
+ * With a tag, the actors of that class whose area tagged so, occupied in the update before
+ * (see `occupy`), overlaps it: `actorsIn(blast, Slime, 'hurt')`.
+ *
  * The engine looks only near the area, however many actors the world holds.
  */
 export declare function actorsIn(area: Area): Actor[];
-export declare function actorsIn<T extends Actor>(area: Area, Type: abstract new () => T): T[];
+export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[];
+export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[];
 /** One of the game's songs (songs/<name>.json): what `player.music` takes. */
 declare class Song {
   readonly name: string;
@@ -468,36 +537,6 @@ export declare function mapAt(x: number, y: number): MapRect | null;
  * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
  */
 export declare function map(name: string): MapRect;
-interface AnimationOptions {
-  /** 1 normal, 2 twice as fast, 0 holds the frame. */
-  speed?: number;
-}
-interface Animation {
-  /** What it plays now. */
-  readonly sprite: Sprite;
-  /** The frame to show now, from 0. */
-  readonly frame: number;
-  /** 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the animation jump. */
-  speed: number;
-  /**
-   * Plays `s` from its first frame (nothing changes when it plays already, so calling it every
-   * update is fine). Yield it to wait until `s` has played once from here: the animation keeps
-   * looping after that, until something else plays.
-   */
-  play(s: Sprite, options?: AnimationOptions): Waitable;
-  /** Yield it to wait until frame `frame` (of `s`, else of what plays) begins. */
-  shows(frame: number, s?: Sprite): Waitable;
-  /** Where a point of what it plays is, at the frame it shows (see `Sprite.point`). */
-  point(name: string): Readonly<{
-    x: number;
-    y: number;
-  }>;
-}
-/**
- * An animation playing `s`, on the clock of the actor or service that makes it (a field,
- * create(), a script): an actor's holds still while it is frozen. Make it in a field or a method.
- */
-export declare function animation(s: Sprite, options?: AnimationOptions): Animation;
 export declare const screen: {
   /** Width of the screen, in game pixels. */
   width: number;
@@ -515,17 +554,15 @@ export declare const screen: {
   /** Fills a rectangle. */
   rect(x: number, y: number, width: number, height: number, color: string): void;
   /**
-   * Draws a sprite with its origin pixel on (x, y). By default it plays its frames, looping:
-   * on the actor's own clock in its `draw()` (a frozen actor's hold still), else on `time.ms`.
-   * An animation (see animation.ts) is drawn at its own frame. `frame` picks one: a layer
-   * drawn over an animation passes its frame, `{ frame: this.body.frame }`, and has that many
-   * frames.
+   * Draws a sprite: its frame, its origin pixel where it is placed (`sprite('chest').at(0, -4)`),
+   * around the actor drawing it in its `draw()`, on the world in the ground's, on the screen in
+   * `ui()`. An animation's is `anim.sprite`, the frame it shows where it is.
    */
-  sprite(drawn: Sprite | Animation, x: number, y: number, options?: SpriteOptions): void;
+  sprite(s: Sprite): void;
   /**
-   * Draws a sprite as a box of any size, its top left on (x, y): its middle row and middle
-   * column stretch, its edges and corners stay as drawn. A window frame is drawn once and
-   * fits any text.
+   * Draws a sprite's frame as a box of any size, its top left on (x, y): its middle row and
+   * middle column stretch, its edges and corners stay as drawn. A window frame is drawn once
+   * and fits any text.
    */
   panel(s: Sprite, x: number, y: number, width: number, height: number): void;
   /**
@@ -534,12 +571,6 @@ export declare const screen: {
    */
   text(text: string, x: number, y: number, color: string, options?: TextOptions): void;
 };
-interface SpriteOptions {
-  /** Frame to show (from 0), instead of playing its frames: never with an animation, which has its own. */
-  frame?: number;
-  /** Mirrors the sprite left to right (a character facing west, drawn facing east). */
-  flipX?: boolean;
-}
 /** Why the last session of this machine as a guest ended, for the game to say. */
 type Ended = 'closed' | 'lost';
 export declare const net: {
@@ -600,6 +631,36 @@ export declare abstract class Service {
  *   inventory = use(Inventory)
  */
 export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
+interface AnimationOptions {
+  /** 1 normal, 2 twice as fast, 0 holds the frame. */
+  speed?: number;
+}
+interface Animation {
+  /** The frame it shows now, where it is: what `screen.sprite()` draws. */
+  readonly sprite: Sprite;
+  /** The frame it shows now, from 0. */
+  readonly frame: number;
+  /** Where its sprite's origin goes, around its owner (an actor's feet): (0, 0) at first. */
+  x: number;
+  y: number;
+  /** Mirrored left to right, around its sprite's origin. */
+  flipX: boolean;
+  /** 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the animation jump. */
+  speed: number;
+  /**
+   * Plays `s` from its first frame (nothing changes when it plays already, so calling it every
+   * update is fine). Yield it to wait until `s` has played once from here: the animation keeps
+   * looping after that, until something else plays.
+   */
+  play(s: Sprite, options?: AnimationOptions): Waitable;
+  /** Yield it to wait until frame `frame` (of `s`, else of what plays) begins. */
+  shows(frame: number, s?: Sprite): Waitable;
+}
+/**
+ * An animation playing `s`, on the clock of the actor or service that makes it (a field,
+ * create(), a script): an actor's holds still while it is frozen. Make it in a field or a method.
+ */
+export declare function animation(s: Sprite, options?: AnimationOptions): Animation;
 export declare const time: {
   /** Updates since the game started (60 per second). */
   readonly ticks: number;
@@ -627,4 +688,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, Button, Camera, Decl, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Random, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, SpriteOptions, TextOptions, ValuesOf, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Random, Rect, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Waitable };

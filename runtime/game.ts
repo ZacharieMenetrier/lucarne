@@ -10,6 +10,7 @@
 // (Esc) stops the whole game, for everyone.
 
 import { askRestart } from './scripts'
+import { DEFAULT_TAG, parseTags } from './tags'
 import { freezeGame, gameFrozen } from './world'
 
 export interface Game {
@@ -60,6 +61,10 @@ export interface GameSettings {
   rows: number
   /** Size of a tile (a square), in game pixels: tilesets are cut in tiles of that size. */
   tileSize: number
+  /** The names of the 32 tag slots, '' for an unused one (see tags.ts). */
+  tags: string[]
+  /** The pairs of tag slots that collide (see tags.ts). */
+  collide: [number, number][]
 }
 
 /** 320 × 176 pixels: ×6 on a 1080p display, with thin bars above and below. */
@@ -67,10 +72,13 @@ export const DEFAULT_COLUMNS = 20
 export const DEFAULT_ROWS = 11
 /** The most common tile size in pixel art: most games never set it. */
 export const DEFAULT_TILE_SIZE = 16
-export const DEFAULT_SETTINGS: GameSettings = { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE }
+export const DEFAULT_SETTINGS: GameSettings = { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE, tags: [DEFAULT_TAG], collide: [[0, 0]] }
+
+/** The settings that are numbers. */
+type Sizes = 'columns' | 'rows' | 'tileSize'
 
 /** Bounds of each setting: the screen in tiles, the tile size in game pixels. */
-export const SETTING_LIMITS: Record<keyof GameSettings, { min: number; max: number }> = {
+export const SETTING_LIMITS: Record<Sizes, { min: number; max: number }> = {
   columns: { min: 1, max: 256 },
   rows: { min: 1, max: 256 },
   // 64 at most: a tileset is 8 tiles wide, and an image is 512 pixels at most.
@@ -114,7 +122,7 @@ export function parseSettings(text: string | null): GameSettings {
   }
   const whole = (v: unknown, min: number, max: number) =>
     typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null
-  const read = (key: keyof GameSettings) => {
+  const read = (key: Sizes) => {
     const { min, max } = SETTING_LIMITS[key]
     return whole(raw[key], min, max)
   }
@@ -124,12 +132,14 @@ export function parseSettings(text: string | null): GameSettings {
     columns: fit(read('columns') ?? DEFAULT_COLUMNS),
     rows: fit(read('rows') ?? DEFAULT_ROWS),
     tileSize,
+    ...parseTags(raw),
   }
 }
 
 /** game.json as the editor writes it: every setting, so the file says what the game is. */
 export function serializeSettings(s: GameSettings): string {
-  return `{ "columns": ${s.columns}, "rows": ${s.rows}, "tileSize": ${s.tileSize} }\n`
+  const pairs = s.collide.map(([a, b]) => `[${a}, ${b}]`).join(', ')
+  return `{\n  "columns": ${s.columns},\n  "rows": ${s.rows},\n  "tileSize": ${s.tileSize},\n  "tags": ${JSON.stringify(s.tags).replace(/","/g, '", "')},\n  "collide": [${pairs}]\n}\n`
 }
 
 /** Updates per second. */

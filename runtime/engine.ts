@@ -41,6 +41,7 @@ import { mixSounds, resetHearing } from './hearing'
 import { paintPicture, pictureOf, recordPictures, resetPictures } from './pictures'
 import { players, seatPlayers } from './players'
 import { setSprites, type SpriteData } from './sprites'
+import { setTags } from './tags'
 import { resetScripts, wakeScripts } from './scripts'
 import { resetTime } from './time'
 import { endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, settleCamera, startUpdate } from './world'
@@ -74,7 +75,8 @@ export interface GameModule {
  * the game's size from here on, so the game's code may use `screen.width` at its top level.
  */
 export function loadGame(data: GameData = {}, seed = 0) {
-  const settings = data.settings ?? DEFAULT_SETTINGS
+  // What a settings object leaves out gets its default (a test gives the screen alone).
+  const settings: GameSettings = { ...DEFAULT_SETTINGS, ...data.settings }
   setPhase('idle')
   resetScripts()
   resetWorld()
@@ -87,6 +89,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   seatPlayers()
   seedRandom(seed)
   setScreenSize(screenSize(settings))
+  setTags(settings)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])

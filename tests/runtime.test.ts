@@ -8,7 +8,7 @@ import { map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turn
 import { inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
-import { Sprite, setSprites, sprite } from '../runtime/sprites'
+import { Art, setSprites, sprite } from '../runtime/sprites'
 import { setSounds, sound } from '../runtime/sounds'
 import { heardSounds } from '../runtime/hearing'
 import { emptySound } from '../runtime/sfx'
@@ -73,37 +73,81 @@ function every<T extends Actor>(Base: abstract new (...a: any) => T, each: (self
 describe('settings', () => {
   it('count the screen in tiles: 20 × 11 of 16 pixels unless set', () => {
     const s = parseSettings(null)
-    expect(s).toEqual({ columns: 20, rows: 11, tileSize: 16 })
+    expect(s).toEqual({ columns: 20, rows: 11, tileSize: 16, tags: ['solid'], collide: [[0, 0]] })
     expect(screenSize(s)).toEqual({ width: 320, height: 176 })
-    expect(parseSettings(serializeSettings({ columns: 24, rows: 13, tileSize: 8 }))).toEqual({ columns: 24, rows: 13, tileSize: 8 })
+    const mine = { columns: 24, rows: 13, tileSize: 8, tags: ['solid', '', 'water'], collide: [[0, 0], [0, 2]] as [number, number][] }
+    expect(parseSettings(serializeSettings(mine))).toEqual(mine)
   })
 
   it('keep wrong values to their default, and the screen within 4096 pixels', () => {
-    expect(parseSettings('{ "columns": 2.5, "rows": "9", "tileSize": 3 }')).toEqual({ columns: 20, rows: 11, tileSize: 16 })
-    expect(parseSettings('{ "columns": 256, "rows": 256, "tileSize": 64 }')).toEqual({ columns: 64, rows: 64, tileSize: 64 })
-    expect(settingsError({ columns: 20, rows: 11, tileSize: 16 })).toBe(null)
-    expect(settingsError({ columns: 0, rows: 11, tileSize: 16 })).toMatch(/^Columns/)
-    expect(settingsError({ columns: 100, rows: 11, tileSize: 64 })).toMatch(/6400 × 704/)
+    const tags = { tags: ['solid'], collide: [[0, 0]] }
+    expect(parseSettings('{ "columns": 2.5, "rows": "9", "tileSize": 3 }')).toEqual({ columns: 20, rows: 11, tileSize: 16, ...tags })
+    expect(parseSettings('{ "columns": 256, "rows": 256, "tileSize": 64 }')).toEqual({ columns: 64, rows: 64, tileSize: 64, ...tags })
+    const sizes = (columns: number, rows: number, tileSize: number) => ({ ...parseSettings(null), columns, rows, tileSize })
+    expect(settingsError(sizes(20, 11, 16))).toBe(null)
+    expect(settingsError(sizes(0, 11, 16))).toMatch(/^Columns/)
+    expect(settingsError(sizes(100, 11, 64))).toMatch(/6400 × 704/)
+  })
+
+  it('read tags tolerantly: a name that is no word, or twice, is an unused slot; pairs each once, the lower first', () => {
+    const s = parseSettings('{ "tags": ["solid", "two words", "water", "water", 3, ""], "collide": [[2, 0], [0, 2], [0, 0], [40, 1], "x"] }')
+    expect(s.tags).toEqual(['solid', '', 'water'])
+    expect(s.collide).toEqual([[0, 0], [0, 2]])
+    expect(parseSettings('{ "tags": ["", "water"], "collide": [] }')).toMatchObject({ tags: ['solid', 'water'], collide: [] })
   })
 })
 
 describe('sprites', () => {
   it('picks the frame for a time, looping', () => {
-    const s = new Sprite(data)
-    expect(s.duration).toBe(250)
-    expect([0, 99, 100, 149, 150, 249, 250, 350].map((t) => s.frameAt(t))).toEqual([0, 0, 1, 1, 2, 2, 0, 1])
-    expect(s.frameAt(-1)).toBe(2)
+    const a = new Art(data)
+    expect(a.duration).toBe(250)
+    expect([0, 99, 100, 149, 150, 249, 250, 350].map((t) => a.frameAt(t))).toEqual([0, 0, 1, 1, 2, 2, 0, 1])
+    expect(a.frameAt(-1)).toBe(2)
   })
 
-  it('say where their points are on a frame, from their origin', () => {
-    const s = new Sprite({ ...data, origin: { x: 4, y: 7 }, points: [
+  it('are one frame at a place, the same value each time, never playing by themselves', () => {
+    const s = sprite('hero', 1)
+    expect(s).toBe(sprite('hero', 1))
+    expect([s.frame, s.x, s.y, s.flipX]).toEqual([1, 0, 0, false])
+    const moved = s.at(3, -2, true)
+    expect([moved.frame, moved.x, moved.y, moved.flipX]).toEqual([1, 3, -2, true])
+    expect([s.x, s.y]).toEqual([0, 0])
+    expect(() => sprite('hero', 3)).toThrow("sprite('hero', 3): hero has 3 frames, from 0.")
+    expect(() => s.at(NaN, 0)).toThrow('a place is two numbers')
+  })
+
+  it('say where their points are on their frame, from their origin, placed and mirrored', () => {
+    setSprites([{ ...data, origin: { x: 4, y: 7 }, points: [
       { hand: { x: 6, y: 3 } }, { hand: { x: 7, y: 3 } }, { hand: { x: 6, y: 2 } },
-    ] })
-    expect(s.point('hand')).toEqual({ x: 2, y: -4 })
-    expect(s.point('hand', 2)).toEqual({ x: 2, y: -5 })
-    expect(() => s.point('hat')).toThrow('hero has no point named "hat" (it has: hand)')
-    expect(() => s.point('hand', 3)).toThrow('hero has 3 frames')
-    expect(() => new Sprite(data).point('hand')).toThrow('(it has: none)')
+    ] }])
+    expect(sprite('hero').point('hand')).toEqual({ x: 2, y: -4 })
+    expect(sprite('hero', 2).point('hand')).toEqual({ x: 2, y: -5 })
+    expect(sprite('hero').at(10, 20).point('hand')).toEqual({ x: 12, y: 16 })
+    expect(sprite('hero').at(10, 20, true).point('hand')).toEqual({ x: 8, y: 16 })
+    expect(() => sprite('hero').point('hat')).toThrow('hero has no point named "hat" (it has: hand)')
+    setSprites([data])
+    expect(() => sprite('hero').point('hand')).toThrow('(it has: none)')
+  })
+
+  it('give the box of a tag on their frame, placed and mirrored as the picture, or null without one', () => {
+    loadGame({ settings: { ...parseSettings(null), tags: ['solid', 'hurt'] }, sprites: [{ ...data, origin: { x: 4, y: 7 }, boxes: [
+      [{ tag: 0, x: 2, y: 6, width: 4, height: 2 }, { tag: 1, x: 1, y: 0, width: 6, height: 8 }],
+      [{ tag: 0, x: 2, y: 6, width: 4, height: 2 }],
+      [],
+    ] }] })
+    const solid = sprite('hero').box('solid')!
+    expect([solid.x, solid.y, solid.width, solid.height, solid.tag]).toEqual([-2, -1, 4, 2, 'solid'])
+    expect(sprite('hero', 1).box('hurt')).toBe(null)
+    expect(sprite('hero', 2).box('solid')).toBe(null)
+    // Mirrored around the origin pixel: columns 1 to 6 from column 4 become -3 to 2 (mirrored, -2 to 3).
+    const hurt = sprite('hero').at(10, 20, true).box('hurt')!
+    expect([hurt.x, hurt.y, hurt.width, hurt.height, hurt.tag]).toEqual([8, 13, 6, 8, 'hurt'])
+    expect(() => sprite('hero').box('blade')).toThrow(`sprite('hero').box("blade"): there is no tag "blade" (the tags: "solid", "hurt").`)
+    // The same rectangle, with another tag.
+    const fly = solid.as('hurt')
+    expect([fly.x, fly.y, fly.width, fly.height, fly.tag]).toEqual([-2, -1, 4, 2, 'hurt'])
+    expect(() => solid.as('blade')).toThrow('box.as("blade"): there is no tag "blade"')
+    expect(Object.isFrozen(solid)).toBe(true)
   })
 
   it('looks sprites up by name', () => {
@@ -132,8 +176,8 @@ describe('screen', () => {
     const s = sprite('hero')
     // 1.5 game pixels at ×5: 7.5 display pixels, rounded to 8; the 8×8 art becomes 40×40.
     drawWorld(1, () => {
-      screen.sprite(s, 11.5, 10, { frame: 0 })
-      screen.sprite(s, 11.5, 10, { frame: 0, flipX: true })
+      screen.sprite(s.at(11.5, 10))
+      screen.sprite(s.at(11.5, 10, true))
     })
     expect(calls).toEqual([
       ['image', 0, 0, 8, 8, 58 - 10, 50 - 35, 40, 40],
@@ -401,7 +445,7 @@ describe('maps', () => {
   })
 
   it('follow from the start: the screen has its size once the game is loaded', () => {
-    loadGame({ settings: { columns: 10, rows: 6, tileSize: 10 }, maps: [map('a', 0, 0, 30, 20)] })
+    loadGame({ settings: { ...parseSettings(null), columns: 10, rows: 6, tileSize: 10 }, maps: [map('a', 0, 0, 30, 20)] })
     camera.follow(spawn(Dot, { x: 20, y: 20 }))
     expect([camera.x, camera.y]).toEqual([0, 0])
     camera.follow(spawn(Dot, { x: 150, y: 100 }))
@@ -784,14 +828,14 @@ describe('walls', () => {
   const sheet = {} as CanvasImageSource
   /** '#' a solid tile, 'v' a tile solid on its bottom half, '.' a tile that is not solid. */
   const solid = [
-    { column: 0, row: 0, x: 0, y: 0, width: 16, height: 16 },
-    { column: 1, row: 0, x: 0, y: 8, width: 16, height: 8 },
+    { column: 0, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 },
+    { column: 1, row: 0, tag: 0, x: 0, y: 8, width: 16, height: 8 },
   ]
   function walls(rows: string[], x = 0, y = 0, name = 'a'): MapData {
     const cells = Uint32Array.from(rows.join('').split(''), (c) => tileCode(0, '#v.'.indexOf(c), 0))
     return { name, x, y, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [], sprites: [] }
   }
-  const world = (...maps: MapData[]) => setMaps(16, [{ name: 'ground', sheet, solid }], maps)
+  const world = (...maps: MapData[]) => setMaps(16, [{ name: 'ground', sheet, boxes: solid }], maps)
 
   /** A 10 × 6 box: its feet, centered on x, its bottom on y (a box the code gives it). */
   class Walker extends Actor.with({ box: { x: -5, y: -6, width: 10, height: 6 } }) {}
@@ -863,8 +907,8 @@ describe('walls', () => {
   })
 
   it('stop any speed, however thin the wall', () => {
-    const thin = [{ column: 0, row: 0, x: 7, y: 0, width: 2, height: 16 }]
-    setMaps(16, [{ name: 'ground', sheet, solid: thin }], [walls(['.......', '...#...', '.......'])])
+    const thin = [{ column: 0, row: 0, tag: 0, x: 7, y: 0, width: 2, height: 16 }]
+    setMaps(16, [{ name: 'ground', sheet, boxes: thin }], [walls(['.......', '...#...', '.......'])])
     const w = spawn(Walker, { x: 8, y: 28 })
     w.move(500, 0)
     expect(w.x).toBe(50)
@@ -1100,7 +1144,7 @@ describe('positions', () => {
 
 describe('placed sprites', () => {
   // A bookshelf: 8 × 8, standing on its bottom middle, its box its bottom half.
-  const shelf = { ...data, name: 'shelf', durations: [100], origin: { x: 4, y: 8 }, box: { x: 0, y: 4, width: 8, height: 4 } }
+  const shelf = { ...data, name: 'shelf', durations: [100], origin: { x: 4, y: 8 }, boxes: [[{ tag: 0, x: 0, y: 4, width: 8, height: 4 }]] }
   const rug = { ...data, name: 'rug', durations: [100] }
   const room = (sprites: MapData['sprites'], actors: MapData['actors'] = []): MapData => ({
     name: 'room', x: 0, y: 0, width: 10, height: 10, tilesets: [], cells: new Uint32Array(100), actors, sprites,
@@ -1148,7 +1192,7 @@ describe('placed sprites', () => {
 
   it('turn around their origin as the map says, their box with them', () => {
     // A bench 16 × 8, standing on its bottom left pixel, its box its bottom half.
-    const bench = { ...data, name: 'bench', frameWidth: 16, durations: [100], origin: { x: 0, y: 7 }, box: { x: 0, y: 4, width: 16, height: 4 } }
+    const bench = { ...data, name: 'bench', frameWidth: 16, durations: [100], origin: { x: 0, y: 7 }, boxes: [[{ tag: 0, x: 0, y: 4, width: 16, height: 4 }]] }
     loadGame({ sprites: [bench], maps: [room([{ sprite: 'bench', x: 40, y: 50, turn: 1 }])] })
     expect(turnedAround({ x: 0, y: -7, width: 16, height: 8 }, 1)).toEqual({ x: 0, y: 0, width: 8, height: 16 })
     expect(turnedAround({ x: 0, y: -7, width: 16, height: 8 }, 4)).toEqual({ x: -15, y: -7, width: 16, height: 8 })
@@ -1169,5 +1213,171 @@ describe('placed sprites', () => {
   it('say which map places a sprite the game does not have', () => {
     loadGame({ sprites: [shelf], maps: [room([{ sprite: 'lamp', x: 40, y: 50 }])] })
     expect(() => placeActors()).toThrow('maps/room.json places the sprite "lamp", but there is no sprites/lamp.png.')
+  })
+})
+
+describe('tags', () => {
+  const sheet = {} as CanvasImageSource
+  // A tileset of two tiles: a wall (tag 0, "solid") and water (tag 1).
+  const tiles = [{ name: 'ground', sheet, boxes: [
+    { column: 0, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 },
+    { column: 1, row: 0, tag: 1, x: 0, y: 0, width: 16, height: 16 },
+  ] }]
+  /** '#' a wall, '~' water, '.' nothing. */
+  function lake(rows: string[]): MapData {
+    const cells = Uint32Array.from(rows.join('').split(''), (c) => tileCode(0, '#~.'.indexOf(c), 0))
+    return { name: 'lake', x: 0, y: 0, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [], sprites: [] }
+  }
+  const settings = { ...parseSettings(null), tags: ['solid', 'water', 'flying', 'ghost'], collide: [[0, 0], [0, 1], [2, 2]] as [number, number][] }
+  // A header's tags are read when its class is made, as a game's are once it is loaded.
+  loadGame({ settings })
+  class Walker extends Actor.with({ box: { x: -4, y: -4, width: 8, height: 4 } }) {}
+  class Flyer extends Actor.with({ box: { x: -4, y: -4, width: 8, height: 4, tag: 'flying' } }) {}
+
+  beforeEach(() => loadGame({ settings, tilesets: tiles, maps: [lake(['........', '...~#...', '........'])] }))
+
+  it('decide what blocks a move: water stops walkers, flyers cross it, and a wall too when the matrix says so', () => {
+    const w = spawn(Walker, { x: 8, y: 28 })
+    expect(w.move(100, 0)).toBe(false)
+    expect(w.x).toBe(44)
+    const f = spawn(Flyer, { x: 8, y: 40 })
+    f.place(8, 28)
+    expect(f.move(100, 0)).toBe(true)
+    expect(f.x).toBe(108)
+  })
+
+  it('change with the box: the same rectangle as another tag', () => {
+    const w = spawn(Walker, { x: 8, y: 28 })
+    expect(w.box!.tag).toBe('solid')
+    w.box = w.box!.as('flying')
+    expect(w.move(100, 0)).toBe(true)
+    w.box = w.box!.as('solid')
+    w.place(8, 28)
+    expect(w.move(100, 0)).toBe(false)
+  })
+
+  it('decide which actors block each other, whatever touching() says', () => {
+    spawn(Walker, { x: 30, y: 8 })
+    const ghost = spawn(Walker, { x: 30, y: 8 })
+    ghost.box = { x: -4, y: -4, width: 8, height: 4, tag: 'ghost' }
+    const w = spawn(Walker, { x: 10, y: 8 })
+    expect(w.move(30, 0)).toBe(false)
+    expect(w.x).toBe(22)
+    // The ghost collides with nothing, and nothing with it: it goes through the rock and the walker.
+    ghost.place(60, 8)
+    expect(ghost.move(-50, 0)).toBe(true)
+    // Overlapping is still touching: the matrix only says what blocks.
+    ghost.place(w.x, w.y)
+    expect(ghost.touching(Walker)).toEqual([w])
+  })
+
+  it('tell canReach which walls count', () => {
+    const w = spawn(Walker, { x: 8, y: 28 })
+    const f = spawn(Flyer, { x: 8, y: 28 })
+    expect(w.canReach(100, 28)).toBe(false)
+    expect(f.canReach(56, 28)).toBe(true)
+  })
+
+  it('are a hand-written box\'s first tag unless it names one, and fail loudly when the game has no such tag', () => {
+    expect(spawn(Walker).box!.tag).toBe('solid')
+    expect(() => (spawn(Walker).box = { x: 0, y: 0, width: 1, height: 1, tag: 'lava' })).toThrow('there is no tag "lava" (the tags: "solid", "water", "flying", "ghost")')
+  })
+
+  it('make placed sprites walls by their boxes\' tags', () => {
+    const pond = { ...data, name: 'pond', durations: [100], origin: { x: 4, y: 8 }, boxes: [[{ tag: 1, x: 0, y: 0, width: 8, height: 8 }]] }
+    loadGame({ settings, sprites: [pond], maps: [{ ...lake(['..........', '..........']), sprites: [{ sprite: 'pond', x: 40, y: 20 }] }] })
+    placeActors()
+    const w = spawn(Walker, { x: 10, y: 16 })
+    expect(w.move(40, 0)).toBe(false)
+    expect(w.x).toBe(32)
+    const f = spawn(Flyer, { x: 10, y: 16 })
+    expect(f.move(40, 0)).toBe(true)
+  })
+})
+
+describe('areas', () => {
+  const settings = { ...parseSettings(null), tags: ['solid', 'hurt', 'blade'] }
+  beforeEach(() => loadGame({ settings, sprites: [data] }))
+
+  /** Occupies what `each` gives it, every update, from a script; null: nothing. */
+  class Body extends Actor {
+    hurt: { x: number; y: number; width: number; height: number } | null = { x: -4, y: -4, width: 8, height: 8 }
+    blade: { x: number; y: number; width: number; height: number } | null = null
+    hits: Actor[] = []
+    create() {
+      this.start(this.live())
+    }
+    *live(): Script {
+      for (;;) {
+        this.occupy('hurt', this.hurt)
+        this.occupy('blade', this.blade)
+        this.hits = this.touching(Body, 'blade', 'hurt')
+        yield wait()
+      }
+    }
+  }
+
+  it('are seen by every actor in the next update, whoever occupied first', () => {
+    // The first one checks before the second occupies, and the second after the first: both see each other.
+    const a = spawn(Body, { x: 0, y: 0 })
+    const b = spawn(Body, { x: 6, y: 0 })
+    a.blade = { x: 0, y: -2, width: 10, height: 4 }
+    b.blade = { x: -10, y: -2, width: 10, height: 4 }
+    update()
+    expect([a.hits, b.hits]).toEqual([[], []])
+    update()
+    expect([a.hits, b.hits]).toEqual([[b], [a]])
+  })
+
+  it('live one update: an area occupied once is seen once, and one no longer occupied is gone', () => {
+    const a = spawn(Body, { x: 0, y: 0 })
+    const b = spawn(Body, { x: 6, y: 0 })
+    a.blade = { x: 0, y: -2, width: 10, height: 4 }
+    update()
+    a.blade = null
+    update()
+    expect(a.hits).toEqual([b])
+    update()
+    expect(a.hits).toEqual([])
+    // A slime flinching: no hurt box, no hit.
+    a.blade = { x: 0, y: -2, width: 10, height: 4 }
+    b.hurt = null
+    update()
+    update()
+    expect(a.hits).toEqual([])
+  })
+
+  it('are where the actor was when it occupied them, never blocking anything', () => {
+    const a = spawn(Body, { x: 0, y: 0 })
+    a.hurt = { x: 0, y: 0, width: 100, height: 100 }
+    update()
+    // Read in the update after.
+    update()
+    class Walker extends Actor.with({ box: { x: 0, y: 0, width: 4, height: 4 } }) {}
+    const w = spawn(Walker, { x: -10, y: 10 })
+    expect(w.move(50, 0)).toBe(true)
+    expect(actorsIn({ x: 90, y: 90, width: 5, height: 5 }, Body, 'hurt')).toEqual([a])
+    expect(actorsIn({ x: 101, y: 90, width: 5, height: 5 }, Body, 'hurt')).toEqual([])
+    expect(actorsIn({ x: 90, y: 90, width: 5, height: 5 }, Body)).toEqual([])
+  })
+
+  it('leave out removed actors, and the asker itself', () => {
+    const a = spawn(Body, { x: 0, y: 0 })
+    const b = spawn(Body, { x: 0, y: 0 })
+    a.blade = { x: -4, y: -4, width: 8, height: 8 }
+    update()
+    update()
+    expect(a.hits).toEqual([b])
+    b.remove()
+    update()
+    expect(a.hits).toEqual([])
+  })
+
+  it('fail loudly: an unknown tag, a bad area, a single tag to touching, or occupying while drawing', () => {
+    const a = spawn(Body)
+    expect(() => a.occupy('lava', null)).toThrow('Body (spawned).occupy("lava", …): there is no tag "lava"')
+    expect(() => a.occupy('hurt', { x: 0, y: 0, width: -1, height: 1 })).toThrow('an area is { x, y, width, height }')
+    expect(() => a.touching(Body, 'blade', undefined as never)).toThrow('with tags, give two')
+    expect(() => inPhase('draw', () => a.occupy('hurt', null))).toThrow('occupy() during draw')
   })
 })

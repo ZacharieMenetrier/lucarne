@@ -24,7 +24,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
 import { typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, TSCONFIG_FILE, isCodeSource } from './layout.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, SETTINGS_FILE, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
@@ -127,7 +127,8 @@ export function gameBuilder(folder, logger) {
       }
       if (lastError) logger.info(`[lucarne] game code fixed`)
       lastError = null
-      if (!fs.existsSync(path.join(gameDir, TSCONFIG_FILE))) await writeGameTypes(gameDir)
+      // Every time: the game's tags (game.json) are in its types.
+      await writeGameTypes(gameDir)
       const typeErrors = await typeCheck(gameDir)
       const types = formatErrors(typeErrors)
       if (types !== lastTypes) {
@@ -165,9 +166,9 @@ export function gameBuilder(folder, logger) {
   let timer = null
 
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
-   * when it is code. */
+   * when it is code, or game.json (its tags are in the game's types). */
   function changed(rel) {
-    if (!isCodeSource(rel)) return
+    if (!isCodeSource(rel) && rel !== SETTINGS_FILE) return
     clearTimeout(timer)
     timer = setTimeout(() => void build(), 80)
   }

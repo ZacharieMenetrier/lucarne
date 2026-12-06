@@ -3,7 +3,7 @@ import Dialogue from '../services/dialogue'
 import Progress from '../services/progress'
 
 export default class Guard extends Actor.with({
-  box: sprite('guard').box,
+  box: sprite('guard').box('solid'),
   face: sprite('guard'),
   lines: lines('Halt!', 'The chest is yours, traveler.', 'Your progress is saved.'),
 }) {
@@ -22,5 +22,5 @@ export default class Guard extends Actor.with({
     }
   }
 
-  draw() { screen.sprite(this.body, 0, 0) }
+  draw() { screen.sprite(this.body.sprite) }
 }

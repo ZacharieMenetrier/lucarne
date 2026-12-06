@@ -1,6 +1,7 @@
 // Playing online: the meeting point, what goes over the network, and the host's side of a
 // session (a guest is played by hand here; two browsers are tried in the editor itself).
 
+import { DEFAULT_SETTINGS } from '../runtime/game'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Meeting } from '../server/meet.mjs'
 import handler, { Rooms, iceServers } from '../server/worker.mjs'
@@ -74,7 +75,7 @@ const beep = () => {
   return s
 }
 const data: GameData = {
-  settings: { columns: 20, rows: 10, tileSize: 16 },
+  settings: { ...DEFAULT_SETTINGS, columns: 20, rows: 10, tileSize: 16 },
   sprites: [{ name: 'hero', frameWidth: 8, frameHeight: 8, durations: [100, 100], sheet }],
   fonts: [font],
   sounds: [{ name: 'beep', sound: beep() }],
@@ -180,7 +181,7 @@ describe('pictures on the wire', () => {
   it('go as text by name, and come back the same, only what changed', async () => {
     class Hero extends Actor {
       draw() {
-        screen.sprite(sprite('hero'), 0, 0, { flipX: true })
+        screen.sprite(sprite('hero').at(0, 0, true))
         screen.text('hi', 0, -8, '#fff')
       }
     }

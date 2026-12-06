@@ -5,7 +5,7 @@
 // header, and nothing else is ever editable:
 //
 //   export default class Guard extends Actor.with({
-//     box: sprite('guard').box,        // the engine's box (not editable)
+//     box: sprite('guard').box('solid'),   // the engine's box (not editable)
 //     face: sprite('guard'),           // a sprite, picked per placed guard
 //     speed: number(0.5),
 //     mode: oneOf('idle', 'patrol'),   // 'idle' | 'patrol', a dropdown in the editor
@@ -21,8 +21,9 @@
 // The schema is read from the class (`Actor.with` keeps it there), never from an instance:
 // nothing is guessed from what a field happens to hold.
 
-import type { Box } from './collision'
+import { Box, type Rect } from './collision'
 import { Sprite, findSprite } from './sprites'
+import { tagSlot, type Tag } from './tags'
 
 /** What a declaration holds, which says how the editor edits it. */
 export type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite'
@@ -127,7 +128,7 @@ export interface Schema {
   declarations: readonly Declaration[]
   /** The default of each declaration as the actor gets it (a Sprite for a sprite). */
   defaults: ReadonlyMap<string, unknown>
-  box: Readonly<Box> | null
+  box: Box | null
 }
 
 export const EMPTY_SCHEMA: Schema = { declarations: [], defaults: new Map(), box: null }
@@ -183,13 +184,20 @@ export function extendSchema(parent: Schema, header: Record<string, unknown>, pa
   return { declarations, defaults, box }
 }
 
+/**
+ * A box written in code: a rectangle, and its tag (the first tag, "solid", when it names
+ * none), as `{ x, y, width, height, tag }`. A box read from the art (`sprite.box(tag)`) is one.
+ */
+export type BoxInit = Rect & { tag?: Tag }
+
 /** A box, frozen (null for none); throws, saying `where`, for anything else. */
-export function checkBox(v: unknown, where: string): Readonly<Box> | null {
+export function checkBox(v: unknown, where: string): Box | null {
   if (v === null || v === undefined) return null
-  const b = v as Box
+  if (v instanceof Box) return v
+  const b = v as BoxInit
   const ok = typeof b === 'object' && [b.x, b.y, b.width, b.height].every((n) => typeof n === 'number' && Number.isFinite(n)) && b.width >= 0 && b.height >= 0
-  if (!ok) throw new Error(`${where}: a box is { x, y, width, height }, numbers, its size not below 0 (or null).`)
-  return Object.freeze({ x: b.x, y: b.y, width: b.width, height: b.height })
+  if (!ok) throw new Error(`${where}: a box is { x, y, width, height }, numbers, its size not below 0, maybe with a tag (or null).`)
+  return new Box(b.x, b.y, b.width, b.height, b.tag === undefined ? 0 : tagSlot(b.tag, where))
 }
 
 /** Is it a place: a map's name and a point, nothing else? */

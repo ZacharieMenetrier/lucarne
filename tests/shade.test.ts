@@ -124,7 +124,7 @@ const split = { ink: { name: 'ink' }, shade: { name: 'shade' } } as unknown as R
 
 class Tree extends Actor {
   draw() {
-    screen.sprite(sprite('tree'), 0, 0)
+    screen.sprite(sprite('tree'))
   }
 }
 
@@ -160,7 +160,7 @@ describe('shadows', () => {
 
   it('fall on tiles and sprites of the ground, drawn darker', () => {
     drawWorld(1, () => {
-      screen.sprite(sprite('tree'), 0, 0)
+      screen.sprite(sprite('tree'))
     })
     expect(log).toEqual([
       ['mask', 'image', 'shade', 'source-over'],

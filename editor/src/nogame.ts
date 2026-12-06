@@ -5,6 +5,7 @@
 
 import { Service, input, screen, wait, type Script } from '../../runtime/index'
 import type { GameModule } from '../../runtime/engine'
+import { DEFAULT_SETTINGS, type GameSettings } from '../../runtime/game'
 
 const C = {
   ink: '#1a1c2c',
@@ -195,7 +196,7 @@ class Night extends Service {
 }
 
 /** The scene's own resolution, whatever the game's settings: W × H, whole tiles of 4 pixels. */
-export const NO_GAME_SETTINGS = { columns: W / 4, rows: H / 4, tileSize: 4 }
+export const NO_GAME_SETTINGS: GameSettings = { ...DEFAULT_SETTINGS, columns: W / 4, rows: H / 4, tileSize: 4 }
 
 /** The scene as game.js would give it. */
 export const noGame: GameModule = { services: { game: Night } }

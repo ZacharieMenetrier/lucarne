@@ -1658,63 +1658,121 @@ input[type='checkbox'].switch:indeterminate::before {
 .float-card-note:empty {
   display: none;
 }
-/* A view toggle in a card's head (the animation panel): small and plain, lit like the view
-   controls when on, never a switch, which would read as a property of the image. */
-.view-toggle {
+/* The image card: its name, its size and its frames toggle, whether it is placed on maps;
+   then what is placed on it, a row each, under a quiet title. Everything lines up on the
+   rows' text, 8px in. */
+#image-card {
+  width: 240px;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+}
+.image-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 4px 0 8px;
+}
+.image-card-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-card-meta {
   display: flex;
   align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 6px;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Its frames: a view toggle, as the board's are (grid, checkerboard): no fill until hovered,
+   its icon blue while the panel shows. */
+.card-view-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  margin-right: -4px;
+  padding: 0 7px;
   font-size: 11px;
   color: var(--muted);
   background: transparent;
-  border-color: transparent;
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
 }
-.view-toggle:hover:not(:disabled) {
+.card-view-toggle:hover:not(:disabled) {
   color: var(--text);
-  background: var(--line);
+  background: var(--panel-2);
+  border-color: var(--line);
 }
-.view-toggle > span {
+.card-view-toggle > span:first-child {
   display: grid;
 }
-.view-toggle svg {
+.card-view-toggle svg {
   width: 14px;
   height: 14px;
 }
-.view-toggle.active {
-  color: var(--accent);
+.card-view-toggle.active,
+.card-view-toggle.active:hover:not(:disabled) {
+  color: var(--text);
   background: var(--panel-2);
+  border-color: transparent;
 }
-/* The image's own tools: an icon and a word each, lit like the tools when in use. */
-.card-tools {
-  display: flex;
-  gap: 4px;
+.card-view-toggle.active > span:first-child {
+  color: var(--accent);
 }
-.card-tool {
-  flex: 1;
+.image-card-place {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 6px;
-  font-size: 12px;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
 }
-.card-tool > span {
-  display: grid;
+.image-card-place:hover {
+  background: var(--panel-2);
 }
-.card-tool svg {
+/* A list's title, small and quiet, with its + at its end; its rows under it, indented, so
+   they read as its own. */
+.card-points {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.card-points > .card-point-list {
+  margin-left: 10px;
+}
+.card-points-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  padding: 0 1px 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.float-card .card-points-head button.icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.float-card .card-points-head button.icon svg {
   width: 15px;
   height: 15px;
 }
-.card-tool.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-/* A sprite's points: one row each, lit like a tool when it is the one placed. */
+/* The image's points and boxes: one row each, its mark then its name, the chosen one lit
+   like a tool in use, its trash at its end. The row is the button: no border of its own. The
+   field naming one takes the row's place and shape. */
 .card-point-list {
   display: flex;
   flex-direction: column;
@@ -1726,37 +1784,123 @@ input[type='checkbox'].switch:indeterminate::before {
 .card-point {
   display: flex;
   align-items: center;
-  gap: 2px;
+  height: 26px;
   border-radius: 6px;
+}
+.card-point:not(.active):hover {
+  background: var(--panel-2);
 }
 .card-point.active {
   background: var(--accent);
+  color: #fff;
 }
-.card-point-name {
+.float-card .card-point-name {
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 0 8px;
-  text-align: left;
   font-size: 12px;
   font-family: ui-monospace, monospace;
+  color: inherit;
   background: transparent;
-  border-color: transparent;
+  border: none;
+  border-radius: inherit;
+  outline: none;
+}
+.float-card .card-point-name.plain {
+  font-family: inherit;
+}
+.card-point-name > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.card-point:not(.active) .card-point-name:hover {
-  background: var(--line);
+/* What the row's thing is, quiet, at its end: where the origin is. */
+.card-point-value {
+  flex: none;
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
-.card-point.active .card-point-name,
+.card-point.active .card-point-value {
+  color: rgba(255, 255, 255, 0.8);
+}
+.card-point:has(.card-point-name:focus-visible) {
+  box-shadow: 0 0 0 2px var(--accent);
+}
 .float-card .card-point.active button.icon {
+  margin-right: 1px;
   color: #fff;
+  opacity: 0.85;
+}
+.float-card .card-point.active button.icon:hover:not(:disabled) {
+  opacity: 1;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.15);
+}
+/* A point is a grey dot, as the board marks it; a box a square in its tag's color. */
+.card-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+}
+.card-mark-point,
+.card-mark-origin {
+  border-radius: 50%;
+  background: #8b8f99;
+}
+.card-mark-origin {
+  background: var(--accent);
+}
+/* Tiles above the actors: their ▲, as the board marks them. */
+.card-mark-above {
+  width: 9px;
+  height: 8px;
+  background: var(--accent);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.card-point.active .card-mark-above {
+  background: #fff;
+}
+.card-mark-box {
+  border-radius: 2px;
+  background: var(--mark, transparent);
+  border: 1.5px solid var(--mark, var(--muted));
+}
+.card-point.active .card-mark {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
 }
 .card-point-field {
-  height: 24px;
+  gap: 8px;
+  padding: 0 0 0 8px;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  cursor: text;
+}
+.float-card .card-point-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 0;
   font-size: 12px;
   font-family: ui-monospace, monospace;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+}
+.card-point-field input::-webkit-calendar-picker-indicator {
+  display: none !important;
 }
 /* The selection on the maps, at the bottom right: out of the way of the pencil's bar at the
    top, it grows up from the corner. */
@@ -3332,4 +3476,60 @@ body[data-page='code'] #code-page {
   color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
+}
+/* The collision matrix, on the Settings page: half a grid of checks, a tag per row and column. */
+.collide-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+}
+.collide-table td {
+  text-align: center;
+  padding: 2px 4px;
+}
+.collide-row {
+  text-align: right;
+  padding-right: 8px;
+  font-weight: normal;
+  white-space: nowrap;
+}
+.collide-col {
+  height: 90px;
+  vertical-align: bottom;
+  font-weight: normal;
+}
+.collide-col > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+}
+.collide-table i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+.collide-col i {
+  margin: 0 0 4px 0;
+}
+/* The game's boxes, over its canvas (the Boxes button). */
+.play-canvas-wrap {
+  position: relative;
+}
+.play-boxes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.play-boxes[hidden] {
+  display: none;
+}
+.play-saves.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }

@@ -1,5 +1,6 @@
 // Players: joining and leaving, each player's input, camera, screen, sounds and music.
 
+import { DEFAULT_SETTINGS } from '../runtime/game'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { playGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
 import { FONT_COLUMNS, FONT_ROWS } from '../runtime/fonts'
@@ -27,7 +28,7 @@ const font = { name: 'm5x7', sheet: {} as CanvasImageSource, width: 8 * FONT_COL
 /** Two maps side by side, 20 × 10 tiles each: a screen each. */
 const room = (name: string, x: number): MapData => ({ name, x, y: 0, width: 20, height: 10, tilesets: [], cells: new Uint32Array(200), actors: [], sprites: [] })
 const data: GameData = {
-  settings: { columns: 20, rows: 10, tileSize: 16 },
+  settings: { ...DEFAULT_SETTINGS, columns: 20, rows: 10, tileSize: 16 },
   songs: [{ name: 'forest', song: songData }, { name: 'boss', song: songData }],
   sounds: [{ name: 'beep', sound: beep() }],
   fonts: [font],

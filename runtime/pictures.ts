@@ -21,7 +21,6 @@
 import { blame, inPhase } from './phase'
 import { drawMaps } from './maps'
 import { beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
-import { TICK_RATE } from './game'
 import { currentUpdate, time } from './time'
 import { players } from './players'
 import { camera, drawMargin, noteReach, sceneryNear, tracksNear, worldActors, trackOf, type Actor, type Camera, type Scenery, type Track } from './world'
@@ -140,13 +139,12 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
         shared.push(null)
         continue
       }
-      const clock = (k.ticks() * 1000) / TICK_RATE
       const between = k.movedAt === now && k.jumpedAt !== now
       const make = (viewer: Viewer) => {
         const calls: Call[] = []
         let read = false
         const r = reachOf(() => {
-          read = recordCalls(calls, clock, viewer, () => blamed(k.label(), () => a.draw!()))
+          read = recordCalls(calls, viewer, () => blamed(k.label(), () => a.draw!()))
         })
         noteReach(r)
         const d: Drawn = { order: k.order, x: k.x, y: k.y, fx: between ? k.fromX : k.x, fy: between ? k.fromY : k.y, calls }
@@ -167,12 +165,12 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
   if (ground) {
     inPhase('draw', () => {
       const calls: Call[] = []
-      const read = recordCalls(calls, null, first, () => blamed('service game', ground))
+      const read = recordCalls(calls, first, () => blamed('service game', ground))
       for (const v of viewers) groundOf.set(v, calls)
       if (read) for (const v of viewers) {
         if (v === first) continue
         const mine: Call[] = []
-        recordCalls(mine, null, v, () => blamed('service game', ground))
+        recordCalls(mine, v, () => blamed('service game', ground))
         groundOf.set(v, mine)
       }
     })
@@ -199,7 +197,7 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
       seen.push(d)
     })
     const uiCalls: Call[] = []
-    if (ui) inPhase('ui', () => recordCalls(uiCalls, null, v, () => blamed('service game', ui)))
+    if (ui) inPhase('ui', () => recordCalls(uiCalls, v, () => blamed('service game', ui)))
     next.set(v, { update: now, ms, camera: { x: c.x, y: c.y, fx, fy }, ground: groundOf.get(v) ?? [], actors: seen, ui: uiCalls })
   }
   pictures = next
@@ -295,7 +293,7 @@ const defaultViewer: Viewer = { camera }
  */
 export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
   const calls: Call[] = []
-  recordCalls(calls, null, players[0] ?? null, () => actor.draw?.())
+  recordCalls(calls, players[0] ?? null, () => actor.draw?.())
   attachScreen(canvas)
   beginDraw('world')
   try {

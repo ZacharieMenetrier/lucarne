@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fakeCanvas } from './browser'
 import { describeGameError, drawGame, loadGame, playGame, startGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
-import { game } from '../runtime/game'
+import { DEFAULT_SETTINGS, game } from '../runtime/game'
 import { forceInput, input, sampleInput } from '../runtime/input'
 import { setMaps, type MapData } from '../runtime/maps'
 import { blameOf, inPhase } from '../runtime/phase'
@@ -619,15 +619,25 @@ describe('animations', () => {
     expect(h.body.frame).toBe(1)
   })
 
-  it('give a point of what they play at the frame they show', () => {
+  it('give the frame they show, where they are, as a sprite: its points and boxes those of that frame', () => {
     loadGame({ sprites: [spriteData('walk', [50, 50, 50, 50], { points: [0, 1, 2, 3].map((x) => ({ hand: { x, y: 5 } })) })] })
     class Hero extends Actor {
       body = animation(sprite('walk'))
     }
     const h = spawn(Hero)
-    expect(h.body.point('hand')).toEqual({ x: 0, y: 5 })
+    expect(h.body.sprite.point('hand')).toEqual({ x: 0, y: 5 })
     step(4)
-    expect(h.body.point('hand')).toEqual({ x: 1, y: 5 })
+    expect(h.body.sprite.frame).toBe(1)
+    expect(h.body.sprite.point('hand')).toEqual({ x: 1, y: 5 })
+    h.body.x = 10
+    h.body.y = -2
+    h.body.flipX = true
+    expect([h.body.sprite.x, h.body.sprite.y, h.body.sprite.flipX]).toEqual([10, -2, true])
+    expect(h.body.sprite.point('hand')).toEqual({ x: 9, y: 3 })
+    // The same picture while nothing changes: draw() reads it every update.
+    expect(h.body.sprite).toBe(h.body.sprite)
+    expect(() => (h.body.x = NaN)).toThrow("An animation's x is a number")
+    expect(() => inPhase('draw', () => (h.body.flipX = false))).toThrow('setting flipX during draw')
   })
 
   it('restart only when another sprite plays, and wait for one pass, or for the next update when replaced', () => {
@@ -703,25 +713,34 @@ describe('animations', () => {
     expect(h.body.frame).toBe(1)
   })
 
-  it('draw with their frame, and refuse a frame option or a layer without that frame', () => {
+  it('are drawn by their sprite, and a sprite alone shows its own frame, never playing', () => {
+    const drawn: number[] = []
     class Hero extends Actor {
       body = animation(sprite('walk'))
       draw() {
-        screen.sprite(this.body, 0, 0, { frame: 1 } as never)
+        screen.sprite(this.body.sprite)
+        drawn.push(this.body.sprite.frame)
       }
     }
-    // Drawing is recorded after each update: the error comes from the update.
-    spawn(Hero)
-    expect(() => step()).toThrow('an animation has its frame already')
-    loadGame({ sprites: [spriteData('hero')] })
-    class Hat extends Actor {
+    class Coin extends Actor {
       draw() {
-        screen.sprite(sprite('hero'), 0, 0, { frame: 3 })
+        screen.sprite(sprite('walk'))
+        drawn.push(-1)
       }
     }
-    spawn(Hat)
-    expect(() => step()).toThrow('hero has 1 frame, frame 3 asked')
-    expect(() => inPhase('top-level', () => animation(sprite('hero')))).toThrow('create an animation in a field or a method')
+    spawn(Hero)
+    spawn(Coin)
+    step(4)
+    expect(drawn.slice(-2)).toEqual([1, -1])
+    class Bad extends Actor {
+      draw() {
+        screen.sprite(this as never)
+      }
+    }
+    spawn(Bad)
+    // Drawing is recorded after each update: the error comes from the update.
+    expect(() => step()).toThrow('screen.sprite() takes a sprite')
+    expect(() => inPhase('top-level', () => animation(sprite('walk')))).toThrow('create an animation in a field or a method')
   })
 })
 
@@ -886,7 +905,7 @@ describe('the camera', () => {
       }
     }
     await play({ actors: { hero: Hero } }, {
-      settings: { columns: 20, rows: 12, tileSize: 16 },
+      settings: { ...DEFAULT_SETTINGS, columns: 20, rows: 12, tileSize: 16 },
       maps: [room([{ actor: 'hero', id: 'hero0001', x: 8, y: 8, values: {} }], 'a', 0), room([], 'b', 20)],
     })
     expect(camera.map).toBe('a')

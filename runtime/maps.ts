@@ -10,7 +10,8 @@
 // world.ts): actors/villager.ts says what a villager is, the map says where each one
 // starts, and what this one does differently (its values). And it places sprites: a table,
 // a tree, a bookshelf, with no code. Each stands where it is placed, drawn among the actors
-// and solid by the box drawn on it, as a tile is by its own (see "Placed sprites" in world.ts).
+// and a wall by the boxes drawn on it, as a tile is by its own (see "Placed sprites" in
+// world.ts). Whom a wall stops is its tag's (see tags.ts): water stops walkers, not flyers.
 //
 // A tile is drawn under the actors, or over them when its tileset marks it "above" (see
 // `drawMaps`): a door frame, a roof, that the actors walk under. It is the tile's, not the
@@ -154,12 +155,13 @@ export interface MapData {
 }
 
 /**
- * The solid part of a tile (tiles/<name>.json): one rectangle, in pixels inside the tile.
- * A tile has at most one; a tile without one is not solid.
+ * A box drawn on a tile (tiles/<name>.json): its tag's slot (see tags.ts) and its rectangle,
+ * in pixels inside the tile. A tile has one per tag at most; a tile without one is no wall.
  */
 export interface TileBox {
   column: number
   row: number
+  tag: number
   x: number
   y: number
   width: number
@@ -176,8 +178,8 @@ export interface TilesetData {
   name: string
   /** Its pixels: whole tiles, `tileSize` wide and high. */
   sheet: CanvasImageSource
-  /** Its solid tiles (none if left out). */
-  solid?: TileBox[]
+  /** The boxes of its tiles (none if left out). */
+  boxes?: TileBox[]
   /** Its tiles drawn over the actors (none if left out). */
   above?: TileCell[]
 }
@@ -193,13 +195,13 @@ export interface MapRect {
   readonly height: number
 }
 
-/** A map as the engine keeps it: with its tiles' pictures and solid parts by tileset. */
+/** A map as the engine keeps it: with its tiles' pictures and boxes by tileset. */
 interface LoadedMap {
   data: MapData
   /** By the place of each tileset in the map's `tilesets`. */
   sheets: (CanvasImageSource | undefined)[]
-  /** By tileset, then by tile (`codeIndex`): its solid part, if it has one. */
-  solids: ((TileBox | undefined)[] | undefined)[]
+  /** By tileset, then by tile (`codeIndex`): its boxes, if it has some. */
+  solids: ((TileBox[] | undefined)[] | undefined)[]
   /** By tileset: its tiles drawn over the actors, by `codeIndex`. */
   above: (Set<number> | undefined)[]
   /** Does any of its tilesets have tiles drawn over the actors? */
@@ -229,8 +231,8 @@ export function setMaps(tileSize: number, tilesets: TilesetData[], list: MapData
   const sheets = new Map(tilesets.map((t) => [t.name, t.sheet]))
   const solids = new Map(
     tilesets.map((t) => {
-      const byTile: (TileBox | undefined)[] = []
-      for (const b of t.solid ?? []) byTile[b.row * TILESET_COLUMNS + b.column] = b
+      const byTile: (TileBox[] | undefined)[] = []
+      for (const b of t.boxes ?? []) (byTile[b.row * TILESET_COLUMNS + b.column] ??= []).push(b)
       return [t.name, byTile]
     }),
   )
@@ -271,12 +273,13 @@ function mapOfCell(cx: number, cy: number): LoadedMap | null {
 }
 
 /**
- * Pushes into `out` the solid rectangles (world pixels) of the cells that a rectangle of
- * the world touches: the solid part of each tile there, and every cell outside the maps,
- * whole. The camera never leaves the maps, so neither does anything that collides: the
+ * Pushes into `out` the walls (world pixels) of the cells that a rectangle of the world
+ * touches, for a box whose tag collides with the tags in `mask` (see tags.ts): the boxes of
+ * the tiles there with one of those tags, and every cell outside the maps, whole, whatever
+ * the tag. The camera never leaves the maps, so neither does anything that collides: the
  * space between them is a wall. A game with no maps has no walls at all.
  */
-export function solidsIn(left: number, top: number, right: number, bottom: number, out: Rects) {
+export function solidsIn(left: number, top: number, right: number, bottom: number, out: Rects, mask = 0xffffffff) {
   if (!maps.length) return
   const x0 = Math.floor(left / size)
   const y0 = Math.floor(top / size)
@@ -291,9 +294,13 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
       }
       const d = m.data
       const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
-      let b = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
-      if (b && codeTurn(code)) b = turnedRect(b, codeTurn(code), size)
-      if (b) out.add(cx * size + b.x, cy * size + b.y, b.width, b.height)
+      const boxes = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
+      if (!boxes) continue
+      for (let b of boxes) {
+        if (!(mask & (1 << b.tag))) continue
+        if (codeTurn(code)) b = turnedRect(b, codeTurn(code), size)
+        out.add(cx * size + b.x, cy * size + b.y, b.width, b.height)
+      }
     }
   }
 }

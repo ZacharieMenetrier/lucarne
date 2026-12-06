@@ -439,8 +439,8 @@ export class Project {
       if (!png) throw new Error(`Tileset not found: ${tilesetName(name)}`)
       const sheet = widenTileset(await decodePng(png), this.settings.tileSize)
       const meta = defaultMeta(sheet.width, sheet.height)
-      const { solid, above } = json === null ? { solid: [], above: [] } : parseTilesetTiles(json, this.settings.tileSize)
-      if (solid.length) meta.solid = solid
+      const { boxes, above } = json === null ? { boxes: [], above: [] } : parseTilesetTiles(json, this.settings.tileSize)
+      if (boxes.length) meta.boxes = boxes
       if (above.length) meta.above = above
       return { name, meta, frames: [sheet] }
     }
@@ -459,10 +459,10 @@ export class Project {
     if (isTileset(sprite.name)) {
       const base = `${TILES_DIR}/${tilesetName(sprite.name)}`
       await this.put(`${base}.png`, await encodePng(sprite.frames[0]))
-      // The JSON only says which tiles are solid or above: none, no file.
-      const solid = sprite.meta.solid ?? []
+      // The JSON only says the tiles' boxes and which tiles are above: none, no file.
+      const boxes = sprite.meta.boxes ?? []
       const above = sprite.meta.above ?? []
-      if (solid.length || above.length) await this.putText(`${base}.json`, serializeTilesetTiles({ solid, above }))
+      if (boxes.length || above.length) await this.putText(`${base}.json`, serializeTilesetTiles({ boxes, above }))
       else await this.drop(`${base}.json`)
       return
     }

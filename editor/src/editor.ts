@@ -29,8 +29,9 @@ import type { BoardFile, Placements } from './board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from './layout'
 import { SHADE, TRANSPARENT, colorToHex, hexToColor, isShade, type Color } from './color'
 import { History } from './history'
-import { MAX_SIZE, isFont, isPointName, isStill, isTileset, pointNames, sortTileBoxes, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
+import { MAX_SIZE, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
+import { DEFAULT_TAG, TAG_SLOTS, isTagName } from '../../runtime/tags'
 import { relayoutFont } from './font'
 import { findCopies, whyNotLinkable } from './copies'
 
@@ -86,6 +87,8 @@ interface FrameState {
   durations: number[]
   /** Each frame's points, if the sprite has some. */
   points: (FramePoints | undefined)[]
+  /** Each frame's boxes, if the sprite has some. */
+  boxes: (SpriteBox[] | undefined)[]
   frame: number
 }
 
@@ -110,9 +113,9 @@ type Change =
   | { kind: 'frames'; name: string; before: FrameState; after: FrameState }
   | { kind: 'origin'; name: string; before: Point | null; after: Point | null }
   | { kind: 'points'; name: string; before: (FramePoints | undefined)[]; after: (FramePoints | undefined)[] }
-  | { kind: 'solid'; name: string; before: TileBox[]; after: TileBox[] }
+  | { kind: 'tileBoxes'; name: string; before: TileBox[]; after: TileBox[] }
   | { kind: 'above'; name: string; before: TileCell[]; after: TileCell[] }
-  | { kind: 'spriteBox'; name: string; before: SpriteBox | null; after: SpriteBox | null }
+  | { kind: 'spriteBoxes'; name: string; before: (SpriteBox[] | undefined)[]; after: (SpriteBox[] | undefined)[] }
   | { kind: 'placeable'; name: string; after: boolean }
   | { kind: 'sprite'; name: string; before: SpriteState; after: SpriteState }
   | { kind: 'group'; items: Change[] }
@@ -127,10 +130,11 @@ type Drag =
   | { kind: 'origin'; before: Point | null }
   /** The Point tool: moves `point` on the frame shown, or on every frame when it is new. */
   | { kind: 'point'; before: (FramePoints | undefined)[]; point: string; every: boolean }
-  | { kind: 'box'; before: TileBox[]; column: number; row: number; start: Point; moved: boolean }
+  | { kind: 'box'; before: TileBox[]; column: number; row: number; tag: number; start: Point; moved: boolean }
   /** The Above tool: every tile it goes over becomes `above`, as the first one did. */
   | { kind: 'above'; before: TileCell[]; above: boolean }
-  | { kind: 'spriteBox'; before: SpriteBox | null; start: Point; moved: boolean }
+  /** The Box tool on a sprite: the box of `tag` on the frame shown, or on every frame when the sprite has none of that tag. */
+  | { kind: 'spriteBox'; before: (SpriteBox[] | undefined)[]; tag: number; every: boolean; start: Point; moved: boolean }
   | { kind: 'place'; name: string; start: Point; origin: Point }
   | { kind: 'resize'; name: string; corner: Corner; start: Point; origin: Rect; frames: Bitmap[]; rect: Rect }
 
@@ -163,12 +167,22 @@ export class Editor extends Model {
    * yet: its first click places it on every frame, then a click moves it on the frame shown.
    */
   point: string | null = null
+  /** The game's tags, by slot ('' unused: see runtime/tags.ts), as game.json names them. */
+  tags: string[] = [DEFAULT_TAG]
+  /**
+   * The box the Box tool draws, chosen in the image's card: its tag's slot. A sprite has one
+   * box per tag on each frame, a tileset one per tag on each tile. A new one is on no frame
+   * yet: its first drawing goes on every frame, as a new point does.
+   */
+  tag: number | null = null
   /** The active sprite is playing its animation on the board. */
   playing = false
   playIndex = 0
 
   /** A sprite's pixels changed (to save it). */
   onEdit: (name: string) => void = () => {}
+  /** The game's tags were named (to save game.json). */
+  onTags: (tags: string[]) => void = () => {}
   /** A sprite moved, or the board color changed (to save board.json). */
   onMoved: () => void = () => {}
   /** Undo touched a sprite that may be off screen. */
@@ -395,6 +409,8 @@ export class Editor extends Model {
     this.active = name && this.sprites.has(name) ? name : null
     // A point stays chosen on a sprite that has it too (a hand on each of the hero's sprites).
     if (this.point && !(this.sprite && pointNames(this.sprite.meta).includes(this.point))) this.point = null
+    // A box stays chosen on an image that has one of its tag too.
+    if (this.tag !== null && !this.imageBoxTags.includes(this.tag)) this.tag = null
     // The image's own tools are in its card: another kind of image has none of them, so the
     // pencil takes over.
     if (!this.toolApplies(this.tool)) this.tool = 'pencil'
@@ -434,7 +450,7 @@ export class Editor extends Model {
   toolApplies(tool: ToolId, name = this.active): boolean {
     if (tool === 'origin') return name !== null && !isStill(name)
     if (tool === 'point') return name !== null && !isStill(name) && this.point !== null
-    if (tool === 'box') return name !== null && !isFont(name)
+    if (tool === 'box') return name !== null && !isFont(name) && this.tag !== null
     if (tool === 'above') return name !== null && isTileset(name)
     return true
   }
@@ -444,7 +460,7 @@ export class Editor extends Model {
     if (tool === 'origin') return 'The origin is for sprites: a tileset or a font has none'
     if (tool === 'point') return this.point ? 'Points are for sprites: a tileset or a font has none' : "Pick a point in the sprite's card, or add one"
     if (tool === 'above') return "Above is a tileset's: its tiles drawn over the actors. Pick a tileset"
-    return "The box is a sprite's or a tileset's: pick one"
+    return this.tag !== null ? "Boxes are a sprite's or a tileset's: a font has none" : "Pick a box in the image's card, or add one"
   }
 
   setTool(tool: ToolId) {
@@ -545,16 +561,18 @@ export class Editor extends Model {
           this.onMessage(this.whyNot('box'))
           break
         }
-        // On a sprite, one box: the body of an actor whose code takes it (`sprite(name).box`).
+        // On a sprite, one box per tag on each frame (`sprite(name).box(tag)`); a tag the
+        // sprite has nowhere yet goes on every frame, as a new point does.
+        const tag = this.tag!
         if (!isTileset(this.active!)) {
-          const before = this.spriteBox
-          this.drag = { kind: 'spriteBox', before: before && { ...before }, start: q, moved: false }
+          const sprite = this.sprite!
+          this.drag = { kind: 'spriteBox', before: this.boxesOf(sprite), tag, every: !boxTags(sprite.meta).includes(tag), start: q, moved: false }
           break
         }
         const ts = this.tileSize
         const column = Math.floor(q.x / ts)
         const row = Math.floor(q.y / ts)
-        this.drag = { kind: 'box', before: this.solid.map((b) => ({ ...b })), column, row, start: q, moved: false }
+        this.drag = { kind: 'box', before: this.tileBoxes.map((b) => ({ ...b })), column, row, tag, start: q, moved: false }
         break
       }
       case 'above': {
@@ -783,15 +801,16 @@ export class Editor extends Model {
       case 'box': {
         if (d.moved) this.dragBox(d, q)
         else {
-          // A click: a tile without a box becomes solid on its whole area; one with a
-          // box loses it. Walls take one click; the drag is for half tiles.
-          const had = d.before.some((b) => b.column === d.column && b.row === d.row)
+          // A click: a tile without a box of the tag gets one on its whole area (walls take
+          // one click; the drag is for half tiles); a click in a tile's box takes it off.
           const ts = this.tileSize
-          this.setTileBox(d.column, d.row, had ? null : { x: 0, y: 0, width: ts, height: ts })
+          const had = d.before.find((b) => b.column === d.column && b.row === d.row && b.tag === d.tag)
+          if (!had) this.setTileBox(d.column, d.row, d.tag, { x: 0, y: 0, width: ts, height: ts })
+          else if (inBox(had, q.x - d.column * ts, q.y - d.row * ts)) this.setTileBox(d.column, d.row, d.tag, null)
         }
-        const after = this.solid
+        const after = this.tileBoxes
         if (JSON.stringify(after) !== JSON.stringify(d.before)) {
-          this.history.push({ kind: 'solid', name: this.active!, before: d.before, after: after.map((b) => ({ ...b })) })
+          this.history.push({ kind: 'tileBoxes', name: this.active!, before: d.before, after: after.map((b) => ({ ...b })) })
           this.onEdit(this.active!)
         }
         break
@@ -805,13 +824,15 @@ export class Editor extends Model {
       case 'spriteBox': {
         if (d.moved) this.dragSpriteBox(d, q)
         else {
-          // A click, as on a tile: a sprite without a box gets one over its whole frame;
-          // one with a box loses it. The drag draws it from corner to corner.
-          this.setSpriteBoxRaw(d.before ? null : { x: 0, y: 0, width: bmp.width, height: bmp.height })
+          // A drag draws the box; a click in it takes it off the frame shown (a frame of a
+          // hit without its hurt box). A click anywhere else changes nothing.
+          const had = d.before[this.frame]?.find((b) => b.tag === d.tag)
+          if (had && inBox(had, q.x, q.y)) this.setSpriteBoxRaw({ ...d, every: false }, null)
+          else this.onMessage(had ? 'Drag to draw it again; a click in the box takes it off this frame' : 'Drag on the sprite to draw the box')
         }
-        const after = this.spriteBox
+        const after = this.boxesOf(this.sprite!)
         if (JSON.stringify(after) !== JSON.stringify(d.before)) {
-          this.history.push({ kind: 'spriteBox', name: this.active!, before: d.before, after: after && { ...after } })
+          this.history.push({ kind: 'spriteBoxes', name: this.active!, before: d.before, after })
           this.onEdit(this.active!)
         }
         break
@@ -927,7 +948,7 @@ export class Editor extends Model {
   }
 
   /**
-   * A new point, named as the code will ask for it (`anim.point('hand')`), chosen to be placed:
+   * A new point, named as the code will ask for it (`anim.sprite.point('hand')`), chosen to be placed:
    * it is in no frame until the first click, which places it on every frame. Returns why not,
    * or null.
    */
@@ -978,7 +999,7 @@ export class Editor extends Model {
   }
 
   private whyNotPointName(name: string): string | null {
-    if (!isPointName(name)) return "A point's name is one word, as the code writes it: anim.point('hand')"
+    if (!isPointName(name)) return "A point's name is one word, as the code writes it: anim.sprite.point('hand')"
     if (this.pointNames.includes(name)) return `This sprite has a point named ${name} already`
     return null
   }
@@ -1019,19 +1040,19 @@ export class Editor extends Model {
     this.onEdit(name)
   }
 
-  /** The solid tiles of the active tileset (empty for a sprite). */
-  get solid(): TileBox[] {
-    return this.sprite?.meta.solid ?? []
+  /** The boxes of the active tileset's tiles (empty for a sprite). */
+  get tileBoxes(): TileBox[] {
+    return this.sprite?.meta.boxes ?? []
   }
 
-  /** Sets (or clears, with null) the box of a tile of the active tileset, with no history. */
-  private setTileBox(column: number, row: number, r: { x: number; y: number; width: number; height: number } | null) {
+  /** Sets (or clears, with null) the box of a tag on a tile of the active tileset, with no history. */
+  private setTileBox(column: number, row: number, tag: number, r: { x: number; y: number; width: number; height: number } | null) {
     const sprite = this.sprite
     if (!sprite) return
-    const rest = this.solid.filter((b) => b.column !== column || b.row !== row)
-    const all = r ? sortTileBoxes([...rest, { column, row, ...r }]) : rest
-    if (all.length) sprite.meta.solid = all
-    else delete sprite.meta.solid
+    const rest = this.tileBoxes.filter((b) => b.column !== column || b.row !== row || b.tag !== tag)
+    const all = r ? sortTileBoxes([...rest, { column, row, tag, ...r }]) : rest
+    if (all.length) sprite.meta.boxes = all
+    else delete sprite.meta.boxes
   }
 
   /** The tiles of the active tileset drawn over the actors (empty for a sprite). The list is
@@ -1065,20 +1086,44 @@ export class Editor extends Model {
     const y0 = d.row * ts
     const inTile = (p: Point) => ({ x: Math.max(x0, Math.min(x0 + ts - 1, p.x)), y: Math.max(y0, Math.min(y0 + ts - 1, p.y)) })
     const r = rectFromCorners(inTile(d.start), inTile(q))
-    this.setTileBox(d.column, d.row, { x: r.x - x0, y: r.y - y0, width: r.w, height: r.h })
+    this.setTileBox(d.column, d.row, d.tag, { x: r.x - x0, y: r.y - y0, width: r.w, height: r.h })
   }
 
-  /** The box of the active sprite (in its frame's pixels), or null. */
-  get spriteBox(): SpriteBox | null {
-    return this.sprite?.meta.box ?? null
+  /** The boxes of the active sprite's frame shown (in its frame's pixels), by tag. */
+  get spriteBoxes(): SpriteBox[] {
+    return this.sprite?.meta.frames[this.frame]?.boxes ?? []
   }
 
-  /** Sets (or clears, with null) the active sprite's box, with no history. */
-  private setSpriteBoxRaw(b: SpriteBox | null) {
+  /** The tags of the active sprite's boxes, on any frame. */
+  get spriteBoxTags(): number[] {
+    return this.sprite ? boxTags(this.sprite.meta) : []
+  }
+
+  /** A copy of each frame's boxes. */
+  private boxesOf(sprite: Sprite): (SpriteBox[] | undefined)[] {
+    return sprite.meta.frames.map((f) => f.boxes && f.boxes.map((b) => ({ ...b })))
+  }
+
+  private setBoxes(sprite: Sprite, boxes: (SpriteBox[] | undefined)[]) {
+    sprite.meta.frames.forEach((f, i) => {
+      const b = boxes[i]
+      if (b && b.length) f.boxes = b.map((x) => ({ ...x }))
+      else delete f.boxes
+    })
+  }
+
+  /** Sets (or clears, with null) the dragged tag's box on the frame shown (every frame when
+   * the drag says so), with no history. */
+  private setSpriteBoxRaw(d: Extract<Drag, { kind: 'spriteBox' }>, r: Omit<SpriteBox, 'tag'> | null) {
     const sprite = this.sprite
     if (!sprite) return
-    if (b) sprite.meta.box = b
-    else delete sprite.meta.box
+    sprite.meta.frames.forEach((f, i) => {
+      if (!d.every && i !== this.frame) return
+      const rest = (f.boxes ?? []).filter((b) => b.tag !== d.tag)
+      const all = r ? sortBoxes([...rest, { tag: d.tag, ...r }]) : rest
+      if (all.length) f.boxes = all
+      else delete f.boxes
+    })
   }
 
   /** The sprite's box being dragged: from the pixel pressed to the one under the pointer,
@@ -1087,7 +1132,114 @@ export class Editor extends Model {
     const bmp = this.bmp!
     const inFrame = (p: Point) => ({ x: Math.max(0, Math.min(bmp.width - 1, p.x)), y: Math.max(0, Math.min(bmp.height - 1, p.y)) })
     const r = rectFromCorners(inFrame(d.start), inFrame(q))
-    this.setSpriteBoxRaw({ x: r.x, y: r.y, width: r.w, height: r.h })
+    this.setSpriteBoxRaw(d, { x: r.x, y: r.y, width: r.w, height: r.h })
+  }
+
+  // -------------------------------------------------------------------------
+  // Boxes and their tags (see runtime/tags.ts): chosen in the image's card, the tags saved in game.json
+
+  /** The tags the active image has boxes of, on any frame or tile, in slot order. */
+  get imageBoxTags(): number[] {
+    const sprite = this.sprite
+    if (!sprite) return []
+    if (isTileset(sprite.name)) return [...new Set(this.tileBoxes.map((b) => b.tag))].sort((a, b) => a - b)
+    return boxTags(sprite.meta)
+  }
+
+  /** The boxes listed in the image's card: its tags, and the new one chosen, not drawn yet. */
+  get boxList(): number[] {
+    const tags = this.imageBoxTags
+    return this.tag !== null && !tags.includes(this.tag) ? [...tags, this.tag] : tags
+  }
+
+  /** Chooses the box the Box tool draws, and takes the tool. */
+  chooseBox(slot: number) {
+    if (!this.sprite || isFont(this.active!) || !this.tags[slot]) return
+    this.tag = slot
+    this.setTool('box')
+  }
+
+  /**
+   * A box of a tag, chosen to be drawn: a tag of the game, or a new one, named in game.json's
+   * first unused slot. It is on no frame until it is drawn. Returns why not, or null.
+   */
+  addBox(name: string): string | null {
+    if (!isTagName(name)) return "A box's tag is one word, as the code writes it: box('hurt')"
+    let slot = this.tags.indexOf(name)
+    if (slot < 0) {
+      slot = this.tags.findIndex((n, i) => i > 0 && !n)
+      if (slot < 0) slot = this.tags.length
+      if (slot >= TAG_SLOTS) return `A game has ${TAG_SLOTS} tags at most: use one of them`
+      const tags = [...this.tags]
+      tags[slot] = name
+      this.setTags(tags)
+    }
+    this.chooseBox(slot)
+    return null
+  }
+
+  /** Deletes the image's boxes of a tag, from every frame or tile, as one undo step (a new one
+   * is only forgotten). The tag stays the game's. */
+  deleteBox(slot: number) {
+    const sprite = this.sprite
+    const name = this.active
+    if (!sprite || !name) return
+    if (this.imageBoxTags.includes(slot)) {
+      if (isTileset(name)) {
+        const before = this.tileBoxes.map((b) => ({ ...b }))
+        const rest = before.filter((b) => b.tag !== slot)
+        if (rest.length) sprite.meta.boxes = rest
+        else delete sprite.meta.boxes
+        this.history.push({ kind: 'tileBoxes', name, before, after: rest.map((b) => ({ ...b })) })
+      } else {
+        const before = this.boxesOf(sprite)
+        this.setBoxes(sprite, before.map((f) => f?.filter((b) => b.tag !== slot)))
+        this.history.push({ kind: 'spriteBoxes', name, before, after: this.boxesOf(sprite) })
+      }
+      this.onEdit(name)
+    }
+    if (this.tag === slot) {
+      this.tag = null
+      if (this.tool === 'box') this.tool = 'pencil'
+    }
+    this.emit()
+  }
+
+  /** The game's tags changed on disk (game.json): a box of a tag now unnamed is no longer chosen. */
+  loadTags(tags: string[]) {
+    this.tags = [...tags]
+    if (this.tag !== null && !this.tags[this.tag]) {
+      this.tag = null
+      if (this.tool === 'box') this.tool = 'pencil'
+    }
+    this.emit()
+  }
+
+  /**
+   * Renames a tag: every box that has it keeps it (the art holds its slot). The code's
+   * `box('…')` with the old name is a type error until it is renamed there too.
+   */
+  renameTag(slot: number, name: string): string | null {
+    if (this.tags[slot] === name) return null
+    const why = this.whyNotTagName(name)
+    if (why) return why
+    const tags = [...this.tags]
+    tags[slot] = name
+    this.setTags(tags)
+    return null
+  }
+
+  private setTags(tags: string[]) {
+    for (let i = 0; i < tags.length; i++) tags[i] ??= ''
+    this.tags = tags
+    this.onTags(tags)
+    this.emit()
+  }
+
+  private whyNotTagName(name: string): string | null {
+    if (!isTagName(name)) return "A box's tag is one word, as the code writes it: box('hurt')"
+    if (this.tags.includes(name)) return `There is a tag named ${name} already`
+    return null
   }
 
   private pick(p: Point) {
@@ -1527,8 +1679,9 @@ export class Editor extends Model {
       const { width, height } = s.frames[s.frame]
       s.frames.splice(s.frame + 1, 0, new Bitmap(width, height))
       s.durations.splice(s.frame + 1, 0, s.durations[s.frame])
-      // Every frame has every point: a new one takes them where they were.
+      // Every frame has every point: a new one takes them where they were, and the boxes.
       s.points.splice(s.frame + 1, 0, structuredClone(s.points[s.frame]))
+      s.boxes.splice(s.frame + 1, 0, structuredClone(s.boxes[s.frame]))
       s.frame++
     })
   }
@@ -1538,6 +1691,7 @@ export class Editor extends Model {
       s.frames.splice(s.frame + 1, 0, s.frames[s.frame].clone())
       s.durations.splice(s.frame + 1, 0, s.durations[s.frame])
       s.points.splice(s.frame + 1, 0, structuredClone(s.points[s.frame]))
+      s.boxes.splice(s.frame + 1, 0, structuredClone(s.boxes[s.frame]))
       s.frame++
     })
   }
@@ -1548,6 +1702,7 @@ export class Editor extends Model {
       s.frames.splice(s.frame, 1)
       s.durations.splice(s.frame, 1)
       s.points.splice(s.frame, 1)
+      s.boxes.splice(s.frame, 1)
       s.frame = Math.min(s.frame, s.durations.length - 1)
     })
   }
@@ -1565,6 +1720,7 @@ export class Editor extends Model {
       s.frames.splice(to, 0, ...s.frames.splice(from, 1))
       s.durations.splice(to, 0, ...s.durations.splice(from, 1))
       s.points.splice(to, 0, ...s.points.splice(from, 1))
+      s.boxes.splice(to, 0, ...s.boxes.splice(from, 1))
       s.frame = to
     })
   }
@@ -1587,6 +1743,7 @@ export class Editor extends Model {
       frames: pl.sprite.frames.map((b) => b.clone()),
       durations: pl.sprite.meta.frames.map((f) => f.duration),
       points: this.pointsOf(pl.sprite),
+      boxes: this.boxesOf(pl.sprite),
       frame: pl.frame,
     }
   }
@@ -1596,6 +1753,7 @@ export class Editor extends Model {
     sprite.frames = s.frames.map((b) => b.clone())
     sprite.meta.frames = s.durations.map((duration) => ({ duration }))
     this.setPoints(sprite, s.points)
+    this.setBoxes(sprite, s.boxes)
     sprite.meta.frameWidth = sprite.frames[0].width
     sprite.meta.frameHeight = sprite.frames[0].height
     pl.frame = Math.min(s.frame, s.durations.length - 1)
@@ -1691,10 +1849,10 @@ export class Editor extends Model {
     } else if (c.kind === 'points') {
       this.setPoints(pl.sprite, undo ? c.before : c.after)
       this.onEdit(c.name)
-    } else if (c.kind === 'solid') {
+    } else if (c.kind === 'tileBoxes') {
       const boxes = (undo ? c.before : c.after).map((b) => ({ ...b }))
-      if (boxes.length) pl.sprite.meta.solid = boxes
-      else delete pl.sprite.meta.solid
+      if (boxes.length) pl.sprite.meta.boxes = boxes
+      else delete pl.sprite.meta.boxes
       this.onEdit(c.name)
     } else if (c.kind === 'above') {
       const cells = (undo ? c.before : c.after).map((b) => ({ ...b }))
@@ -1705,10 +1863,8 @@ export class Editor extends Model {
       if (undo !== c.after) pl.sprite.meta.place = true
       else delete pl.sprite.meta.place
       this.onEdit(c.name)
-    } else if (c.kind === 'spriteBox') {
-      const b = undo ? c.before : c.after
-      if (b) pl.sprite.meta.box = { ...b }
-      else delete pl.sprite.meta.box
+    } else if (c.kind === 'spriteBoxes') {
+      this.setBoxes(pl.sprite, undo ? c.before : c.after)
       this.onEdit(c.name)
     } else if (c.kind === 'frames') {
       this.unlinkIfIn(c.name)
@@ -1758,16 +1914,16 @@ export class Editor extends Model {
       this.setFrame(pl, f, this.resizedImage(name, b, w, h, ox, oy))
       items.push({ kind: 'pixels', name, f, before, after: pl.sprite.frames[f].clone() })
     })
-    // A tileset's solid tiles and tiles above stay with their pixels; those cut off go with them.
+    // A tileset's tile boxes and tiles above stay with their pixels; those cut off go with them.
     const shift = Math.round(oy / this.tileSize)
     const rows = Math.floor(h / this.tileSize)
-    const solid = pl.sprite.meta.solid
-    if (solid) {
-      const moved = solid.map((b) => ({ ...b, row: b.row + shift })).filter((b) => b.row >= 0 && b.row < rows)
-      if (JSON.stringify(moved) !== JSON.stringify(solid)) {
-        if (moved.length) pl.sprite.meta.solid = moved
-        else delete pl.sprite.meta.solid
-        items.push({ kind: 'solid', name, before: solid, after: moved.map((b) => ({ ...b })) })
+    const tileBoxes = pl.sprite.meta.boxes
+    if (tileBoxes) {
+      const moved = tileBoxes.map((b) => ({ ...b, row: b.row + shift })).filter((b) => b.row >= 0 && b.row < rows)
+      if (JSON.stringify(moved) !== JSON.stringify(tileBoxes)) {
+        if (moved.length) pl.sprite.meta.boxes = moved
+        else delete pl.sprite.meta.boxes
+        items.push({ kind: 'tileBoxes', name, before: tileBoxes, after: moved.map((b) => ({ ...b })) })
       }
     }
     const above = pl.sprite.meta.above
@@ -1779,17 +1935,17 @@ export class Editor extends Model {
         items.push({ kind: 'above', name, before: above, after: moved.map((c) => ({ ...c })) })
       }
     }
-    // A sprite's box stays with its pixels too, cut to the new frame (gone if outside it).
-    const b = pl.sprite.meta.box
-    if (b) {
-      const l = Math.max(0, b.x + ox), t = Math.max(0, b.y + oy)
-      const r = Math.min(w, b.x + ox + b.width), bt = Math.min(h, b.y + oy + b.height)
-      const moved = r > l && bt > t ? { x: l, y: t, width: r - l, height: bt - t } : null
-      if (JSON.stringify(moved) !== JSON.stringify(b)) {
-        if (moved) pl.sprite.meta.box = moved
-        else delete pl.sprite.meta.box
-        items.push({ kind: 'spriteBox', name, before: b, after: moved && { ...moved } })
+    // A sprite's boxes stay with their pixels too, cut to the new frame (gone if outside it).
+    const boxes = this.boxesOf(pl.sprite)
+    if (boxes.some(Boolean)) {
+      const cut = (b: SpriteBox): SpriteBox | null => {
+        const l = Math.max(0, b.x + ox), t = Math.max(0, b.y + oy)
+        const r = Math.min(w, b.x + ox + b.width), bt = Math.min(h, b.y + oy + b.height)
+        return r > l && bt > t ? { tag: b.tag, x: l, y: t, width: r - l, height: bt - t } : null
       }
+      this.setBoxes(pl.sprite, boxes.map((f) => f?.map(cut).filter((b): b is SpriteBox => b !== null)))
+      const after = this.boxesOf(pl.sprite)
+      if (JSON.stringify(after) !== JSON.stringify(boxes)) items.push({ kind: 'spriteBoxes', name, before: boxes, after })
     }
     // Points stay on their pixels too, as the origin does.
     const points = this.pointsOf(pl.sprite)
@@ -1886,10 +2042,15 @@ function changeBytes(c: Change): number {
     case 'frames':
     case 'sprite':
       return 100 + pixels(c.before.frames) + pixels(c.after.frames)
-    case 'solid':
+    case 'tileBoxes':
     case 'above':
       return 100 * (1 + c.before.length + c.after.length)
     default:
       return 100
   }
+}
+
+/** Is a pixel in a box? */
+function inBox(b: { x: number; y: number; width: number; height: number }, x: number, y: number) {
+  return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height
 }

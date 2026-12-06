@@ -1,13 +1,15 @@
-// Animations: a sprite and its own clock, for when timing matters.
-//
-// Drawing a sprite plays it in a loop by itself (`screen.sprite(sprite('coin'), 0, 0)`). An
-// animation is for switching what plays and waiting on it:
+// Animations: what plays over time. A sprite never plays by itself (see sprites.ts): a coin
+// that spins has an animation, its clock, and a place.
 //
 //   body = animation(sprite('hero-idle'))                  // a field of the hero
 //   this.body.play(sprite('hero-walk'))                     // in a script: switch
 //   yield this.body.play(sprite('hero-attack'))             // …and wait until it played once
 //   yield this.body.shows(1, sprite('hero-walk'))           // wait for that frame (a footstep)
-//   screen.sprite(this.body, 0, 0)                          // in draw()
+//   this.body.flipX = input.x < 0                           // where it is: x, y, flipX
+//   screen.sprite(this.body.sprite)                         // in draw(): the frame it shows, there
+//
+// `anim.sprite` is a sprite like any other: its boxes and points are the ones of the frame it
+// shows, where it is (`this.body.sprite.box('hurt')`, `this.body.sprite.point('hand')`).
 //
 // Its frame is computed when read, from how long it has played: never advanced by an update,
 // so `draw()` reads it without changing anything, and a frame shorter than an update is never
@@ -17,7 +19,7 @@
 import { currentPhase } from './phase'
 import { TICK_RATE } from './game'
 import { Waiting, ownerState, type OwnerState, type Task, type Waitable } from './scripts'
-import { Sprite } from './sprites'
+import { Sprite, type Art } from './sprites'
 import { currentUpdate, time } from './time'
 
 export interface AnimationOptions {
@@ -26,10 +28,15 @@ export interface AnimationOptions {
 }
 
 export interface Animation {
-  /** What it plays now. */
+  /** The frame it shows now, where it is: what `screen.sprite()` draws. */
   readonly sprite: Sprite
-  /** The frame to show now, from 0. */
+  /** The frame it shows now, from 0. */
   readonly frame: number
+  /** Where its sprite's origin goes, around its owner (an actor's feet): (0, 0) at first. */
+  x: number
+  y: number
+  /** Mirrored left to right, around its sprite's origin. */
+  flipX: boolean
   /** 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the animation jump. */
   speed: number
   /**
@@ -40,16 +47,20 @@ export interface Animation {
   play(s: Sprite, options?: AnimationOptions): Waitable
   /** Yield it to wait until frame `frame` (of `s`, else of what plays) begins. */
   shows(frame: number, s?: Sprite): Waitable
-  /** Where a point of what it plays is, at the frame it shows (see `Sprite.point`). */
-  point(name: string): Readonly<{ x: number; y: number }>
 }
 
 /** Whose clock it plays on: its owner's, the game's (`time.ms`), or none (the editor's pictures). */
 type Clock = OwnerState | 'game' | 'still'
 
 class Playing implements Animation {
-  sprite: Sprite
+  /** What it plays. */
+  art: Art
   private _speed = 1
+  private _x = 0
+  private _y = 0
+  private _flipX = false
+  /** The last picture given, kept while nothing changes (draw() reads it every update). */
+  private shown: Sprite | null = null
   /** Where the clock and the animation were when the speed or the sprite last changed. */
   private anchorAt: number
   private anchorPos = 0
@@ -63,9 +74,39 @@ class Playing implements Animation {
     private readonly clock: Clock,
     speed: number,
   ) {
-    this.sprite = s
+    this.art = s.art
     this._speed = checkSpeed(speed)
     this.anchorAt = this.now()
+  }
+
+  get sprite(): Sprite {
+    const f = this.frame
+    const s = this.shown
+    if (s && s.art === this.art && s.frame === f && s.x === this._x && s.y === this._y && s.flipX === this._flipX) return s
+    return (this.shown = new Sprite(this.art, f, this._x, this._y, this._flipX))
+  }
+
+  get x(): number {
+    return this._x
+  }
+  set x(v: number) {
+    checkChanging('setting x')
+    this._x = checkPlace(v, 'x')
+  }
+  get y(): number {
+    return this._y
+  }
+  set y(v: number) {
+    checkChanging('setting y')
+    this._y = checkPlace(v, 'y')
+  }
+  get flipX(): boolean {
+    return this._flipX
+  }
+  set flipX(v: boolean) {
+    checkChanging('setting flipX')
+    if (typeof v !== 'boolean') throw new Error(`An animation's flipX is true or false, not ${String(v)}.`)
+    this._flipX = v
   }
 
   now(): number {
@@ -79,7 +120,7 @@ class Playing implements Animation {
   }
 
   get frame(): number {
-    return this.sprite.frameAt(this.position())
+    return this.art.frameAt(this.position())
   }
 
   get speed(): number {
@@ -101,8 +142,8 @@ class Playing implements Animation {
     if (!(s instanceof Sprite)) throw new Error('play() takes a sprite: anim.play(sprite(\'hero-walk\')).')
     if (options?.speed !== undefined) this.speed = options.speed
     const d = s.duration
-    if (s !== this.sprite) {
-      this.sprite = s
+    if (s.art !== this.art) {
+      this.art = s.art
       this.anchorPos = 0
       this.anchorAt = this.now()
       this.playId++
@@ -114,15 +155,17 @@ class Playing implements Animation {
     return new PlayedOnce(this, this.playId, d > 0 ? Math.floor(p / d) * d + d : p)
   }
 
-  point(name: string) {
-    return this.sprite.point(name, this.frame)
-  }
-
   shows(frame: number, s?: Sprite): Waitable {
-    const of = s ?? this.sprite
+    if (s !== undefined && !(s instanceof Sprite)) throw new Error('shows(frame, s): s is a sprite: shows(1, sprite(\'hero-walk\')).')
+    const of = s?.art ?? this.art
     if (!Number.isInteger(frame) || frame < 0 || frame >= of.frames) throw new Error(`shows(${frame}): ${of.name} has ${of.frames} frame${of.frames === 1 ? '' : 's'}, from 0.`)
-    return new FrameBegins(this, frame, s ?? null)
+    return new FrameBegins(this, frame, s?.art ?? null)
   }
+}
+
+function checkPlace(v: number, name: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`An animation's ${name} is a number, not ${String(v)}.`)
+  return v
 }
 
 function checkSpeed(v: number): number {
@@ -151,7 +194,7 @@ class PlayedOnce extends Waiting {
     return this.anim.position() >= this.until
   }
   label() {
-    return `play ${this.anim.sprite.name}`
+    return `play ${this.anim.art.name}`
   }
 }
 
@@ -162,7 +205,7 @@ class FrameBegins extends Waiting {
   constructor(
     private readonly anim: Playing,
     private readonly frame: number,
-    private readonly of: Sprite | null,
+    private readonly of: Art | null,
   ) {
     super()
   }
@@ -178,11 +221,11 @@ class FrameBegins extends Waiting {
       this.from = -1e-9
     }
     const to = a.position()
-    if (this.of && a.sprite !== this.of) {
+    if (this.of && a.art !== this.of) {
       this.from = to
       return false
     }
-    const s = a.sprite
+    const s = a.art
     let start = 0
     for (let i = 0; i < this.frame; i++) start += s.durations[i]
     const d = s.duration
@@ -197,11 +240,6 @@ class FrameBegins extends Waiting {
   }
 }
 
-/** Is it an animation (for `screen.sprite`)? */
-export function isAnimation(v: unknown): v is Animation {
-  return v instanceof Playing
-}
-
 /**
  * An animation playing `s`, on the clock of the actor or service that makes it (a field,
  * create(), a script): an actor's holds still while it is frozen. Make it in a field or a method.
@@ -214,4 +252,9 @@ export function animation(s: Sprite, options?: AnimationOptions): Animation {
   // have no owner: the game's.
   const clock: Clock = p === 'picture' ? 'still' : (ownerState() ?? 'game')
   return new Playing(s, clock, options?.speed ?? 1)
+}
+
+/** Is it an animation (for the AI handle, which shows what it plays)? */
+export function isAnimation(v: unknown): v is Animation {
+  return v instanceof Playing
 }

@@ -730,14 +730,17 @@ describe("a sprite's points", () => {
   })
 })
 
-describe("a sprite's box", () => {
+describe("a sprite's boxes", () => {
   const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
-  /** An 8 × 8 sprite at (10, 10), active, with the Box tool. */
+  /** An 8 × 8 sprite of 3 frames at (10, 10), active, its solid box chosen. */
   function hero() {
     const ed = new Editor(['#ff0000'])
-    ed.addSprite(newSprite('hero', 8, 8), 10, 10)
+    const s = newSprite('hero', 8, 8)
+    s.frames.push(new Bitmap(8, 8), new Bitmap(8, 8))
+    s.meta.frames.push({ duration: 100 }, { duration: 100 })
+    ed.addSprite(s, 10, 10)
     ed.activate('hero')
-    ed.setTool('box')
+    expect(ed.addBox('solid')).toBe(null)
     return ed
   }
   const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
@@ -746,63 +749,159 @@ describe("a sprite's box", () => {
     ed.move(at(...to))
     ed.up(at(...to))
   }
+  const boxes = (ed: Editor) => ed.sprite!.meta.frames.map((f) => f.boxes ?? [])
 
-  it('is drawn from corner to corner, both pixels in, kept inside the frame', () => {
+  it('are drawn from corner to corner, both pixels in, kept inside the frame', () => {
     const ed = hero()
     const edited: string[] = []
     ed.onEdit = (n) => edited.push(n)
     drag(ed, [16, 17], [12, 30])
-    expect(ed.spriteBox).toEqual({ x: 2, y: 7, width: 5, height: 1 })
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 2, y: 7, width: 5, height: 1 }])
     // A new drag replaces it.
     drag(ed, [11, 11], [12, 12])
-    expect(ed.spriteBox).toEqual({ x: 1, y: 1, width: 2, height: 2 })
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 1, y: 1, width: 2, height: 2 }])
     expect(edited).toEqual(['hero', 'hero'])
   })
 
-  it('covers the whole frame with a click, and is taken away with another', () => {
+  it('go on every frame the first time a box is drawn, then on the frame shown', () => {
     const ed = hero()
+    drag(ed, [10, 16], [17, 17])
+    expect(boxes(ed)).toEqual([0, 1, 2].map(() => [{ tag: 0, x: 0, y: 6, width: 8, height: 2 }]))
+    ed.setFrameIndex(1)
+    drag(ed, [10, 15], [17, 17])
+    expect(boxes(ed).map((f) => f[0].y)).toEqual([6, 5, 6])
+    // A click in it takes it off the frame shown only: a frame of a hit without a hurt box.
+    click(ed, 12, 16)
+    expect(boxes(ed).map((f) => f.length)).toEqual([1, 0, 1])
+    // A click anywhere else changes nothing, and says to drag.
+    const said: string[] = []
+    ed.onMessage = (m) => said.push(m)
+    ed.setFrameIndex(0)
     click(ed, 12, 12)
-    expect(ed.spriteBox).toEqual({ x: 0, y: 0, width: 8, height: 8 })
+    ed.setFrameIndex(1)
     click(ed, 12, 12)
-    expect(ed.spriteBox).toBeNull()
-    expect(ed.sprite!.meta.box).toBeUndefined()
+    expect(boxes(ed).map((f) => f.length)).toEqual([1, 0, 1])
+    expect(said).toEqual(['Drag to draw it again; a click in the box takes it off this frame', 'Drag on the sprite to draw the box'])
   })
 
-  it('undoes and redoes as one step each', () => {
+  it('are listed in the card as points are: chosen, added by their tag, deleted', () => {
+    const ed = new Editor(['#ff0000'])
+    ed.addSprite(newSprite('hero', 8, 8), 0, 0)
+    ed.addSprite(newSprite('coin', 4, 4), 20, 0)
+    ed.activate('hero')
+    const saved: string[][] = []
+    ed.onTags = (t) => saved.push(t)
+    // No box chosen: the tool says where to pick one.
+    expect(ed.toolApplies('box')).toBe(false)
+    expect(ed.whyNot('box')).toBe("Pick a box in the image's card, or add one")
+    // A tag of the game is chosen as it is; a new word becomes a tag of the game.
+    expect(ed.addBox('solid')).toBe(null)
+    expect([ed.tag, ed.tool, ed.boxList, saved]).toEqual([0, 'box', [0], []])
+    expect(ed.addBox('hurt')).toBe(null)
+    // Listed while chosen, not drawn yet (solid, never drawn, is forgotten), then for good.
+    expect([ed.tag, ed.boxList, saved]).toEqual([1, [1], [['solid', 'hurt']]])
+    drag(ed, [1, 1], [3, 3])
+    ed.chooseBox(0)
+    expect(ed.boxList).toEqual([1, 0])
+    expect(ed.addBox('two words')).toBe("A box's tag is one word, as the code writes it: box('hurt')")
+    // Another image without that box: not chosen there, and the pencil takes over.
+    ed.activate('coin')
+    expect([ed.tag, ed.tool, ed.boxList]).toEqual([null, 'pencil', []])
+    ed.activate('hero')
+    ed.chooseBox(1)
+    expect([ed.tag, ed.tool]).toEqual([1, 'box'])
+    // Deleted from every frame, as one undo step; the tag stays the game's.
+    ed.deleteBox(1)
+    expect([ed.tag, ed.tool, ed.boxList, ed.tags]).toEqual([null, 'pencil', [], ['solid', 'hurt']])
+    ed.undo()
+    expect(ed.spriteBoxes).toEqual([{ tag: 1, x: 1, y: 1, width: 3, height: 3 }])
+  })
+
+  it('are one per tag on each frame', () => {
     const ed = hero()
-    click(ed, 12, 12)
+    ed.addBox('hurt')
+    drag(ed, [11, 11], [16, 16])
+    ed.chooseBox(0)
+    drag(ed, [10, 16], [17, 17])
+    expect(ed.spriteBoxes.map((b) => b.tag)).toEqual([0, 1])
+    expect(ed.spriteBoxTags).toEqual([0, 1])
+  })
+
+  it('keep their tag when it is renamed: the art holds its slot, game.json its name', () => {
+    const ed = hero()
+    const saved: string[][] = []
+    ed.onTags = (t) => saved.push(t)
+    ed.addBox('hurt')
+    drag(ed, [10, 10], [17, 17])
+    expect(ed.renameTag(1, 'body')).toBe(null)
+    expect(ed.renameTag(1, 'solid')).toBe('There is a tag named solid already')
+    expect(ed.tags).toEqual(['solid', 'body'])
+    expect(ed.spriteBoxes).toEqual([{ tag: 1, x: 0, y: 0, width: 8, height: 8 }])
+    expect(saved).toEqual([['solid', 'hurt'], ['solid', 'body']])
+    // A slot named nothing is taken again by the next tag.
+    ed.tags = ['solid', '', 'water']
+    ed.addBox('lava')
+    expect(ed.tags).toEqual(['solid', 'lava', 'water'])
+    // A tag unnamed on disk is no longer chosen.
+    ed.loadTags(['solid'])
+    expect([ed.tag, ed.tool]).toEqual([null, 'pencil'])
+  })
+
+  it('undo and redo as one step each', () => {
+    const ed = hero()
+    drag(ed, [10, 10], [17, 17])
     drag(ed, [10, 16], [17, 17])
     ed.undo()
-    expect(ed.spriteBox).toEqual({ x: 0, y: 0, width: 8, height: 8 })
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 0, y: 0, width: 8, height: 8 }])
     ed.undo()
-    expect(ed.spriteBox).toBeNull()
+    expect(ed.spriteBoxes).toEqual([])
     ed.redo()
     ed.redo()
-    expect(ed.spriteBox).toEqual({ x: 0, y: 6, width: 8, height: 2 })
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 0, y: 6, width: 8, height: 2 }])
   })
 
-  it('stays on its pixels when the sprite is resized, cut to the new frame', () => {
+  it('follow their frames when frames are added, duplicated, moved or deleted', () => {
+    const ed = hero()
+    drag(ed, [10, 10], [17, 17])
+    ed.setFrameIndex(2)
+    click(ed, 12, 12)
+    expect(boxes(ed).map((f) => f.length)).toEqual([1, 1, 0])
+    ed.moveFrameTo(2, 0)
+    expect(boxes(ed).map((f) => f.length)).toEqual([0, 1, 1])
+    ed.duplicateFrame()
+    expect(boxes(ed).map((f) => f.length)).toEqual([0, 0, 1, 1])
+    ed.deleteFrame()
+    expect(boxes(ed).map((f) => f.length)).toEqual([0, 1, 1])
+  })
+
+  it('stay on their pixels when the sprite is resized, cut to the new frame', () => {
     const ed = hero()
     drag(ed, [12, 14], [15, 17])
     ed.resize(12, 12, 2, 2)
-    expect(ed.spriteBox).toEqual({ x: 4, y: 6, width: 4, height: 4 })
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 4, y: 6, width: 4, height: 4 }])
     // Cut down to 6 × 6, the box is outside the frame: it goes.
     ed.resize(6, 6, 0, 0)
-    expect(ed.spriteBox).toBeNull()
+    expect(ed.spriteBoxes).toEqual([])
     ed.undo()
     ed.undo()
-    expect(ed.spriteBox).toEqual({ x: 2, y: 4, width: 4, height: 4 })
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 2, y: 4, width: 4, height: 4 }])
   })
 
-  it('round-trips through the JSON, in the frame\'s pixels, and is optional', () => {
+  it('round-trip through the JSON, in the frame\'s pixels, on their frame, and are optional', () => {
     const meta = newSprite('a', 8, 8).meta
-    expect(parseMeta(serializeMeta(meta)).box).toBeUndefined()
+    expect(parseMeta(serializeMeta(meta)).frames[0].boxes).toBeUndefined()
     meta.origin = { x: 4, y: 7 }
-    meta.box = { x: 1, y: 5, width: 6, height: 3 }
+    meta.frames = [{ duration: 100, boxes: [{ tag: 0, x: 1, y: 5, width: 6, height: 3 }, { tag: 2, x: 0, y: 0, width: 8, height: 8 }] }, { duration: 100 }]
     const text = serializeMeta(meta)
-    expect(text).toContain('  "origin": { "x": 4, "y": 7 },\n  "box": { "x": 1, "y": 5, "width": 6, "height": 3 }\n}')
-    expect(parseMeta(text).box).toEqual(meta.box)
-    expect(parseMeta('{ "box": { "x": 0, "y": 0, "width": 0, "height": 2 } }').box).toBeUndefined()
+    expect(text).toContain('    { "duration": 100, "boxes": [{ "tag": 0, "x": 1, "y": 5, "width": 6, "height": 3 }, { "tag": 2, "x": 0, "y": 0, "width": 8, "height": 8 }] },\n    { "duration": 100 }')
+    expect(parseMeta(text).frames).toEqual(meta.frames)
+    expect(parseMeta('{ "frames": [{ "duration": 100, "boxes": [{ "tag": 0, "x": 0, "y": 0, "width": 0, "height": 2 }, { "tag": 32, "x": 0, "y": 0, "width": 1, "height": 1 }] }] }').frames[0].boxes).toBeUndefined()
+  })
+
+  it('read an older sprite\'s single box as the first tag\'s, on every frame', () => {
+    const meta = parseMeta('{ "frames": [{ "duration": 100 }, { "duration": 100 }], "box": { "x": 1, "y": 5, "width": 6, "height": 3 } }')
+    expect(meta.frames.map((f) => f.boxes)).toEqual([0, 1].map(() => [{ tag: 0, x: 1, y: 5, width: 6, height: 3 }]))
+    expect(serializeMeta(meta)).not.toContain('"box"')
   })
 })
 
@@ -830,15 +929,15 @@ describe('a sprite placed on maps by itself', () => {
   })
 })
 
-describe('solid boxes of a tileset', () => {
+describe('boxes of a tileset', () => {
   const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
-  /** A tileset of 8 × 2 tiles of 4 pixels, active, with the Box tool. */
+  /** A tileset of 8 × 2 tiles of 4 pixels, active, its solid box chosen. */
   function tileset() {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
     ed.addSprite(newSprite('tiles/outdoor', TILESET_COLUMNS * 4, 8), 0, 0)
     ed.activate('tiles/outdoor')
-    ed.setTool('box')
+    ed.addBox('solid')
     return ed
   }
   const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
@@ -856,31 +955,45 @@ describe('solid boxes of a tileset', () => {
     // The image's own tools are in its card: on a font, which has none, the pencil takes over.
     ed.activate('fonts/small')
     expect([ed.tool, ed.toolApplies('box')]).toEqual(['pencil', false])
-    expect(ed.whyNot('box')).toBe("The box is a sprite's or a tileset's: pick one")
-    expect(ed.sprite!.meta.solid).toBeUndefined()
+    expect(ed.whyNot('box')).toBe("Pick a box in the image's card, or add one")
+    ed.chooseBox(0)
+    expect(ed.tag).toBe(null)
+    expect(ed.sprite!.meta.boxes).toBeUndefined()
   })
 
-  it('make a whole tile solid with a click, and not solid with another', () => {
+  it('cover a whole tile with a click, and are taken off with a click in them', () => {
     const ed = tileset()
     const edited: string[] = []
     ed.onEdit = (n) => edited.push(n)
     click(ed, 5, 6)
-    expect(ed.solid).toEqual([{ column: 1, row: 1, x: 0, y: 0, width: 4, height: 4 }])
+    expect(ed.tileBoxes).toEqual([{ column: 1, row: 1, tag: 0, x: 0, y: 0, width: 4, height: 4 }])
     click(ed, 6, 5)
-    expect(ed.solid).toEqual([])
-    expect(ed.sprite!.meta.solid).toBeUndefined()
+    expect(ed.tileBoxes).toEqual([])
+    expect(ed.sprite!.meta.boxes).toBeUndefined()
     expect(edited).toEqual(['tiles/outdoor', 'tiles/outdoor'])
+    // A click beside a tile's half box keeps it.
+    drag(ed, [0, 2], [3, 3])
+    click(ed, 1, 1)
+    expect(ed.tileBoxes).toEqual([{ column: 0, row: 0, tag: 0, x: 0, y: 2, width: 4, height: 2 }])
+    // The trash takes the box off every tile.
+    click(ed, 9, 1)
+    ed.deleteBox(0)
+    expect([ed.tileBoxes, ed.tag, ed.tool]).toEqual([[], null, 'pencil'])
   })
 
-  it('draw one box per tile, kept inside the tile pressed', () => {
+  it('are one per tag on a tile, kept inside the tile pressed', () => {
     const ed = tileset()
     drag(ed, [8, 2], [30, 30])
-    expect(ed.solid).toEqual([{ column: 2, row: 0, x: 0, y: 2, width: 4, height: 2 }])
-    // A new box replaces the old one.
+    expect(ed.tileBoxes).toEqual([{ column: 2, row: 0, tag: 0, x: 0, y: 2, width: 4, height: 2 }])
+    // A new box of the same tag replaces the old one.
     drag(ed, [9, 0], [9, 1])
-    expect(ed.solid).toEqual([{ column: 2, row: 0, x: 1, y: 0, width: 1, height: 2 }])
+    expect(ed.tileBoxes).toEqual([{ column: 2, row: 0, tag: 0, x: 1, y: 0, width: 1, height: 2 }])
     drag(ed, [0, 7], [1, 6])
-    expect(ed.solid.map((b) => [b.column, b.row])).toEqual([[2, 0], [0, 1]])
+    expect(ed.tileBoxes.map((b) => [b.column, b.row])).toEqual([[2, 0], [0, 1]])
+    // Another tag on the same tile: water under the wall.
+    ed.addBox('water')
+    click(ed, 9, 1)
+    expect(ed.tileBoxes.map((b) => [b.column, b.row, b.tag])).toEqual([[2, 0, 0], [2, 0, 1], [0, 1, 0]])
   })
 
   it('undo and redo as one step each', () => {
@@ -888,12 +1001,12 @@ describe('solid boxes of a tileset', () => {
     click(ed, 0, 0)
     drag(ed, [0, 0], [1, 1])
     ed.undo()
-    expect(ed.solid).toEqual([{ column: 0, row: 0, x: 0, y: 0, width: 4, height: 4 }])
+    expect(ed.tileBoxes).toEqual([{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 4, height: 4 }])
     ed.undo()
-    expect(ed.solid).toEqual([])
+    expect(ed.tileBoxes).toEqual([])
     ed.redo()
     ed.redo()
-    expect(ed.solid).toEqual([{ column: 0, row: 0, x: 0, y: 0, width: 2, height: 2 }])
+    expect(ed.tileBoxes).toEqual([{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 2, height: 2 }])
   })
 
   it('stay with their tiles when rows are added on top, and go with the rows cut off', () => {
@@ -901,45 +1014,45 @@ describe('solid boxes of a tileset', () => {
     click(ed, 0, 0)
     click(ed, 0, 4)
     ed.resize(32, 12, 0, 4)
-    expect(ed.solid.map((b) => b.row)).toEqual([1, 2])
+    expect(ed.tileBoxes.map((b) => b.row)).toEqual([1, 2])
     ed.resize(32, 8, 0, 0)
-    expect(ed.solid.map((b) => b.row)).toEqual([1])
+    expect(ed.tileBoxes.map((b) => b.row)).toEqual([1])
     ed.undo()
     ed.undo()
-    expect(ed.solid.map((b) => b.row)).toEqual([0, 1])
+    expect(ed.tileBoxes.map((b) => b.row)).toEqual([0, 1])
   })
 
-  it('are not drawn on a sprite: a sprite has one box of its own', () => {
+  it('are not drawn on a sprite: a sprite has boxes of its own, on its frames', () => {
     const ed = new Editor(['#ff0000'])
     ed.addSprite(newSprite('hero', 8, 8), 0, 0)
     ed.activate('hero')
-    ed.setTool('box')
-    click(ed, 1, 1)
-    expect(ed.sprite!.meta.solid).toBeUndefined()
-    expect(ed.spriteBox).toEqual({ x: 0, y: 0, width: 8, height: 8 })
+    ed.addBox('solid')
+    drag(ed, [0, 0], [7, 7])
+    expect(ed.sprite!.meta.boxes).toBeUndefined()
+    expect(ed.spriteBoxes).toEqual([{ tag: 0, x: 0, y: 0, width: 8, height: 8 }])
   })
 
-  it('are saved one line per tile, and read back cut to their tile', () => {
+  it('are saved one line per box, and read back cut to their tile; an older tileset\'s solid tiles are the first tag\'s', () => {
     const boxes = [
-      { column: 3, row: 1, x: 0, y: 8, width: 16, height: 8 },
-      { column: 0, row: 0, x: 0, y: 0, width: 16, height: 16 },
+      { column: 3, row: 1, tag: 0, x: 0, y: 8, width: 16, height: 8 },
+      { column: 0, row: 0, tag: 1, x: 0, y: 0, width: 16, height: 16 },
     ]
-    const text = serializeTilesetTiles({ solid: boxes, above: [] })
+    const text = serializeTilesetTiles({ boxes, above: [] })
     expect(text).toBe(
       [
         '{',
         '  "version": 1,',
-        '  "solid": [',
-        '    { "column": 0, "row": 0, "x": 0, "y": 0, "width": 16, "height": 16 },',
-        '    { "column": 3, "row": 1, "x": 0, "y": 8, "width": 16, "height": 8 }',
+        '  "boxes": [',
+        '    { "column": 0, "row": 0, "tag": 1, "x": 0, "y": 0, "width": 16, "height": 16 },',
+        '    { "column": 3, "row": 1, "tag": 0, "x": 0, "y": 8, "width": 16, "height": 8 }',
         '  ]',
         '}',
         '',
       ].join('\n'),
     )
-    expect(parseTilesetTiles(text, 16)).toEqual({ solid: [boxes[1], boxes[0]], above: [] })
+    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [boxes[1], boxes[0]], above: [] })
     const odd = '{ "solid": [{ "column": 1, "row": 0, "x": -2, "y": 4, "width": 30, "height": 4 }, { "column": 9, "row": 0, "x": 0, "y": 0, "width": 1, "height": 1 }, { "column": 2, "row": 0, "x": 0, "y": 0, "width": 0, "height": 4 }] }'
-    expect(parseTilesetTiles(odd, 16).solid).toEqual([{ column: 1, row: 0, x: 0, y: 4, width: 16, height: 4 }])
+    expect(parseTilesetTiles(odd, 16).boxes).toEqual([{ column: 1, row: 0, tag: 0, x: 0, y: 4, width: 16, height: 4 }])
   })
 })
 
@@ -997,11 +1110,11 @@ describe('tiles above the actors', () => {
     expect(ed.aboveTiles).toEqual([{ column: 0, row: 2 }])
   })
 
-  it('are saved with the solid tiles, each list only when it has tiles', () => {
-    const text = serializeTilesetTiles({ solid: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
+  it('are saved with the tile boxes, each list only when it has some', () => {
+    const text = serializeTilesetTiles({ boxes: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
     expect(text).toBe(['{', '  "version": 1,', '  "above": [', '    { "column": 2, "row": 1 },', '    { "column": 0, "row": 3 }', '  ]', '}', ''].join('\n'))
-    expect(parseTilesetTiles(text, 16)).toEqual({ solid: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
-    const both = serializeTilesetTiles({ solid: [{ column: 0, row: 0, x: 0, y: 0, width: 16, height: 16 }], above: [{ column: 1, row: 0 }] })
+    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
+    const both = serializeTilesetTiles({ boxes: [{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }], above: [{ column: 1, row: 0 }] })
     expect(both).toContain('  ],\n  "above": [')
     expect(parseTilesetTiles(both, 16).above).toEqual([{ column: 1, row: 0 }])
     expect(parseTilesetTiles('{ "above": [{ "column": 8, "row": 0 }, { "column": 1 }] }', 16).above).toEqual([])

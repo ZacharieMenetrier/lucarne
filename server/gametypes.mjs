@@ -1,7 +1,11 @@
 // The two files `lucarne dev` writes into a game folder, so that its code type-checks against
 // the engine it runs on: tsconfig.json and lucarne.d.ts. They are written again each time the
-// server starts (always matching the engine), never edited, and committed with the game, so an
-// AI or an editor in a fresh clone type-checks without running anything.
+// server starts (always matching the engine) and before each type check, never edited, and
+// committed with the game, so an AI or an editor in a fresh clone type-checks without running
+// anything.
+//
+// lucarne.d.ts is the engine's, with one thing of the game's own: its tags (game.json, named in
+// the Box tool's panel), so that `box('hrut')` is a type error naming the tags there are.
 //
 // Then, after each build, `tsc` checks the game (TypeScript 7, the engine's own dependency): a
 // game with a type error never plays (see build.mjs).
@@ -12,7 +16,7 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { SETTINGS_FILE, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** The game-facing API's types, made from runtime/index.ts (see scripts/dts.mjs). */
@@ -40,11 +44,35 @@ export const TSCONFIG = {
   include: ['actors', 'services', 'code', 'lucarne.d.ts'],
 }
 
-/** Writes tsconfig.json and lucarne.d.ts into the game folder, when they differ from the engine's. */
+/** The line of the engine's lucarne.d.ts that the game's tags replace. */
+const TAG_TYPE = 'type Tag = string;'
+
+/** The names of the game's tags, from game.json (as runtime/tags.ts reads it: "solid" when none). */
+export async function gameTags(gameDir) {
+  let raw = {}
+  try {
+    raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
+  } catch {
+    // No game.json, or a broken one: the engine's defaults.
+  }
+  const word = /^[A-Za-z_][A-Za-z0-9_-]*$/
+  const names = Array.isArray(raw.tags) ? raw.tags.slice(0, 32).filter((n) => typeof n === 'string' && word.test(n)) : []
+  return names.length ? [...new Set(names)] : ['solid']
+}
+
+/** lucarne.d.ts for a game: the engine's, its `Tag` the game's tag names. */
+export async function gameTypes(gameDir) {
+  const engine = await fsp.readFile(ENGINE_TYPES, 'utf8')
+  if (!engine.includes(TAG_TYPE)) throw new Error(`runtime/lucarne.d.ts has no "${TAG_TYPE}": run npm run dts.`)
+  const tags = await gameTags(gameDir)
+  return engine.replace(TAG_TYPE, `type Tag = ${tags.map((t) => JSON.stringify(t).replace(/"/g, "'")).join(' | ')};`)
+}
+
+/** Writes tsconfig.json and lucarne.d.ts into the game folder, when they differ from what they should be. */
 export async function writeGameTypes(gameDir) {
   const files = [
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
-    [TYPES_FILE, await fsp.readFile(ENGINE_TYPES, 'utf8')],
+    [TYPES_FILE, await gameTypes(gameDir)],
   ]
   for (const [name, text] of files) {
     const file = path.join(gameDir, name)
