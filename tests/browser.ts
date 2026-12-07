@@ -35,7 +35,6 @@ export function fakeCanvas(width: number, height: number, calls?: unknown[][]) {
     width,
     height,
     getContext: () => ctx,
-    style: { setProperty() {} },
     addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
     removeEventListener: (type: string) => listeners.delete(type),
     setPointerCapture() {},

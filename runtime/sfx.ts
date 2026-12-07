@@ -18,9 +18,20 @@ export const ROWS = 24
 /** The loudest a column can be; 0 is 40 dB under it. */
 export const LOUDEST = 23
 
-/** The sound source of the whole sound, one per sound. Held ones join neighbouring pixels into
- *  one line; struck ones make each pixel a hit. The order is the sound code's (editor). */
-export const TEXTURES = ['soft', 'pluck', 'glass', 'retro', 'noise', 'wood', 'water', 'metal', 'click'] as const
+/**
+ * The sound source of the whole sound, one per sound. Held ones join neighbouring pixels into
+ * one line; struck ones make each pixel a hit. Each covers ground the others do not: tones
+ * (soft, retro, buzz, voice), strings and bells (pluck, twang, glass, metal), knocks and wet
+ * hits (wood, click, water, slime), small living or magic things (bird, sparkle, stream,
+ * creak), and air and debris (noise, wind, fire, rustle). The order is the editor's, four a row.
+ */
+export const TEXTURES = [
+  'soft', 'retro', 'buzz', 'voice',
+  'pluck', 'twang', 'glass', 'metal',
+  'wood', 'click', 'water', 'slime',
+  'bird', 'sparkle', 'stream', 'creak',
+  'noise', 'wind', 'fire', 'rustle',
+] as const
 /** How long a column lasts. */
 export const SPEEDS = ['blink', 'fast', 'mid', 'slow'] as const
 export const GRITS = ['clean', 'warm', 'crunchy'] as const
@@ -57,8 +68,10 @@ export interface Sound {
 /** Seconds per column. */
 export const SPEED_SECONDS: Record<Speed, number> = { blink: 1 / 60, fast: 1 / 30, mid: 1 / 20, slow: 1 / 12 }
 
+const HELD = new Set<Texture>(['soft', 'retro', 'noise', 'buzz', 'voice', 'sparkle', 'stream', 'creak', 'wind', 'fire', 'rustle'])
+
 /** A held texture joins neighbouring pixels into one line. */
-export const isHeld = (t: Texture) => t === 'soft' || t === 'retro' || t === 'noise'
+export const isHeld = (t: Texture) => HELD.has(t)
 
 export function emptySound(): Sound {
   return {
@@ -147,6 +160,10 @@ export function serializeSound(s: Sound): string {
 // ---------------------------------------------------------------------------
 // Making the sound
 
+/** Seconds over which a loop whose line goes round crosses from the drawing going on past its
+ *  end into its start as made (see `held`). */
+const CROSSING = 0.1
+
 /** Rate the sound is made at, before it is brought down to RATE. */
 const SR = 44100
 /** A turn, in radians, as the textures were tuned with (a hair under 2π). */
@@ -187,7 +204,8 @@ interface TextureDef {
   jitter?: number
 }
 
-const TEX: Record<Texture, TextureDef> = {
+/** The struck textures made of partials, and soft, retro and noise (held, made in `held`). */
+const TEX: { [T in Texture]?: TextureDef } = {
   soft: {},
   pluck: { partials: [[1, 1, 0.45], [3.93, 0.28, 0.08], [9.2, 0.08, 0.03]], click: 0.35 },
   glass: { partials: [[1, 1, 1.3], [1.003, 0.6, 1.3], [2.32, 0.35, 0.5], [4.25, 0.2, 0.25], [6.63, 0.1, 0.12]], click: 0.12 },
@@ -255,13 +273,532 @@ const ringScale = (frequency: number) => clamp((330 / frequency) ** 0.35, 0.5, 2
 /** What synthesizing a drawing works from (see `synthesize`). */
 interface Drawing {
   sound: Sound
-  /** Each column's row, -1 where it is empty. */
+  /** Each column's row, -1 where it is empty, and its volume: the drawing, or for a loop the
+   *  drawing over and over. */
   rows: number[]
+  volume: number[]
   last: number
+  /** A loop whose line goes on from its last column into its first. */
+  wrap: boolean
   /** Samples per column. */
   column: number
   ring: (typeof RING)[Ring]
   out: Float32Array
+}
+
+// ---------------------------------------------------------------------------
+// The newer textures: each its own small generator. Held ones are a Source the held line runs
+// sample by sample; struck ones a Player, one voice for each run of hits. They only use cheap
+// steps (a phase, a filter, a table, a turning phasor), so none takes longer to make than Metal.
+
+/** A sine of a phase in turns (≥ 0), from a table, between its steps: cheaper than Math.sin
+ *  where a sound sums many, and as clean to the ear. */
+const SINE_SIZE = 4096
+const SINE = Float64Array.from({ length: SINE_SIZE + 1 }, (_, i) => Math.sin((2 * Math.PI * i) / SINE_SIZE))
+function sine(turns: number) {
+  const x = (turns - Math.floor(turns)) * SINE_SIZE, i = x | 0
+  return SINE[i] + (SINE[i + 1] - SINE[i]) * (x - i)
+}
+
+const white = () => Math.random() * 2 - 1
+
+/** The highest the newer textures go: a sound plays at 16 kHz, where what is above 8 kHz is
+ *  lost, or folds back down as noise when brought down to it. */
+const TOP = 7000
+
+/** A saw's correction at its jump (PolyBLEP), so that it does not alias: `t` its phase (0 to 1),
+ *  `dt` its step. */
+function blep(t: number, dt: number) {
+  if (t < dt) {
+    t /= dt
+    return t + t - t * t - 1
+  }
+  if (t > 1 - dt) {
+    t = (t - 1) / dt
+    return t * t + t + t + 1
+  }
+  return 0
+}
+
+/** A rising saw, from -1 to 1, without aliasing. */
+const saw = (t: number, dt: number) => 2 * t - 1 - blep(t, dt)
+
+/** How high a frequency is among the rows: 0 at the lowest, 1 at the highest. */
+const height = (frequency: number) => clamp(Math.log2(frequency / 65.4) / 4.58, 0, 1)
+
+/**
+ * A held texture's sound, sample by sample, at the line's `frequency`. `amount` is the column's
+ * volume (0 to 1, smoothed): besides being louder, a louder column is denser, rounder or
+ * stronger, as each source says. `run()` when a run of pixels begins.
+ */
+interface Source {
+  run?(): void
+  next(frequency: number, amount: number): number
+}
+
+/** Two saws a hair apart, one a narrow pulse, through a low-pass that follows the pitch: hum,
+ *  insects, buzzers, motors, zaps. */
+function buzz(): Source {
+  const filter = svf()
+  let t1 = 0, t2 = 0, drift = 0, driftTo = 0, count = 0
+  return {
+    next(frequency) {
+      if (!(count++ & 31)) {
+        filter.set(Math.min(frequency * 7 + 500, TOP), 1.6)
+        if (Math.random() < 0.05) driftTo = white()
+      }
+      drift += (driftTo - drift) * 0.0005
+      const d1 = (frequency * (1 + 0.004 * drift)) / SR, d2 = d1 * 1.007
+      t1 += d1
+      if (t1 >= 1) t1 -= 1
+      t2 += d2
+      if (t2 >= 1) t2 -= 1
+      let t3 = t2 + 0.3
+      if (t3 >= 1) t3 -= 1
+      return filter.low(0.6 * saw(t1, d1) + 0.45 * (saw(t2, d2) - saw(t3, d2)))
+    },
+  }
+}
+
+/** Vowels' first three formants, in Hz: closed and open, back and front. */
+const VOWEL_U = [300, 870, 2240], VOWEL_A = [730, 1090, 2440], VOWEL_I = [270, 2290, 3010], VOWEL_AE = [660, 1720, 2410]
+const FORMANT_Q = [5, 8, 10], FORMANT_GAIN = [1 / 5, 0.6 / 8, 0.3 / 10]
+
+/**
+ * A voice: glottal pulses through three formants. The volume opens the mouth (a quiet column is
+ * a breathy "hu", a loud one an "ah"); the pitch sets the creature's size (formants rise with
+ * it, and front vowels: a low grunt, a high squeak); low voices get rough, as a growl.
+ */
+function voice(): Source {
+  const formants = [svf(), svf(), svf()]
+  let t = 0, shimmer = 1, jitter = 1, count = 0
+  return {
+    next(frequency, amount) {
+      if (!(count++ & 31)) {
+        const front = clamp(Math.log2(frequency / 130) / 3, 0, 1), size = clamp(Math.sqrt(frequency / 150), 0.8, 2.4)
+        for (let k = 0; k < 3; k++) {
+          const back = VOWEL_U[k] + (VOWEL_A[k] - VOWEL_U[k]) * amount, fore = VOWEL_I[k] + (VOWEL_AE[k] - VOWEL_I[k]) * amount
+          formants[k].set((back + (fore - back) * front) * size, FORMANT_Q[k])
+        }
+      }
+      const rough = clamp((160 - frequency) / 100, 0, 1), dt = (frequency * jitter) / SR
+      t += dt
+      if (t >= 1) {
+        t -= 1
+        // Each pulse a little off in loudness and length, a lot when the voice is low.
+        shimmer = 1 + white() * (0.05 + 0.45 * rough)
+        jitter = 1 + white() * (0.006 + 0.04 * rough)
+      }
+      const x = -saw(t, dt) * shimmer * (0.3 + 0.7 * amount) + white() * (0.08 + 0.3 * (1 - amount))
+      let y = 0
+      for (let k = 0; k < 3; k++) {
+        formants[k].low(x)
+        y += formants[k].band * FORMANT_GAIN[k]
+      }
+      return y
+    },
+  }
+}
+
+/** Grains of a cloud: a few voices at once, each a phasor turning and shrinking (re, im). */
+function cloud(size: number) {
+  return {
+    re: new Float64Array(size),
+    im: new Float64Array(size),
+    turnRe: new Float64Array(size),
+    turnIm: new Float64Array(size),
+    life: new Int32Array(size),
+    /** Starts a grain in a free place, if there is one: `level`, at `frequency`, fading in
+     *  `decay` seconds, starting at its peak (`click`) or at zero. */
+    add(level: number, frequency: number, decay: number, click = false) {
+      for (let k = 0; k < size; k++) {
+        if (this.life[k] > 0) continue
+        const fall = Math.exp(-1 / (decay * SR)), step = (TURN * Math.min(frequency, 16000)) / SR
+        this.re[k] = click ? 0 : level
+        this.im[k] = click ? level : 0
+        this.turnRe[k] = fall * Math.cos(step)
+        this.turnIm[k] = fall * Math.sin(step)
+        this.life[k] = Math.ceil(decay * 7 * SR)
+        return
+      }
+    },
+    /** The grains' sum, one sample on. */
+    next() {
+      let v = 0
+      for (let k = 0; k < size; k++) {
+        if (this.life[k] <= 0) continue
+        this.life[k]--
+        const re = this.re[k], im = this.im[k]
+        this.re[k] = re * this.turnRe[k] - im * this.turnIm[k]
+        this.im[k] = im * this.turnRe[k] + re * this.turnIm[k]
+        v += this.im[k]
+      }
+      return v
+    },
+  }
+}
+
+/** Partials of the drawn note a sparkle's grains are tuned to: octaves and fifths, always in tune. */
+const SPARKLE = [1, 1.5, 2, 3, 4, 6, 8]
+
+/** Small bells rung at random around the note (its octaves and fifths), denser when louder:
+ *  magic, twinkles, shimmers, sparks of light. */
+function sparkle(): Source {
+  const grains = cloud(32)
+  return {
+    next(frequency, amount) {
+      if (Math.random() < (14 + 130 * amount) / SR) {
+        let f = 2 * frequency * SPARKLE[Math.floor(Math.random() * SPARKLE.length)]
+        while (f > TOP) f /= 2
+        const level = 0.25 + 0.75 * Math.random(), decay = 0.05 + 0.2 * Math.random()
+        grains.add(level, f, decay)
+        if (f * 2.76 < TOP) grains.add(level * 0.3, f * 2.76, decay / 2.5)
+      }
+      return grains.next()
+    },
+  }
+}
+
+/** Running water: a fluttering rush (its brightness the pitch) and droplets plinking over it,
+ *  more of them when louder, smaller and many more up high. A run begins with a surge. Streams,
+ *  rivers, fountains, pouring, a tap. */
+function stream(): Source {
+  const rush = svf(), drops = cloud(8), SATURATION = Math.tanh(1.5)
+  let brown = 0, flutter = 1, flutterTo = 1, since = 1e9, count = 0
+  return {
+    run() {
+      since = 0
+    },
+    next(frequency, amount) {
+      if (!(count++ & 31)) {
+        rush.set(Math.min(frequency * 2.5 * (1 + 2 * Math.exp(-since / (0.25 * SR))), TOP), 0.7)
+        flutterTo = 0.5 + Math.random()
+      }
+      since++
+      const w = white(), high = height(frequency)
+      flutter += (flutterTo - flutter) * 0.004
+      brown = (brown + 0.03 * w) * 0.996
+      let v = 0.3 * rush.low(0.5 * w + 3 * brown) * flutter
+      if (Math.random() < ((4 + 40 * amount) * 8 ** high) / SR) {
+        const f = (1200 + 3800 * Math.random()) * (0.6 + 0.8 * high)
+        drops.add((0.3 + 1.5 * Math.random() ** 3) / (1 + 2 * high), f, 0.0006 + 0.0025 * Math.random(), true)
+      }
+      v += drops.next()
+      return Math.tanh(1.5 * v) / SATURATION
+    },
+  }
+}
+
+/** Stick and slip: irregular snaps (fewer than the pitch: a low row is a slow creak, a high one a
+ *  squeal), each ringing a few wooden resonances: doors, ropes, floors, hinges, ratchets, frogs. */
+function creak(): Source {
+  const bodies = [[330, 14, 1], [790, 12, 0.8], [1580, 10, 0.55], [2950, 8, 0.35]].map(([f, q, gain]) => ({ filter: svf(), f, q, gain: gain / q }))
+  let t = 0, next = 1, count = 0
+  return {
+    next(frequency, amount) {
+      if (!(count++ & 127)) {
+        const scale = (frequency / 400) ** 0.2
+        for (const b of bodies) b.filter.set(b.f * scale, b.q)
+      }
+      t += frequency / 3 / SR
+      let x = white() * 0.02
+      if (t >= next) {
+        t -= next
+        // A firmer push slips more regularly.
+        next = 1 + white() * (0.3 - 0.22 * amount)
+        x += 0.5 + 0.5 * Math.random()
+      }
+      let y = 0
+      for (const b of bodies) {
+        b.filter.low(x)
+        y += b.filter.band * b.gain
+      }
+      return y
+    },
+  }
+}
+
+/** Air through a narrow band around the pitch, gusting: a louder column is a stronger wind, its
+ *  band narrower, howling. Wind, whooshes and swishes, breath, steam. */
+function wind(): Source {
+  const band = svf(), air = svf()
+  let gust = 0, gustTo = 0, swell = 1, swellTo = 1, norm = 1, count = 0
+  return {
+    next(frequency, amount) {
+      if (!(count++ & 63)) {
+        if (Math.random() < 0.005) gustTo = white()
+        if (Math.random() < 0.005) swellTo = 0.6 + 0.8 * Math.random()
+        gust += (gustTo - gust) * 0.015
+        swell += (swellTo - swell) * 0.015
+        const q = 1.5 + 9 * amount
+        band.set(frequency * 2 * (1 + 0.12 * gust), q)
+        air.set(frequency * 4, 0.5)
+        // A narrower band lets less through: kept as strong.
+        norm = 1 / Math.sqrt(q)
+      }
+      const w = white()
+      band.low(w)
+      return (band.band * norm + 0.15 * air.low(w)) * swell
+    },
+  }
+}
+
+/**
+ * A fire: crackles over a low, lapping roar. A crackle is a burst of a few snaps of noise, each
+ * under a millisecond or two (wood splitting), now and then a bigger pop; never a ringing tone,
+ * which is water. The roar flaps rather than rushes: low noise, its loudness flickering deeply,
+ * with a little hiss over it. A louder column crackles more and roars louder; a higher row is a
+ * smaller fire, its snaps brighter and many more (a sizzle). A run begins with a whoomph.
+ * Campfires, torches, catching fire, frying, sparks.
+ */
+function fire(): Source {
+  const roar = svf(), hiss = svf(), snap = svf(), SATURATION = Math.tanh(1.2)
+  let brown = 0, flicker = 0.5, flickerTo = 0.5, since = 1e9, puff = 0, count = 0
+  // The burst under way: snaps left in it, samples until the next, and the snap sounding.
+  let snaps = 0, wait = 0, level = 0, fall = 0
+  return {
+    run() {
+      since = 0
+    },
+    next(frequency, amount) {
+      const high = height(frequency)
+      if (!(count++ & 31)) {
+        puff = Math.exp(-since / (0.3 * SR))
+        roar.set(Math.min(frequency * 1.5 * (1 + 3 * puff), TOP), 0.8)
+        hiss.set(Math.min(3500 * (0.7 + 0.6 * high), TOP), 0.7)
+        if (Math.random() < 0.15) flickerTo = Math.random()
+      }
+      since++
+      flicker += (flickerTo - flicker) * 0.002
+      const w = white(), lap = 0.3 + 1.4 * flicker * flicker
+      brown = (brown + 0.03 * w) * 0.996
+      let v = (0.06 + 0.12 * amount) * (1 + 2 * puff) * lap * roar.low(3 * brown)
+      // The hiss: what the filter's low-pass and band-pass leave (a high-pass).
+      const below = hiss.low(w)
+      v += 0.03 * (0.5 + high) * lap * (w - hiss.band / 0.7 - below)
+      if (!snaps && Math.random() < ((3 + 25 * amount) * 4 ** high) / SR) {
+        snaps = 1 + Math.floor(Math.random() ** 2 * 6)
+        wait = 0
+      }
+      if (snaps && wait-- <= 0) {
+        const big = Math.random() < 0.08
+        level = (big ? 1.2 : 0.15 + 0.6 * Math.random() ** 2) / (1 + high)
+        fall = Math.exp(-1 / ((big ? 0.002 : 0.0002 + 0.0008 * Math.random()) * SR))
+        snap.set(Math.min((big ? 900 : 1800 + 4000 * Math.random()) * (0.7 + 0.6 * high), TOP), 1.2)
+        snaps--
+        wait = Math.floor((0.002 + 0.02 * Math.random() ** 2) * SR)
+      }
+      const x = white() * level
+      level *= fall
+      snap.low(x)
+      v += snap.band + 0.5 * x
+      return Math.tanh(1.2 * v) / SATURATION
+    },
+  }
+}
+
+/** Short grains of noise at random, bright or dull, denser when louder; the pitch is their
+ *  color: leaves, grass, paper, cloth, gravel, sand, shakers. */
+function rustle(): Source {
+  const SIZE = 16, level = new Float64Array(SIZE), fall = new Float64Array(SIZE), bright = new Uint8Array(SIZE)
+  const high = svf(), low = svf()
+  let count = 0
+  return {
+    next(frequency, amount) {
+      if (!(count++ & 63)) {
+        high.set(Math.min(frequency * 6, TOP), 0.9)
+        low.set(frequency * 2, 0.9)
+      }
+      if (Math.random() < (40 + 600 * amount) / SR) {
+        for (let k = 0; k < SIZE; k++) {
+          if (level[k] > 1e-4) continue
+          const r = Math.random()
+          level[k] = 0.2 + 0.8 * r * r
+          fall[k] = Math.exp(-1 / ((0.002 + 0.02 * Math.random() ** 2) * SR))
+          bright[k] = Math.random() < 0.5 ? 1 : 0
+          break
+        }
+      }
+      let b = 0, d = 0
+      for (let k = 0; k < SIZE; k++) {
+        if (level[k] <= 1e-4) continue
+        if (bright[k]) b += level[k]
+        else d += level[k]
+        level[k] *= fall[k]
+      }
+      const w = white()
+      high.low(w * b)
+      low.low(w * d)
+      return high.band + low.band
+    },
+  }
+}
+
+const SOURCES: { [T in Texture]?: () => Source } = { buzz, voice, sparkle, stream, creak, wind, fire, rustle }
+
+/** A hit: a pixel of a struck sound. */
+interface Hit {
+  col: number
+  frequency: number
+  level: number
+}
+
+/** Each pixel a hit, or with glide each run of pixels one voice of several hits. */
+function runsOf({ sound: s, rows, volume, last }: Drawing): Hit[][] {
+  const voices: Hit[][] = []
+  for (let c = 0; c <= last; c++) {
+    if (rows[c] < 0) continue
+    const hit = { col: c, frequency: rowFrequency(rows[c]), level: volumeGain(volume[c]) }
+    if (s.glide && c > 0 && rows[c - 1] >= 0 && voices.length) voices[voices.length - 1].push(hit)
+    else voices.push([hit])
+  }
+  return voices
+}
+
+/** A voice's frequency at its sample `j`: each hit's, slid into from the one before. */
+function glideOf(hits: Hit[], column: number) {
+  return (j: number) => {
+    const h = Math.min(Math.floor(j / column), hits.length - 1), f = hits[h].frequency
+    if (!h) return f
+    const from = hits[h - 1].frequency
+    return from + (f - from) * Math.min(1, (j - h * column) / (column * 0.85))
+  }
+}
+
+/** A voice's level at its sample `j`, as a partial's (struck): a fast attack to each hit's level,
+ *  falling by `fall` a sample after. */
+function envelopeOf(hits: Hit[], column: number, fall: number) {
+  const firstAttack = 1 - Math.exp(-1 / (0.0006 * SR)), nextAttack = 1 - Math.exp(-1 / (0.006 * SR))
+  let env = 0
+  return (j: number) => {
+    const h = Math.min(Math.floor(j / column), hits.length - 1), into = j - h * column
+    if (h === 0 ? into < 0.002 * SR : into < 0.015 * SR) env += (hits[h].level - env) * (h === 0 ? firstAttack : nextAttack)
+    else env *= fall
+    return env
+  }
+}
+
+/** A struck texture played by a voice of its own rather than partials: `voice` gives one run's
+ *  samples, from its start, before its envelope. `decay` (seconds) is how long it rings, as a
+ *  partial's. Each is one string, one bird, one blob: a hit cuts the one before short. */
+interface Player {
+  decay: number
+  voice(hits: Hit[], column: number, ring: number): (j: number) => number
+}
+
+/** A taut string or spring, buzzy, let go: its pitch drops into place and wobbles, its brightness
+ *  closes. Bowstrings, springs, boings, rubber bands, jaw harps, a ruler on a desk. */
+const twang: Player = {
+  decay: 0.2,
+  voice(hits, column, ring) {
+    const frequency = glideOf(hits, column)
+    const filter = svf(), detune = 1 + white() * 0.01
+    const BEND = Math.exp(-1 / (0.012 * SR)), WOBBLE = Math.exp(-1 / (0.35 * SR)), CLOSE = Math.exp(-1 / (0.045 * ring * SR))
+    let t = 0, bend = 0.5, wobble = 0.06, bright = 14
+    return (j) => {
+      const f = frequency(j) * detune * (1 + bend) * (1 + wobble * sine((5.5 * j) / SR)), dt = f / SR
+      bend *= BEND
+      wobble *= WOBBLE
+      bright = 3 + (bright - 3) * CLOSE
+      if (!(j & 15)) filter.set(Math.min(f * bright, TOP), 4)
+      t += dt
+      if (t >= 1) t -= 1
+      const v = filter.low(saw(t, dt))
+      return j < 0.003 * SR ? v + white() * 0.5 * (1 - j / (0.003 * SR)) : v
+    }
+  },
+}
+
+/** A small bird: each pixel a quick whistle sweeping down (now and then up) into the note, an
+ *  octave and a half up, warbling. With glide, a run is one call following the line. */
+const bird: Player = {
+  decay: 0.06,
+  voice(hits, column) {
+    const frequency = glideOf(hits, column)
+    const down = Math.random() < 0.7, sweep = 0.25 + 0.35 * Math.random(), SWEEP = Math.exp(-1 / (0.03 * SR)), ONSET = 0.004 * SR
+    let phase = 0, swept = 1, hit = 0
+    return (j) => {
+      const h = Math.floor(j / column)
+      if (h !== hit && h < hits.length) {
+        hit = h
+        swept = 0.4
+      }
+      const s = sweep * swept
+      const f = frequency(j) * 3 * (down ? 1 + s : 1 - 0.5 * s) * (1 + 0.012 * sine((24 * j) / SR))
+      phase += f / SR
+      if (phase > 1) phase -= 1
+      swept *= SWEEP
+      // A whistle starts softly, not with a click.
+      const v = f * 2 < TOP ? sine(phase) + 0.1 * sine(2 * phase) : sine(phase)
+      return j < ONSET ? (v * j) / ONSET : v
+    }
+  },
+}
+
+/** Something wet: a squelch of noise through a resonance sweeping up (now and then down) from
+ *  the pitch, a soft low thump, and a few bubbles popping. Slime, mud, squishes, eating, suction. */
+const slime: Player = {
+  decay: 0.06,
+  voice(hits, column, ring) {
+    const frequency = glideOf(hits, column)
+    const filter = svf(), up = Math.random() < 0.75, SWEEP = 1 - Math.exp(-1 / (0.036 * ring * SR))
+    const THUMP = Math.exp(-1 / (0.02 * SR)), BUBBLE = Math.exp(-1 / (0.008 * SR))
+    const bubbles = Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => ({
+      at: Math.floor(Math.random() * 0.09 * ring * SR),
+      f: hits[0].frequency * (2 + 2 * Math.random()),
+      phase: 0,
+      level: 0.4,
+      rise: 1,
+    }))
+    let sweep = 0, hit = 0, brown = 0, thump = 1, thumpPhase = 0
+    return (j) => {
+      const h = Math.floor(j / column)
+      if (h !== hit && h < hits.length) {
+        hit = h
+        sweep = 0
+      }
+      sweep += (1 - sweep) * SWEEP
+      const f = frequency(j)
+      if (!(j & 31)) filter.set(f * 2 * (up ? 0.5 + 1.5 * sweep : 2 - 1.5 * sweep), 5)
+      const w = white()
+      brown = (brown + 0.1 * w) * 0.98
+      filter.low(0.3 * w + brown)
+      let v = filter.band * 0.5
+      if (thump > 1e-3) {
+        v += 0.6 * thump * sine(thumpPhase)
+        thumpPhase += (f * 0.5 * (1 + 2 * thump)) / SR
+        thump *= THUMP
+      }
+      for (const b of bubbles) {
+        if (j < b.at || b.level < 1e-3) continue
+        v += b.level * sine(b.phase)
+        b.phase += (b.f * (2 - b.rise)) / SR
+        b.rise *= BUBBLE
+        b.level *= BUBBLE
+      }
+      return v
+    }
+  },
+}
+
+const PLAYERS: { [T in Texture]?: Player } = { twang, bird, slime }
+
+/** A struck texture with a Player: each run of hits its voice, cut short by the next one. */
+function played(drawing: Drawing, player: Player) {
+  const { out, column, ring } = drawing, N = out.length, runs = runsOf(drawing), fade = Math.floor(0.004 * SR)
+  runs.forEach((hits, n) => {
+    const start = Math.floor(hits[0].col * column)
+    const cut = n + 1 < runs.length ? Math.floor(runs[n + 1][0].col * column) - start : Infinity
+    const len = Math.min(N - start, cut + fade)
+    const envelope = envelopeOf(hits, column, Math.exp(-1 / (player.decay * ringScale(hits[0].frequency) * ring.length * SR)))
+    const voice = player.voice(hits, column, ring.length), attacks = (hits.length - 1) * column + 0.015 * SR
+    for (let j = 0; j < len; j++) {
+      // Past its last attack, a voice ends once it is silent.
+      const e = envelope(j)
+      if (j > attacks && e < 1e-3) break
+      out[start + j] += voice(j) * (j > cut ? e * (1 - (j - cut) / fade) : e)
+    }
+  })
 }
 
 /**
@@ -269,14 +806,27 @@ interface Drawing {
  * nothing is drawn. Plain code, without Web Audio.
  */
 export function synthesize(s: Sound): Float32Array | null {
-  const last = lastColumn(s)
-  if (last < 0) return null
-  const tex = TEX[s.texture]
+  return make(s, 1, false)
+}
+
+/** The sound before echo (see `synthesize`): the drawing played `passes` times in a row, as one
+ *  drawing. A `loop` goes on from its end into its start (see `renderLoop`). */
+function make(s: Sound, passes: number, loop: boolean): Float32Array | null {
+  const length = lastColumn(s) + 1
+  if (!length) return null
+  const tex = TEX[s.texture] ?? {}, player = PLAYERS[s.texture]
   const seconds = SPEED_SECONDS[s.speed], column = seconds * SR
   const ring = RING[s.ring]
-  const rows = s.pitch.map((r) => (r === null ? -1 : r))
+  const rows: number[] = [], volume: number[] = []
+  for (let p = 0; p < passes; p++) {
+    for (let c = 0; c < length; c++) {
+      rows.push(s.pitch[c] ?? -1)
+      volume.push(s.volume[c])
+    }
+  }
+  const last = rows.length - 1, wrap = loop && rows[0] >= 0 && rows[last] >= 0
   const partials = tex.partials ?? []
-  const longest = Math.max(0, ...partials.map((p) => p[2]))
+  const longest = player ? player.decay : Math.max(0, ...partials.map((p) => p[2]))
   let tail = 0.05 + ring.release * 7
   if (!isHeld(s.texture)) {
     let lowest = 1e9
@@ -285,9 +835,17 @@ export function synthesize(s: Sound): Float32Array | null {
     })
     tail = Math.min(5, longest * ringScale(lowest) * ring.length * 5)
   }
+  if (wrap) tail = Math.max(tail, CROSSING + 0.01)
   const out = new Float32Array(Math.ceil(((last + 1) * seconds + tail) * SR))
-  const drawing: Drawing = { sound: s, rows, last, column, ring, out }
-  if (isHeld(s.texture)) held(drawing)
+  const drawing: Drawing = { sound: s, rows, volume, last, column, ring, wrap, out }
+  if (isHeld(s.texture)) {
+    const tune = held(drawing, 1)
+    if (tune !== 1) {
+      out.fill(0)
+      held(drawing, tune)
+    }
+  }
+  else if (player) played(drawing, player)
   else struck(drawing, tex, partials, longest)
   let peak = 0
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]))
@@ -303,38 +861,61 @@ export function synthesize(s: Sound): Float32Array | null {
 }
 
 /**
- * A held texture (soft, retro, noise): one voice through the whole drawing, neighbouring pixels
- * joined in one line, its level following each column's volume.
+ * A held texture: one voice through the whole drawing, neighbouring pixels joined in one line,
+ * its level following each column's volume. Soft, retro and noise are made here; the others by
+ * their Source.
+ *
+ * In a loop whose line goes on from its end into its start (`wrap`), the start does not begin
+ * a line (no hit, no puff), and the line goes on past the end into the drawing's start again,
+ * for CROSSING: laid back over the start, it fades out as the start as made fades in. Both are
+ * the same columns, so the loop goes round at the same level, though a fresh start differs
+ * from one with something before it (a filter, a rumble, two saws beating). They cross at equal
+ * power, being unalike; soft and retro are one steady wave there, crossed in step: their pitch
+ * is moved by `tune` (a hair) so that the loop holds a whole number of their turns. Made with
+ * 1, this returns the `tune` that does, or 1 if none is needed.
  */
-function held({ sound: s, rows, last, column, ring, out }: Drawing) {
+function held({ sound: s, rows, volume, last, column, ring, wrap, out }: Drawing, tune: number): number {
   const attack = 1 - Math.exp(-1 / (0.004 * SR)), release = 1 - Math.exp(-1 / (ring.release * SR))
-  const filter = svf()
+  const filter = svf(), source = SOURCES[s.texture]?.() ?? null, smoothing = 1 - Math.exp(-1 / (0.01 * SR))
+  const before = (col: number) => (col > 0 ? rows[col - 1] : wrap ? rows[last] : -1)
+  const end = Math.round((last + 1) * column), steady = wrap && (s.texture === 'soft' || s.texture === 'retro')
+  const crossing = wrap ? Math.round(CROSSING * SR) : 0
+  /** How loud the start is as it comes in, at `x` (0 to 1) of the crossing; the end goes out as
+   *  its mirror. */
+  const fadeIn = steady ? (x: number) => x : (x: number) => Math.sin((Math.PI / 2) * x)
+  let turns = 0
+  let amount = volume[rows.findIndex((r) => r >= 0)] / LOUDEST, dcIn = 0, dcOut = 0
   let phase = 0, level = 0, frequency = rowFrequency(rows.find((r) => r >= 0)!)
   let harmonics = 1, cutoff = 1000, makeUp = 1, kickFrequency = 60
   let lastColumnSeen = -1, hitAt = -1e9, crackAt = -1e9, kickPhase = 0, brown = 0, flutter = 0, flutterTarget = 0
   let crackle: { at: number; frequency: number; level: number } | null = null
   const SATURATION = Math.tanh(1.6)
   for (let i = 0; i < out.length; i++) {
-    const col = Math.floor(i / column), row = col <= last ? rows[col] : -1
+    if (crossing && i >= end + crossing) break
+    // Past the end of a loop that goes round: its start again (`pos`).
+    const pos = crossing && i >= end ? i - end : i
+    const col = Math.floor(pos / column), row = col <= last ? rows[col] : -1
     if (col !== lastColumnSeen) {
       lastColumnSeen = col
+      if (row >= 0 && source && before(col) < 0) source.run?.()
       // Noise: a new run of pixels hits (and crackles); a new pixel without glide hits again.
       if (row >= 0 && s.texture === 'noise') {
-        const before = col > 0 ? rows[col - 1] : -1
-        if (before < 0) {
+        const from = before(col)
+        if (from < 0) {
           hitAt = i
           crackAt = i
-        } else if (!s.glide && before !== row) hitAt = i
+        } else if (!s.glide && from !== row) hitAt = i
       }
     }
     let target = 0
     if (row >= 0) {
-      const to = rowFrequency(row), before = col > 0 ? rows[col - 1] : -1
-      if (s.glide && before >= 0) {
-        const from = rowFrequency(before), x = Math.min(1, (i - col * column) / (column * 0.85))
+      const to = rowFrequency(row), was = before(col)
+      if (s.glide && was >= 0) {
+        const from = rowFrequency(was), x = Math.min(1, (pos - col * column) / (column * 0.85))
         frequency = from + (to - from) * x
       } else frequency = to
-      target = i - col * column < ring.gate * column ? volumeGain(s.volume[col]) : 0
+      target = pos - col * column < ring.gate * column ? volumeGain(volume[col]) : 0
+      amount += (volume[col] / LOUDEST - amount) * smoothing
     }
     level += (target - level) * (target > level ? attack : release)
     if (level < 1e-5 && target === 0) {
@@ -349,6 +930,12 @@ function held({ sound: s, rows, last, column, ring, out }: Drawing) {
       v = 0
       for (let k = 1, sign = 1; k <= harmonics; k += 2, sign = -sign) v += (sign * Math.sin(k * phase)) / (k * k)
       v *= 0.81
+    } else if (source) {
+      // Without the slow drift of a rumble or of many grains starting at once (a high-pass at 20 Hz).
+      const x = source.next(frequency, amount)
+      v = x - dcIn + 0.997 * dcOut
+      dcIn = x
+      dcOut = v
     } else {
       // Natural noise: the row sets brightness; low rows blend in a deep brown rumble that
       // flutters. Each hit opens the filter bright and lets it darken, adds a short low kick
@@ -375,26 +962,25 @@ function held({ sound: s, rows, last, column, ring, out }: Drawing) {
         else crackle = null
       }
     }
-    phase += (TURN * frequency) / SR
+    phase += (TURN * frequency * tune) / SR
     if (phase > TURN * 1e4) phase -= TURN * 1e4
+    if (i < end) turns += (frequency * tune) / SR
     out[i] = v * level
+    if (crossing) {
+      if (i < crossing) out[i] *= fadeIn(i / crossing)
+      else if (i >= end) out[i] *= fadeIn(1 - (i - end) / crossing)
+    }
   }
+  return steady && tune === 1 && turns > 0.5 ? Math.round(turns) / turns : 1
 }
 
 /**
  * A struck texture: each pixel is a hit, or each run of pixels with glide, its partials decaying
  * after an attack, with a knock or a click of noise.
  */
-function struck({ sound: s, rows, last, column, ring, out }: Drawing, tex: TextureDef, partials: Partial[], longest: number) {
-  const N = out.length
-  const voices: { col: number; frequency: number; level: number }[][] = []
-  for (let c = 0; c <= last; c++) {
-    if (rows[c] < 0) continue
-    const hit = { col: c, frequency: rowFrequency(rows[c]), level: volumeGain(s.volume[c]) }
-    if (s.glide && c > 0 && rows[c - 1] >= 0 && voices.length) voices[voices.length - 1].push(hit)
-    else voices.push([hit])
-  }
-  for (const hits of voices) {
+function struck(drawing: Drawing, tex: TextureDef, partials: Partial[], longest: number) {
+  const { column, ring, out } = drawing, N = out.length
+  for (const hits of runsOf(drawing)) {
     const first = hits[0], scale = ringScale(first.frequency), start = Math.floor(first.col * column)
     const detune = 1 + (Math.random() * 2 - 1) * (tex.jitter ?? 0)
     let knock: ReturnType<typeof svf> | null = null, knockLength = 0
@@ -664,6 +1250,34 @@ function finish(d: Float32Array, level: number): Float32Array {
 export function renderSound(s: Sound): Float32Array | null {
   const dry = synthesize(s)
   return dry ? finish(addEcho(resample(dry, SR, RATE), s.echo), s.level) : null
+}
+
+/** The shortest a loop is: a shorter drawing is played over several times in it, so that its
+ *  textures' randomness does not come round too often. No longer: a loop is made as fast as the
+ *  longest sound. Struck textures made of partials are not: they hardly vary, and ring long. */
+const LOOP_SECONDS = 2
+
+/**
+ * The sound as a loop: played over and over without a gap, as long as the drawing apart (to its
+ * last pixel: columns left empty at the start are its pause), several times over in one loop if
+ * it is short and varies. What rings past its end, its ring and its echo, goes on into the next time round,
+ * as it would in a room: the loop is the sound made once with its tail laid back over its start,
+ * which leaves no seam. `data` is the first time round (nothing rings into it yet), then the loop
+ * itself, from `start` to the end, to repeat. Null when nothing is drawn.
+ */
+export function renderLoop(s: Sound): { data: Float32Array; start: number } | null {
+  const drawn = drawnSeconds(s)
+  if (!drawn) return null
+  const passes = TEX[s.texture]?.partials ? 1 : Math.ceil(LOOP_SECONDS / drawn - 1e-9)
+  const wet = addEcho(resample(make(s, passes, true)!, SR, RATE), s.echo), period = Math.round(passes * drawn * RATE)
+  const out = new Float32Array(2 * period)
+  out.set(wet.subarray(0, period))
+  for (let i = 0; i < wet.length; i++) out[period + (i % period)] += wet[i]
+  let peak = 0
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]))
+  const m = peak > 0 ? (0.9 * volumeGain(s.level)) / peak : 1
+  for (let i = 0; i < out.length; i++) out[i] = quantize(out[i] * m)
+  return { data: out, start: period }
 }
 
 /** The sound without its echo: a pixel heard as it is drawn. */

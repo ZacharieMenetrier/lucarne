@@ -1,5 +1,5 @@
 // What each player hears: the sounds played in an update, placed from that player's camera,
-// and their music. Mixed once per update, after the world's pictures (see engine.ts); this
+// and their music, at their volume. Mixed once per update, after the world's pictures (see engine.ts); this
 // machine plays player 1's, a guest online the ones the host sends it.
 //
 // A player listens from the middle of their screen:
@@ -11,6 +11,7 @@
 // - A sound played at an actor follows it while it rings: a bee flying by.
 // - A sound played again while it rings for that player starts over, as on one machine.
 
+import { hearVolumes } from './audio'
 import { TICK_RATE } from './game'
 import { mapAt } from './maps'
 import { players, type Player } from './players'
@@ -114,10 +115,11 @@ export function heardBy(p: Player): readonly Heard[] {
   return lastHeard.get(p) ?? []
 }
 
-/** This machine plays what player 1 heard in the last update, and their music. */
+/** This machine plays what player 1 heard in the last update, and their music, at their volume. */
 export function hearLocal() {
   const p = players[0]
   if (!p || isQuiet()) return
+  hearVolumes(p.volume)
   for (const h of heardBy(p)) {
     if (h.start) h.sound.sound(h.volume, h.pan)
     else h.sound.move(h.volume, h.pan)

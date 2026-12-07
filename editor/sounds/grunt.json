@@ -1,0 +1,6 @@
+{
+  "texture": "voice",
+  "grit": "warm",
+  "pitch": [4, 4, 3, 2, 1],
+  "volume": [16, 23, 21, 14, 6]
+}

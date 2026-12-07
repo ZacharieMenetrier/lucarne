@@ -327,6 +327,8 @@ describe('hosting', () => {
     // the differences from it (sure to arrive), with the sounds not yet acknowledged.
     const whole = JSON.parse(guestEnd.controls[1])
     expect(whole).toMatchObject({ t: 'pic', u: 1, b: -1, m: null })
+    // At 1, 1, 1, the volume is not sent.
+    expect(whole.v).toBeUndefined()
     expect(whole.s).toEqual([[1, [['beep', 1, 0, 1]]]])
     const w = apply(null, whole.d)
     expect(w.ui).toBe(JSON.stringify([['t', 'P2', 0, 0, '#fff', 'm5x7']]))
@@ -343,6 +345,11 @@ describe('hosting', () => {
     expect(toWire(pictureOf(players[1])!)).toEqual(apply(w, third.d))
     // The sound heard in picture 1 is acknowledged: it is not sent again.
     expect(third.s).toEqual([])
+
+    // The guest's volume, set by the game (their options menu), goes with their picture.
+    inPhase('update', () => (players[1].volume.music = 0.3))
+    step(1)
+    expect(JSON.parse(guestEnd.played.at(-1)!).v).toEqual([1, 0.3, 1])
 
     // A quick tap between two updates still counts.
     hostEnd.onPlay(JSON.stringify({ t: 'in', n: 2, b: 0b10000, ack: 3 }))

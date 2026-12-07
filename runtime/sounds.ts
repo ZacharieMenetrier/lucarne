@@ -25,7 +25,7 @@
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
 //   listed instead (`heardSounds`), so a script still knows what was played.
 
-import { audioContext } from './audio'
+import { audioContext, soundsChannel } from './audio'
 import { checkChange } from './phase'
 import type { Player } from './players'
 import { RATE } from './sound'
@@ -134,8 +134,8 @@ export class Sound {
     const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null
     if (panner) {
       panner.pan.value = pan
-      source.connect(gain).connect(panner).connect(ctx.destination)
-    } else source.connect(gain).connect(ctx.destination)
+      source.connect(gain).connect(panner).connect(soundsChannel())
+    } else source.connect(gain).connect(soundsChannel())
     source.start()
     const p: Playing = { source, gain, pan: panner }
     source.onended = () => {

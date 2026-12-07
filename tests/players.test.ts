@@ -10,6 +10,7 @@ import { addPlayer, joined, left, players, removePlayer, resetSeats, type Player
 import { pictureOf } from '../runtime/pictures'
 import { heardBy, heardLog, placeFor } from '../runtime/hearing'
 import { song } from '../runtime/music'
+import { heardGain } from '../runtime/audio'
 import { emptySound } from '../runtime/sfx'
 import { quietSounds, sound } from '../runtime/sounds'
 import { screen, type Call } from '../runtime/screen'
@@ -273,5 +274,32 @@ describe('music', () => {
     expect(() => song('cave')).toThrow('No song named "cave" in songs/ (there are: forest, boss).')
     expect(() => inPhase('draw', () => (two.music = null))).toThrow('setting music during draw')
     expect(() => inPhase('update', () => (two.music = 'forest' as never))).toThrow("a song, song('forest'), or null")
+  })
+})
+
+describe('volume', () => {
+  it('is each player\'s own, all, music and sounds, from 0 to 1, at 1 in a fresh game', async () => {
+    await play({})
+    const two = addPlayer('a', none)
+    expect([players[0].volume.all, players[0].volume.music, players[0].volume.sounds]).toEqual([1, 1, 1])
+    inPhase('update', () => {
+      players[0].volume.music = 0.5
+      two.volume.sounds = 0
+    })
+    expect([players[0].volume.music, players[0].volume.sounds, two.volume.music, two.volume.sounds]).toEqual([0.5, 1, 1, 0])
+    expect(() => inPhase('draw', () => (two.volume.all = 0.3))).toThrow('setting volume during draw')
+    expect(() => inPhase('update', () => (two.volume.all = 2))).toThrow('player.volume.all = 2: a number from 0 (silent) to 1 (as made).')
+    expect(() => inPhase('update', () => (two.volume.music = NaN))).toThrow('player.volume.music = NaN')
+    expect(() => inPhase('update', () => (two.volume.sounds = '1' as never))).toThrow('player.volume.sounds = 1')
+    // Not remembered: a fresh game starts at 1.
+    await play({})
+    expect(players[0].volume.music).toBe(1)
+  })
+
+  it('is heard in even steps: 0.5 is 20 dB under 1, 0 is silence', () => {
+    expect(heardGain(1)).toBe(1)
+    expect(20 * Math.log10(heardGain(0.5))).toBeCloseTo(-20)
+    expect(20 * Math.log10(heardGain(0.1))).toBeCloseTo(-36)
+    expect(heardGain(0)).toBe(0)
   })
 })

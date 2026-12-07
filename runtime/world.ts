@@ -580,8 +580,7 @@ export class Actor {
       const inside = ob ? k.x >= o.x + ob.x && k.x < o.x + ob.x + ob.width && k.y >= o.y + ob.y && k.y < o.y + ob.y + ob.height : o.x === k.x && o.y === k.y
       if (inside) out.push(o.actor)
     }
-    if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
-    return out as T[]
+    return inOrder(out) as T[]
   }
 }
 
@@ -1107,6 +1106,12 @@ export function byId(id: string, Type?: abstract new (...a: any) => Actor): Acto
   return a
 }
 
+/** Sorts actors found by a query in creation order, whatever the grid's: the same answer on every display. */
+function inOrder<T extends Actor>(out: T[]): T[] {
+  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
+  return out
+}
+
 /** A rectangle of the world, in game pixels: (x, y) its top left. */
 export interface Area {
   x: number
@@ -1134,7 +1139,7 @@ export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: 
 export function actorsIn(area: Area, Type?: ActorClass<Actor>, tag?: Tag): Actor[] {
   if (tag !== undefined) {
     const slot = tagSlot(tag, `actorsIn(area, ${Type?.name ?? 'Actor'}, ${JSON.stringify(tag)})`)
-    return areasIn(area.x, area.y, area.x + area.width, area.y + area.height, slot, Type ?? null, null)
+    return inOrder(areasIn(area.x, area.y, area.x + area.width, area.y + area.height, slot, Type ?? null, null, [], new Set()))
   }
   const l = area.x
   const t = area.y
@@ -1149,9 +1154,7 @@ export function actorsIn(area: Area, Type?: ActorClass<Actor>, tag?: Tag): Actor
       : k.x >= l && k.x < r && k.y >= t && k.y < b
     if (inside) out.push(k.actor)
   }
-  // In creation order, whatever the grid's: the same answer on every display.
-  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
-  return out
+  return inOrder(out)
 }
 
 /**
@@ -1264,19 +1267,20 @@ function snapshotAreas() {
   }
 }
 
-/** The actors of `Type` (any, with null) with an area tagged `slot` overlapping the rectangle, `except` left out. */
-function areasIn(l: number, t: number, r: number, b: number, slot: number, Type: ActorClass<Actor> | null, except: Track | null, out: Actor[] = [], seen?: Set<Track>): Actor[] {
+/**
+ * Pushes into `out` the actors of `Type` (any, with null) with an area tagged `slot`
+ * overlapping the rectangle, `except` left out, each once (`seen`: the ones found already).
+ */
+function areasIn(l: number, t: number, r: number, b: number, slot: number, Type: ActorClass<Actor> | null, except: Track | null, out: Actor[], seen: Set<Track>): Actor[] {
   areasFound.length = 0
   for (const e of areaGrid.near(l, t, r, b, areasFound)) {
     const k = e.k
-    if (e.slot !== slot || k === except || k.removed || seen?.has(k)) continue
+    if (e.slot !== slot || k === except || k.removed || seen.has(k)) continue
     if (Type && !(k.actor instanceof Type)) continue
     if (!(e.l < r && e.r > l && e.t < b && e.b > t)) continue
-    if (seen) seen.add(k)
-    else if (out.includes(k.actor)) continue
+    seen.add(k)
     out.push(k.actor)
   }
-  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
   return out
 }
 
@@ -1291,8 +1295,7 @@ function areasTouching(actor: Actor, Type: ActorClass<Actor> | undefined, mine: 
   if (k.heldAt !== snapshots) return out
   const seen = new Set<Track>()
   for (const e of k.held) if (e.slot === ms) areasIn(e.l, e.t, e.r, e.b, ts, Type ?? null, k, out, seen)
-  if (out.length > 1) out.sort((p, q) => p[track].order - q[track].order)
-  return out
+  return inOrder(out)
 }
 
 /**

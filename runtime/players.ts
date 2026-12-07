@@ -12,7 +12,7 @@
 //
 // The game itself has no networking code: a guest's buttons arrive as `player.input`, and
 // each player sees their own screen (their camera, their `ui()`) and hears their own sounds
-// and music. `input` and `camera` are player 1's: a game for one player never reads `players`.
+// and music, at their own volume. `input` and `camera` are player 1's: a game for one player never reads `players`.
 //
 // A player who joined is in `players` at once, and `joined()` gives them to the game at the
 // next update. `game.restart()` keeps the players online: the fresh game sees them join
@@ -37,6 +37,51 @@ export interface Seat {
   readonly source: (() => Held) | null
 }
 
+/**
+ * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
+ * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
+ *
+ *   player.volume.music = 0.5
+ *
+ * Each player has their own, heard on their machine: a guest's options menu, drawn by the
+ * host's game, sets theirs. Nothing remembers it: a fresh game starts at 1. A game that lets
+ * players change it keeps it in its saves and sets it again when it starts (or when they
+ * join, under `player.id`).
+ */
+export class Volume {
+  private levels = { all: 1, music: 1, sounds: 1 }
+
+  /** All of it: the music and the sounds. */
+  get all(): number {
+    return this.levels.all
+  }
+  set all(v: number) {
+    this.levels.all = level('all', v)
+  }
+
+  /** The songs (`player.music`). */
+  get music(): number {
+    return this.levels.music
+  }
+  set music(v: number) {
+    this.levels.music = level('music', v)
+  }
+
+  /** The sounds (`sound(…).play()`). */
+  get sounds(): number {
+    return this.levels.sounds
+  }
+  set sounds(v: number) {
+    this.levels.sounds = level('sounds', v)
+  }
+}
+
+function level(name: string, v: number): number {
+  checkChange('setting volume')
+  if (typeof v !== 'number' || !(v >= 0 && v <= 1)) throw new Error(`player.volume.${name} = ${String(v)}: a number from 0 (silent) to 1 (as made).`)
+  return v
+}
+
 /** Someone playing: player 1 at the machine running the game, the others online. */
 export class Player {
   /** @internal */
@@ -45,6 +90,8 @@ export class Player {
   readonly input: Input
   /** What this player's screen shows. Player 1's is `camera`. */
   readonly camera: Camera
+  /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
+  readonly volume = new Volume()
   private song: Song | null = null
   /** @internal Still in the game. */
   here = true

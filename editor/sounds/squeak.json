@@ -1,0 +1,6 @@
+{
+  "texture": "voice",
+  "glide": true,
+  "pitch": [17, 20, 22, 21],
+  "volume": [16, 23, 22, 10]
+}

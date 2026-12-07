@@ -846,6 +846,11 @@ button.swatch:hover:not(.add) {
 }
 /* A row's ⋮ (rename, duplicate, delete) shows on hover, on the selected row on a touch
    screen, and while its menu is open or it has keyboard focus. */
+/* Kept clear of the right edge, where the Mac's overlay scrollbar takes the pointer (it widens
+   to about 11px when hovered), while the row's lit background still reaches the edge. */
+:is(.sprite-row, .tree-row) > .menu {
+  margin-right: 8px;
+}
 :is(.sprite-row, .tree-row) > .menu > button {
   background: transparent;
   border-color: transparent;
@@ -2801,6 +2806,12 @@ body[data-page='music'] #music-page {
 .music-record,
 .music-stop {
   width: 40px;
+}
+/* The Sounds page's Loop: lit while on. */
+.sound-loop[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 /* Singing a melody (singdialog.ts): the beat, the count, the voice's level. */
 .sing-beats {

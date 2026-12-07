@@ -1170,7 +1170,8 @@ export default class Game extends Service {
 - `player.input` is their buttons and pointers (`x`, `y`, `down`, `pressed`, `pointers`,
   `device`, `hold`), `yield player.press(button)` waits for their press, `yield* player.tap(area)` for
   their tap; `player.camera` what their screen shows; `player.music` what they
-  hear (see "Music"); `player.play(sound)` a sound for them alone.
+  hear (see "Music"); `player.play(sound)` a sound for them alone; `player.volume` how loud
+  they hear it all (see "Volume").
 - Each player sees their own screen: the actors near their camera, and `ui()`, drawn once for
   each player. `screen.viewer`, in `draw()` and `ui()`, is the player it is drawn for; an
   actor's `draw()` that reads it is drawn once per player (a marker over your own hero).
@@ -1312,7 +1313,7 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `remove`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `spawn`, `remove`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
 | `screen.viewer` | in `draw()` and `ui()` | throws |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
@@ -1476,6 +1477,12 @@ hero.player.music = null                     // silence for that hero's player
   every update is fine); another one fades the old one out quickly and starts from its
   beginning.
 - The editor's pause (Esc) silences it, and it goes on where it was; ■ stops it.
+- The first time a song is heard, it starts a moment late (a few tenths of a second): it is
+  made then, in the background, so that the game never stops for it. It is kept for the next
+  times, also after ■ and ▶, until the song or one of its instruments changes.
+- The music plays 9 dB under the sounds (6, and 3 that a sound in the middle loses by being
+  placed left or right): a song plays all the time, a sound for a moment, and at the same
+  level the music would cover them.
 
 ### Sounds
 
@@ -1489,8 +1496,16 @@ middle with Play under it (Space), its settings and the game's sounds on the rig
   eraser** takes them away, and **volume** sets how loud each column is, as bars: from
   the loudest at the top down to 40 dB under it. A pixel plays as it is placed.
 - **The settings** are for the whole sound, and changing one plays it. **Texture**, its
-  source: Soft, Retro and Noise hold, neighbouring pixels joined in one line; Pluck, Glass,
-  Wood, Water, Metal and Click are struck, every pixel a hit. **Speed**, how long a column
+  source. Held ones join neighbouring pixels in one line: Soft (a sine), Retro (a triangle),
+  Buzz (hum, insects, motors, buzzers), Voice (grunts to squeaks: the pitch is the size of the
+  creature, a louder column opens its mouth), Sparkle (magic: small bells around the note),
+  Stream (running water: a rush with droplets over it), Creak (stick and slip: low a slow
+  door creak or a ratchet, high a squeal), Noise (footsteps, explosions), Wind (howling when
+  loud, whooshes), Fire (bursts of crackles over a low, lapping roar, a whoomph where a line
+  begins, a sizzle up high) and Rustle (leaves, paper, gravel). For the grainy ones (Sparkle, Stream, Fire, Rustle) a louder
+  column is also denser. Struck ones make every pixel a hit: Pluck, Twang (a bowstring, a
+  spring's boing), Glass, Metal, Wood, Click, Water (a drop), Slime (squishes, mud) and Bird
+  (chirps; with glide, one call along the line). **Speed**, how long a column
   lasts (Blink 1/60 s, Fast 1/30, Mid 1/20, Slow 1/12). **Grit** (Clean, Warm, Crunchy).
   **Echo**, from Off to Huge. **Ring**: a struck texture rings shorter or longer, a held one
   is cut shorter (dry) or gets a tail. **Volume**, the whole sound's, from the loudest down
@@ -1498,6 +1513,12 @@ middle with Play under it (Space), its settings and the game's sounds on the rig
   **Glide** slides the pitch from pixel to pixel (a
   struck sound bends rather than being struck again). **Random** makes one up, **Clear**
   takes the pixels away. Undo and redo are under the tools (⌘Z, ⇧⌘Z).
+- **Loop**, next to Play (L), plays the sound over and over, as a game can, and goes on as
+  you change it. It is how the editor plays, not part of the sound. A loop is as long as the
+  drawing, to its last pixel (empty columns at the start are its pause), several times over
+  if it is shorter than 2 s and varies. What rings past its end, its ring and its echo, goes
+  on into the next time round, as in a room: there is no seam. A line drawn from the first
+  column to the last goes round without starting again.
 
 ```json
 {
@@ -1515,8 +1536,8 @@ last pixel (`null`: empty), and its volume (0 to 23) only when one is not the lo
 The engine makes the sound from that file, and it sounds like the music: mono, 16 kHz,
 16-bit. It varies a little each time it is made (a struck pitch, noise), so repeats are not
 identical. A game has only its own sounds, the ones in its `sounds/` folder. **+** next to
-Sounds names a new one and picks what it starts from: empty, or one of 25 presets (coin,
-jump, laser, bomb, footstep, water-drop…), each played when pressed. A preset is copied
+Sounds names a new one and picks what it starts from: empty, or one of 39 presets (coin,
+jump, laser, bomb, footstep, water-drop, door-creak, campfire, birdsong, grunt…), each played when pressed. A preset is copied
 into the game; the presets themselves are the editor's (`editor/sounds/`).
 
 A game plays a sound by its name, as it draws a sprite:
@@ -1562,6 +1583,38 @@ How loud it is and how it sounds are in the file. The engine decides the rest:
   (Esc) and ■ stop every sound. A sound plays in a script or `create()`, never in `draw()`.
   Sounds wait for the first key or touch when the game was opened without one (`?play`): a
   browser plays nothing before.
+
+### Volume
+
+Each player hears the game at their own volume: all of it, the music, and the sounds, each
+from 0 (silent) to 1 (as made, where each starts).
+
+```ts
+player.volume.all = 0.8
+player.volume.music = 0.5      // half way down
+player.volume.sounds = 0
+```
+
+- **The steps are even to the ear**: 0.5 is half way down a slider, 20 dB under 1, as the
+  Sounds page's volumes (40 dB from 1 to just above 0). A game's slider of ten steps sets
+  0, 0.1, … 1.
+- **A guest hears theirs on their own machine**: their options menu, drawn by the host's game,
+  sets their `player.volume`, and the host sends it with their picture.
+- **Nothing remembers it**: a fresh game starts at 1. A game with a volume setting keeps it
+  in its saves and sets it again when it starts, or when a player joins, under their id:
+
+```ts
+// The game service.
+create() {
+  const v = saves.read('volume') as { music: number; sounds: number } | null
+  if (v) Object.assign(players[0].volume, v)
+}
+```
+
+- The editor's Music and Sounds pages play at full volume, whatever a game set: what is made
+  there is heard as it is.
+- **The engine never lets it crackle**: past full scale (two sounds at their peak, or a sound
+  over a loud passage of a song), the whole sound is turned down for a moment, only then.
 
 ### Driving a game from a script
 
@@ -1777,7 +1830,7 @@ instruments (`sound.ts`: the song format, how a note plays, importing a recordin
 built-in instruments in `instruments/`, made by `scripts/instruments.mjs`), sound effects
 (`sfx.ts`: the format and how a sound is made; the presets are in `editor/sounds/`; `sounds.ts`:
 `sound()` and how a game plays them, `soundworker.ts` making their takes, `audio.ts` the page's
-one audio context), music (`music.ts`: `song()` and playing a player's song), and the
+one audio context and the game's mix: the music and sounds channels, the volumes and the limiter), music (`music.ts`: `song()` and playing a player's song, `songworker.ts` making them), and the
 game's settings (`game.ts`, read from `game.json`). `game.js` holds only the game's code: the editor
 provides the engine when it plays it (`server/build.mjs` explains how). The server checks it
 (`server/rules.mjs`), type-checks it and writes `tsconfig.json` and `lucarne.d.ts` into the game

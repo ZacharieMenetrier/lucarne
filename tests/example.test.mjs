@@ -46,7 +46,7 @@ async function play(seed) {
   await openSaves(store)
   globalThis.__lucarne = engine
   const data = gameData()
-  runner = new Runner({ width: 0, height: 0, getContext: () => null, style: { setProperty() {} }, addEventListener() {}, removeEventListener() {} }, (err) => { throw err }, (s) => playGame(data, () => import(`${pathToFileURL(path.join(dir, 'game.js')).href}?v=${++imports}`), s), seed, { width: 320, height: 176 })
+  runner = new Runner({ width: 0, height: 0, getContext: () => null, addEventListener() {}, removeEventListener() {} }, (err) => { throw err }, (s) => playGame(data, () => import(`${pathToFileURL(path.join(dir, 'game.js')).href}?v=${++imports}`), s), seed, { width: 320, height: 176 })
   await runner.start()
 }
 

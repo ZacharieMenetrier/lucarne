@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RATE } from '../runtime/sound'
-import { COLUMNS, LOUDEST, SPEED_SECONDS, TEXTURES, emptySound, lastColumn, parseSound, renderDry, renderSound, rowFrequency, serializeSound, synthesize, volumeGain } from '../runtime/sfx'
+import { COLUMNS, LOUDEST, SPEED_SECONDS, TEXTURES, drawnSeconds, emptySound, lastColumn, parseSound, renderDry, renderLoop, renderSound, rowFrequency, serializeSound, synthesize, volumeGain } from '../runtime/sfx'
 import { SoundEditor } from '../editor/src/sfx'
 
 const FILES = Object.fromEntries(
@@ -29,7 +29,7 @@ describe('sound files', () => {
   })
 
   it('the preset sounds all read and make a sound', () => {
-    expect(Object.keys(FILES).length).toBe(25)
+    expect(Object.keys(FILES).length).toBe(39)
     for (const [name, text] of Object.entries(FILES)) {
       const s = parseSound(text)
       expect(lastColumn(s), name).toBeGreaterThanOrEqual(0)
@@ -63,6 +63,71 @@ describe('making a sound', () => {
       }
       expect(peak, texture).toBeGreaterThan(0.5)
       expect(peak).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('the newer textures play every row without drifting', () => {
+    for (const texture of ['buzz', 'voice', 'twang', 'slime', 'bird', 'sparkle', 'stream', 'creak', 'wind', 'fire', 'rustle'] as const) {
+      for (const glide of [false, true]) {
+        const s = emptySound()
+        Object.assign(s, { texture, glide })
+        for (let c = 0; c < COLUMNS; c++) s.pitch[c] = c
+        const d = synthesize(s)!
+        let sum = 0
+        for (const x of d) sum += x
+        expect(Number.isFinite(sum), texture).toBe(true)
+        expect(Math.abs(sum / d.length), texture).toBeLessThan(0.02)
+      }
+    }
+  })
+
+  it('a struck voice of its own (twang, bird, slime) is cut short by the next hit', () => {
+    for (const texture of ['twang', 'bird', 'slime'] as const) {
+      const s = emptySound()
+      Object.assign(s, { texture, ring: 'very-ringing' })
+      s.pitch[0] = 5
+      s.pitch[10] = 5
+      s.volume[10] = 0
+      const d = renderDry(s)!
+      const col = Math.round(SPEED_SECONDS.fast * RATE)
+      const peak = (a: number, b: number) => Math.max(...d.slice(a, b).map(Math.abs))
+      // Well after the second, quiet hit: the first is no longer ringing over it.
+      expect(peak(12 * col, 14 * col), texture).toBeLessThan(peak(0, col) / 10)
+    }
+  })
+
+  it('a loop is the first time round, then the loop to repeat, without a seam', () => {
+    for (const [name, texture, echo] of [['campfire', 'fire', 'off'], ['stream', 'stream', 'lots'], ['coin', 'retro', 'off'], ['metal-ping', 'metal', 'some']] as const) {
+      const s = preset(name)
+      Object.assign(s, { texture, echo })
+      const { data, start } = renderLoop(s)!
+      const round = data.length - start
+      // At least 2 s (a short drawing over and over), a whole number of times the drawing; once
+      // for a struck texture of partials.
+      const times = round / (drawnSeconds(s) * RATE)
+      expect(Math.abs(times - Math.round(times)), name).toBeLessThan(0.01)
+      if (texture === 'metal') expect(Math.round(times)).toBe(1)
+      else expect(round, name).toBeGreaterThanOrEqual(2 * RATE - 1)
+      // Going round, from its end to its start, is no bigger a step than the sound's own.
+      let step = 0
+      for (let i = start + 1; i < data.length; i++) step = Math.max(step, Math.abs(data[i] - data[i - 1]))
+      expect(Math.abs(data[start] - data[data.length - 1]), name).toBeLessThanOrEqual(step)
+    }
+  })
+
+  it('a steady line loops at a steady level, crossing from its end into its start', () => {
+    // Just after going round, against the whole loop, over a few loops (they flutter).
+    for (const texture of ['soft', 'retro', 'noise'] as const) {
+      let after = 0, all = 0
+      for (let k = 0; k < 8; k++) {
+        const s = emptySound()
+        Object.assign(s, { texture, speed: 'mid' })
+        for (let c = 0; c < 8; c++) s.pitch[c] = 10
+        const { data, start } = renderLoop(s)!
+        for (let i = start; i < start + 240; i++) after += data[i] ** 2 / 240
+        for (let i = start; i < data.length; i++) all += data[i] ** 2 / (data.length - start)
+      }
+      expect(Math.sqrt(after / all), texture).toBeGreaterThan(0.85)
     }
   })
 

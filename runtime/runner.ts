@@ -17,7 +17,7 @@ import { drawGame, emptyWorld, updateGame } from './engine'
 import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net'
 import { paintPicture } from './pictures'
 import { placeSprites } from './world'
-import { forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
+import { checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './audio'
 import { attachScreen } from './screen'
@@ -443,12 +443,13 @@ function isHold(h: Hold | Record<number, Hold>): h is Hold {
 
 /** What a hold gives the player: a pointer's id is its place in the list. */
 function heldOf(hold: Hold): Held {
-  if (Array.isArray(hold)) return { buttons: hold }
+  const buttons = (Array.isArray(hold) ? hold : (hold.buttons ?? [])).map((b) => checkButton(b, 'step'))
+  if (Array.isArray(hold)) return { buttons }
   const pointers = (hold.pointers ?? []).map((p, i) => {
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error(`step(): a pointer is { x, y } in game pixels, got ${JSON.stringify(p)}.`)
     return { id: i, x: Math.floor(p.x), y: Math.floor(p.y), down: p.down ?? true }
   })
-  return { buttons: hold.buttons ?? [], pointers, device: hold.device ?? (pointers.length ? 'touch' : undefined) }
+  return { buttons, pointers, device: hold.device ?? (pointers.length ? 'touch' : undefined) }
 }
 
 function byValue(a: number, b: number) {

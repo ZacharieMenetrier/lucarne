@@ -336,4 +336,40 @@ describe('lucarne.step', () => {
     expect(seen).toEqual(['touch 0:4,5', 'touch 0:1,1 1:2,2'])
     r.stop()
   })
+
+  it('refuses a button that is not one', async () => {
+    const r = new Runner(fakeCanvas(100, 50).canvas, (e) => { throw e }, async (seed) => {
+      await playGame({}, async () => ({}), seed)
+    }, 1, { width: 100, height: 50 })
+    await r.start()
+    await expect(r.step(1, ['action' as never])).rejects.toThrow('step("action"): no such button')
+    await expect(r.step(1, { buttons: ['A' as never] })).rejects.toThrow('step("A"): no such button')
+    r.stop()
+  })
+
+  it('lets go of a drag when the game is paused and resumed: the finger was lifted meanwhile', async () => {
+    let following = ''
+    class Game extends Service {
+      create() {
+        this.start(this.follow())
+      }
+      *follow(): Script {
+        const f = yield* tap()
+        following = 'down'
+        while (f.down) yield wait()
+        following = 'lifted'
+      }
+    }
+    const r = new Runner(fakeCanvas(100, 50).canvas, (e) => { throw e }, async (seed) => {
+      await playGame({}, async () => ({ services: { game: Game } }), seed)
+    }, 1, { width: 100, height: 50 })
+    await r.start()
+    await r.step(2, { pointers: [{ x: 4, y: 5 }] })
+    expect(following).toBe('down')
+    r.resume()
+    r.pause()
+    await r.step(2)
+    expect(following).toBe('lifted')
+    r.stop()
+  })
 })

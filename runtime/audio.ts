@@ -74,3 +74,119 @@ function newRate(): number {
 function wake() {
   if (shared && shared.state !== 'running' && shared.state !== 'closed') void shared.resume()
 }
+
+// --- The game's mix -----------------------------------------------------------------
+//
+// What a game plays goes through two channels, music and sounds, each with its volume, then
+// through the volume of all of it and a limiter, to the speakers:
+//
+//   songs  → music  ─┐
+//                    ├→ all → limiter → speakers
+//   sounds → sounds ─┘
+//
+// The volumes are the listening player's (`player.volume`): this machine applies player 1's,
+// a guest the ones the host sends it. The editor's pages play straight to the speakers: what
+// is made there is heard as it is, whatever a game set.
+
+/**
+ * The music under the sounds, by a fixed amount: each is evened out on its own (instruments
+ * by how loud they sound, sounds by their peak), which left them about as loud as each other
+ * (measured on the engine's sounds and the songs of ../lutin, loudest 400 ms: both around
+ * −13 dB). A song plays all the time, a sound for a moment: at the same level, the music
+ * covers the sounds. 6 dB under them as heard, and 3 more because a sound is placed left or
+ * right, and a mono sound placed in the middle is 3 dB softer in each ear than the music,
+ * which is played to both as it is.
+ */
+const MUSIC_LEVEL = 10 ** (-9 / 20)
+/**
+ * The limiter: two sounds at their peak, or a sound over a loud passage of a song, would go
+ * past full scale, and the browser would cut what is over (a harsh crackle). Turned down for
+ * a moment instead, a few hundredths of a second, only when it happens: below its threshold,
+ * nothing changes. A DynamicsCompressor made a limiter (its steepest ratio, no knee); it looks
+ * a little ahead, so a hit is caught before it goes over.
+ */
+const LIMIT_DB = -1
+const LIMIT_RATIO = 20
+/**
+ * A compressor also turns everything up (its "makeup gain", Web Audio's spec: the curve's
+ * value at full scale, inverted, to the power 0.6): taken back after it, so a sound under the
+ * threshold is as loud as without it.
+ */
+const MAKEUP_DB = 0.6 * -(LIMIT_DB + (0 - LIMIT_DB) / LIMIT_RATIO)
+/**
+ * A volume (0 to 1) as heard: even steps of loudness, over 40 dB as on the Sounds page (1 is
+ * as made, 0.5 is 20 dB under it), and 0 silence. A plain multiplication would put nearly all
+ * of the change at the bottom of a slider.
+ */
+export const heardGain = (v: number) => (v <= 0 ? 0 : 10 ** ((40 * (Math.min(1, v) - 1)) / 20))
+
+/** The three volumes, 0 to 1. */
+export interface Volumes {
+  all: number
+  music: number
+  sounds: number
+}
+
+interface Mix {
+  context: AudioContext
+  all: GainNode
+  music: GainNode
+  sounds: GainNode
+}
+
+let mix: Mix | null = null
+let volumes: Volumes = { all: 1, music: 1, sounds: 1 }
+
+/** The mix of the audio context in use: made with it (a new context, a new mix). */
+function currentMix(): Mix {
+  const ctx = audioContext()
+  if (mix?.context === ctx) return mix
+  const all = ctx.createGain()
+  const music = ctx.createGain()
+  const sounds = ctx.createGain()
+  const limiter = ctx.createDynamicsCompressor()
+  limiter.threshold.value = LIMIT_DB
+  limiter.knee.value = 0
+  limiter.ratio.value = LIMIT_RATIO
+  limiter.attack.value = 0.002
+  limiter.release.value = 0.15
+  const trim = ctx.createGain()
+  trim.gain.value = 10 ** (-MAKEUP_DB / 20)
+  music.connect(all)
+  sounds.connect(all)
+  all.connect(limiter).connect(trim).connect(ctx.destination)
+  mix = { context: ctx, all, music, sounds }
+  apply(mix, false)
+  return mix
+}
+
+/** Where songs play: the music channel. */
+export function musicChannel(): AudioNode {
+  return currentMix().music
+}
+
+/** Where sounds play: the sounds channel. */
+export function soundsChannel(): AudioNode {
+  return currentMix().sounds
+}
+
+/** The listening player's volumes: changed over a few hundredths of a second (no click). */
+export function hearVolumes(v: Volumes) {
+  if (v.all === volumes.all && v.music === volumes.music && v.sounds === volumes.sounds) return
+  volumes = { all: v.all, music: v.music, sounds: v.sounds }
+  if (mix && mix.context === shared) apply(mix, true)
+}
+
+function apply(m: Mix, glide: boolean) {
+  const t = m.context.currentTime
+  const set = (node: GainNode, gain: number) => {
+    if (!glide) node.gain.value = gain
+    else {
+      node.gain.cancelScheduledValues(t)
+      node.gain.setTargetAtTime(gain, t, 0.015)
+    }
+  }
+  set(m.all, heardGain(volumes.all))
+  set(m.music, heardGain(volumes.music) * MUSIC_LEVEL)
+  set(m.sounds, heardGain(volumes.sounds))
+}

@@ -28,6 +28,7 @@ const PATHS: Record<string, string> = {
   play: 'M320-200v-560l440 280-440 280Z', // play_arrow
   volume: 'M200-160v-200h120v200H200Zm220 0v-400h120v400H420Zm220 0v-640h120v640H640Z', // signal_cellular_alt: louder to the right
   stop: 'M240-240v-480h480v480H240Z', // stop (filled)
+  loop: 'M280-80 120-240l160-160 42 42-88 88h486v-160h60v220H234l88 88-42 42Zm-80-450v-220h526l-88-88 42-42 160 160-160 160-42-42 88-88H260v160h-60Z', // repeat
   record: 'M480-280a200 200 0 1 1 0-400a200 200 0 1 1 0 400Z', // a filled circle (custom, like fiber_manual_record)
   pause: 'M525-200v-560h235v560H525Zm-325 0v-560h235v560H200Z', // pause
   step: 'M660-240v-480h80v480h-80Zm-440 0v-480l360 240-360 240Z', // skip_next

@@ -4,7 +4,9 @@
 //
 // A sound is drawn on a grid of 24 columns (time) by 24 rows (pitch, a lighter row at every
 // C): one pixel per column at most. The volume tool sets how loud each column is, as bars. A
-// pixel is heard as it is placed; a setting changed plays the sound. Each texture has its own
+// pixel is heard as it is placed; a setting changed plays the sound. Loop, next to Play, plays
+// it over and over, as a game can: it goes on as the sound is changed, to hear it change. It is
+// how the editor plays, not part of the sound. Each texture has its own
 // color, so a sound's look tells its texture: its pixels and thumbnails take it, never the
 // settings' controls, which are the rest of the editor's (gray pills, the accent).
 
@@ -36,6 +38,7 @@ import {
   lastColumn,
   parseSound,
   renderDry,
+  renderLoop,
   renderSound,
   volumeGain,
   type Sound,
@@ -67,6 +70,17 @@ const COLORS: Record<Texture, string> = {
   water: '#22c3d6',
   metal: '#a9b6c8',
   click: '#c4a6ff',
+  buzz: '#d6f53c',
+  voice: '#ff5c5c',
+  twang: '#e2c46b',
+  slime: '#8be04a',
+  bird: '#ff8de0',
+  sparkle: '#b77dff',
+  stream: '#4a7dff',
+  creak: '#8c6b52',
+  wind: '#e4eef5',
+  fire: '#ff6a1f',
+  rustle: '#a8a05a',
 }
 
 const words = (s: string) => s[0].toUpperCase() + s.slice(1).replace(/-/g, ' ')
@@ -101,6 +115,11 @@ export class SoundsPage {
   private readonly status: HTMLElement
   private readonly length: HTMLElement
   private readonly playButton: HTMLButtonElement
+  private readonly loopButton: HTMLButtonElement
+  /** Play loops the sound (the Loop button): how the editor plays, not saved. */
+  private looping = false
+  /** When the loop playing started its first time round (audio time). */
+  private loopStarted = 0
   private readonly echo: HTMLInputElement
   private readonly ring: HTMLInputElement
   private readonly level: HTMLInputElement
@@ -130,7 +149,11 @@ export class SoundsPage {
       reload: (name, refused) => this.reloadSound(name, refused),
       status: (s) => this.setStatus(s),
     })
-    this.editor.onEdit = (name) => this.autosave.edited(name)
+    this.editor.onEdit = (name) => {
+      this.autosave.edited(name)
+      // A loop playing goes on with the sound as it is now.
+      if (this.loopPlaying) this.play(true)
+    }
     project.onChange((path) => {
       const file = project.kindOf(path)
       if (file?.kind === 'sound') this.autosave.changed(file.name)
@@ -152,8 +175,12 @@ export class SoundsPage {
     this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
     this.length = h('span', { className: 'music-length' })
     this.playButton = h('button', { type: 'button', className: 'small icon-btn music-play', title: 'Play (Space)', 'aria-label': 'Play', html: icon('play'), onclick: () => {
-      this.play()
+      this.playOrStop()
       this.playButton.blur()
+    } })
+    this.loopButton = h('button', { type: 'button', className: 'small icon-btn sound-loop', title: 'Loop: play it over and over (L)', 'aria-label': 'Loop', 'aria-pressed': 'false', html: icon('loop'), onclick: () => {
+      this.toggleLoop()
+      this.loopButton.blur()
     } })
 
     const segment = (key: 'texture' | 'speed' | 'grit', values: readonly string[], columns: number) => {
@@ -184,7 +211,7 @@ export class SoundsPage {
     this.glide = h('input', { type: 'checkbox', onchange: () => this.setting('glide', this.glide.checked) })
     this.settings = h('section', { className: 'sound-settings' },
       h('div', { className: 'panel-head' }, h('h2', {}, 'Sound')),
-      field('Texture', segment('texture', TEXTURES, 3)),
+      field('Texture', segment('texture', TEXTURES, 4)),
       field('Speed', segment('speed', SPEEDS, 4)),
       field('Grit', segment('grit', GRITS, 3)),
       echo.el,
@@ -216,7 +243,7 @@ export class SoundsPage {
         h('main', { className: 'music-stage sound-stage' }, this.grid, this.empty),
         h('div', { className: 'music-transport' },
           h('div', { className: 'bar-side' }),
-          h('div', { className: 'music-buttons' }, this.playButton),
+          h('div', { className: 'music-buttons' }, this.playButton, this.loopButton),
           h('div', { className: 'bar-side end' }, this.length)),
         h('aside', { className: 'world-side' },
           this.settings,
@@ -444,13 +471,14 @@ export class SoundsPage {
   private setting<K extends Setting>(key: K, value: Sound[K]) {
     if (!this.editor.sound) return
     this.editor.set(key, value)
-    this.play()
+    // A loop playing has already gone on with it (onEdit).
+    if (!this.loopPlaying) this.play()
   }
 
   private random() {
     if (!this.editor.sound) return
     this.editor.replace(randomSound())
-    this.play()
+    if (!this.loopPlaying) this.play()
   }
 
   private cellAt(e: PointerEvent): [number, number] {
@@ -491,7 +519,8 @@ export class SoundsPage {
         else if (k === 's') void this.flush()
         else return
       } else if (e.altKey) return
-      else if (e.key === ' ' || e.key === 'Enter') this.play()
+      else if (e.key === ' ' || e.key === 'Enter') this.playOrStop()
+      else if (k === 'l') this.toggleLoop()
       else if (k === 'b') ed.setTool('pencil')
       else if (k === 'v') ed.setTool('volume')
       else if (k === 'e') ed.setTool('eraser')
@@ -505,11 +534,29 @@ export class SoundsPage {
 
   // --- Playing ------------------------------------------------------------------
 
-  /** Plays the whole sound, with the playhead going over its columns. Made at once, in the
-   *  click: nothing to wait for, so nothing can come in between. */
-  private play() {
+  /** A loop is playing. */
+  private get loopPlaying() {
+    return this.looping && this.source !== null
+  }
+
+  /** Play, or Stop while a loop plays (it would not end). */
+  private playOrStop() {
+    if (this.loopPlaying) this.stop()
+    else this.play()
+  }
+
+  private toggleLoop() {
+    this.looping = !this.looping
+    this.loopButton.setAttribute('aria-pressed', String(this.looping))
+    if (this.source) this.looping ? this.play() : this.stop()
+  }
+
+  /** Plays the whole sound, with the playhead going over its columns, or loops it. Made at once,
+   *  in the click: nothing to wait for, so nothing can come in between. */
+  private play(goOn = false) {
     const s = this.editor.sound
     if (!s) return
+    if (this.looping) return this.playLoop(s, goOn)
     const data = renderSound(s)
     if (!data) return toast('Draw at least one pixel first.')
     this.stop()
@@ -536,6 +583,41 @@ export class SoundsPage {
     this.frame = requestAnimationFrame(step)
   }
 
+  /**
+   * Loops the sound, from its start, or with `goOn` from where the loop playing is: the sound
+   * changed under it, and goes on changed. The playhead goes round its columns.
+   */
+  private playLoop(s: Sound, goOn: boolean) {
+    const loop = renderLoop(s)
+    if (!loop) {
+      this.stop()
+      return void toast('Draw at least one pixel first.')
+    }
+    const elapsed = goOn && this.source ? audioContext().currentTime - this.loopStarted : 0
+    this.stop()
+    if (!goOn) renewAudio()
+    const ctx = audioContext()
+    const first = loop.start / RATE, round = (loop.data.length - loop.start) / RATE
+    const source = this.start(loop.data, 1)
+    source.loop = true
+    source.loopStart = first
+    source.loopEnd = loop.data.length / RATE
+    const offset = elapsed < first ? elapsed : first + ((elapsed - first) % round)
+    this.source = source
+    this.loopStarted = ctx.currentTime - offset
+    source.start(0, offset)
+    this.playButton.innerHTML = icon('stop')
+    this.playButton.title = 'Stop (Space)'
+    const d = SPEED_SECONDS[s.speed], length = lastColumn(s) + 1
+    const step = () => {
+      const col = Math.floor((ctx.currentTime - this.loopStarted) / d) % length
+      this.playhead.hidden = false
+      this.playhead.style.left = `${(col * 100) / COLUMNS}%`
+      this.frame = requestAnimationFrame(step)
+    }
+    this.frame = requestAnimationFrame(step)
+  }
+
   /** A sound at RATE, ready to start. */
   private start(data: Float32Array, gain: number) {
     const ctx = audioContext()
@@ -552,6 +634,8 @@ export class SoundsPage {
   private stop() {
     cancelAnimationFrame(this.frame)
     this.playhead.hidden = true
+    this.playButton.innerHTML = icon('play')
+    this.playButton.title = 'Play (Space)'
     const s = this.source
     this.source = null
     try {

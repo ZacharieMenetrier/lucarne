@@ -1,0 +1,6 @@
+{
+  "texture": "bird",
+  "echo": "a-little",
+  "pitch": [18, null, 20, 19, null, null, 21, null, 22, 21, 20, null, null, 18, 18, 18],
+  "volume": [20, 23, 23, 21, 23, 23, 23, 23, 22, 20, 18, 23, 23, 16, 14, 12]
+}

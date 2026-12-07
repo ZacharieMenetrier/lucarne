@@ -43,6 +43,12 @@ export type Button =
 /** Every button, in a fixed order (the network sends them as bits in this order). */
 export const BUTTONS: readonly Button[] = ['left', 'right', 'up', 'down', 'south', 'east', 'west', 'north', 'l', 'r', 'select', 'start']
 
+/** A button named outside the type checker (a script, the AI handle): throws, saying `where`, for no such button. */
+export function checkButton(b: unknown, where: string): Button {
+  if (!BUTTONS.includes(b as Button)) throw new Error(`${where}(${JSON.stringify(b)}): no such button. The buttons are ${BUTTONS.join(', ')}.`)
+  return b as Button
+}
+
 /**
  * What a player used last: the keyboard, a gamepad (by who made it, so its letters can be
  * drawn; 'gamepad' when it is not recognised), a finger or the mouse. A game shows its touch
@@ -231,10 +237,7 @@ export class Input {
    */
   hold(...buttons: Button[]) {
     checkChange('input.hold()')
-    for (const b of buttons) {
-      if (!BUTTONS.includes(b)) throw new Error(`input.hold(${JSON.stringify(b)}): no such button. The buttons are ${BUTTONS.join(', ')}.`)
-      this.holding.add(b)
-    }
+    for (const b of buttons) this.holding.add(checkButton(b, 'input.hold'))
   }
 
   /**
@@ -517,16 +520,12 @@ export function listenInput(on: Surface | null) {
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
     for (const [type, fn] of Object.entries(POINTER_EVENTS)) on.canvas.addEventListener(type, fn)
-    // Fingers on the game never scroll or zoom the page, nor select it.
-    on.canvas.style.touchAction = 'none'
-    on.canvas.style.userSelect = 'none'
-    on.canvas.style.setProperty('-webkit-user-select', 'none')
-    on.canvas.style.setProperty('-webkit-touch-callout', 'none')
   }
+  // What was held is let go: the next update reads nothing held, so its buttons and pointers
+  // are released as when the player lets go (a script following a drag sees the finger lifted).
   held.clear()
   tapped.clear()
   contacts.clear()
-  input.reset()
 }
 
 device = firstDevice()

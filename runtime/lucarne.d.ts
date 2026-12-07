@@ -514,12 +514,37 @@ declare class Sound {
 }
 /** The sound named `name` (sounds/<name>.json). */
 export declare function sound(name: string): Sound;
+/**
+ * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
+ * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
+ *
+ *   player.volume.music = 0.5
+ *
+ * Each player has their own, heard on their machine: a guest's options menu, drawn by the
+ * host's game, sets theirs. Nothing remembers it: a fresh game starts at 1. A game that lets
+ * players change it keeps it in its saves and sets it again when it starts (or when they
+ * join, under `player.id`).
+ */
+declare class Volume {
+  private levels;
+  /** All of it: the music and the sounds. */
+  get all(): number;
+  set all(v: number);
+  /** The songs (`player.music`). */
+  get music(): number;
+  set music(v: number);
+  /** The sounds (`sound(…).play()`). */
+  get sounds(): number;
+  set sounds(v: number);
+}
 /** Someone playing: player 1 at the machine running the game, the others online. */
 declare class Player {
   /** What this player holds and presses. Player 1's is `input`. */
   readonly input: Input;
   /** What this player's screen shows. Player 1's is `camera`. */
   readonly camera: Camera;
+  /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
+  readonly volume: Volume;
   private song;
   /**
    * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
@@ -764,4 +789,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Volume, Waitable };
