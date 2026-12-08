@@ -4,7 +4,8 @@ import { loadGame, updateGame } from '../runtime/engine'
 import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, setFonts, type FontData } from '../runtime/fonts'
 import { parseSettings, screenSize, serializeSettings, settingsError } from '../runtime/game'
 import { input } from '../runtime/input'
-import { map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedAround, turnedRect, type MapData } from '../runtime/maps'
+import { setLayers } from '../runtime/layers'
+import { animationCode, autoCode, map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedAround, turnedRect, type MapData } from '../runtime/maps'
 import { inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
@@ -15,7 +16,7 @@ import { emptySound } from '../runtime/sfx'
 import { wait, type Script } from '../runtime/scripts'
 import { text } from '../runtime/values'
 import { Actor, actorsIn, camera, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
-import { drawWorld } from '../runtime/pictures'
+import { drawWorld, paintPicture } from '../runtime/pictures'
 
 const data = {
   name: 'hero',
@@ -73,14 +74,14 @@ function every<T extends Actor>(Base: abstract new (...a: any) => T, each: (self
 describe('settings', () => {
   it('count the screen in tiles: 20 × 11 of 16 pixels unless set', () => {
     const s = parseSettings(null)
-    expect(s).toEqual({ columns: 20, rows: 11, tileSize: 16, tags: ['solid'], collide: [[0, 0]] })
+    expect(s).toEqual({ columns: 20, rows: 11, tileSize: 16, tags: ['solid'], collide: [[0, 0]], layers: ['main'], defaultLayer: 'main' })
     expect(screenSize(s)).toEqual({ width: 320, height: 176 })
-    const mine = { columns: 24, rows: 13, tileSize: 8, tags: ['solid', '', 'water'], collide: [[0, 0], [0, 2]] as [number, number][] }
+    const mine = { columns: 24, rows: 13, tileSize: 8, tags: ['solid', '', 'water'], collide: [[0, 0], [0, 2]] as [number, number][], layers: ['water', 'main', 'roofs'], defaultLayer: 'main' }
     expect(parseSettings(serializeSettings(mine))).toEqual(mine)
   })
 
   it('keep wrong values to their default, and the screen within 4096 pixels', () => {
-    const tags = { tags: ['solid'], collide: [[0, 0]] }
+    const tags = { tags: ['solid'], collide: [[0, 0]], layers: ['main'], defaultLayer: 'main' }
     expect(parseSettings('{ "columns": 2.5, "rows": "9", "tileSize": 3 }')).toEqual({ columns: 20, rows: 11, tileSize: 16, ...tags })
     expect(parseSettings('{ "columns": 256, "rows": 256, "tileSize": 64 }')).toEqual({ columns: 64, rows: 64, tileSize: 64, ...tags })
     const sizes = (columns: number, rows: number, tileSize: number) => ({ ...parseSettings(null), columns, rows, tileSize })
@@ -93,6 +94,9 @@ describe('settings', () => {
     const s = parseSettings('{ "tags": ["solid", "two words", "water", "water", 3, ""], "collide": [[2, 0], [0, 2], [0, 0], [40, 1], "x"] }')
     expect(s.tags).toEqual(['solid', '', 'water'])
     expect(s.collide).toEqual([[0, 0], [0, 2]])
+    // Layers: words, each once, 16 at most; the default one of them, else the bottom one.
+    const l = parseSettings('{ "layers": ["water", "two words", "main", "water", 3], "defaultLayer": "sky" }')
+    expect([l.layers, l.defaultLayer]).toEqual([['water', 'main'], 'water'])
     expect(parseSettings('{ "tags": ["", "water"], "collide": [] }')).toMatchObject({ tags: ['solid', 'water'], collide: [] })
   })
 })
@@ -352,7 +356,7 @@ describe('maps', () => {
   const map = (name: string, x: number, y: number, w: number, h: number): MapData => ({
     name, x, y, width: w, height: h,
     tilesets: ['ground'],
-    cells: new Uint32Array(w * h).fill(tileCode(0, 1, 2)),
+    planes: [new Uint32Array(w * h).fill(tileCode(0, 1, 2))],
     actors: [],
     sprites: [],
   })
@@ -372,26 +376,125 @@ describe('maps', () => {
     expect(calls.findIndex((c) => c[0] !== 'image')).toBe(9)
   })
 
-  it('draws the tiles above the actors after them, and the others under', () => {
+  it('draws each layer in turn: its tiles, then its actors; a cell holds a tile on each layer', () => {
     const calls = screenAt(32, 16, 1)
+    setLayers({ layers: ['main', 'roofs'], defaultLayer: 'main' })
     const m = map('a', 0, 0, 2, 1)
-    m.cells[1] = tileCode(0, 3, 0)
+    m.planes[0][1] = tileCode(0, 3, 0)
     // What is drawn, in order: a tile by where it is in its tileset, the actor as 'dot'.
     const drawn = () => calls.flatMap((c) => (c[0] === 'image' ? [`${c[1]},${c[2]}`] : c[0] === 'rect' && c[1] === 8 ? ['dot'] : []))
-    setMaps(16, [{ name: 'ground', sheet, above: [{ column: 3, row: 0 }] }], [m])
-    spawn(Dot, { x: 8, y: 8 })
+    setMaps(16, [{ name: 'ground', sheet, layers: [{ column: 3, row: 0, layer: 'roofs' }] }], [m])
+    const dot = spawn(Dot, { x: 8, y: 8 })
     drawWorld(1)
     expect(drawn()).toEqual(['16,32', 'dot', '48,0'])
-    setMaps(16, [{ name: 'ground', sheet }], [m])
+    // On the roofs, the actor is drawn after them.
+    dot.layer = 'roofs'
     calls.length = 0
     drawWorld(1)
     expect(drawn()).toEqual(['16,32', '48,0', 'dot'])
+    expect(() => (dot.layer = 'sky')).toThrow('there is no layer "sky" (the layers: "main", "roofs")')
+    // A second plane: the roof over the ground tile, in one cell.
+    m.planes.push(new Uint32Array(2))
+    m.planes[1][0] = tileCode(0, 3, 0)
+    setMaps(16, [{ name: 'ground', sheet, layers: [{ column: 3, row: 0, layer: 'roofs' }] }], [m])
+    dot.layer = 'main'
+    calls.length = 0
+    drawWorld(1)
+    expect(drawn()).toEqual(['16,32', 'dot', '48,0', '48,0'])
+    setLayers({ layers: ['main'], defaultLayer: 'main' })
+  })
+
+  it('an actor\'s header puts it on a layer, and a placed sprite is on its art\'s', () => {
+    setLayers({ layers: ['ground', 'main', 'sky'], defaultLayer: 'main' })
+    class Bird extends Actor.with({ layer: 'sky' }) {}
+    class Walker extends Actor {}
+    expect(spawn(Bird).layer).toBe('sky')
+    expect(spawn(Walker).layer).toBe('main')
+    expect(() => Actor.with({ layer: 'space' })).toThrow('layer in the header of a class extending Actor: there is no layer "space"')
+    setLayers({ layers: ['main'], defaultLayer: 'main' })
+  })
+
+  it('plays an animation: its frame by the game\'s clock, its layer and walls its first frame\'s', () => {
+    const calls = screenAt(16, 16, 1)
+    setLayers({ layers: ['main', 'roofs'], defaultLayer: 'main' })
+    // The torch, then grass the walker stands on.
+    const m = map('a', 0, 0, 2, 1)
+    m.animations = ['torch']
+    m.planes[0][0] = animationCode(0, 0)
+    const tileset = {
+      name: 'ground', sheet,
+      animations: [{ name: 'torch', frames: [{ column: 2, row: 0 }, { column: 5, row: 1 }], fps: 4 }],
+      boxes: [{ column: 2, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }],
+      layers: [{ column: 2, row: 0, layer: 'roofs' }],
+    }
+    setMaps(16, [tileset], [m])
+    const shown = (ms: number) => {
+      calls.length = 0
+      paintPicture({ update: 0, ms, camera: { x: 0, y: 0, fx: 0, fy: 0 }, ground: [], actors: [], ui: [] }, 1)
+      return calls.filter((c) => c[0] === 'image' && `${c[1]},${c[2]}` !== '16,32').map((c) => `${c[1]},${c[2]}`)
+    }
+    expect(shown(0)).toEqual(['32,0'])
+    expect(shown(250)).toEqual(['80,16'])
+    expect(shown(500)).toEqual(['32,0'])
+    // Its first frame's box is a wall, whatever frame shows.
+    const walker = spawn(Dot, { x: 24, y: 8 })
+    walker.box = { x: -2, y: -2, width: 4, height: 4 }
+    expect(walker.move(-16, 0)).toBe(false)
+    setLayers({ layers: ['main'], defaultLayer: 'main' })
+  })
+
+  it('picks a Lines autotile\'s pieces by the neighbours it joins, its walls the piece\'s', () => {
+    const calls = screenAt(48, 48, 1)
+    // A plus of fences in a 3 × 3 map: the middle joins all four, each arm only the middle.
+    const m = map('a', 0, 0, 3, 3)
+    m.planes[0].fill(0)
+    for (const i of [1, 3, 4, 5, 7]) m.planes[0][i] = autoCode(0)
+    setMaps(16, [{ name: 'ground', sheet, format: 'lines', boxes: [{ column: 3, row: 3, tag: 0, x: 6, y: 6, width: 4, height: 4 }] }], [m])
+    drawWorld(1)
+    const pieces = calls.filter((c) => c[0] === 'image').map((c) => `${(c[1] as number) / 16},${(c[2] as number) / 16}@${(c[5] as number) / 16},${(c[6] as number) / 16}`)
+    // Up 1, right 2, down 4, left 8. The middle joins all four (15, at 3, 3). Each arm joins the
+    // middle, and the map's edge too, where the cell outside counts as its own: up and down 5
+    // (1, 1), left and right 10 (2, 2).
+    expect(pieces.sort()).toEqual(['1,1@1,0', '2,2@0,1', '2,2@2,1', '3,3@1,1', '1,1@1,2'].sort())
+    // Only the middle piece (mask 15, at 3, 3) has a box: a post in the middle cell.
+    const walker = spawn(Dot, { x: 24, y: 40 })
+    walker.box = { x: -1, y: -1, width: 2, height: 2 }
+    expect(walker.move(0, -20)).toBe(false)
+    expect(walker.y).toBe(27)
+  })
+
+  it('draws a Dual grid autotile half a tile off the cells, a piece at each corner, cut at the map\'s edges', () => {
+    const calls = screenAt(32, 32, 1)
+    // One cell of grass in the middle of a 2 × 2 map, at the top left one.
+    const m = map('a', 0, 0, 2, 2)
+    m.planes[0].fill(0)
+    m.planes[0][0] = autoCode(0)
+    setMaps(16, [{ name: 'ground', sheet, format: 'dual', boxes: [{ column: 2, row: 1, tag: 0, x: 0, y: 0, width: 16, height: 16 }] }], [m])
+    drawWorld(1)
+    const images = calls.filter((c) => c[0] === 'image').map((c) => c.slice(1))
+    // Corners around the cell: its own is bottom right of the top left corner (8), and so on.
+    // The corners on the map's edge count the cell outside as the one next to it: full there.
+    expect(images).toEqual([
+      // Corner (0, 0): every cell around is the grass cell, clamped: full (2, 1), its bottom right quarter in the map.
+      [40, 24, 8, 8, 0, 0, 8, 8],
+      // Corner (1, 0): left cells grass (1 + 4): (3, 2), its bottom half in the map.
+      [48, 40, 16, 8, 8, 0, 16, 8],
+      // Corner (0, 1): top cells grass (1 + 2): (1, 2), its right half in the map.
+      [24, 32, 8, 16, 0, 8, 8, 16],
+      // Corner (1, 1): only the top left (1): (3, 3).
+      [48, 48, 16, 16, 8, 8, 16, 16],
+    ])
+    // The grass cell is a wall, whole: the full piece's box.
+    const walker = spawn(Dot, { x: 24, y: 8 })
+    walker.box = { x: -2, y: -2, width: 4, height: 4 }
+    expect(walker.move(-12, 0)).toBe(false)
+    expect(walker.x).toBe(18)
   })
 
   it('draws a turned tile turned in its own cell', () => {
     const calls = screenAt(32, 16, 1)
     const m = map('a', 0, 0, 2, 1)
-    m.cells[1] = tileCode(0, 3, 0, 1)
+    m.planes[0][1] = tileCode(0, 3, 0, 1)
     setMaps(16, [{ name: 'ground', sheet }], [m])
     drawWorld(1)
     // A quarter turn clockwise, around the middle of the second cell.
@@ -406,8 +509,8 @@ describe('maps', () => {
     const calls = screenAt(32, 32, 1)
     const m = map('a', 0, 0, 2, 2)
     m.tilesets.push('gone')
-    m.cells[0] = 0
-    m.cells[1] = tileCode(1, 0, 0)
+    m.planes[0][0] = 0
+    m.planes[0][1] = tileCode(1, 0, 0)
     setMaps(16, [{ name: 'ground', sheet }], [m])
     drawWorld(1)
     expect(calls.filter((c) => c[0] === 'image').length).toBe(2)
@@ -833,7 +936,7 @@ describe('walls', () => {
   ]
   function walls(rows: string[], x = 0, y = 0, name = 'a'): MapData {
     const cells = Uint32Array.from(rows.join('').split(''), (c) => tileCode(0, '#v.'.indexOf(c), 0))
-    return { name, x, y, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [], sprites: [] }
+    return { name, x, y, width: rows[0].length, height: rows.length, tilesets: ['ground'], planes: [cells], actors: [], sprites: [] }
   }
   const world = (...maps: MapData[]) => setMaps(16, [{ name: 'ground', sheet, boxes: solid }], maps)
 
@@ -898,7 +1001,7 @@ describe('walls', () => {
 
   it('turn with their tile: a bottom half turned a quarter is a left half', () => {
     const m = walls(['....', '.v..', '....'])
-    m.cells[5] = tileCode(0, 1, 0, 1)
+    m.planes[0][5] = tileCode(0, 1, 0, 1)
     world(m)
     // From the right, it stops at the middle of the cell (x 24), not its edge (x 32).
     const w = spawn(Walker, { x: 50, y: 30 })
@@ -1024,7 +1127,7 @@ describe('boxes', () => {
   class Coin extends Actor {}
 
   it('are offset from the feet as drawn', () => {
-    setMaps(16, [], [{ name: 'a', x: 0, y: 0, width: 4, height: 4, tilesets: [], cells: new Uint32Array(16), actors: [], sprites: [] }])
+    setMaps(16, [], [{ name: 'a', x: 0, y: 0, width: 4, height: 4, tilesets: [], planes: [new Uint32Array(16)], actors: [], sprites: [] }])
     // The box from x - 4 to x + 4: stopped 4 pixels before the right edge of the map.
     const h = spawn(Hero, { x: 32, y: 32 })
     expect(h.move(100, 0)).toBe(false)
@@ -1147,7 +1250,7 @@ describe('placed sprites', () => {
   const shelf = { ...data, name: 'shelf', durations: [100], origin: { x: 4, y: 8 }, boxes: [[{ tag: 0, x: 0, y: 4, width: 8, height: 4 }]] }
   const rug = { ...data, name: 'rug', durations: [100] }
   const room = (sprites: MapData['sprites'], actors: MapData['actors'] = []): MapData => ({
-    name: 'room', x: 0, y: 0, width: 10, height: 10, tilesets: [], cells: new Uint32Array(100), actors, sprites,
+    name: 'room', x: 0, y: 0, width: 10, height: 10, tilesets: [], planes: [new Uint32Array(100)], actors, sprites,
   })
   class Walker extends Actor.with({ box: { x: -2, y: -2, width: 4, height: 2 } }) {
     draw() {
@@ -1226,7 +1329,7 @@ describe('tags', () => {
   /** '#' a wall, '~' water, '.' nothing. */
   function lake(rows: string[]): MapData {
     const cells = Uint32Array.from(rows.join('').split(''), (c) => tileCode(0, '#~.'.indexOf(c), 0))
-    return { name: 'lake', x: 0, y: 0, width: rows[0].length, height: rows.length, tilesets: ['ground'], cells, actors: [], sprites: [] }
+    return { name: 'lake', x: 0, y: 0, width: rows[0].length, height: rows.length, tilesets: ['ground'], planes: [cells], actors: [], sprites: [] }
   }
   const settings = { ...parseSettings(null), tags: ['solid', 'water', 'flying', 'ghost'], collide: [[0, 0], [0, 1], [2, 2]] as [number, number][] }
   // A header's tags are read when its class is made, as a game's are once it is loaded.

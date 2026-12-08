@@ -25,7 +25,7 @@
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
 //   listed instead (`heardSounds`), so a script still knows what was played.
 
-import { audioContext, soundsChannel } from './audio'
+import { audioContext, bufferOf, fade, soundsChannel } from './audio'
 import { checkChange } from './phase'
 import type { Player } from './players'
 import { RATE } from './sound'
@@ -39,7 +39,7 @@ const FADE = 0.005
 interface Playing {
   source: AudioBufferSourceNode
   gain: GainNode
-  pan: StereoPannerNode | null
+  pan: StereoPannerNode
 }
 
 /** Where a sound plays: an actor (followed while it rings) or a point; null: everywhere. */
@@ -120,30 +120,25 @@ export class Sound {
    * (-1 to 1). While a script drives the game, it is listed instead.
    */
   sound(volume: number, pan: number) {
-    if (quiet) return
     this.make()
     if (!this.takes.length) return
     const ctx = audioContext()
     this.stop()
     const i = this.pick()
-    const buffer = (this.buffers[i] ??= toBuffer(ctx, this.takes[i]))
     const source = ctx.createBufferSource()
-    source.buffer = buffer
+    source.buffer = this.buffers[i] ??= bufferOf(this.takes[i], RATE)
     const gain = ctx.createGain()
     gain.gain.value = volume
-    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null
-    if (panner) {
-      panner.pan.value = pan
-      source.connect(gain).connect(panner).connect(soundsChannel())
-    } else source.connect(gain).connect(soundsChannel())
+    const panner = ctx.createStereoPanner()
+    panner.pan.value = pan
+    source.connect(gain).connect(panner).connect(soundsChannel())
     source.start()
     const p: Playing = { source, gain, pan: panner }
+    // Only if it is still this take: one cut short ends after the take that replaced it began.
     source.onended = () => {
       if (this.playing === p) this.playing = null
-      sounding.delete(this)
     }
     this.playing = p
-    sounding.add(this)
   }
 
   /** @internal It rings on, somewhere else (an actor it follows moved). */
@@ -153,7 +148,7 @@ export class Sound {
     const t = p.gain.context.currentTime
     // Over an update, so that a sound following a running actor glides.
     p.gain.gain.setTargetAtTime(volume, t, 0.016)
-    p.pan?.pan.setTargetAtTime(pan, t, 0.016)
+    p.pan.pan.setTargetAtTime(pan, t, 0.016)
   }
 
   /** @internal Stops it if it is playing. */
@@ -161,13 +156,9 @@ export class Sound {
     const p = this.playing
     if (!p) return
     this.playing = null
-    sounding.delete(this)
-    const t = p.gain.context.currentTime
-    p.gain.gain.setValueAtTime(1, t)
-    p.gain.gain.linearRampToValueAtTime(0, t + FADE)
-    try {
-      p.source.stop(t + FADE)
-    } catch {}
+    // From its volume as it is (a sound far off is quiet), never from full.
+    fade(p.gain, 0, FADE)
+    p.source.stop(p.gain.context.currentTime + FADE)
   }
 
   /** Any take but the last one played. */
@@ -179,14 +170,7 @@ export class Sound {
   }
 }
 
-function toBuffer(ctx: AudioContext, data: Float32Array) {
-  const buffer = ctx.createBuffer(1, data.length, RATE)
-  buffer.getChannelData(0).set(data)
-  return buffer
-}
-
 let loaded = new Map<string, Sound>()
-const sounding = new Set<Sound>()
 let quiet = false
 let worker: Worker | null = null
 
@@ -251,7 +235,7 @@ export function makeSounds() {
 
 /** Stops every sound playing (the game paused or stopped). */
 export function stopSounds() {
-  for (const s of [...sounding]) s.stop()
+  for (const s of loaded.values()) s.stop()
 }
 
 /** While on, sounds are listed rather than heard (a script running updates at once). */

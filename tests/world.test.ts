@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellAt, newMap, parseMap, reframe, repairIds, serializeMap, setCell, tileOf, type GameMap, type Tile } from '../editor/src/map'
+import { codesAt, eraseCell, holdsAnimation, newMap, paintCell, parseMap, reframe, renameAnimation, repairIds, serializeMap, tileOf, tilesAt, type GameMap, type Tile } from '../editor/src/map'
 import { tileCode } from '../runtime/maps'
 import { UNDO_BYTES } from '../editor/src/history'
 import { World } from '../editor/src/world'
@@ -12,13 +12,28 @@ function world() {
   return w
 }
 
+/** Every tile on one layer: a tile painted replaces the one there. */
+const oneLayer = () => 0
+
 /** Puts a tile in a map's cell, by its place in the cells (row by row). */
 function put(m: GameMap, i: number, tile: Tile | null) {
-  setCell(m, m.x + (i % m.width), m.y + Math.floor(i / m.width), tile)
+  const x = m.x + (i % m.width)
+  const y = m.y + Math.floor(i / m.width)
+  if (tile) paintCell(m, x, y, tile, oneLayer)
+  else eraseCell(m, x, y, null, oneLayer)
 }
 
+/** A map's cells, as codes: each cell's first tile, 0 for none. */
+const cellsOf = (m: GameMap) => Array.from({ length: m.width * m.height }, (_, i) => codesAt(m, i)[0] ?? 0)
+
 /** A map's cells, as tiles. */
-const tiles = (m: GameMap) => [...m.cells].map((code) => tileOf(m, code))
+const tiles = (m: GameMap) => cellsOf(m).map((code) => tileOf(m, code))
+
+/** The tile of a world cell (its first), null for none, undefined outside the map. */
+const cellAt = (m: GameMap, cx: number, cy: number) => {
+  const t = tilesAt(m, cx, cy)
+  return t === undefined ? undefined : (t[0] ?? null)
+}
 
 /** The world pixel in the middle of a cell. */
 const at = (cx: number, cy: number) => ({ x: cx * 16 + 8, y: cy * 16 + 8 })
@@ -65,8 +80,9 @@ describe('map files', () => {
   })
 
   it('read broken cells as empty ones', () => {
-    const m = parseMap('a', '{ "width": 2, "height": 1, "tilesets": ["t"], "cells": [[5, 0, 0], [0, -1, 0]] }')
-    expect(tiles(m)).toEqual([null, null])
+    const m = parseMap('a', '{ "width": 3, "height": 1, "tilesets": ["t"], "cells": [[5, 0, 0], [0, -1, 0], [0, 1, 4096]] }')
+    // A row past the tiles' places would read as an animation.
+    expect(tiles(m)).toEqual([null, null, null])
   })
 
   it('keep their tiles in place in the world when reframed', () => {
@@ -74,7 +90,170 @@ describe('map files', () => {
     put(m, 3, { tileset: 't', col: 0, row: 0 })
     const r = reframe(m, 1, 1, 3, 3, 16)
     expect(cellAt(r, 1, 1)).toEqual({ tileset: 't', col: 0, row: 0 })
-    expect(r.cells.filter(Boolean).length).toBe(1)
+    expect(cellsOf(r).filter(Boolean).length).toBe(1)
+  })
+})
+
+describe('layers on maps', () => {
+  /** Grass and flowers: the grass (tileset "g") on layer 0, the flowers ("f") on layer 1. */
+  const layerOf = (t: Tile) => (t.tileset === 'f' ? 1 : 0)
+  const grass = { tileset: 'g', col: 0, row: 0 }
+  const flower = { tileset: 'f', col: 2, row: 0 }
+
+  it('a tile painted replaces the one of its layer in the cell and keeps the others', () => {
+    const m = newMap('a', 0, 0, 2, 1)
+    expect(paintCell(m, 0, 0, grass, layerOf)).toBe(true)
+    expect(paintCell(m, 0, 0, flower, layerOf)).toBe(true)
+    expect(tilesAt(m, 0, 0)).toEqual([grass, flower])
+    expect(paintCell(m, 0, 0, flower, layerOf)).toBe(false)
+    paintCell(m, 0, 0, { tileset: 'g', col: 1, row: 0 }, layerOf)
+    expect(tilesAt(m, 0, 0)).toEqual([flower, { tileset: 'g', col: 1, row: 0 }])
+    expect(m.planes.length).toBe(2)
+  })
+
+  it('the eraser takes away one layer, or all of them; the planes no tile needs go', () => {
+    const m = newMap('a', 0, 0, 2, 1)
+    paintCell(m, 0, 0, grass, layerOf)
+    paintCell(m, 0, 0, flower, layerOf)
+    expect(eraseCell(m, 0, 0, 1, layerOf)).toBe(true)
+    expect([tilesAt(m, 0, 0), m.planes.length]).toEqual([[grass], 1])
+    expect(eraseCell(m, 0, 0, 1, layerOf)).toBe(false)
+    paintCell(m, 0, 0, flower, layerOf)
+    expect(eraseCell(m, 0, 0, null, layerOf)).toBe(true)
+    expect(tilesAt(m, 0, 0)).toEqual([])
+  })
+
+  it('a cell with more than one tile is saved as a list, and read back', () => {
+    const m = newMap('a', 0, 0, 2, 1)
+    paintCell(m, 0, 0, grass, layerOf)
+    paintCell(m, 0, 0, flower, layerOf)
+    paintCell(m, 1, 0, grass, layerOf)
+    const text = serializeMap(m)
+    expect(text).toContain('    [[1, 0, 0], [0, 2, 0]], [1, 0, 0]')
+    const back = parseMap('a', text)
+    expect(tilesAt(back, 0, 0)).toEqual([grass, flower])
+    expect(serializeMap(back)).toBe(text)
+  })
+
+  it('the World page paints each tile on its layer, erases the layer chosen, and the eyedropper goes down the cell', () => {
+    const w = world()
+    w.layers = ['ground', 'details']
+    w.tileLayer = (tileset) => (tileset === 'f' ? 1 : 0)
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    for (const t of [grass, flower]) {
+      w.setBrush({ ...t, w: 1, h: 1, turn: 0 })
+      w.down(at(0, 0))
+      w.up(at(0, 0))
+    }
+    expect(tilesAt(w.maps.get('a')!, 0, 0)).toEqual([grass, flower])
+    w.setTool('picker')
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect([w.brush?.tileset, w.tool]).toEqual(['f', 'pencil'])
+    // The eyedropper again on the same cell: the tile under it.
+    w.setTool('picker')
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect(w.brush?.tileset).toBe('g')
+    w.setTool('eraser')
+    w.setEraseLayer(1)
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect(tilesAt(w.maps.get('a')!, 0, 0)).toEqual([grass])
+    w.undo()
+    w.setEraseLayer(null)
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect(tilesAt(w.maps.get('a')!, 0, 0)).toEqual([])
+  })
+})
+
+describe('animations on maps', () => {
+  it('are saved by name, turned or not, and renamed on the maps', () => {
+    const m = newMap('a', 0, 0, 2, 1)
+    put(m, 0, { tileset: 't', col: 0, row: 0, anim: 'torch' })
+    put(m, 1, { tileset: 't', col: 0, row: 0, anim: 'torch', turn: 4 })
+    const text = serializeMap(m)
+    expect(text).toContain('    [0, "torch"], [0, "torch", 4]')
+    const back = parseMap('a', text)
+    expect(tiles(back)).toEqual([{ tileset: 't', col: 0, row: 0, anim: 'torch' }, { tileset: 't', col: 0, row: 0, anim: 'torch', turn: 4 }])
+    expect(holdsAnimation(back, 't', 'torch')).toBe(true)
+    expect(renameAnimation(back, 't', 'torch', 'flame')).toBe(true)
+    expect(serializeMap(back)).toContain('    [0, "flame"], [0, "flame", 4]')
+    expect(holdsAnimation(back, 't', 'torch')).toBe(false)
+  })
+
+  it('are put down by the pencil, on their first frame\'s layer, and picked by the eyedropper', () => {
+    const w = world()
+    w.layers = ['ground', 'details']
+    w.tileLayer = (_, col) => (col === 3 ? 1 : 0)
+    w.animationOf = (_, name) => (name === 'torch' ? { name, fps: 8, frames: [{ column: 3, row: 0 }, { column: 4, row: 0 }] } : null)
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0 })
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0, anim: 'torch' })
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    // Over the ground tile: the torch is on the details layer.
+    expect(tilesAt(w.maps.get('a')!, 0, 0)).toEqual([{ tileset: 't', col: 0, row: 0 }, { tileset: 't', col: 0, row: 0, anim: 'torch' }])
+    w.setBrush(null)
+    w.setTool('picker')
+    w.down(at(0, 0))
+    w.up(at(0, 0))
+    expect(w.brush).toEqual({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0, anim: 'torch' })
+  })
+})
+
+describe('autotiles on maps', () => {
+  it('are saved as their tileset alone', () => {
+    const m = newMap('a', 0, 0, 2, 1)
+    put(m, 1, { tileset: 'grass', col: 0, row: 0, auto: true })
+    expect(serializeMap(m)).toContain('    null, [0]')
+    expect(tiles(parseMap('a', serializeMap(m)))).toEqual([null, { tileset: 'grass', col: 0, row: 0, auto: true }])
+  })
+
+  it('are put down whole, never turned; the pencil\'s preview counts as one, and the cells outside the maps as the one next to them', () => {
+    const w = world()
+    w.tilesetFormat = (name) => (name === 'fence' ? 'lines' : null)
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    w.setBrush({ tileset: 'fence', col: 0, row: 0, w: 1, h: 1, turn: 1, auto: true })
+    w.down(at(1, 0))
+    w.up(at(1, 0))
+    const m = w.maps.get('a')!
+    expect(tilesAt(m, 1, 0)).toEqual([{ tileset: 'fence', col: 0, row: 0, auto: true }])
+    expect(w.holdsAuto(m, 'fence', 1, 0)).toBe(true)
+    // Above the map: the cell next to it.
+    expect(w.holdsAuto(m, 'fence', 1, -3)).toBe(true)
+    expect(w.holdsAuto(m, 'fence', 2, 0)).toBe(false)
+    w.move(at(2, 0))
+    expect(w.autoPreview).toEqual({ map: 'a', x: 2, y: 0, tileset: 'fence' })
+    expect(w.holdsAuto(m, 'fence', 2, 0)).toBe(true)
+  })
+})
+
+describe('the Fill tool', () => {
+  it('fills the cells joined that hold the same on the pencil\'s layer, keeping the other layers', () => {
+    const w = world()
+    w.layers = ['ground', 'details']
+    w.tileLayer = (tileset) => (tileset === 'f' ? 1 : 0)
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    const m = () => w.maps.get('a')!
+    // A wall of stone down column 2, a flower at (0, 0).
+    for (const y of [0, 1]) paintCell(m(), 2, y, { tileset: 's', col: 0, row: 0 }, w.layerOf)
+    paintCell(m(), 0, 0, { tileset: 'f', col: 0, row: 0 }, w.layerOf)
+    w.setBrush({ tileset: 'g', col: 0, row: 0, w: 1, h: 1, turn: 0 })
+    w.setTool('fill')
+    w.down(at(1, 1))
+    w.up(at(1, 1))
+    const g = { tileset: 'g', col: 0, row: 0 }
+    expect([0, 1].map((y) => [0, 1, 2, 3].map((x) => tilesAt(m(), x, y)!.map((t) => t.tileset).sort().join('+')))).toEqual([
+      ['f+g', 'g', 's', ''],
+      ['g', 'g', 's', ''],
+    ])
+    expect(tilesAt(m(), 1, 0)).toEqual([g])
+    w.undo()
+    expect(tilesAt(m(), 1, 0)).toEqual([])
   })
 })
 
@@ -91,7 +270,7 @@ describe('world editor', () => {
     expect(tiles(m()).slice(0, 4)).toEqual([null, { tileset: 't', col: 2, row: 5 }, { tileset: 't', col: 3, row: 5 }, null])
     expect(edited).toEqual(['a'])
     w.undo()
-    expect(m().cells.every((c) => c === 0)).toBe(true)
+    expect(cellsOf(m()).every((c) => c === 0)).toBe(true)
     w.redo()
     expect(cellAt(m(), 2, 0)).toEqual({ tileset: 't', col: 3, row: 5 })
   })
@@ -103,7 +282,7 @@ describe('world editor', () => {
     w.down(at(0, 1))
     w.move(at(3, 1))
     w.up(at(3, 1))
-    expect(w.maps.get('a')!.cells.slice(4).every(Boolean)).toBe(true)
+    expect(cellsOf(w.maps.get('a')!).slice(4).every(Boolean)).toBe(true)
     w.setTool('eraser')
     w.down(at(2, 1))
     w.up(at(2, 1))
@@ -239,7 +418,7 @@ describe('world editor', () => {
     const w = world()
     const m = newMap('big', 0, 0, 1024, 1024)
     m.tilesets = ['t']
-    m.cells.fill(tileCode(0, 0, 0))
+    m.planes[0].fill(tileCode(0, 0, 0))
     w.addMap(m)
     const strokes = 20
     for (let i = 0; i < strokes; i++) {
@@ -719,7 +898,7 @@ describe('actors on maps', () => {
     expect(copy.actors.map((t) => t.values.to)).toEqual([{ map: 'town-copy', x: 40, y: 16 }, { map: 'house', x: 8, y: 8 }])
     // The original is left as it was.
     expect(w.maps.get('town')!.actors[0].values.to).toEqual({ map: 'town', x: 40, y: 16 })
-    expect(copy.cells).not.toBe(m.cells)
+    expect(copy.planes[0]).not.toBe(m.planes[0])
   })
 
   it('pick where a place leads with a click (Pick), for every actor selected, and nowhere outside the maps', () => {
@@ -824,7 +1003,7 @@ describe('sprites placed on maps', () => {
     w.undo()
     expect(w.maps.get('a')!.sprites).toHaveLength(1)
     // Tiles are not painted meanwhile, nor actors touched.
-    expect(w.maps.get('a')!.cells.every((c) => c === 0)).toBe(true)
+    expect(cellsOf(w.maps.get('a')!).every((c) => c === 0)).toBe(true)
   })
 
   it('share the Objects tab with the actors: one picked at a time, both grabbed and erased', () => {
@@ -899,7 +1078,7 @@ describe('sprites placed on maps', () => {
     w.move({ x: 50, y: 10 })
     w.up({ x: 50, y: 10 })
     expect(w.maps.get('a')!.sprites).toEqual([])
-    expect(tileOf(m, w.maps.get('a')!.cells[2])).toEqual({ tileset: 'floor', col: 1, row: 0 })
+    expect(tileOf(m, cellsOf(w.maps.get('a')!)[2])).toEqual({ tileset: 'floor', col: 1, row: 0 })
     w.undo()
     expect(w.maps.get('a')!.sprites).toHaveLength(2)
   })

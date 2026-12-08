@@ -20,11 +20,13 @@
 // them; every frame has every point, so the game never finds one missing on some frame.
 
 import { Bitmap, blit, extract } from './bitmap'
-import { TILESET_COLUMNS, type TileBox, type TileCell } from '../../runtime/maps'
+import { readFormat, type AutotileFormat } from '../../runtime/autotiles'
+import { TILESET_COLUMNS, type TileAnimation, type TileBox, type TileCell, type TileLayer } from '../../runtime/maps'
 import type { BoxData } from '../../runtime/sprites'
+import { isLayerName } from '../../runtime/layers'
 import { TAG_SLOTS } from '../../runtime/tags'
 
-export type { TileBox, TileCell }
+export type { TileAnimation, TileBox, TileCell, TileLayer }
 
 /** A box of a sprite's frame: its tag's slot, and its rectangle in the frame's pixels. */
 export type SpriteBox = BoxData
@@ -50,10 +52,19 @@ export interface SpriteMeta {
   /** Placed on maps by itself, with no code (a table, a tree): listed with the actors in the
    * world editor. Only the editor reads it; the game places whatever a map names. */
   place?: true
+  /** The layer a sprite is on when placed on a map (see runtime/layers.ts): the default one
+   * when left out. */
+  layer?: string
   /** A tileset's tile boxes (tiles/<name>.json), sorted by row, column, then tag. */
   boxes?: TileBox[]
-  /** A tileset's tiles drawn over the actors (tiles/<name>.json), sorted by row then column. */
-  above?: TileCell[]
+  /** A tileset's tiles on a layer of their own (tiles/<name>.json), sorted by row then
+   * column: the others are on the default layer. */
+  layers?: TileLayer[]
+  /** A tileset's animations (tiles/<name>.json), in the order they were made. */
+  animations?: TileAnimation[]
+  /** An autotile tileset's format (tiles/<name>.json, see runtime/autotiles.ts): it is then
+   * 4 × 4 tiles, its frames side by side like a sprite's. A plain tileset has none. */
+  format?: AutotileFormat
 }
 
 export interface Sprite {
@@ -118,6 +129,11 @@ export function isStill(name: string) {
   return isTileset(name) || isFont(name)
 }
 
+/** One image, no frames: a font, or a plain tileset (an autotile tileset has frames, played in step). */
+export function isStillImage(sprite: Sprite) {
+  return isFont(sprite.name) || (isTileset(sprite.name) && !sprite.meta.format)
+}
+
 /** The name shown for something on the board: without its folder. */
 export function shownName(boardName: string) {
   return isTileset(boardName) ? tilesetName(boardName) : isFont(boardName) ? fontName(boardName) : boardName
@@ -166,6 +182,7 @@ export function parseMeta(text: string): SpriteMeta {
     frames,
     ...(origin && { origin }),
     ...(raw.place === true && { place: true as const }),
+    ...(typeof raw.layer === 'string' && isLayerName(raw.layer) && { layer: raw.layer }),
   }
 }
 
@@ -236,6 +253,7 @@ export function serializeMeta(meta: SpriteMeta): string {
     `  "frames": ${list(meta.frames)}`,
     ...(meta.origin ? [`  "origin": ${obj(meta.origin)}`] : []),
     ...(meta.place ? ['  "place": true'] : []),
+    ...(meta.layer ? [`  "layer": ${JSON.stringify(meta.layer)}`] : []),
   ]
   return `{\n${lines.join(',\n')}\n}\n`
 }
@@ -255,17 +273,37 @@ export function composeSheet(sprite: Sprite): Bitmap {
 /** What tiles/<name>.json says of a tileset's tiles. */
 export interface TilesetTiles {
   boxes: TileBox[]
-  above: TileCell[]
+  layers: TileLayer[]
+  animations?: TileAnimation[]
+  /** An autotile's format, and its frames when it has more than one. */
+  format?: AutotileFormat
+  frames?: FrameMeta[]
+}
+
+/** The speed of a new animation, in frames per second: the frames panel's middle. */
+export const ANIMATION_FPS = 8
+
+/** An animation's name: one word, as maps and code write it (letters, digits, `-`, `_`). */
+export function isAnimationName(name: string) {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)
 }
 
 /**
+ * The layer an older tileset's tiles "above the actors" go on: tiles were under the actors or
+ * above them before games made their own layers. The editor adds it to the game's layers, at
+ * the top, when a tileset names it (see `Project.load`).
+ */
+export const ABOVE_LAYER = 'above'
+
+/**
  * Reads tiles/<name>.json: the boxes of the tiles, each one rectangle inside its tile with
- * its tag's slot, and the tiles drawn above the actors. Rectangles that do not fit in a tile of
+ * its tag's slot, and the tiles on a layer of their own. Rectangles that do not fit in a tile of
  * `tileSize` are cut to it, empty ones are dropped, and a tag listed twice for a tile keeps its
- * last one. (An older tileset's `solid` tiles are boxes of the first tag.)
+ * last one. (An older tileset's `solid` tiles are boxes of the first tag, and its `above` tiles
+ * are on the layer `above`.)
  */
 export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles {
-  const raw = JSON.parse(text) as { boxes?: unknown; solid?: unknown; above?: unknown }
+  const raw = JSON.parse(text) as { boxes?: unknown; solid?: unknown; above?: unknown; layers?: unknown }
   const byTile = new Map<string, TileBox>()
   const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : NaN)
   const listed: Record<string, unknown>[] = [
@@ -283,13 +321,35 @@ export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles 
     if (!(column >= 0 && column < TILESET_COLUMNS && row >= 0 && tag >= 0 && tag < TAG_SLOTS && width > 0 && height > 0)) continue
     byTile.set(`${column},${row},${tag}`, { column, row, tag, x, y, width, height })
   }
-  const above = new Map<string, TileCell>()
-  for (const c of Array.isArray(raw?.above) ? (raw.above as Record<string, unknown>[]) : []) {
+  const layers = new Map<string, TileLayer>()
+  const tiles: Record<string, unknown>[] = [
+    ...(Array.isArray(raw?.above) ? (raw.above as Record<string, unknown>[]).map((c) => ({ ...c, layer: ABOVE_LAYER })) : []),
+    ...(Array.isArray(raw?.layers) ? (raw.layers as Record<string, unknown>[]) : []),
+  ]
+  for (const c of tiles) {
     const column = int(c?.column)
     const row = int(c?.row)
-    if (column >= 0 && column < TILESET_COLUMNS && row >= 0) above.set(`${column},${row}`, { column, row })
+    const layer = c?.layer
+    if (column >= 0 && column < TILESET_COLUMNS && row >= 0 && typeof layer === 'string' && isLayerName(layer)) layers.set(`${column},${row}`, { column, row, layer })
   }
-  return { boxes: sortTileBoxes([...byTile.values()]), above: sortTileBoxes([...above.values()]) }
+  const animations: TileAnimation[] = []
+  for (const a of Array.isArray((raw as { animations?: unknown })?.animations) ? ((raw as { animations: unknown[] }).animations as Record<string, unknown>[]) : []) {
+    const name = a?.name
+    if (typeof name !== 'string' || !isAnimationName(name) || animations.some((x) => x.name === name)) continue
+    const frames = (Array.isArray(a.frames) ? a.frames : []).filter((f): f is [number, number] => Array.isArray(f) && int(f[0]) >= 0 && int(f[0]) < TILESET_COLUMNS && int(f[1]) >= 0).map(([column, row]) => ({ column, row }))
+    const fps = int(a.fps)
+    animations.push({ name, frames, fps: fps >= 1 && fps <= 60 ? fps : ANIMATION_FPS })
+  }
+  const format = readFormat((raw as { format?: unknown })?.format)
+  const rawFrames = (raw as { frames?: unknown })?.frames
+  const frames = format && Array.isArray(rawFrames) && rawFrames.length > 1 ? (rawFrames as { duration?: unknown }[]).map((f) => ({ duration: positiveInt(f?.duration, 100) })) : undefined
+  return {
+    boxes: sortTileBoxes([...byTile.values()]),
+    layers: sortTileBoxes([...layers.values()]),
+    ...(animations.length && { animations }),
+    ...(format && { format }),
+    ...(frames && { frames }),
+  }
 }
 
 /** By row, then column (then tag, for boxes). */
@@ -298,12 +358,25 @@ export function sortTileBoxes<T extends TileCell & { tag?: number }>(boxes: T[])
 }
 
 /** tiles/<name>.json: one line per box or tile, for clean Git diffs; a list only when it has some. */
-export function serializeTilesetTiles({ boxes, above }: TilesetTiles): string {
+export function serializeTilesetTiles({ boxes, layers, animations = [], format, frames }: TilesetTiles): string {
   const box = (b: TileBox) =>
     `    { "column": ${b.column}, "row": ${b.row}, "tag": ${b.tag}, "x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height} }`
-  const cell = (c: TileCell) => `    { "column": ${c.column}, "row": ${c.row} }`
+  const cell = (c: TileLayer) => `    { "column": ${c.column}, "row": ${c.row}, "layer": ${JSON.stringify(c.layer)} }`
   const lists: string[] = []
+  if (format) lists.push(`  "format": ${JSON.stringify(format)}`)
+  if (format && frames && frames.length > 1) lists.push(`  "frames": [${frames.map((f) => `{ "duration": ${f.duration} }`).join(', ')}]`)
   if (boxes.length) lists.push(['  "boxes": [', sortTileBoxes([...boxes]).map(box).join(',\n'), '  ]'].join('\n'))
-  if (above.length) lists.push(['  "above": [', sortTileBoxes([...above]).map(cell).join(',\n'), '  ]'].join('\n'))
+  if (layers.length) lists.push(['  "layers": [', sortTileBoxes([...layers]).map(cell).join(',\n'), '  ]'].join('\n'))
+  const animation = (a: TileAnimation) => `    { "name": ${JSON.stringify(a.name)}, "fps": ${a.fps}, "frames": [${a.frames.map((f) => `[${f.column}, ${f.row}]`).join(', ')}] }`
+  if (animations.length) lists.push(['  "animations": [', animations.map(animation).join(',\n'), '  ]'].join('\n'))
   return ['{', '  "version": 1,', lists.join(',\n'), '}', ''].join('\n')
+}
+
+/**
+ * The layer of a tileset's tile: its own, else the default one. A layer the game no longer
+ * has (renamed by hand) is the default one too, as the game draws it (see runtime/layers.ts).
+ */
+export function tileLayerName(meta: SpriteMeta, column: number, row: number, layers: readonly string[], defaultLayer: string): string {
+  const own = meta.layers?.find((c) => c.column === column && c.row === row)?.layer
+  return own && layers.includes(own) ? own : defaultLayer
 }

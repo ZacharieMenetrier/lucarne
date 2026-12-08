@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import './browser'
+import { setLayers } from '../runtime/layers'
 import { loadGame } from '../runtime/engine'
 import { attachScreen, screen, setScreenSize } from '../runtime/screen'
 import * as shade from '../runtime/shade'
@@ -133,7 +134,7 @@ describe('shadows', () => {
     loadGame({ palette: RAMP, sprites: [{ name: 'tree', frameWidth: 8, frameHeight: 8, durations: [100], sheet: tree as unknown as CanvasImageSource }] })
     vi.stubGlobal('OffscreenCanvas', Recording)
     log = []
-    names = ['screen', 'actors', 'mask', 'dark']
+    names = ['screen', 'mask', 'dark']
     setScreenSize({ width: 100, height: 100 })
     attachScreen(new Recording(100, 100) as unknown as OffscreenCanvas)
     vi.mocked(shade.gameHasShade).mockReturnValue(true)
@@ -141,19 +142,20 @@ describe('shadows', () => {
     return () => vi.unstubAllGlobals()
   })
 
-  it('darken the ground under the shade, under the actors', () => {
+  it('darken the ground under the shade, never the actors', () => {
     spawn(Tree, { x: 10, y: 10 })
     drawWorld(1, () => screen.clear('#ffd4a3'), () => screen.rect(0, 0, 1, 1, '#fff'))
     expect(log).toEqual([
       ['screen', 'rect', '#ffd4a3'],
-      // The tree: its ink on the actors' layer, its shade on the mask.
+      // The tree: its shade on the mask, its ink on the screen.
       ['mask', 'image', 'shade', 'source-over'],
-      ['actors', 'image', 'ink', 'source-over'],
-      // The ground again, darker, kept where the mask is, over the ground.
+      ['screen', 'image', 'ink', 'source-over'],
+      // Its layer drawn: what is drawn so far again, the ground darker and the tree as it is,
+      // kept where the mask is, over the screen.
       ['dark', 'rect', '#ffaa5e'],
+      ['dark', 'image', 'ink', 'source-over'],
       ['dark', 'image', 'mask', 'destination-in'],
       ['screen', 'image', 'dark', 'source-over'],
-      ['screen', 'image', 'actors', 'source-over'],
       ['screen', 'rect', '#fff'],
     ])
   })
@@ -168,8 +170,38 @@ describe('shadows', () => {
       ['dark', 'image', 'dark ink', 'source-over'],
       ['dark', 'image', 'mask', 'destination-in'],
       ['screen', 'image', 'dark', 'source-over'],
-      ['screen', 'image', 'actors', 'source-over'],
     ])
+  })
+
+  it('fall layer by layer: a shadow on a higher layer darkens the ground, never an actor under it', () => {
+    setLayers({ layers: ['main', 'sky'], defaultLayer: 'main' })
+    class Bird extends Actor.with({ layer: 'sky' }) {
+      draw() {
+        screen.sprite(sprite('tree'))
+      }
+    }
+    vi.mocked(shade.splitOf).mockImplementation((image) => (image === tree ? split : null))
+    spawn(Tree, { x: 10, y: 10 })
+    spawn(Bird, { x: 10, y: 10 })
+    drawWorld(1, () => screen.clear('#ffd4a3'))
+    expect(log).toEqual([
+      ['screen', 'rect', '#ffd4a3'],
+      ['mask', 'image', 'shade', 'source-over'],
+      ['screen', 'image', 'ink', 'source-over'],
+      ['dark', 'rect', '#ffaa5e'],
+      ['dark', 'image', 'ink', 'source-over'],
+      ['dark', 'image', 'mask', 'destination-in'],
+      ['screen', 'image', 'dark', 'source-over'],
+      // The bird, on the sky: its shadow falls on the ground again, and the tree stays lit.
+      ['mask', 'image', 'shade', 'source-over'],
+      ['screen', 'image', 'ink', 'source-over'],
+      ['dark', 'rect', '#ffaa5e'],
+      ['dark', 'image', 'ink', 'source-over'],
+      ['dark', 'image', 'ink', 'source-over'],
+      ['dark', 'image', 'mask', 'destination-in'],
+      ['screen', 'image', 'dark', 'source-over'],
+    ])
+    setLayers({ layers: ['main'], defaultLayer: 'main' })
   })
 
   it('cost nothing more when nothing casts one on the frame', () => {
@@ -178,8 +210,7 @@ describe('shadows', () => {
     drawWorld(1, () => screen.clear('#ffd4a3'))
     expect(log).toEqual([
       ['screen', 'rect', '#ffd4a3'],
-      ['actors', 'image', 'tree', 'source-over'],
-      ['screen', 'image', 'actors', 'source-over'],
+      ['screen', 'image', 'tree', 'source-over'],
     ])
   })
 

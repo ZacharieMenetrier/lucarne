@@ -5,7 +5,7 @@
 //     "x": 0, "y": 0, "width": 24, "height": 14,
 //     "tilesets": ["outdoor", "house"],
 //     "cells": [
-//       [0, 3, 1], [0, 3, 1], null, …,      one line per row of the map
+//       [0, 3, 1], [[0, 3, 1], [1, 0, 4]], null, …,      one line per row of the map
 //       …
 //     ],
 //     "actors": [
@@ -20,11 +20,16 @@
 //     ]
 //   }
 //
-// A cell is [tileset, column, row]: the tileset by its place in "tilesets", then the tile
+// A tile is [tileset, column, row]: the tileset by its place in "tilesets", then the tile
 // by its column and row in that tileset, and a 4th number when the tile is turned (see
-// `Turn` in runtime/maps.ts; left out when it is not). null is an empty cell. "tilesets" lists only the
-// tilesets the map uses. In memory, a cell is a number (see `tileCode` in runtime/maps.ts),
-// and a map's `tilesets` may list more than it uses: the file is written with only those.
+// `Turn` in runtime/maps.ts; left out when it is not). An animation of a tileset is
+// [tileset, "name"], and its turn after when it has one. An autotile tileset's autotile is
+// [tileset] alone: its pieces are worked out as it is drawn (see runtime/autotiles.ts). A cell is its tile, a list of its
+// tiles when it holds more than one (one per layer: grass, a flower over it), or null when
+// it is empty. Each tile is drawn on the layer its tileset gives it (see runtime/layers.ts).
+// "tilesets" lists only the tilesets the map uses. In memory, a tile is a number (see
+// `tileCode` in runtime/maps.ts), a cell's tiles are on the map's planes, and a map's
+// `tilesets` may list more than it uses: the file is written with only those.
 //
 // An actor is its name (actors/<name>.ts), its permanent id, where its feet are, in game
 // pixels from the map's top left corner (actors move with their map), and the values set for
@@ -43,20 +48,20 @@
 // table, a tree, with no code (see "Placed sprites" in runtime/world.ts). A map without any
 // has no "sprites".
 
-import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type SpritePlacement, type Tile } from '../../runtime/maps'
+import { ANIMATION, AUTO, TILESET_COLUMNS, animationCode, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type SpritePlacement, type Tile } from '../../runtime/maps'
 import { inlineJson } from './actors'
 
 export type { Placement, SpritePlacement, Tile }
 export type GameMap = MapData
 
 export function newMap(name: string, x: number, y: number, width: number, height: number): GameMap {
-  return { name, x, y, width, height, tilesets: [], cells: new Uint32Array(width * height), actors: [], sprites: [] }
+  return { name, x, y, width, height, tilesets: [], planes: [new Uint32Array(width * height)], actors: [], sprites: [] }
 }
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
-/** The most rows a tileset's tiles can be found on (see `tileCode`). */
-const MAX_ROWS = 0x10000 / TILESET_COLUMNS
+/** The most rows a tileset's tiles can be found on: past them, a tile's code says an animation (see `tileCode`). */
+const MAX_ROWS = ANIMATION / TILESET_COLUMNS
 
 /** Reads a map file, tolerating what it can: a broken cell is an empty one. */
 export function parseMap(name: string, text: string): GameMap {
@@ -65,15 +70,35 @@ export function parseMap(name: string, text: string): GameMap {
   const map = newMap(name, isInt(raw.x) ? raw.x : 0, isInt(raw.y) ? raw.y : 0, size(raw.width), size(raw.height))
   map.tilesets = Array.isArray(raw.tilesets) ? raw.tilesets.map(String) : []
   const cells = Array.isArray(raw.cells) ? raw.cells : []
-  const n = Math.min(cells.length, map.cells.length)
+  const n = Math.min(cells.length, map.width * map.height)
+  const animations: string[] = []
+  const read = (c: unknown): number => {
+    if (Array.isArray(c) && c.length === 1) return isInt(c[0]) && c[0] >= 0 && c[0] < map.tilesets.length ? autoCode(c[0]) : 0
+    if (Array.isArray(c) && typeof c[1] === 'string' && (c.length === 2 || c.length === 3)) {
+      const [t, name, turn = 0] = c as unknown[]
+      if (!isInt(t) || t < 0 || t >= map.tilesets.length || !isInt(turn) || turn < 0 || turn > 7 || !name) return 0
+      let k = animations.indexOf(name as string)
+      if (k < 0) k = animations.push(name as string) - 1
+      return animationCode(t, k, turn)
+    }
+    if (!Array.isArray(c) || (c.length !== 3 && c.length !== 4)) return 0
+    const [t, col, row, turn = 0] = c as unknown[]
+    if (!isInt(t) || !isInt(col) || !isInt(row) || t < 0 || t >= map.tilesets.length || col < 0 || col >= TILESET_COLUMNS || row < 0 || row >= MAX_ROWS) return 0
+    if (!isInt(turn) || turn < 0 || turn > 7) return 0
+    return tileCode(t, col, row, turn)
+  }
   for (let i = 0; i < n; i++) {
     const c = cells[i] as unknown
-    if (!Array.isArray(c) || (c.length !== 3 && c.length !== 4)) continue
-    const [t, col, row, turn = 0] = c as unknown[]
-    if (!isInt(t) || !isInt(col) || !isInt(row) || t < 0 || t >= map.tilesets.length || col < 0 || col >= TILESET_COLUMNS || row < 0 || row >= MAX_ROWS) continue
-    if (!isInt(turn) || turn < 0 || turn > 7) continue
-    map.cells[i] = tileCode(t, col, row, turn)
+    // A list of tiles (its first item a tile itself), or one tile.
+    const list = Array.isArray(c) && Array.isArray(c[0]) ? c : [c]
+    let plane = 0
+    for (const item of list) {
+      const code = read(item)
+      if (!code) continue
+      putCode(map, plane++, i, code)
+    }
   }
+  if (animations.length) map.animations = animations
   // A broken actor is left out; one outside the map too (it could never be selected).
   const actors = Array.isArray(raw.actors) ? raw.actors : []
   for (const t of actors as Record<string, unknown>[]) {
@@ -120,16 +145,22 @@ export function serializeMap(map: GameMap): string {
   const tilesets = tilesetsOf(map)
   // The place of each of the map's tilesets in the file's list.
   const index = map.tilesets.map((t) => tilesets.indexOf(t))
-  const cell = (code: number) => {
-    if (!code) return 'null'
+  const tile = (code: number) => {
     const i = codeIndex(code)
     const turn = codeTurn(code)
+    const k = codeAnimation(code)
+    if (i === AUTO) return `[${index[codeTileset(code)]}]`
+    if (k >= 0) return `[${index[codeTileset(code)]}, ${JSON.stringify(map.animations![k])}${turn ? `, ${turn}` : ''}]`
     return `[${index[codeTileset(code)]}, ${i % TILESET_COLUMNS}, ${Math.floor(i / TILESET_COLUMNS)}${turn ? `, ${turn}` : ''}]`
+  }
+  const cell = (i: number) => {
+    const codes = codesAt(map, i)
+    return !codes.length ? 'null' : codes.length === 1 ? tile(codes[0]) : `[${codes.map(tile).join(', ')}]`
   }
   const rows: string[] = []
   for (let y = 0; y < map.height; y++) {
     const row: string[] = []
-    for (let x = 0; x < map.width; x++) row.push(cell(map.cells[y * map.width + x]))
+    for (let x = 0; x < map.width; x++) row.push(cell(y * map.width + x))
     rows.push(`    ${row.join(', ')}`)
   }
   // Each list after the cells only when it holds something, separated by commas.
@@ -178,30 +209,52 @@ function hasKeys(o: object) {
 /** The tilesets a map uses, sorted. */
 export function tilesetsOf(map: GameMap): string[] {
   const used = new Set<number>()
-  for (const code of map.cells) if (code) used.add(codeTileset(code))
+  for (const plane of map.planes) for (const code of plane) if (code) used.add(codeTileset(code))
   return [...new Set([...used].map((t) => map.tilesets[t]))].sort()
 }
 
 export function cloneMap(map: GameMap): GameMap {
-  return { ...map, tilesets: [...map.tilesets], cells: map.cells.slice(), actors: map.actors.map(clonePlacement), sprites: map.sprites.map((s) => ({ ...s })) }
+  return { ...map, tilesets: [...map.tilesets], ...(map.animations && { animations: [...map.animations] }), planes: map.planes.map((p) => p.slice()), actors: map.actors.map(clonePlacement), sprites: map.sprites.map((s) => ({ ...s })) }
+}
+
+/** The codes of a cell's tiles (its place, row by row), in the order of the planes. */
+export function codesAt(map: GameMap, i: number): number[] {
+  const out: number[] = []
+  for (const plane of map.planes) if (plane[i]) out.push(plane[i])
+  return out
+}
+
+/** Puts a tile's code on a plane of a cell, adding planes up to it. */
+function putCode(map: GameMap, plane: number, i: number, code: number) {
+  while (map.planes.length <= plane) map.planes.push(new Uint32Array(map.width * map.height))
+  map.planes[plane][i] = code
+}
+
+/** Drops the planes after the first that hold no tile: a map's cells take the room they need. */
+function dropEmptyPlanes(map: GameMap) {
+  while (map.planes.length > 1 && map.planes[map.planes.length - 1].every((c) => !c)) map.planes.pop()
 }
 
 /** The tile of a cell's code, or null for an empty one. */
 export function tileOf(map: GameMap, code: number): Tile | null {
   if (!code) return null
   const i = codeIndex(code)
-  const tile: Tile = { tileset: map.tilesets[codeTileset(code)], col: i % TILESET_COLUMNS, row: Math.floor(i / TILESET_COLUMNS) }
+  const k = codeAnimation(code)
+  if (i === AUTO) return { tileset: map.tilesets[codeTileset(code)], col: 0, row: 0, auto: true }
+  const tile: Tile = k >= 0
+    ? { tileset: map.tilesets[codeTileset(code)], col: 0, row: 0, anim: map.animations?.[k] ?? '' }
+    : { tileset: map.tilesets[codeTileset(code)], col: i % TILESET_COLUMNS, row: Math.floor(i / TILESET_COLUMNS) }
   const turn = codeTurn(code)
   if (turn) tile.turn = turn
   return tile
 }
 
-/** The cell at a world cell, or undefined outside the map. */
-export function cellAt(map: GameMap, cx: number, cy: number): Tile | null | undefined {
+/** The tiles of a cell at a world cell, in no order (an empty list for none), or undefined outside the map. */
+export function tilesAt(map: GameMap, cx: number, cy: number): Tile[] | undefined {
   const x = cx - map.x
   const y = cy - map.y
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return undefined
-  return tileOf(map, map.cells[y * map.width + x])
+  return codesAt(map, y * map.width + x).map((code) => tileOf(map, code)!)
 }
 
 /** A tile's code in this map, its tileset added to the map's list if it is not there yet. */
@@ -209,30 +262,78 @@ export function codeOf(map: GameMap, tile: Tile | null): number {
   if (!tile) return 0
   let t = map.tilesets.indexOf(tile.tileset)
   if (t < 0) t = map.tilesets.push(tile.tileset) - 1
+  if (tile.auto) return autoCode(t)
+  if (tile.anim !== undefined) {
+    const list = (map.animations ??= [])
+    let k = list.indexOf(tile.anim)
+    if (k < 0) k = list.push(tile.anim) - 1
+    return animationCode(t, k, tile.turn)
+  }
   return tileCode(t, tile.col, tile.row, tile.turn)
 }
 
-/** Sets the cell at a world cell; false if it is outside the map or unchanged. */
-export function setCell(map: GameMap, cx: number, cy: number, tile: Tile | null): boolean {
+/** Where a tile is drawn: its layer's place from the bottom (see runtime/layers.ts), as its tileset says now. */
+export type LayerOf = (tile: Tile) => number
+
+/**
+ * Paints a tile at a world cell: it replaces the tiles of its layer there, and leaves the
+ * others (a flower painted over grass keeps the grass). False if the cell is outside the map
+ * or unchanged.
+ */
+export function paintCell(map: GameMap, cx: number, cy: number, tile: Tile, layerOf: LayerOf): boolean {
   const x = cx - map.x
   const y = cy - map.y
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false
-  const code = codeOf(map, tile)
   const i = y * map.width + x
-  if (map.cells[i] === code) return false
-  map.cells[i] = code
+  const code = codeOf(map, tile)
+  const layer = layerOf(tile)
+  const codes = codesAt(map, i)
+  const kept = codes.filter((c) => layerOf(tileOf(map, c)!) !== layer)
+  // Already there, alone on its layer: nothing changes.
+  if (kept.length === codes.length - 1 && codes.includes(code)) return false
+  writeCell(map, i, [...kept, code])
   return true
 }
 
-/** Do two maps hold the same tiles, even with their tilesets listed in another order? */
+/**
+ * Erases at a world cell the tiles of one layer (its place from the bottom), or all of them
+ * (null): what the eraser does, on the layer chosen in its bar. False if the cell is outside
+ * the map or had none.
+ */
+export function eraseCell(map: GameMap, cx: number, cy: number, layer: number | null, layerOf: LayerOf): boolean {
+  const x = cx - map.x
+  const y = cy - map.y
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false
+  const i = y * map.width + x
+  const codes = codesAt(map, i)
+  const kept = layer === null ? [] : codes.filter((c) => layerOf(tileOf(map, c)!) !== layer)
+  if (kept.length === codes.length) return false
+  writeCell(map, i, kept)
+  return true
+}
+
+/** Sets a cell's tiles, emptying the planes it does not need. */
+function writeCell(map: GameMap, i: number, codes: number[]) {
+  for (let p = 0; p < map.planes.length; p++) map.planes[p][i] = 0
+  codes.forEach((code, p) => putCode(map, p, i, code))
+  dropEmptyPlanes(map)
+}
+
+/** Do two maps hold the same tiles, even with their tilesets listed in another order, or a cell's tiles on other planes? */
 export function sameCells(a: GameMap, b: GameMap): boolean {
-  if (a.cells.length !== b.cells.length) return false
-  const sameList = a.tilesets.length === b.tilesets.length && a.tilesets.every((t, i) => t === b.tilesets[i])
-  for (let i = 0; i < a.cells.length; i++) {
-    const p = a.cells[i]
-    const q = b.cells[i]
-    if (p === q && (sameList || !p)) continue
-    if (!p || !q || codeIndex(p) !== codeIndex(q) || codeTurn(p) !== codeTurn(q) || a.tilesets[codeTileset(p)] !== b.tilesets[codeTileset(q)]) return false
+  if (a.width * a.height !== b.width * b.height) return false
+  const key = (m: GameMap, code: number) => {
+    const k = codeAnimation(code)
+    return `${m.tilesets[codeTileset(code)]}:${k >= 0 ? `"${m.animations?.[k]}` : codeIndex(code)}:${codeTurn(code)}`
+  }
+  for (let i = 0; i < a.width * a.height; i++) {
+    const p = codesAt(a, i)
+    const q = codesAt(b, i)
+    if (p.length !== q.length) return false
+    if (p.length === 1 && p[0] === q[0] && a.tilesets[codeTileset(p[0])] === b.tilesets[codeTileset(q[0])] && codeIndex(p[0]) < ANIMATION) continue
+    const ps = p.map((c) => key(a, c)).sort()
+    const qs = q.map((c) => key(b, c)).sort()
+    if (ps.some((k, j) => k !== qs[j])) return false
   }
   return true
 }
@@ -245,11 +346,15 @@ export function sameCells(a: GameMap, b: GameMap): boolean {
 export function reframe(map: GameMap, x: number, y: number, width: number, height: number, tileSize: number): GameMap {
   const out = newMap(map.name, x, y, width, height)
   out.tilesets = [...map.tilesets]
+  if (map.animations) out.animations = [...map.animations]
+  out.planes = map.planes.map(() => new Uint32Array(width * height))
   for (let cy = Math.max(y, map.y); cy < Math.min(y + height, map.y + map.height); cy++) {
     for (let cx = Math.max(x, map.x); cx < Math.min(x + width, map.x + map.width); cx++) {
-      out.cells[(cy - y) * width + (cx - x)] = map.cells[(cy - map.y) * map.width + (cx - map.x)]
+      const from = (cy - map.y) * map.width + (cx - map.x)
+      map.planes.forEach((plane, p) => (out.planes[p][(cy - y) * width + (cx - x)] = plane[from]))
     }
   }
+  dropEmptyPlanes(out)
   const dx = (map.x - x) * tileSize
   const dy = (map.y - y) * tileSize
   for (const t of map.actors) {
@@ -268,8 +373,32 @@ export function renameTileset(map: GameMap, from: string, to: string): boolean {
   const t = map.tilesets.indexOf(from)
   if (t < 0) return false
   map.tilesets[t] = to
-  for (const code of map.cells) if (code && codeTileset(code) === t) return true
+  for (const plane of map.planes) for (const code of plane) if (code && codeTileset(code) === t) return true
   return false
+}
+
+/** Renames an animation of a tileset in a map's cells. Returns whether the map changed (a cell holds it). */
+export function renameAnimation(map: GameMap, tileset: string, from: string, to: string): boolean {
+  const t = map.tilesets.indexOf(tileset)
+  const k = map.animations?.indexOf(from) ?? -1
+  if (t < 0 || k < 0) return false
+  let changed = false
+  for (const plane of map.planes) {
+    plane.forEach((code, i) => {
+      if (!code || codeTileset(code) !== t || codeAnimation(code) !== k) return
+      plane[i] = codeOf(map, { tileset, col: 0, row: 0, anim: to, turn: codeTurn(code) })
+      changed = true
+    })
+  }
+  return changed
+}
+
+/** Does a map hold an animation of a tileset? */
+export function holdsAnimation(map: GameMap, tileset: string, name: string): boolean {
+  const t = map.tilesets.indexOf(tileset)
+  const k = map.animations?.indexOf(name) ?? -1
+  if (t < 0 || k < 0) return false
+  return map.planes.some((plane) => plane.some((code) => code !== 0 && codeTileset(code) === t && codeAnimation(code) === k))
 }
 
 /** Renames a placed sprite in a map. Returns whether the map changed (it places one). */

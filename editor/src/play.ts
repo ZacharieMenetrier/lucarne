@@ -15,7 +15,7 @@
 
 import * as engine from '../../runtime/index'
 import { describeGameError, loadGame, playGame, type GameData, type GameModule } from '../../runtime/engine'
-import { screenSize } from '../../runtime/game'
+import { DEFAULT_SETTINGS, screenSize } from '../../runtime/game'
 import type { TilesetData } from '../../runtime/maps'
 import type { FontData } from '../../runtime/fonts'
 import { waitingScripts } from '../../runtime/scripts'
@@ -37,7 +37,6 @@ import { h, toast } from './dialog'
 import { icon } from './icons'
 import { tagColor, tagFill } from './tagcolors'
 import { currentPage, dropdown } from './menu'
-import { NO_GAME_SETTINGS, noGame } from './nogame'
 import { toImageData } from './png'
 import type { Project, SpriteFiles } from './project'
 import { IndexedSaves } from './saves'
@@ -56,9 +55,6 @@ export interface TypeError {
   col: number
   message: string
 }
-
-/** Space between the screen and its caption (see .play-screen in style.css). */
-const CAPTION_GAP = 20
 
 /** The time of a frame at 60 updates a second, which an update or a drawing should stay well under. */
 const FRAME_MS = 1000 / 60
@@ -91,7 +87,6 @@ export class Player {
   private readonly boxesButton: HTMLButtonElement
   private boxesShown = false
   private readonly message: HTMLElement
-  private readonly caption: HTMLElement
   private readonly pauseButton: HTMLButtonElement
   private readonly stepButton: HTMLButtonElement
   private readonly restartButton: HTMLButtonElement
@@ -161,7 +156,6 @@ export class Player {
     this.canvas = h('canvas', { className: 'play-canvas' })
     this.boxesCanvas = h('canvas', { className: 'play-boxes', hidden: true })
     this.message = h('div', { className: 'play-message', hidden: true })
-    this.caption = h('div', { className: 'play-caption', hidden: true })
     this.pausedNote = h('button', {
       type: 'button',
       className: 'play-paused',
@@ -170,7 +164,7 @@ export class Player {
       onclick: () => this.togglePause(),
     })
     this.stage = h('div', { className: 'play-stage' },
-      h('div', { className: 'play-screen' }, h('div', { className: 'play-canvas-wrap' }, this.canvas, this.boxesCanvas), this.caption), this.message, this.pausedNote)
+      h('div', { className: 'play-canvas-wrap' }, this.canvas, this.boxesCanvas), this.message, this.pausedNote)
     this.status = h('span', { className: 'play-status', role: 'status' })
     this.hz = h('span', { className: 'play-hz', title: 'How often the screen shows a frame' })
     this.online = h('span', { className: 'play-hz', title: 'Online: the code to join, the guests, and the bytes sent each update', hidden: true })
@@ -279,9 +273,9 @@ export class Player {
   }
 
   /** Runs a game: its data, how its code is imported, and the seed (fresh when none). */
-  private async run(data: GameData, load: () => Promise<GameModule>, seed?: number, caption?: HTMLElement) {
+  private async run(data: GameData, load: () => Promise<GameModule>, seed?: number) {
     if (this.cancelled) return
-    const size = screenSize(data.settings ?? NO_GAME_SETTINGS)
+    const size = screenSize({ ...DEFAULT_SETTINGS, ...data.settings })
     const runner = new Runner(this.canvas, (err) => {
       if (this.runner !== runner) return
       this.runner = null
@@ -291,20 +285,17 @@ export class Player {
     }, (s) => playGame(data, load, s), seed ?? freshSeed(), size)
     this.runner = runner
     this.say(null)
-    this.caption.hidden = !caption
-    this.caption.replaceChildren(...(caption ? [caption] : []))
     this.fit()
     await runner.start()
     this.renderBar()
   }
 
-  /** The game has no code yet: a little scene instead, and how to start one. */
-  private async showNoGame() {
-    const hint =
-      this.storage.kind === 'server'
-        ? h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ' in the game folder, then press ▶ again.')
-        : h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ' on the Mac, push it, then sync here.')
-    await this.run({ settings: NO_GAME_SETTINGS }, async () => noGame, undefined, h('div', {}, h('p', { className: 'play-caption-title' }, 'No game in Lucarne yet.'), hint))
+  /** The game has no code yet: says so, and how to start one. */
+  private sayNoGame() {
+    const where = this.storage.kind === 'server' ? 'in the game folder, then press ▶ again.' : 'on the Mac, push it, then sync here.'
+    this.say(h('div', {},
+      h('p', { className: 'play-message-title' }, 'No game yet'),
+      h('p', {}, 'Write an actor in ', h('code', {}, `${ACTORS_DIR}/`), ` ${where}`)))
   }
 
   togglePause() {
@@ -360,7 +351,7 @@ export class Player {
     }
     if ('code' in got) return got.code
     if (this.storage.kind === 'server' && got.built) this.say('game.js is missing from the game folder.')
-    else await this.showNoGame()
+    else this.sayNoGame()
     return null
   }
 
@@ -481,12 +472,12 @@ export class Player {
       }, `${p.file}:${p.line}:${p.col}`)))))
   }
 
-  private say(text: string | null, error = false) {
+  /** Shows a message in the game's place (text, or what to show as it is), or the game again (null). */
+  private say(text: string | HTMLElement | null, error = false) {
     this.message.hidden = text === null
     this.message.classList.toggle('error', error)
-    this.message.replaceChildren(h('pre', {}, text ?? ''))
+    this.message.replaceChildren(typeof text === 'string' || text === null ? h('pre', {}, text ?? '') : text)
     this.canvas.hidden = text !== null
-    if (text !== null) this.caption.hidden = true
   }
 
   /** Shows the boxes over the game, or stops showing them. */
@@ -588,8 +579,7 @@ export class Player {
     if (!r) return
     const dpr = window.devicePixelRatio || 1
     const box = this.stage.getBoundingClientRect()
-    const height = box.height - (this.caption.hidden ? 0 : this.caption.offsetHeight + CAPTION_GAP)
-    r.fit(Math.floor(box.width * dpr), Math.floor(height * dpr))
+    r.fit(Math.floor(box.width * dpr), Math.floor(box.height * dpr))
     this.canvas.style.width = this.boxesCanvas.style.width = `${this.canvas.width / dpr}px`
     this.canvas.style.height = this.boxesCanvas.style.height = `${this.canvas.height / dpr}px`
   }
@@ -689,7 +679,7 @@ const sourcesOf = new WeakMap<GameData, { files: [string, SpriteFiles][]; instru
  */
 async function gameVersion(code: string, data: GameData): Promise<string> {
   const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.sounds, data.songs])]
-  for (const m of data.maps ?? []) parts.push(JSON.stringify({ ...m, cells: Array.from(m.cells) }))
+  for (const m of data.maps ?? []) parts.push(JSON.stringify({ ...m, planes: m.planes.map((p) => Array.from(p)) }))
   const sources = sourcesOf.get(data)
   for (const [name, f] of sources?.files ?? []) parts.push(JSON.stringify([name, f.json, f.png?.length ?? -1]), ...(f.png ? [f.png as BlobPart] : []))
   parts.push(...(sources?.instruments ?? []))
@@ -730,7 +720,10 @@ function loadTilesets(project: Project, items: [string, SpriteFiles][]): Promise
   return Promise.all(
     items.map(async ([name, files]) => {
       const sprite = await project.spriteFrom(name, files)
-      return { name: tilesetName(name), sheet: toCanvas(sprite.frames[0]), boxes: sprite.meta.boxes, above: sprite.meta.above }
+      const format = sprite.meta.format
+      // An autotile's frames side by side, played in step (see runtime/autotiles.ts).
+      const sheet = toCanvas(format ? composeSheet(sprite) : sprite.frames[0])
+      return { name: tilesetName(name), sheet, boxes: sprite.meta.boxes, layers: sprite.meta.layers, animations: sprite.meta.animations, ...(format && { format, durations: sprite.meta.frames.map((f) => f.duration) }) }
     }),
   )
 }
@@ -816,6 +809,7 @@ function toSpriteData(name: string, meta: SpriteMeta, sheet: CanvasImageSource):
     origin: meta.origin,
     ...(meta.frames.some((f) => f.boxes) && { boxes: meta.frames.map((f) => f.boxes ?? []) }),
     ...(meta.frames.some((f) => f.points) && { points: meta.frames.map((f) => f.points ?? {}) }),
+    ...(meta.layer && { layer: meta.layer }),
     sheet,
   }
 }

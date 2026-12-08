@@ -163,8 +163,6 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 /** The screen's canvas. */
 let ctx: CanvasRenderingContext2D | null = null
-/** What is drawn on now: the screen's canvas, or the actors' layer while shadows are cast. */
-let target: Context | null = null
 /** Display pixels per game pixel. */
 let pixelScale = 1
 /** The canvas's size, in display pixels: what falls outside it is not handed to the canvas. */
@@ -299,15 +297,28 @@ export function drawTile(sheet: CanvasImageSource, sx: number, sy: number, size:
   paint(sheet, sx, sy, size, size, px(x, originX), px(y, originY), size * pixelScale, size * pixelScale, turn)
 }
 
+/**
+ * Draws a part of a tile, `w` × `h` pixels of `sheet` taken at (sx, sy), with its top left on
+ * (x, y) in game pixels: a Dual grid piece cut at a map's edge (see maps.ts).
+ */
+export function drawTilePart(sheet: CanvasImageSource, sx: number, sy: number, w: number, h: number, x: number, y: number) {
+  if (!ctx) return
+  const left = px(x, originX)
+  const top = px(y, originY)
+  paint(sheet, sx, sy, w, h, left, top, px(x + w, originX) - left, px(y + h, originY) - top)
+}
+
 // --- Shadows (see shade.ts) ---------------------------------------------------
 
 /** Shadows are cast on the frame being drawn: the game has shade, and the world draws. */
 let shadows = false
-/** The ground is being drawn: what is painted is noted, to paint it again darker. */
+/** The ground or a layer's tiles are being drawn: what is painted now darkens under a shadow.
+ * Otherwise actors are: they never do. */
 let onGround = false
-/** Something cast a shadow on this frame. */
+/** Something cast a shadow on the layer being drawn. */
 let shaded = false
-/** The ground as painted on this frame: a picture's part and where it went, or a fill. */
+/** The world as painted on this frame: a picture's part and where it went, or a fill, and
+ * whether it stays lit under a shadow (an actor's, a placed sprite's). */
 interface Painted {
   image: CanvasImageSource | null
   color: string
@@ -320,13 +331,14 @@ interface Painted {
   dw: number
   dh: number
   turn: Turn
+  lit: boolean
 }
-/** Kept from frame to frame: only the first `groundCount` are this frame's. */
-const ground: Painted[] = []
-let groundCount = 0
+/** Kept from frame to frame: only the first `paintedCount` are this frame's. */
+const painted: Painted[] = []
+let paintedCount = 0
 
-/** Canvases the size of the screen's: the actors, the shade, the darker ground. */
-let layers: { actors: OffscreenCanvasRenderingContext2D; mask: OffscreenCanvasRenderingContext2D; dark: OffscreenCanvasRenderingContext2D } | null = null
+/** Canvases the size of the screen's: the shade of the layer being drawn, the world darker. */
+let layers: { mask: OffscreenCanvasRenderingContext2D; dark: OffscreenCanvasRenderingContext2D } | null = null
 
 function layersOf() {
   if (!layers) {
@@ -335,14 +347,14 @@ function layersOf() {
       c.imageSmoothingEnabled = false
       return c
     }
-    layers = { actors: make(), mask: make(), dark: make() }
+    layers = { mask: make(), dark: make() }
   }
   return layers
 }
 
 /**
- * Draws a part of a picture, in display pixels, on what is drawn on now. While shadows are
- * cast, its shade goes on the mask instead, and what the ground paints is noted.
+ * Draws a part of a picture, in display pixels, on the screen. While shadows are cast, its
+ * shade goes on the mask instead, and what is painted is noted, to paint it again darker.
  */
 function paint(image: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, turn: Turn = 0) {
   if (shadows && phase === 'world') {
@@ -352,16 +364,16 @@ function paint(image: CanvasImageSource, sx: number, sy: number, sw: number, sh:
       drawTurned(layersOf().mask, split.shade, sx, sy, sw, sh, dx, dy, dw, dh, turn)
       shaded = true
     }
+    note(image, '', sx, sy, sw, sh, dx, dy, dw, dh, turn)
   }
-  if (shadows && onGround && phase === 'world') note(image, '', sx, sy, sw, sh, dx, dy, dw, dh, turn)
-  drawTurned(target!, image, sx, sy, sw, sh, dx, dy, dw, dh, turn)
+  drawTurned(ctx!, image, sx, sy, sw, sh, dx, dy, dw, dh, turn)
 }
 
-/** Fills a rectangle, in display pixels, on what is drawn on now (and notes it on the ground). */
+/** Fills a rectangle, in display pixels, on the screen (and notes it, while shadows are cast). */
 function fill(color: string, x: number, y: number, w: number, h: number) {
-  if (shadows && onGround) note(null, color, 0, 0, 0, 0, x, y, w, h, 0)
-  target!.fillStyle = color
-  target!.fillRect(x, y, w, h)
+  if (shadows && phase === 'world') note(null, color, 0, 0, 0, 0, x, y, w, h, 0)
+  ctx!.fillStyle = color
+  ctx!.fillRect(x, y, w, h)
 }
 
 /** Cosine and sine of each quarter turn: exact, so turned pixels stay whole squares. */
@@ -388,7 +400,7 @@ export function drawTurned(c: Context, image: CanvasImageSource, sx: number, sy:
 }
 
 function note(image: CanvasImageSource | null, color: string, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, turn: Turn) {
-  const p = (ground[groundCount++] ??= { image, color, sx, sy, sw, sh, dx, dy, dw, dh, turn })
+  const p = (painted[paintedCount++] ??= { image, color, sx, sy, sw, sh, dx, dy, dw, dh, turn, lit: false })
   p.image = image
   p.color = color
   p.sx = sx
@@ -400,49 +412,50 @@ function note(image: CanvasImageSource | null, color: string, sx: number, sy: nu
   p.dw = dw
   p.dh = dh
   p.turn = turn
+  p.lit = !onGround
 }
 
-/** Called by the world once the ground is drawn: the actors go on their own layer. */
-export function beginActors() {
-  if (!shadows) return
+/** Called by the world before each layer's tiles (see layers.ts): they darken under a shadow. */
+export function beginLayer() {
+  onGround = true
+}
+
+/** Called by the world once a layer's tiles are drawn: its actors and placed sprites come, which never darken. */
+export function beginLayerActors() {
   onGround = false
-  const { actors } = layersOf()
-  actors.clearRect(0, 0, canvasWidth, canvasHeight)
-  target = actors
 }
 
 /**
- * The world is drawn: the ground under the shade, one palette step darker, then the actors
- * over it. The ground is painted again with darker pictures, and kept where the mask is.
+ * Called by the world when a layer is drawn: the shadows cast on it fall. What is drawn so far
+ * is painted again where its shade is, the ground and the tiles with darker pictures, the
+ * actors as they are, so a shadow darkens the tiles of its layer and the layers under it, and
+ * never an actor. The layers above, drawn after, cover it. Two shadows that overlap make one.
  */
-function castShadows() {
-  if (!shadows || !ctx) return
-  const { actors, mask, dark } = layersOf()
-  if (shaded) {
-    dark.clearRect(0, 0, canvasWidth, canvasHeight)
-    for (let i = 0; i < groundCount; i++) {
-      const p = ground[i]
-      if (p.image) drawTurned(dark, darkOf(p.image), p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh, p.turn)
-      else {
-        dark.fillStyle = darkCss(p.color)
-        dark.fillRect(p.dx, p.dy, p.dw, p.dh)
-      }
+export function endLayer() {
+  if (!shadows || !shaded || !ctx) return
+  shaded = false
+  const { mask, dark } = layersOf()
+  dark.clearRect(0, 0, canvasWidth, canvasHeight)
+  for (let i = 0; i < paintedCount; i++) {
+    const p = painted[i]
+    if (p.image) drawTurned(dark, p.lit ? p.image : darkOf(p.image), p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh, p.turn)
+    else {
+      dark.fillStyle = p.lit ? p.color : darkCss(p.color)
+      dark.fillRect(p.dx, p.dy, p.dw, p.dh)
     }
-    dark.globalCompositeOperation = 'destination-in'
-    dark.drawImage(mask.canvas, 0, 0)
-    dark.globalCompositeOperation = 'source-over'
-    ctx.drawImage(dark.canvas, 0, 0)
   }
-  ctx.drawImage(actors.canvas, 0, 0)
-  stopShadows()
+  dark.globalCompositeOperation = 'destination-in'
+  dark.drawImage(mask.canvas, 0, 0)
+  dark.globalCompositeOperation = 'source-over'
+  ctx.drawImage(dark.canvas, 0, 0)
+  mask.clearRect(0, 0, canvasWidth, canvasHeight)
 }
 
 function stopShadows() {
   shadows = onGround = shaded = false
-  target = ctx
   // The pictures stay referenced by nothing once the frame is drawn.
-  for (let i = 0; i < groundCount; i++) ground[i].image = null
-  groundCount = 0
+  for (let i = 0; i < paintedCount; i++) painted[i].image = null
+  paintedCount = 0
 }
 
 /** Called by the world: drawing starts, of the world (clearing the frame first) or of the UI. */
@@ -450,14 +463,18 @@ export function beginDraw(what: 'world' | 'ui') {
   if (what === 'world') {
     written = []
     if (ctx) ctx.clearRect(0, 0, screen.width * pixelScale, screen.height * pixelScale)
-  } else castShadows()
+  } else {
+    endLayer()
+    stopShadows()
+  }
   phase = what
 }
 
 /**
  * Called by the world when it draws a frame (not by the editor's picture of one actor, which
- * shows its shade as saved): the ground comes first, then `beginActors`, then the UI. When the
- * game has shade, shadows are cast from here on.
+ * shows its shade as saved): the ground comes first, then each layer (`beginLayer`,
+ * `beginLayerActors`, `endLayer`), then the UI. When the game has shade, shadows are cast from
+ * here on.
  */
 export function beginGround() {
   shadows = ctx !== null && gameHasShade()
@@ -518,7 +535,6 @@ export function setScreenSize({ width, height }: { width: number; height: number
 export function attachScreen(canvas: HTMLCanvasElement | OffscreenCanvas | null, scale = 1) {
   ctx = (canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined) ?? null
   if (ctx) ctx.imageSmoothingEnabled = false
-  target = ctx
   pixelScale = scale
   if (canvasWidth !== (canvas?.width ?? 0) || canvasHeight !== (canvas?.height ?? 0)) layers = null
   canvasWidth = canvas?.width ?? 0

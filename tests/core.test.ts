@@ -9,7 +9,7 @@ import { Project, parsePalette, parsePaletteFile, widenTileset } from '../editor
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
 import { lospecSlug } from '../editor/src/lospec'
-import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet } from '../editor/src/sprite'
+import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet, tileLayerName } from '../editor/src/sprite'
 
 const RED = hexToColor('#ff0000')
 const BLUE = hexToColor('#0000ff')
@@ -96,19 +96,23 @@ describe('editor', () => {
     return ed
   }
 
-  it('keeps a tileset 8 tiles wide when a corner is dragged: only rows change', () => {
+  it('keeps a tileset 8 tiles wide when a corner is dragged: only rows change, at its bottom', () => {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
+    const messages: string[] = []
+    ed.onMessage = (m) => messages.push(m)
     ed.addSprite(newSprite('tiles/outdoor', TILESET_COLUMNS * 4, 8), 0, 0)
     ed.startResize('tiles/outdoor', 'se', { x: 32, y: 8 })
     ed.move(at(60, 17))
     ed.up(at(60, 17))
     expect(ed.bmp!.width).toBe(32)
     expect(ed.bmp!.height).toBe(16)
+    // On top, every tile would move a row under the maps that use it.
     ed.startResize('tiles/outdoor', 'nw', { x: 0, y: 0 })
-    ed.move(at(20, 0))
-    ed.up(at(20, 0))
-    expect(ed.bmp!.width).toBe(32)
+    ed.move(at(20, -8))
+    ed.up(at(20, -8))
+    expect([ed.bmp!.width, ed.bmp!.height]).toEqual([32, 16])
+    expect(messages).toEqual(['A tileset adds or removes rows at its bottom: drag a bottom corner'])
   })
 
   it('widens a narrow tileset with empty columns, its tiles in place', () => {
@@ -1009,15 +1013,12 @@ describe('boxes of a tileset', () => {
     expect(ed.tileBoxes).toEqual([{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 2, height: 2 }])
   })
 
-  it('stay with their tiles when rows are added on top, and go with the rows cut off', () => {
+  it('go with the rows cut off', () => {
     const ed = tileset()
     click(ed, 0, 0)
     click(ed, 0, 4)
-    ed.resize(32, 12, 0, 4)
-    expect(ed.tileBoxes.map((b) => b.row)).toEqual([1, 2])
-    ed.resize(32, 8, 0, 0)
-    expect(ed.tileBoxes.map((b) => b.row)).toEqual([1])
-    ed.undo()
+    ed.resize(32, 4, 0, 0)
+    expect(ed.tileBoxes.map((b) => b.row)).toEqual([0])
     ed.undo()
     expect(ed.tileBoxes.map((b) => b.row)).toEqual([0, 1])
   })
@@ -1037,7 +1038,7 @@ describe('boxes of a tileset', () => {
       { column: 3, row: 1, tag: 0, x: 0, y: 8, width: 16, height: 8 },
       { column: 0, row: 0, tag: 1, x: 0, y: 0, width: 16, height: 16 },
     ]
-    const text = serializeTilesetTiles({ boxes, above: [] })
+    const text = serializeTilesetTiles({ boxes, layers: [] })
     expect(text).toBe(
       [
         '{',
@@ -1050,73 +1051,232 @@ describe('boxes of a tileset', () => {
         '',
       ].join('\n'),
     )
-    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [boxes[1], boxes[0]], above: [] })
+    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [boxes[1], boxes[0]], layers: [] })
     const odd = '{ "solid": [{ "column": 1, "row": 0, "x": -2, "y": 4, "width": 30, "height": 4 }, { "column": 9, "row": 0, "x": 0, "y": 0, "width": 1, "height": 1 }, { "column": 2, "row": 0, "x": 0, "y": 0, "width": 0, "height": 4 }] }'
     expect(parseTilesetTiles(odd, 16).boxes).toEqual([{ column: 1, row: 0, tag: 0, x: 0, y: 4, width: 16, height: 4 }])
   })
 })
 
-describe('tiles above the actors', () => {
+describe('tileset animations', () => {
   const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
-  /** A tileset of 8 × 2 tiles of 4 pixels, active, with the Above tool. */
+  const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
   function tileset() {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
     ed.addSprite(newSprite('tiles/house', TILESET_COLUMNS * 4, 8), 0, 0)
     ed.activate('tiles/house')
-    ed.setTool('above')
+    return ed
+  }
+
+  it('are made in a tileset\'s card, of any tiles in any order, a click adding the next frame', () => {
+    const ed = tileset()
+    expect(ed.addAnimation('torch')).toBeNull()
+    expect([ed.tool, ed.animation]).toEqual(['animation', 'torch'])
+    click(ed, 9, 5)
+    click(ed, 1, 1)
+    click(ed, 9, 5)
+    expect(ed.chosenAnimation).toEqual({ name: 'torch', frames: [{ column: 2, row: 1 }, { column: 0, row: 0 }, { column: 2, row: 1 }], fps: 8 })
+    ed.setAnimationFrame(1)
+    ed.repeatAnimationFrame()
+    expect(ed.chosenAnimation!.frames.map((f) => f.column)).toEqual([2, 0, 0, 2])
+    // The last frame moved first, chosen; then deleted.
+    ed.moveAnimationFrame(3, 0)
+    expect([ed.chosenAnimation!.frames.map((f) => f.column), ed.animationFrame]).toEqual([[2, 2, 0, 0], 0])
+    ed.deleteAnimationFrame()
+    expect(ed.chosenAnimation!.frames.map((f) => f.column)).toEqual([2, 0, 0])
+    ed.setAnimationFps(30)
+    expect(ed.chosenAnimation!.fps).toBe(24)
+    ed.undo()
+    expect(ed.chosenAnimation!.fps).toBe(8)
+    expect(ed.addAnimation('torch')).toBe('There is an animation named torch already')
+    expect(ed.addAnimation('two words')).toBe("An animation's name is one word, as maps and the code write it: torch, water")
+  })
+
+  it('are renamed on every map, and not deleted while a map holds one', () => {
+    const ed = tileset()
+    const renamed: string[][] = []
+    ed.onAnimationRenamed = (...a) => renamed.push(a)
+    ed.animationUsers = (t, n) => (t === 'house' && n === 'water' ? ['town'] : [])
+    ed.addAnimation('torch')
+    expect(ed.renameAnimation('torch', 'water')).toBeNull()
+    expect(renamed).toEqual([['house', 'torch', 'water']])
+    expect(ed.deleteAnimation('water')).toBe('water is on the map town: erase it there first')
+    ed.animationUsers = () => []
+    expect(ed.deleteAnimation('water')).toBeNull()
+    expect([ed.tileAnimations, ed.tool]).toEqual([[], 'pencil'])
+  })
+
+  it('renamed, are no step of undo, as the maps that follow are not: the history follows too', () => {
+    const ed = tileset()
+    ed.addAnimation('torch')
+    click(ed, 1, 1)
+    ed.renameAnimation('torch', 'flame')
+    ed.undo()
+    expect(ed.tileAnimations).toEqual([{ name: 'flame', frames: [], fps: 8 }])
+    ed.redo()
+    expect(ed.tileAnimations.map((a) => a.name)).toEqual(['flame'])
+  })
+
+  it('are saved one line each with the tileset\'s tiles, and read back', () => {
+    const animations = [{ name: 'torch', fps: 6, frames: [{ column: 0, row: 3 }, { column: 5, row: 0 }] }]
+    const text = serializeTilesetTiles({ boxes: [], layers: [], animations })
+    expect(text).toContain('  "animations": [\n    { "name": "torch", "fps": 6, "frames": [[0, 3], [5, 0]] }\n  ]')
+    expect(parseTilesetTiles(text, 16).animations).toEqual(animations)
+  })
+})
+
+describe('autotile tilesets', () => {
+  it('are saved with their format and frames, and read back', () => {
+    const text = serializeTilesetTiles({ boxes: [], layers: [], format: 'dual', frames: [{ duration: 100 }, { duration: 200 }] })
+    expect(text).toBe(['{', '  "version": 1,', '  "format": "dual",', '  "frames": [{ "duration": 100 }, { "duration": 200 }]', '}', ''].join('\n'))
+    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [], layers: [], format: 'dual', frames: [{ duration: 100 }, { duration: 200 }] })
+    expect(parseTilesetTiles('{ "format": "blob" }', 16).format).toBeUndefined()
+  })
+
+  it('are not resized, and the Layer tool puts all their tiles on the layer', () => {
+    const ed = new Editor(['#ff0000'])
+    ed.tileSize = 4
+    ed.layers = ['ground', 'main']
+    ed.defaultLayer = 'main'
+    const s = newSprite('tiles/grass', 16, 16)
+    s.meta.format = 'dual'
+    ed.addSprite(s, 0, 0)
+    const messages: string[] = []
+    ed.onMessage = (m) => messages.push(m)
+    ed.startResize('tiles/grass', 'se', { x: 16, y: 16 })
+    expect(messages).toEqual(['An autotile tileset is 4 × 4 tiles, as its template: it is not resized'])
+    ed.activate('tiles/grass')
+    ed.chooseLayer('ground')
+    ed.down({ x: 5, y: 5, shift: false, alt: false })
+    ed.up({ x: 5, y: 5, shift: false, alt: false })
+    expect(ed.tileLayers.length).toBe(16)
+    expect(tileLayerName(ed.sprite!.meta, 3, 3, ed.layers, ed.defaultLayer)).toBe('ground')
+  })
+})
+
+describe('layers', () => {
+  const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
+  /** A tileset of 8 × 2 tiles of 4 pixels, active, in a game with the layers ground, main and roofs. */
+  function tileset() {
+    const ed = new Editor(['#ff0000'])
+    ed.tileSize = 4
+    ed.layers = ['ground', 'main', 'roofs']
+    ed.defaultLayer = 'main'
+    ed.addSprite(newSprite('tiles/house', TILESET_COLUMNS * 4, 8), 0, 0)
+    ed.activate('tiles/house')
+    ed.chooseLayer('roofs')
     return ed
   }
   const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
 
-  it('belong to tilesets only: on a sprite, the pencil takes over', () => {
+  it('are put on tiles with the Layer tool: a tileset\'s, a layer chosen in its card', () => {
     const ed = tileset()
+    expect([ed.tool, ed.layer, ed.toolApplies('layer')]).toEqual(['layer', 'roofs', true])
     ed.addSprite(newSprite('hero', 4, 4), 100, 0)
-    expect(ed.toolApplies('above')).toBe(true)
     ed.activate('hero')
-    expect([ed.tool, ed.toolApplies('above')]).toEqual(['pencil', false])
-    expect(ed.whyNot('above')).toBe("Above is a tileset's: its tiles drawn over the actors. Pick a tileset")
-    expect(ed.sprite!.meta.above).toBeUndefined()
+    expect([ed.tool, ed.toolApplies('layer')]).toEqual(['pencil', false])
+    expect(ed.whyNot('layer')).toBe("The Layer tool puts a tileset's tiles on a layer. Pick a tileset")
   })
 
-  it('toggle with a click, and a drag sets every tile it crosses as the first one became', () => {
+  it('a click puts a tile on the layer chosen, a drag every tile it crosses; the default layer is no entry', () => {
     const ed = tileset()
     const edited: string[] = []
     ed.onEdit = (n) => edited.push(n)
     click(ed, 5, 6)
-    expect(ed.aboveTiles).toEqual([{ column: 1, row: 1 }])
-    // A drag from a tile that is not above makes every tile it crosses above, even one already.
+    expect(ed.tileLayers).toEqual([{ column: 1, row: 1, layer: 'roofs' }])
+    expect(tileLayerName(ed.sprite!.meta, 1, 1, ed.layers, ed.defaultLayer)).toBe('roofs')
+    expect(tileLayerName(ed.sprite!.meta, 0, 0, ed.layers, ed.defaultLayer)).toBe('main')
     ed.down(at(0, 6))
     ed.move(at(10, 6))
     ed.up(at(10, 6))
-    expect(ed.aboveTiles.map((c) => c.column)).toEqual([0, 1, 2])
-    // From one above: every tile crossed goes back under.
+    expect(ed.tileLayers.map((c) => c.column)).toEqual([0, 1, 2])
+    ed.chooseLayer('main')
     ed.down(at(10, 6))
     ed.move(at(4, 6))
     ed.up(at(4, 6))
-    expect(ed.aboveTiles).toEqual([{ column: 0, row: 1 }])
+    expect(ed.tileLayers).toEqual([{ column: 0, row: 1, layer: 'roofs' }])
     expect(edited).toEqual(['tiles/house', 'tiles/house', 'tiles/house'])
     ed.undo()
-    expect(ed.aboveTiles.length).toBe(3)
+    expect(ed.tileLayers.length).toBe(3)
     ed.undo()
     ed.undo()
-    expect(ed.sprite!.meta.above).toBeUndefined()
+    expect(ed.sprite!.meta.layers).toBeUndefined()
   })
 
-  it('stay with their tiles when rows are added on top', () => {
+  it('go with the rows cut off', () => {
     const ed = tileset()
     click(ed, 0, 4)
-    ed.resize(32, 12, 0, 4)
-    expect(ed.aboveTiles).toEqual([{ column: 0, row: 2 }])
+    ed.resize(32, 4, 0, 0)
+    expect(ed.sprite!.meta.layers).toBeUndefined()
+  })
+
+  it('are the game\'s: added on top, renamed everywhere, moved, made the default, deleted when nothing is on them', () => {
+    const ed = tileset()
+    const saved: unknown[] = []
+    ed.onLayers = (l) => saved.push(l)
+    click(ed, 0, 0)
+    expect(ed.addLayer('roofs')).toBe('There is a layer named roofs already')
+    expect(ed.addLayer('two words')).toBe("A layer's name is one word, as the code writes it: layer: 'roofs'")
+    expect(ed.addLayer('sky')).toBeNull()
+    expect([ed.layers, ed.layer]).toEqual([['ground', 'main', 'roofs', 'sky'], 'sky'])
+    expect(ed.renameLayer('roofs', 'top')).toBeNull()
+    expect(ed.tileLayers).toEqual([{ column: 0, row: 0, layer: 'top' }])
+    ed.moveLayer('top', true)
+    expect(ed.layers).toEqual(['ground', 'main', 'sky', 'top'])
+    expect(ed.deleteLayer('top')).toBe('house has tiles or a sprite on top: put them on another layer first')
+    expect(ed.deleteLayer('main')).toBe('main is the default layer: make another the default first')
+    ed.makeDefaultLayer('ground')
+    expect(ed.deleteLayer('sky')).toBeNull()
+    expect([ed.layers, ed.defaultLayer, ed.layer]).toEqual([['ground', 'main', 'top'], 'ground', null])
+    expect(saved.at(-1)).toEqual({ layers: ['ground', 'main', 'top'], defaultLayer: 'ground' })
+  })
+
+  it('renamed, are renamed in the history too: undoing a change from before keeps the new name', () => {
+    const ed = tileset()
+    click(ed, 0, 0)
+    click(ed, 5, 0)
+    ed.addSprite(newSprite('rug', 4, 4), 100, 0)
+    ed.activate('rug')
+    ed.chooseLayer('roofs')
+    ed.renameLayer('roofs', 'top')
+    ed.undo()
+    expect(ed.sprite!.meta.layer).toBeUndefined()
+    ed.redo()
+    expect(ed.sprite!.meta.layer).toBe('top')
+    ed.activate('tiles/house')
+    ed.undo()
+    ed.undo()
+    expect(ed.tileLayers).toEqual([{ column: 0, row: 0, layer: 'top' }])
+  })
+
+  it('a sprite placed on maps goes on the layer chosen in its card, as one undo step', () => {
+    const ed = tileset()
+    ed.addSprite(newSprite('rug', 4, 4), 100, 0)
+    ed.activate('rug')
+    expect(ed.spriteLayer).toBe('main')
+    ed.chooseLayer('ground')
+    expect([ed.sprite!.meta.layer, ed.spriteLayer, ed.tool]).toEqual(['ground', 'ground', 'pencil'])
+    ed.undo()
+    expect(ed.sprite!.meta.layer).toBeUndefined()
+    expect(parseMeta(serializeMeta({ ...ed.sprite!.meta, layer: 'ground' })).layer).toBe('ground')
+  })
+
+  it('the art names that the game lacks become the game\'s, on top (an older tileset\'s tiles above the actors)', () => {
+    const ed = tileset()
+    ed.sprite!.meta.layers = parseTilesetTiles('{ "above": [{ "column": 1, "row": 0 }] }', 4).layers
+    expect(ed.sprite!.meta.layers).toEqual([{ column: 1, row: 0, layer: 'above' }])
+    expect(ed.adoptLayers()).toBe(true)
+    expect(ed.layers).toEqual(['ground', 'main', 'roofs', 'above'])
+    expect(ed.adoptLayers()).toBe(false)
   })
 
   it('are saved with the tile boxes, each list only when it has some', () => {
-    const text = serializeTilesetTiles({ boxes: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
-    expect(text).toBe(['{', '  "version": 1,', '  "above": [', '    { "column": 2, "row": 1 },', '    { "column": 0, "row": 3 }', '  ]', '}', ''].join('\n'))
-    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [], above: [{ column: 2, row: 1 }, { column: 0, row: 3 }] })
-    const both = serializeTilesetTiles({ boxes: [{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }], above: [{ column: 1, row: 0 }] })
-    expect(both).toContain('  ],\n  "above": [')
-    expect(parseTilesetTiles(both, 16).above).toEqual([{ column: 1, row: 0 }])
-    expect(parseTilesetTiles('{ "above": [{ "column": 8, "row": 0 }, { "column": 1 }] }', 16).above).toEqual([])
+    const layers = [{ column: 2, row: 1, layer: 'roofs' }, { column: 0, row: 3, layer: 'water' }]
+    const text = serializeTilesetTiles({ boxes: [], layers })
+    expect(text).toBe(['{', '  "version": 1,', '  "layers": [', '    { "column": 2, "row": 1, "layer": "roofs" },', '    { "column": 0, "row": 3, "layer": "water" }', '  ]', '}', ''].join('\n'))
+    expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [], layers })
+    const both = serializeTilesetTiles({ boxes: [{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }], layers: [{ column: 1, row: 0, layer: 'roofs' }] })
+    expect(both).toContain('  ],\n  "layers": [')
+    expect(parseTilesetTiles('{ "layers": [{ "column": 8, "row": 0, "layer": "a" }, { "column": 1, "row": 0 }, { "column": 1, "row": 0, "layer": "no way" }] }', 16).layers).toEqual([])
   })
 })

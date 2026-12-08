@@ -19,8 +19,9 @@
 // second whatever the display.
 
 import { blame, inPhase } from './phase'
+import { layerCount } from './layers'
 import { drawMaps } from './maps'
-import { beginActors, beginDraw, beginGround, drawPlacedSprite, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
+import { beginDraw, beginGround, beginLayer, beginLayerActors, drawPlacedSprite, endLayer, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
 import { currentUpdate, time } from './time'
 import { players } from './players'
 import { camera, drawMargin, noteReach, sceneryNear, tracksNear, worldActors, trackOf, type Actor, type Camera, type Scenery, type Track } from './world'
@@ -34,6 +35,8 @@ export interface Drawn {
   y: number
   fx: number
   fy: number
+  /** Its layer, by its place from the bottom (see layers.ts). */
+  layer: number
   calls: Call[]
 }
 
@@ -147,7 +150,7 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
           read = recordCalls(calls, viewer, () => blamed(k.label(), () => a.draw!()))
         })
         noteReach(r)
-        const d: Drawn = { order: k.order, x: k.x, y: k.y, fx: between ? k.fromX : k.x, fy: between ? k.fromY : k.y, calls }
+        const d: Drawn = { order: k.order, x: k.x, y: k.y, fx: between ? k.fromX : k.x, fy: between ? k.fromY : k.y, layer: k.layer, calls }
         return { d, read }
       }
       const { d, read } = make(first)
@@ -220,6 +223,7 @@ interface Shown {
   y: number
   order: number
   x: number
+  layer: number
   drawn: Drawn | null
   placed: Scenery | null
 }
@@ -228,10 +232,10 @@ const sceneryFound: Scenery[] = []
 
 /**
  * Paints a picture on the screen, `alpha` (0 to 1) of the way between the update before and
- * the one it shows: first the ground (through the camera), then the maps, then the actors and
- * the sprites the maps place, from the top of the world down, then the maps' tiles that go over
- * them (a door frame, see maps.ts), then the UI, on the screen itself. The ground and the maps
- * under the actors are where shadows fall (see shade.ts).
+ * the one it shows: first the ground (through the camera), then each layer from the bottom
+ * (see layers.ts): its tiles, then its actors and the sprites the maps place on it, from the
+ * top of the world down; then the UI, on the screen itself. Shadows fall on the ground and on
+ * the tiles of their own layer and under it (see shade.ts).
  *
  * Positions are rounded to display pixels only once, relative to the camera: an actor the
  * camera follows stays perfectly still on screen while the world scrolls behind it.
@@ -245,22 +249,27 @@ export function paintPicture(pic: Picture, alpha: number) {
     beginGround()
     setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
     paintCalls(pic.ground)
-    drawMaps(camX, camY, screen.width, screen.height)
 
-    beginActors()
     shownList.length = 0
-    for (const d of pic.actors) shownList.push({ y: lerp(d.fy, d.y, alpha), x: lerp(d.fx, d.x, alpha), order: d.order, drawn: d, placed: null })
+    for (const d of pic.actors) shownList.push({ y: lerp(d.fy, d.y, alpha), x: lerp(d.fx, d.x, alpha), order: d.order, layer: d.layer, drawn: d, placed: null })
     sceneryFound.length = 0
-    for (const s of sceneryNear(camX, camY, camX + screen.width, camY + screen.height, sceneryFound)) shownList.push({ y: s.y, x: s.x, order: s.order, drawn: null, placed: s })
-    // By y, then by creation order: the lower one in front, a placed sprite behind an actor at the same y.
-    shownList.sort((a, b) => a.y - b.y || a.order - b.order)
-    for (const s of shownList) {
-      setOrigin(Math.round((s.x - camX) * scale), Math.round((s.y - camY) * scale))
-      if (s.placed) drawPlacedSprite(s.placed.sprite, 0, 0, s.placed.turn, pic.ms)
-      else paintCalls(s.drawn!.calls)
+    for (const s of sceneryNear(camX, camY, camX + screen.width, camY + screen.height, sceneryFound)) shownList.push({ y: s.y, x: s.x, order: s.order, layer: s.layer, drawn: null, placed: s })
+    // By layer, then y, then creation order: the lower one in front, a placed sprite behind an actor at the same y.
+    shownList.sort((a, b) => a.layer - b.layer || a.y - b.y || a.order - b.order)
+    let next = 0
+    for (let layer = 0, n = layerCount(); layer < n; layer++) {
+      beginLayer()
+      setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
+      drawMaps(camX, camY, screen.width, screen.height, layer, pic.ms)
+      beginLayerActors()
+      for (; next < shownList.length && shownList[next].layer <= layer; next++) {
+        const s = shownList[next]
+        setOrigin(Math.round((s.x - camX) * scale), Math.round((s.y - camY) * scale))
+        if (s.placed) drawPlacedSprite(s.placed.sprite, 0, 0, s.placed.turn, pic.ms)
+        else paintCalls(s.drawn!.calls)
+      }
+      endLayer()
     }
-    setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-    drawMaps(camX, camY, screen.width, screen.height, true)
 
     beginDraw('ui')
     setOrigin(0, 0)

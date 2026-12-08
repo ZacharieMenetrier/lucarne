@@ -11,6 +11,7 @@
 //   map or actor (an actor that draws nothing, a spawner, is found there), its ⋮ renames,
 //   duplicates or deletes it, + makes a map.
 
+import { fullPiece } from '../../runtime/autotiles'
 import type { App } from './app'
 import type { Session } from './session'
 import { renderOnChange } from './model'
@@ -26,7 +27,7 @@ import { mapStack, type SourceMap } from './code'
 import { openCode } from './codelinks'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import type { Project } from './project'
-import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileCell } from './sprite'
+import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from './sprite'
 import { makeThumb } from './thumbs'
 import { nameError, uniqueName } from '../../server/names.mjs'
 import { actorThumb, loadActorKinds, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
@@ -34,7 +35,7 @@ import { TABS, World, type Thing, type WorldTab, type WorldTool } from './world'
 import { drawTurned } from '../../runtime/screen'
 import type { Bitmap } from './bitmap'
 import { toImageData } from './png'
-import { markAbove } from './viewport'
+import { markLayer } from './viewport'
 import { WorldView } from './worldview'
 
 const TAB_LABELS: Record<WorldTab, { label: string; key: string }> = {
@@ -45,6 +46,7 @@ const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
   select: { label: 'Select', key: 'V', icon: 'pointer' },
   pencil: { label: 'Pencil', key: 'B', icon: 'pencil' },
   eraser: { label: 'Eraser', key: 'E', icon: 'eraser' },
+  fill: { label: 'Fill: what the pencil holds, over the cells joined that hold the same on its layer', key: 'G', icon: 'fill' },
   picker: { label: 'Eyedropper', key: 'I', icon: 'picker' },
   map: { label: 'Map: move it, its corners resize it', key: 'M', icon: 'move' },
 }
@@ -113,6 +115,8 @@ export class WorldPage {
   private readonly stampPreview: HTMLCanvasElement
   private readonly stampActor: HTMLElement
   private readonly stampTurns: HTMLElement
+  /** The eraser's bar on the Tiles tab: the layer it takes tiles away from, or all of them. */
+  private readonly eraseBar: HTMLElement
   /** What the preview shows: drawn again only when it changes. */
   private previewed: { brush: unknown; sheet: unknown; sprite?: string | null; bitmap?: Bitmap | null; actor?: string | null } = { brush: null, sheet: null }
   private framed = false
@@ -204,6 +208,7 @@ export class WorldPage {
       turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.turn()))
     this.stampBar = h('div', { className: 'selbar world-stampbar', role: 'toolbar', 'aria-label': 'What the pencil puts down', hidden: true },
       this.stampPreview, this.stampActor, this.stampTurns)
+    this.eraseBar = h('div', { className: 'selbar world-erasebar', role: 'toolbar', 'aria-label': 'What the eraser takes away', hidden: true })
     this.root = h('div', { id: 'world-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -215,6 +220,7 @@ export class WorldPage {
         h('main', { className: 'world-stage' }, canvas,
           tools,
           this.stampBar,
+          this.eraseBar,
           this.card,
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
             button('Show every map (0)', 'fit', () => this.view.fit()),
@@ -260,7 +266,16 @@ export class WorldPage {
       return p ? { x: p.x, y: p.y, w: p.w, h: p.h } : null
     }
     this.world.actorFrame = (actor) => this.pictures.get(actor)?.frame ?? null
-    this.world.aboveTiles = (name) => this.aboveTiles(name)
+    this.world.tileLayer = (name, col, row) => this.tileLayer(name, col, row)
+    this.world.tilesetFormat = (name) => this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.format ?? null
+    this.world.tilesetFrames = (name) => {
+      const meta = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta
+      return meta?.format ? meta.frames.length : 1
+    }
+    this.world.animationOf = (tileset, name) => this.app.editor.sprites.get(tilesetKey(tileset))?.sprite.meta.animations?.find((a) => a.name === name) ?? null
+    this.world.actorLayer = (actor) => this.layerPlace(this.byName.get(actor)?.layer ?? undefined)
+    this.world.spriteLayer = (name) => this.layerPlace(isStill(name) ? undefined : this.app.editor.sprites.get(name)?.sprite.meta.layer)
+    this.takeLayers()
     this.inspector.onSet = (name, value) => this.world.setValue(name, value)
     this.inspector.onPick = (name) => {
       this.world.aim(this.world.aiming === name ? null : name)
@@ -295,6 +310,10 @@ export class WorldPage {
       const changed = isTileset(from) ? this.world.renameTileset(tilesetName(from), tilesetName(to)) : this.world.renameSprite(from, to)
       for (const name of changed) this.autosave.edited(name)
       await this.flush()
+    }
+    app.editor.animationUsers = (tileset, name) => this.world.mapsHolding(tileset, name)
+    app.editor.onAnimationRenamed = (tileset, from, to) => {
+      for (const name of this.world.renameAnimation(tileset, from, to)) this.autosave.edited(name)
     }
     session.onSave(() => this.flush())
     // Another app changed the game folder (an AI, git): its maps are read again.
@@ -469,6 +488,7 @@ export class WorldPage {
       // Settings, tilesets and sprites may have changed on the other pages.
       this.world.tileSize = this.project.settings.tileSize
       this.world.screen = { columns: this.project.settings.columns, rows: this.project.settings.rows }
+      this.takeLayers()
       this.view.invalidate()
       this.spritesKey = ''
       this.renderPickers()
@@ -485,20 +505,79 @@ export class WorldPage {
     return [...this.world.maps.values()].map((m) => ({ name: m.name, width: m.width, height: m.height }))
   }
 
-  /** Each tileset's tiles drawn above the actors, by its list on the board (made again when it changes). */
-  private readonly aboves = new WeakMap<TileCell[], Set<number>>()
-
-  /** A tileset's tiles drawn above the actors, as the board says now (see `World.aboveTiles`). */
-  private aboveTiles(name: string): ReadonlySet<number> | null {
-    const list = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.above
-    if (!list) return null
-    let set = this.aboves.get(list)
-    if (!set) this.aboves.set(list, (set = new Set(list.map((c) => c.row * TILESET_COLUMNS + c.column))))
-    return set
+  /** The game's layers, as game.json says now (they are named on the Pixels page). */
+  private takeLayers() {
+    const { layers, defaultLayer } = this.project.settings
+    const w = this.world
+    if (w.layers.join() === layers.join() && w.layers[w.defaultLayer] === defaultLayer) return
+    const erasing = w.eraseLayer === null ? null : w.layers[w.eraseLayer]
+    w.layers = [...layers]
+    w.defaultLayer = Math.max(0, layers.indexOf(defaultLayer))
+    // The eraser keeps its layer, wherever it moved; one gone leaves it on every layer.
+    w.eraseLayer = erasing === null || !layers.includes(erasing) ? null : layers.indexOf(erasing)
+    this.erasing = ''
   }
 
+  /** A layer's place from the bottom, by its name: the default one for none (or one the game has not). */
+  private layerPlace(name: string | undefined): number {
+    const i = name === undefined ? -1 : this.world.layers.indexOf(name)
+    return i >= 0 ? i : this.world.defaultLayer
+  }
+
+  /** Each tileset's tiles on a layer of their own, by its list on the board (made again when it changes). */
+  private readonly tileLayers = new WeakMap<TileLayer[], Map<number, string>>()
+
+  /** The layer of a tileset's tile, as the board says now (see `World.tileLayer`). */
+  private tileLayer(name: string, col: number, row: number): number {
+    const list = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.layers
+    if (!list) return this.world.defaultLayer
+    let byTile = this.tileLayers.get(list)
+    if (!byTile) this.tileLayers.set(list, (byTile = new Map(list.map((c) => [c.row * TILESET_COLUMNS + c.column, c.layer]))))
+    return this.layerPlace(byTile.get(row * TILESET_COLUMNS + col))
+  }
+
+  /** What the eraser's bar was drawn for: drawn again only when it changes. */
+  private erasing = ''
+
+  /** Shows the eraser's bar on the Tiles tab: every layer, top first, after All; the one it
+   * takes tiles away from lit. Nothing else chooses a layer: painting puts each tile on its own. */
+  private renderEraseBar() {
+    const w = this.world
+    this.eraseBar.hidden = w.tool !== 'eraser' || w.tab !== 'tiles'
+    if (this.eraseBar.hidden) return
+    const key = JSON.stringify([w.layers, w.eraseLayer])
+    if (key === this.erasing) return
+    this.erasing = key
+    const choice = (label: string, layer: number | null, title: string) =>
+      h('button', { type: 'button', title, 'aria-pressed': String(w.eraseLayer === layer), className: w.eraseLayer === layer ? 'active' : '', onclick: () => w.setEraseLayer(layer) }, label)
+    this.eraseBar.replaceChildren(
+      choice('All layers', null, 'Erase every layer: the cells become empty'),
+      ...w.layers.map((name, i) => ({ name, i })).reverse().map(({ name, i }) => choice(name, i, `Erase the tiles of ${name} only ([ and ] to go down and up)`)),
+    )
+  }
+
+  /** Moves the eraser's layer one step up or down its bar (All is above the top layer). */
+  private stepEraseLayer(up: boolean) {
+    const w = this.world
+    const top = w.layers.length - 1
+    const now = w.eraseLayer ?? top + 1
+    const next = Math.max(0, Math.min(top + 1, now + (up ? 1 : -1)))
+    w.setEraseLayer(next > top ? null : next)
+  }
+
+  /** A tileset's pixels as drawn on the board now: an autotile's frame playing now, on the page's clock. */
   private tilesetBitmap(name: string) {
-    return this.app.editor.sprites.get(tilesetKey(name))?.sprite.frames[0] ?? null
+    const sprite = this.app.editor.sprites.get(tilesetKey(name))?.sprite
+    if (!sprite) return null
+    const durations = sprite.meta.format ? sprite.meta.frames.map((f) => f.duration) : []
+    if (durations.length < 2) return sprite.frames[0] ?? null
+    const total = durations.reduce((a, b) => a + b, 0)
+    let left = total > 0 ? performance.now() % total : 0
+    for (let f = 0; f < durations.length; f++) {
+      left -= durations[f]
+      if (left < 0) return sprite.frames[f] ?? null
+    }
+    return sprite.frames[0] ?? null
   }
 
   /** A sprite's first frame, as drawn on the board now: what a placed sprite shows. */
@@ -676,6 +755,7 @@ export class WorldPage {
       if (tab) this.setTab(tab)
       else if (tool) w.setTool(tool)
       else if (e.key === 'Delete' || e.key === 'Backspace') this.deleteSelection()
+      else if ((e.key === '[' || e.key === ']') && w.tool === 'eraser' && w.tab === 'tiles') this.stepEraseLayer(e.key === ']')
       else if (e.key === '0') this.view.fit()
       else if (e.key === 'Escape') {
         if (w.aiming) w.aim(null)
@@ -752,6 +832,7 @@ export class WorldPage {
     this.renderTree()
     this.renderCard()
     this.renderStampBar()
+    this.renderEraseBar()
     if (w.tab === 'objects') this.renderSpriteList()
     // Tiles picked from another place (the eyedropper on the map): show their tileset.
     const want = w.brush?.tileset
@@ -810,7 +891,10 @@ export class WorldPage {
     const ctx = canvas.getContext('2d')!
     ctx.imageSmoothingEnabled = false
     for (const [cell, tile] of w.stampAt({ x: 0, y: 0 })) {
-      drawTurned(ctx, sheet, tile.col * t, tile.row * t, t, t, cell.x * t * k, cell.y * t * k, t * k, t * k, tile.turn ?? 0)
+      // An animation shows its first frame, an autotile its full piece.
+      const format = tile.auto ? w.tilesetFormat(tile.tileset) : null
+      const at = format ? fullPiece(format) : tile.anim !== undefined ? w.animationOf(tile.tileset, tile.anim)?.frames[0] : { column: tile.col, row: tile.row }
+      if (at) drawTurned(ctx, sheet, at.column * t, at.row * t, t, t, cell.x * t * k, cell.y * t * k, t * k, t * k, tile.turn ?? 0)
     }
   }
 
@@ -1164,6 +1248,25 @@ export class WorldPage {
     const sheet = this.view.sheet(name)
     if (!sheet) return
     const t = this.world.tileSize
+    // An autotile is taken whole: the map picks its pieces. A Lines piece may also be placed by
+    // hand, from the grid under it (it then never changes); a Dual grid piece never is, being
+    // half a tile off the cells.
+    const format = this.world.tilesetFormat(name)
+    if (format) {
+      const full = fullPiece(format)
+      const view = h('canvas', { width: 32, height: 32, className: 'world-anim-view' })
+      const c = view.getContext('2d')!
+      c.imageSmoothingEnabled = false
+      c.drawImage(sheet, full.column * t, full.row * t, t, t, 0, 0, 32, 32)
+      const b = this.world.brush
+      this.pickers.append(h('div', { className: 'world-anims' }, h('button', {
+        type: 'button',
+        className: `world-anim${b?.auto && b.tileset === name ? ' active' : ''}`,
+        title: format === 'dual' ? `Paint ${name}: the cells painted are ${name}, its edges drawn by themselves` : `Paint ${name}: each cell joins its neighbours`,
+        onclick: () => this.world.setBrush({ tileset: name, col: 0, row: 0, w: 1, h: 1, turn: 0, auto: true }),
+      }, view, h('span', {}, `${name} (${format === 'dual' ? 'dual grid' : 'lines'})`))))
+      if (format === 'dual') return
+    }
     const canvas = h('canvas', { className: 'world-picker', 'data-tileset': name })
     let start: { col: number; row: number } | null = null
     const cellOf = (e: PointerEvent) => {
@@ -1193,7 +1296,56 @@ export class WorldPage {
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
     this.pickers.append(canvas)
+    this.renderAnimationPicks(name)
     this.fitPickers()
+  }
+
+  /** The palette's animations playing (see `renderAnimationPicks`), stopped when they are drawn anew. */
+  private animationTimer = 0
+
+  /**
+   * A tileset's animations, under its tiles in the palette: each playing, with its name. A
+   * click takes it, and the pencil puts it down, one cell; its tiles stay in the grid above,
+   * to place one by one.
+   */
+  private renderAnimationPicks(tileset: string) {
+    clearInterval(this.animationTimer)
+    const list = this.app.editor.sprites.get(tilesetKey(tileset))?.sprite.meta.animations?.filter((a) => a.frames.length) ?? []
+    if (!list.length) return
+    const sheet = this.view.sheet(tileset)
+    if (!sheet) return
+    const t = this.world.tileSize
+    const size = 32
+    const swatches = list.map((a) => {
+      const canvas = h('canvas', { width: size, height: size, className: 'world-anim-view' })
+      const button = h('button', {
+        type: 'button',
+        className: 'world-anim',
+        title: `${a.name}: ${a.frames.length} frames at ${a.fps} per second`,
+        onclick: () => this.world.setBrush({ tileset, col: 0, row: 0, w: 1, h: 1, turn: 0, anim: a.name }),
+      }, canvas, h('span', {}, a.name))
+      return { a, canvas, button }
+    })
+    let last = ''
+    const draw = () => {
+      if (!this.pickers.isConnected) return
+      const b = this.world.brush
+      const now = performance.now()
+      const key = swatches.map(({ a }) => Math.floor((now * a.fps) / 1000) % a.frames.length).join() + (b?.anim ?? '')
+      if (key === last) return
+      last = key
+      for (const { a, canvas, button } of swatches) {
+        const f = a.frames[Math.floor((now * a.fps) / 1000) % a.frames.length]
+        const ctx = canvas.getContext('2d')!
+        ctx.imageSmoothingEnabled = false
+        ctx.clearRect(0, 0, size, size)
+        ctx.drawImage(sheet, f.column * t, f.row * t, t, t, 0, 0, size, size)
+        button.classList.toggle('active', b?.tileset === tileset && b.anim === a.name)
+      }
+    }
+    draw()
+    this.animationTimer = window.setInterval(draw, 1000 / 30)
+    this.pickers.append(h('div', { className: 'world-anims', role: 'list', 'aria-label': 'Animations' }, ...swatches.map((s) => s.button)))
   }
 
   /** Sizes the tileset pictures to the panel's whole width, then redraws them. The canvas
@@ -1233,11 +1385,14 @@ export class WorldPage {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
       for (let x = t; x < sheet.width; x += t) ctx.fillRect(px(x), 0, lw, canvas.height)
       for (let y = t; y < sheet.height; y += t) ctx.fillRect(0, px(y), canvas.width, lw)
-      // The tiles drawn above the actors are marked: painted, they go over the cell's tile.
-      for (const c of this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.above ?? []) {
-        markAbove(ctx, px(c.column * t), px(c.row * t), px((c.column + 1) * t) - px(c.column * t), lw, false)
+      // The tiles on a layer of their own are marked with its place from the bottom: painted,
+      // they go on it, over or under the other layers' tiles of the cell.
+      for (const c of this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.layers ?? []) {
+        const layer = this.world.layers.indexOf(c.layer)
+        if (layer < 0 || layer === this.world.defaultLayer) continue
+        markLayer(ctx, px(c.column * t), px(c.row * t), px((c.column + 1) * t) - px(c.column * t), lw, layer + 1, false)
       }
-      if (b && b.tileset === name) {
+      if (b && b.tileset === name && b.anim === undefined && !b.auto) {
         for (const [color, inset] of [['#000', 0], ['#fff', lw]] as const) {
           ctx.strokeStyle = color
           ctx.lineWidth = lw

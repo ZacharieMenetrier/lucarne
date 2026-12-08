@@ -28,6 +28,7 @@
 import { DEFAULT_SETTINGS, screenSize, type GameSettings } from './game'
 import { setFonts, type FontData } from './fonts'
 import { resetInput } from './input'
+import { setLayers } from './layers'
 import { setMaps, type MapData, type TilesetData } from './maps'
 import { blameOf, inPhase, setPhase } from './phase'
 import { seedRandom } from './random'
@@ -90,6 +91,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   seedRandom(seed)
   setScreenSize(screenSize(settings))
   setTags(settings)
+  setLayers(settings)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])

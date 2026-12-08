@@ -44,6 +44,8 @@ export interface ActorKind {
   targets: Record<string, string[]>
   /** Its picture; null when it draws nothing (a spawner, a trigger). */
   picture: ActorPicture | null
+  /** The layer its header puts it on (see runtime/layers.ts), null for the default one. */
+  layer: string | null
   /** Why it could not be built or drawn. */
   error?: string
   /** That error's stack: where in game.js it was thrown (see `mapStack` in code.ts). */
@@ -86,9 +88,10 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
       const classes = actorClasses()
       const kinds: ActorKind[] = []
       for (const [name, Type] of classes) {
-        const kind: ActorKind = { name, declarations: [], targets: {}, picture: null, type: Type }
+        const kind: ActorKind = { name, declarations: [], targets: {}, picture: null, layer: null, type: Type }
         try {
           kind.declarations = [...schemaOf(Type).declarations]
+          kind.layer = schemaOf(Type).layer
           for (const d of kind.declarations) {
             if (d.kind !== 'link') continue
             kind.targets[d.name] = [...classes].filter(([, c]) => c === d.target || c.prototype instanceof d.target!).map(([n]) => n).sort()

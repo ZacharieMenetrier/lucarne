@@ -67,8 +67,9 @@ my-game/
                        "origin": { "x": 8, "y": 15 },    // optional, a pixel
                        "place": true }   // optional: placed on maps by itself (see "Placing sprites on maps")
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
-  tiles/outdoor.json the boxes of its tiles (see "Boxes and tags") and the tiles drawn above
-                     the actors (see "Maps"), only when it has some
+  tiles/outdoor.json its format and frames (an autotile, see "Autotiles"), the boxes of its
+                     tiles (see "Boxes and tags"), its tiles on a layer of their own (see
+                     "Layers") and its animations (see "Animated tiles"), only when it has some
   maps/town.json     a map: its place in the world, its tiles, and the actors and sprites placed
                      on it (see "Maps")
   fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (see "Text and UI")
@@ -477,8 +478,8 @@ gets that guess too. The shadows are saved in `palette.json`, by color; a plain 
 colors, as other tools write it, has them all guessed. On the board, shade shows the board
 color's shadow.
 
-Shadows fall on the **ground**: what the game service's `draw` and the maps draw. They never darken
-an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
+Shadows fall on the **ground**: what the game service's `draw` and the maps draw, the tiles of
+the shadow's own layer and the layers under it (see "Layers"). They never darken an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
 pixels on the tree's sprite, around its foot: the hero walks through it without being
 darkened. The ground is drawn again, darker, from the same pictures: `screen.clear` and
 `screen.rect` with a hex color are darkened too, any other CSS color stays as it is. In the
@@ -488,14 +489,16 @@ game service's `ui`, and on the World page's pictures of actors, shade shows as 
 ### Maps
 
 The whole game sits in one world. Each map (`maps/<name>.json`) has its place in it, and the
-engine draws every map itself, under the actors, from the tilesets in `tiles/`: there is
+engine draws every map itself, layer by layer (see "Layers"), from the tilesets in `tiles/`: there is
 nothing to write in the code. A door to another map is an actor with a place, where it
 leads (see "Places").
 
 - `tileSize` (`game.json`, 16 unless set) is the size of a tile, for the whole game. It
   cannot change once a map or a tileset exists (64 at most).
-- A tileset is always 8 tiles wide and grows only in rows. A narrower one (made elsewhere)
-  gets empty columns on its right when the editor opens it.
+- A tileset is made in one of three formats, chosen in **New tileset** and never changed
+  (see "Autotiles"): **Tiles**, placed one by one, always 8 tiles wide and growing only in
+  rows (a narrower one, made elsewhere, gets empty columns on its right when the editor opens
+  it); or an autotile, **Dual grid** or **Lines**, 4 × 4 tiles, which the map lays out by itself.
 - A map is never smaller than the screen (its `columns` × `rows`), and maps never overlap
   (they may touch).
 - `map('town')` says where a map is, in game pixels: `{ name, x, y, width, height }`
@@ -504,11 +507,10 @@ leads (see "Places").
 - The camera stays inside the map of the actor it follows, and stops at its edges. When
   that actor goes into another map, the camera snaps to it at once: the maps around the one
   shown never appear. Outside every map, the camera follows freely.
-- **Tiles above the actors**: a door frame, a roof, the top of an arch. The actors walk
-  under them: the engine draws them after the actors. Being above is the tile's, set on
-  its tileset with the Above tool (U), so one click changes it in every map. Maps have no
-  layers: a cell holds one tile, above or not, and painting one replaces the other. A door
-  frame is drawn with what is under it, its floor among them.
+- A cell holds **one tile per layer** (see "Layers"): grass, a flower over it, a roof above
+  the actors. Painting a tile replaces the one of its layer in that cell and leaves the others.
+- A tileset may have **animations** (see "Animated tiles"), and an autotile tileset plays its
+  frames.
 
 ```json
 {
@@ -521,14 +523,90 @@ leads (see "Places").
 }
 ```
 
-Positions and sizes are in tiles. A cell is `[tileset, column, row]`, the tileset by its
+Positions and sizes are in tiles. A tile is `[tileset, column, row]`, the tileset by its
 place in `tilesets` and the tile by its column and row in that tileset, so a tileset can
-grow downward without moving the tiles maps use; `null` is empty. A turned tile has a 4th
-number, left out when it is 0: its quarter turns clockwise (1 to 3), plus 4 when it is
-mirrored left to right first (`[0, 3, 1, 5]`: mirrored, then a quarter turn). Its boxes
-turn with it.
-`tiles/<name>.json` lists the tiles above the actors by column and row:
-`"above": [{ "column": 1, "row": 4 }]`.
+grow downward without moving the tiles maps use. A turned tile has a 4th number, left out
+when it is 0: its quarter turns clockwise (1 to 3), plus 4 when it is mirrored left to right
+first (`[0, 3, 1, 5]`: mirrored, then a quarter turn). Its boxes turn with it. An animation
+is `[tileset, "torch"]` (its turn after, when it has one), an autotile `[tileset]` alone. A
+cell is its tile, a list of its tiles when it holds more than one (`[[0, 0, 0], [1, 2, 0]]`:
+grass, a flower), or `null` when it is empty.
+
+### Layers
+
+Everything is drawn on a **layer**, and the game makes its own: water, ground, details,
+roofs. Each layer is drawn in turn, from the bottom: first its tiles, then its actors and the
+sprites placed on it, from the top of the world down (by their feet). A roof is a layer above
+the actors'. A game that made none has one, `main`, and everything is on it.
+
+- **Nothing paints on a layer by choice.** A tile is on the layer its tileset gives it, the
+  same in every map, set with the **Layer tool** (U): choose a layer in the tileset's card,
+  then click a tile, or drag over tiles. Painting a tile then puts it on its layer. An
+  animation is on its first frame's, an autotile's tiles all on one (a click moves them all).
+- **One layer is the default** (marked with a figure in the card): what has no layer of its
+  own is on it, the actors and most tiles.
+- **The layers are named in a tileset's card**: + names a new one, on top. The chosen row
+  moves its layer up or down, makes it the default, or deletes it (refused while a tile or a
+  sprite is on it); a double click renames it, in the whole game. `game.json` keeps them from
+  the bottom up: `"layers": ["water", "main", "roofs"], "defaultLayer": "main"`.
+- **A sprite placed on maps** is on its art's layer, chosen in its card's Layers (shown with
+  Place on maps): a rug on the floor, under the actors.
+- **An actor** is on its header's: `Actor.with({ layer: 'sky' })`, else the default. Its
+  scripts may change it, `this.layer = 'sky'`: a bird taking off, a hero climbing onto a
+  bridge. `lucarne dev` writes the game's layers into its `lucarne.d.ts`, so a misspelled one
+  is a type error; `lucarne.actors()` shows each actor's.
+- **Layers are only drawing.** A wall on any layer stops what its tag collides with (see
+  "Boxes and tags"): a walker under a bridge passes its railings by their tag, not their layer.
+- A **shadow** falls on the ground and on the tiles of its own layer and the layers under
+  it, never on an actor (see "Shadows"): a roof above the hero covers the hero's shadow.
+- `tiles/<name>.json` lists the tiles on a layer of their own (the others are on the default
+  one): `"layers": [{ "column": 1, "row": 4, "layer": "roofs" }]`. An older tileset's tiles
+  "above the actors" go on a layer `above`, which the editor adds to the game's, on top.
+
+### Animated tiles
+
+A tileset's **animation** is its own thing, named (`torch`, `water`), made of any of its
+tiles in any order (one may come back, to show longer), played at its own speed. Its tiles
+stay tiles: the World page places either.
+
+- **Making one**: the tileset's card, **Animations**, + names it, and the Animation tool takes
+  over: a click on a tile adds it as the next frame. The board marks each tile with its
+  frames' numbers ("2·4": shown second and fourth). The frames panel (A) shows the frames in
+  turn: drag to reorder, duplicate to show one again right after, delete, and the speed (frames
+  per second). The chosen row's trash deletes it (refused while a map holds it); a double click
+  renames it, on every map.
+- **On a map**, every cell of it plays in step, on the game's clock (`time.ms`, as the sprites
+  placed on the maps). It is its first frame in everything but looks: its layer, its walls
+  (walls never move; something whose wall changes, a spike trap, is an actor).
+- `tiles/<name>.json`: `"animations": [{ "name": "torch", "fps": 8, "frames": [[0, 3], [1, 3]] }]`,
+  each frame a tile's column and row.
+
+### Autotiles
+
+An autotile tileset's tiles are laid out by the map: a cell holds the autotile itself
+(`[tileset]` in the file), and its piece is worked out as it is drawn, from the cells
+around. Its format is chosen in **New tileset** and never changes: it is made at the exact
+size of its template, 4 × 4 tiles (never resized), and the board shows the template faintly
+over it, to draw on. It may have **frames**, side by side like a sprite's (A): every piece
+plays them in step, so its edges never tear.
+
+- **Dual grid** (grass, water, sand, floors): a painted cell is "this is grass". Its pieces
+  are drawn half a tile off the cells, one at each corner where four cells meet, from which
+  of those four hold it: the edges of what is painted fall on the cells' edges. The template
+  is jess::codes' (the one TileMapDual and most dual-grid art use), the empty piece at the
+  bottom left, the full one at column 2, row 1. Its walls are the boxes drawn on the full
+  piece, on every cell painted: the whole cell for water. It needs an even tile size.
+- **Lines** (fences, pipes, rails, paths a tile wide): a painted cell joins the cells above,
+  right, below and left of it that hold it. Its 16 pieces are whole tiles, each at the place
+  of its mask, four to a row: up 1, right 2, down 4, left 8 (the piece joining all four is
+  at column 3, row 3). Each piece has its own boxes. A piece may also be placed by hand from
+  the tileset: it then never changes.
+- An autotile joins only itself (its tileset, on its layer), and a cell holds one thing per
+  layer: an autotile painted on a layer replaces what was on that layer there. Maps that
+  touch continue each other's; a cell outside every map counts as the cell next to it, so no
+  edge shows along a map's border.
+- `tiles/<name>.json`: `"format": "dual"` (or `"lines"`), and its frames' durations when it
+  has more than one: `"frames": [{ "duration": 200 }, { "duration": 200 }]`.
 
 ### The world page
 
@@ -543,20 +621,31 @@ and on the right the palette, then the maps listed under it.
   too: its map opens and the list scrolls to it. A map's ⋮ renames, duplicates or deletes
   it; an actor's or a sprite's ⋮ duplicates or deletes it. **+** makes a map one screen
   big, in free space.
-- **The tools** float over the maps, top left, always the same five: Select (V), the
-  pencil (B), the eraser (E), the eyedropper (I) and the Map tool (M).
+- **The tools** float over the maps, top left, always the same six: Select (V), the
+  pencil (B), the eraser (E), Fill (G), the eyedropper (I) and the Map tool (M).
 - **The palette**, on the right, has two tabs (or 1, 2): **Tiles** and **Objects** (the
   actors, then the sprites placed by themselves). Its tab is what the pencil puts down and
   what the eraser takes away; Select and the eyedropper work on everything. The page
   remembers the tab.
 - **Tiles** is painting: only the tiles react, and the actors and sprites fade, out of the
   way; painting under a villager never grabs it. The tab shows one tileset at a time, at
-  the panel's width (the list in its head switches to another). The tiles above the actors
-  are drawn over them, as in the game, and marked with a blue ▲ in the tileset. The pencil
-  stamps the tiles picked (drag over several to pick a block); a bar over the maps shows
-  them as they will be stamped, and flips or turns them (⇧H, ⇧V, ⇧T, as a selection on the
-  board): a block turns whole. Picking tiles in a tileset starts them upright. Painting, the
-  eyedropper picks the tile under it, as it is turned.
+  the panel's width (the list in its head switches to another). The maps are drawn layer by
+  layer, as in the game; a tile on a layer of its own is marked in the tileset with its
+  layer's place from the bottom. The pencil stamps the tiles picked (drag over several to
+  pick a block), each on its layer; a bar over the maps shows them as they will be stamped,
+  and flips or turns them (⇧H, ⇧V, ⇧T, as a selection on the board): a block turns whole.
+  Picking tiles in a tileset starts them upright. Under the tiles, the tileset's animations
+  play, each taken with a click; an autotile tileset shows its autotile, taken whole (a Lines
+  one its pieces too, under it, to place by hand; a Dual grid one only the autotile). With an
+  autotile, the maps show what a click would do as the pointer moves: the cell, and its
+  neighbours joining it. **Fill** puts what the pencil holds over every cell joined to the
+  one clicked (in its map) that holds the same on the pencil's layer, nothing included: the
+  other layers stay, grass filled under flowers keeps them.
+- **The eraser** takes away the tiles of the layer chosen in its bar over the maps, or of
+  **All layers**, which empties the cells ([ and ] go down and up the bar). Nothing else ever
+  chooses a layer. With a layer chosen, the other layers fade: what it would take away is
+  what shows. Painting, the eyedropper picks the top tile under it (an animation, an
+  autotile, or a tile as it is turned); taken again on the same cell, the one under it.
 - Out of the Tiles tab, the eyedropper picks what is in front: an actor, a sprite (as it is
   turned), else the tile. The palette shows it, and the pencil takes it.
 - **The actors and sprites selected** show in a card over the maps, bottom right, only while
@@ -1660,8 +1749,8 @@ box as `{ x, y, width, height, tag }`, a signal as `"signal"`); `wait` in `scrip
 updates left. In play mode, the **Boxes** button draws the boxes over the game: physics boxes
 outlined, areas filled, in their tag's color.
 
-If the game has no file in `actors/`, `services/` or `code/` yet, ▶ shows a little night scene
-instead (the arrows, the south button and a tap do something there too).
+If the game has no file in `actors/`, `services/` or `code/` yet, ▶ says so, and
+where to write the first actor.
 
 The iPad has no server: it plays the `game.js` it gets from GitHub, with the sprites as they
 are on the iPad. Code is written on the Mac (the Code page, or any other editor); sprites can
@@ -1698,10 +1787,15 @@ never disagree.
 | Action | Keyboard / mouse | iPad |
 | --- | --- | --- |
 | Pencil, eraser, fill, eyedropper | B, E, G, I | toolbar |
-| Line, rectangle, filled rectangle | L, R, ⇧R (⇧: snap angle or square) | toolbar |
+| Brush size of the pencil and of the eraser (1 to 4, each its own) | [ and ] | tool options |
+| Symmetry, for the pencil and the eraser | Y | tool options |
+| The pencil puts down the color, or shades darker or lighter | D: shading or the color again; ⌥ while drawing: shading the other way | tool options |
+| Line, rectangle, ellipse | L, R, C; ⇧R, ⇧C filled (⇧ while dragging: snap angle, square, circle) | toolbar; outline or filled in the tool options |
+| Onion skin, while the animation panel is open | N (opens the panel) | animation panel |
 | Origin, on a sprite: click a pixel (click it again to clear) | O | its card |
 | A box, chosen in its card's Boxes: on a sprite, drag to draw it on the frame shown; on a tileset, click a tile to cover it, drag to draw part of it; click in a box to take it off | | its card |
-| Above the actors, on a tileset: click a tile to draw it over the actors or not, drag to do the same to every tile crossed | U | its card |
+| A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile's tiles all go together) | U | its card |
+| An animation, chosen in a tileset's card: click a tile to add it as the next frame | | its card |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Move a sprite on the board | V, or drag its name with any tool | same |
 | Zoom in on a sprite | double-click its name (or the sprite, with V) | double tap |
@@ -1716,6 +1810,32 @@ never disagree.
 | Board color, saved with the game | swatch at the bottom left of the canvas | same |
 
 With a pen, only the pen draws: fingers and the palm leave no marks.
+
+**Tool options**, beside the tools at the top left of the canvas, show only what the tool in
+hand can be set to, so most tools show none:
+- The pencil and the eraser have a size each, 1 to 4 pixels across: one button shows it,
+  drawn as the pixels it covers, and opens the four sizes. A size is a disc, so thick
+  strokes are as thick on a diagonal. The pencil stays thin while
+  the eraser is wide. A larger area is selected and cleared (Delete).
+- **Symmetry** draws mirrored, left and right, across the middle of a sprite's frame, of
+  each tile of a tileset and of each character of a font; a dashed line marks the middle.
+- The pencil at 1 pixel is always **pixel-perfect**: where a stroke turns a corner, the
+  corner pixel is taken back, so freehand lines stay one pixel thin. A click puts down any
+  pixel.
+- The pencil puts down the **Color** (its dropdown, beside symmetry, says which), or shades: **Darker** changes each color it goes over
+  into its shadow (the palette's, as the shade ink uses), **Lighter** into the color it is
+  the shadow of (the closest, when several share it). A pixel changes once a stroke, however
+  often it is gone over; empty pixels and shade stay as they are. Shading is drawn as the
+  pencil draws, at its size and mirrored with symmetry, so a broad shadow is one stroke.
+  Picking a color puts the color down again.
+- The rectangle and the **ellipse** draw their outline or filled. While dragging, their
+  size shows above the pointer: an exact circle without ⇧, on an iPad.
+
+**Onion skin**, beside the speed in the animation panel, shows the frame before (the last
+one, under the first), faint, under the frame drawn, while the panel is open: closed, the
+image is drawn as it is.
+
+The brush sizes and onion skin are kept by the browser; symmetry is off when the editor opens.
 
 **Linked copies**: the same pixels, wherever they are on the board, drawn in once. Select a
 hat in one frame and the selection bar says how many copies of it there are (**Copies 12**):
@@ -1736,16 +1856,24 @@ cutting and pasting wait for Done.
 and **Fonts**, one kind of image at a time; **+** makes one of the kind shown. It follows
 the image being drawn: picking a tileset on the board shows the Tilesets tab, its row lit.
 
-**Tilesets** have their own tab in the list. They sit on the board and are drawn
-like sprites, with their tile grid shown; they are 8 tiles wide, add or remove rows from a
-corner, and have no animation. While a box is chosen, the tiles' boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for the one being drawn, outlined for the others; with the Above tool, their tiles above the actors show tinted in blue, marked ▲. 
+**Tilesets** have their own tab in the list. They sit on the board and are drawn like
+sprites, with their tile grid shown; a plain one is 8 tiles wide, adds or removes rows from
+a bottom corner (the maps point to its tiles by row), and has no frames (its animations are
+its own, see "Animated tiles"); an autotile is 4 × 4 tiles, its template shown faintly over
+it, never resized, and may have frames (see "Autotiles"). While a box is chosen, the tiles'
+boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for
+the one being drawn, outlined for the others; with the Layer tool, the tiles on a layer of
+their own are marked with its place from the bottom, those on the layer chosen tinted in
+blue; with the Animation tool, the tiles of the animation chosen are marked with their
+frames' numbers.
 
 **The image's card**, small, over the canvas at the bottom right, shows the image being
 drawn: its name and size, and for a sprite how many frames it has, a view toggle that shows
 or hides the panel of its frames and their speed under the canvas (A), and its **Place on
 maps** switch. Then what is placed on it, a row each, marked as the board marks it: a
-sprite's **Origin** (O, where it is at the row's end) and its **Points**, a tileset's **Above
-the actors** (U), and every image's **Boxes** (see "Points", "Boxes and tags"). A row chooses what it places and the
+sprite's **Origin** (O, where it is at the row's end) and its **Points**, a tileset's **Layers**
+(U; a sprite's too, when it is placed on maps) and **Animations**, and every image's
+**Boxes** (see "Points", "Layers", "Animated tiles", "Boxes and tags"). A row chooses what it places and the
 tool with it. A font has no card. Opening another kind of image while one of these tools is
 in use gives the pencil back.
 
@@ -1759,8 +1887,10 @@ its place (see "The world page"). Zoom, pan and undo work as on the board.
 | Action | Keyboard / mouse |
 | --- | --- |
 | Palette tab: Tiles (painting), Objects | 1, 2 |
-| Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds) | V, B, E |
-| Eyedropper (painting: the tile; otherwise the actor, sprite or tile in front) | I |
+| Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds: on the Tiles tab, the layer chosen in its bar) | V, B, E |
+| The eraser's layer, down and up its bar (All layers above the top one) | [, ] |
+| Fill: what the pencil holds, over the cells joined that hold the same on its layer | G |
+| Eyedropper (painting: the top tile, the one under it when taken again on the same cell; otherwise the actor, sprite or tile in front) | I |
 | Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar over the maps), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |
 | Map tool: move a map (drag it), resize the map selected from any corner | M |
 | Copy, cut, paste, duplicate, select all, delete | ⌘C, ⌘X, ⌘V, ⌘D, ⌘A, Delete |
@@ -1822,7 +1952,7 @@ guest's steady clock; `webrtc.ts`: the
 connections, through the meeting point, `server/meet.mjs`), services
 (`services.ts`), the game object (`game.ts`: freezing, restart, and the settings), where
 actors are, for moves, `actorsIn` and drawing (`grid.ts`), declarations and how a value is
-checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`),
+checked (`values.ts`), walls (`collision.ts`), the maps and the camera's limits (`maps.ts`), autotiles (`autotiles.ts`), layers (`layers.ts`),
 `screen.ts` (recording drawing calls, painting them), `sprites.ts`, animations (`animation.ts`), shadows (`shade.ts`), `fonts.ts`,
 `input.ts`, scripts and their waits (`scripts.ts`), saves (`saves.ts`), seeded
 randomness (`random.ts`), the clock and the counts of updates the engine goes by (`time.ts`), songs and
@@ -1872,7 +2002,6 @@ Editor code lives in `editor/src/`:
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, the seed, the Saves menu, `?play` and `window.lucarne`); `handle.ts` what `window.lucarne` says of actors and services; `saves.ts` the saves' IndexedDB store
 - `codepage.ts`, `code.ts`: the Code page (CodeMirror, the language server, the files and their errors), and its logic without DOM: new files, class names, source maps (tested in `tests/code.test.mjs`); `codelinks.ts` opens a file there from anywhere
 - `dialog.ts`, `icons.ts`, `style.css`: dialogs and toasts, the icons, the look of every page
-- `nogame.ts`: the night scene ▶ shows when the game has no code yet (a small game itself: a game service)
 - `iosedge.ts`: keeps iPadOS from blurring the top of the installed app
 - `github.ts`: GitHub sync (three-way comparison; the REST API to read, GraphQL for text files and the commit), tested in `tests/sync.test.ts` against a fake GitHub that counts requests
 

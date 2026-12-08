@@ -1,6 +1,7 @@
 // The lists of the Pixels page (sprites, tilesets, fonts), and what is done from them:
 // creating one, renaming, duplicating, deleting, importing a font.
 
+import { AUTOTILE_SIZE, type AutotileFormat } from '../../runtime/autotiles'
 import { nameError, uniqueName } from '../../server/names.mjs'
 import { BOARD_GAP } from './board'
 import { confirmDialog, h, openDialog, toast } from './dialog'
@@ -166,17 +167,45 @@ export class SpriteList {
     return { el, read, check }
   }
 
+  /**
+   * A new tileset, in a format that never changes (see runtime/autotiles.ts): Tiles, placed one
+   * by one, as many rows as wanted; or an autotile, Dual grid or Lines, made at the exact size
+   * of its template, 4 × 4 tiles, which the board shows faintly to draw on.
+   */
   async newTileset() {
     const nameInput = h('input', { type: 'text', value: shownName(this.uniqueName(tilesetKey('tileset'))), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
     const size = this.tileFields(8)
-    const body = h('div', { className: 'fields' }, h('label', {}, 'Name', nameInput), size.el)
+    const t = this.host.editor.tileSize
+    const formats: { id: AutotileFormat | null; name: string; about: string }[] = [
+      { id: null, name: 'Tiles', about: 'Placed one by one, by hand.' },
+      { id: 'dual', name: 'Dual grid', about: 'Areas that edge themselves: grass, water, sand, floors. 4 × 4 tiles.' },
+      { id: 'lines', name: 'Lines', about: 'Joins its neighbours: fences, pipes, rails, paths. 4 × 4 tiles.' },
+    ]
+    let format: AutotileFormat | null = null
+    const choices = formats.map((f) => {
+      const input = h('input', { type: 'radio', name: 'tileset-format', checked: f.id === null })
+      input.addEventListener('change', () => {
+        format = f.id
+        size.el.hidden = format !== null
+      })
+      return h('label', { className: 'format-choice' }, input, h('span', {}, h('strong', {}, f.name), h('small', { className: 'muted' }, f.about)))
+    })
+    const body = h('div', { className: 'fields' }, h('label', {}, 'Name', nameInput), h('div', { className: 'format-choices', role: 'radiogroup', 'aria-label': 'Format' }, ...choices), size.el)
     const res = await openDialog('New tileset', body, [
       { label: 'Cancel', value: 'cancel' },
       { label: 'Create', value: 'ok', kind: 'primary' },
-    ], () => this.nameError(nameInput.value.trim(), undefined, 'tiles/') ?? size.check())
+    ], () => this.nameError(nameInput.value.trim(), undefined, 'tiles/') ?? (format === 'dual' && t % 2 ? `A Dual grid is drawn half a tile off the cells: it needs an even tile size (the game's is ${t}).` : format ? null : size.check()))
     if (!res) return
+    const name = tilesetKey(nameInput.value.trim())
+    if (format) {
+      const side = AUTOTILE_SIZE * t
+      const sprite = newSprite(name, side, side)
+      sprite.meta.format = format
+      await this.create(sprite)
+      return
+    }
     const { w, h: hh } = size.read()
-    await this.create(newSprite(tilesetKey(nameInput.value.trim()), w, hh))
+    await this.create(newSprite(name, w, hh))
   }
 
   /**
@@ -274,43 +303,6 @@ export class SpriteList {
     this.host.boardChanged()
     this.refresh()
     this.focusSprite(sprite.name)
-  }
-
-  /** The active sprite's dialog: its name, its size, or deleting it. */
-  async editSprite() {
-    const sprite = this.host.editor.sprite
-    const bmp = this.host.editor.bmp
-    if (!sprite || !bmp) return
-    const nameInput = h('input', { type: 'text', value: sprite.name, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    const size = this.sizeFields(bmp.width, bmp.height)
-    const anchor = h('select', {},
-      h('option', { value: 'tl' }, 'Top left'),
-      h('option', { value: 'c' }, 'Center'),
-      h('option', { value: 'b' }, 'Bottom center'),
-    )
-    const body = h('div', { className: 'fields' },
-      h('label', {}, 'Name', nameInput),
-      size.el,
-      h('label', {}, 'Image anchor when resizing', anchor),
-    )
-    const res = await openDialog('Sprite', body, [
-      { label: 'Delete', value: 'delete', kind: 'danger' },
-      { label: 'Cancel', value: 'cancel' },
-      { label: 'Save', value: 'ok', kind: 'primary' },
-    ], (v) => (v === 'delete' ? null : this.nameError(nameInput.value.trim(), sprite.name) ?? size.check()))
-
-    if (res === 'delete') return this.deleteSprite(sprite.name)
-    if (res !== 'ok') return
-
-    const { w, h: hh } = size.read()
-    if (w !== bmp.width || hh !== bmp.height) {
-      const a = anchor.value
-      const ox = a === 'tl' ? 0 : Math.floor((w - bmp.width) / 2)
-      const oy = a === 'tl' ? 0 : a === 'c' ? Math.floor((hh - bmp.height) / 2) : hh - bmp.height
-      this.host.editor.resize(w, hh, ox, oy)
-    }
-    const name = nameInput.value.trim()
-    if (name !== sprite.name) await this.renameSprite(sprite.name, name)
   }
 
   private async askRename(from: string) {

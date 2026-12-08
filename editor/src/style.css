@@ -1174,6 +1174,9 @@ button.icon-btn svg {
   width: 18px;
   height: 18px;
 }
+button.icon-btn[hidden] {
+  display: none;
+}
 
 .fps {
   display: flex;
@@ -1590,6 +1593,126 @@ input[type='checkbox'].switch:indeterminate::before {
 .float-tools .tool.active {
   background: var(--accent);
 }
+/* What the tool in hand can be set to, beside the tools (Pixels page): one row, as tall as a
+   tool so it lines up with them, its groups apart by a line. Quieter than the tools: what is
+   chosen in it is lit, not filled. */
+.tool-options {
+  position: absolute;
+  top: 10px;
+  left: 62px; /* the tools' 10px, a tool's 44px, 8px between */
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.tool-options[hidden],
+.tool-options-group[hidden] {
+  display: none;
+}
+.tool-options-group {
+  display: flex;
+  gap: 2px;
+}
+.tool-options-group:not([hidden]) ~ .tool-options-group:not([hidden]) {
+  margin-left: 4px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+.tool-options button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  border-radius: 7px;
+  color: var(--muted);
+}
+/* A dropdown: the choice made (a picture or a word) and a small arrow, which opens the
+   choices under it: the brush size, what the pencil puts down. */
+.tool-options-group:has(.dropdown) {
+  position: relative;
+}
+.tool-options button.dropdown {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 3px 0 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.tool-options button.dropdown > svg:last-child {
+  width: 14px;
+  height: 14px;
+  margin-left: -2px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.tool-options button.dropdown.open {
+  background: var(--panel-2);
+}
+.tool-options button.dropdown.open > svg:last-child {
+  transform: rotate(180deg);
+}
+.tool-options-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -4px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+.tool-options-menu.column {
+  flex-direction: column;
+  min-width: 120px;
+}
+.tool-options-menu.column button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 12px 0 10px;
+  font-size: 13px;
+}
+.tool-options-menu[hidden] {
+  display: none;
+}
+/* The color the pencil puts down, before the word Color. */
+.shading-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.shading-swatch.shade {
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)),
+    repeating-conic-gradient(#b8b8c4 0 25%, #74747f 0 50%) 0 0 / 6px 6px;
+}
+.tool-options button.active {
+  border-color: transparent;
+  background: rgba(65, 166, 246, 0.16);
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .tool-options button:hover:not(.active) {
+    border-color: transparent;
+    background: var(--panel-2);
+    color: var(--text);
+  }
+}
 /* A small card floating over the canvas: what is selected on the maps, or the image being
    drawn. As small as it reads: a 12px text, one line per thing, icons for its actions. */
 .float-card {
@@ -1865,14 +1988,38 @@ input[type='checkbox'].switch:indeterminate::before {
 .card-mark-origin {
   background: var(--accent);
 }
-/* Tiles above the actors: their ▲, as the board marks them. */
-.card-mark-above {
-  width: 9px;
-  height: 8px;
+/* A layer: a square in the color the board marks its tiles with. */
+.card-mark-layer {
+  border-radius: 2px;
   background: var(--accent);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
-.card-point.active .card-mark-above {
+/* An animation: two tiles, one behind the other. */
+.card-mark-anim {
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 2px -2px 0 -0.5px var(--panel), 2px -2px 0 0 var(--accent);
+}
+.card-point.active .card-mark-anim {
+  background: #fff;
+}
+.frame-hint {
+  align-self: center;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.card-point.active .card-mark-layer {
+  background: #fff;
+}
+/* The default layer's: what has no layer of its own (the actors, most tiles) is on it. */
+.card-mark-default {
+  width: 8px;
+  height: 10px;
+  background: var(--accent);
+  clip-path: circle(28% at 50% 22%) , polygon(15% 100%, 85% 100%, 75% 50%, 25% 50%);
+  clip-path: path('M4 0a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4ZM0.8 10L1.6 5.6h4.8L7.2 10Z');
+}
+.card-point.active .card-mark-default {
   background: #fff;
 }
 .card-mark-box {
@@ -1947,6 +2094,42 @@ input[type='checkbox'].switch:indeterminate::before {
   position: relative;
   overflow: hidden;
   background: var(--stage-bg);
+}
+.format-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fields label.format-choice {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+}
+.format-choice input {
+  margin-top: 2px;
+}
+.format-choice span {
+  display: flex;
+  flex-direction: column;
+}
+.world-anims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.world-anim {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
+  font-size: 13px;
+}
+.world-anim-view {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
 }
 .world-stampbar {
   align-items: center;
@@ -2587,34 +2770,6 @@ button.icon.play-control {
 .play-stage > * {
   grid-area: 1 / 1;
 }
-.play-screen {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
-}
-.play-caption {
-  text-align: center;
-  color: var(--muted);
-  line-height: 1.5;
-}
-.play-caption[hidden] {
-  display: none;
-}
-.play-caption p {
-  margin: 0;
-}
-.play-caption .play-caption-title {
-  color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-.play-caption code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  color: var(--text);
-}
 .play-canvas {
   display: block;
   image-rendering: pixelated;
@@ -2682,6 +2837,22 @@ button.icon.play-control {
   font: inherit;
   line-height: 1.5;
   text-align: center;
+}
+.play-message p {
+  margin: 0;
+  text-align: center;
+  line-height: 1.5;
+}
+.play-message .play-message-title {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.play-message code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--text);
 }
 .play-message.error pre {
   text-align: left;

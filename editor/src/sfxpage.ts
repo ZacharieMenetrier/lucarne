@@ -16,13 +16,12 @@ import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
-import { audioContext } from './musicplayer'
 import { isPlaying } from './play'
 import type { Project } from './project'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError } from '../../server/names.mjs'
 import { RATE } from '../../runtime/sound'
-import { renewAudio } from '../../runtime/audio'
+import { audioContext, bufferOf, renewAudio } from '../../runtime/audio'
 import {
   COLUMNS,
   ECHOES,
@@ -621,10 +620,8 @@ export class SoundsPage {
   /** A sound at RATE, ready to start. */
   private start(data: Float32Array, gain: number) {
     const ctx = audioContext()
-    const buffer = ctx.createBuffer(1, data.length, RATE)
-    buffer.getChannelData(0).set(data)
     const source = ctx.createBufferSource()
-    source.buffer = buffer
+    source.buffer = bufferOf(data, RATE)
     const g = ctx.createGain()
     g.gain.value = gain
     source.connect(g).connect(ctx.destination)

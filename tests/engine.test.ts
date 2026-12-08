@@ -41,7 +41,7 @@ function step(n = 1, buttons: string[] = []) {
 
 /** A map placing actors, for the start sequence. */
 function room(actors: MapData['actors'], name = 'room', x = 0): MapData {
-  return { name, x, y: 0, width: 20, height: 12, tilesets: [], cells: new Uint32Array(240), actors, sprites: [] }
+  return { name, x, y: 0, width: 20, height: 12, tilesets: [], planes: [new Uint32Array(240)], actors, sprites: [] }
 }
 
 /** Starts a game made of these classes and data, as the runner does (steps 1 to 7). */

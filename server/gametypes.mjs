@@ -4,8 +4,9 @@
 // committed with the game, so an AI or an editor in a fresh clone type-checks without running
 // anything.
 //
-// lucarne.d.ts is the engine's, with one thing of the game's own: its tags (game.json, named in
-// the Box tool's panel), so that `box('hrut')` is a type error naming the tags there are.
+// lucarne.d.ts is the engine's, with two things of the game's own: its tags and its layers
+// (game.json, named in the image card's Boxes and Layers), so that `box('hrut')` or
+// `layer: 'roof'` is a type error naming the ones there are.
 //
 // Then, after each build, `tsc` checks the game (TypeScript 7, the engine's own dependency): a
 // game with a type error never plays (see build.mjs).
@@ -44,8 +45,9 @@ export const TSCONFIG = {
   include: ['actors', 'services', 'code', 'lucarne.d.ts'],
 }
 
-/** The line of the engine's lucarne.d.ts that the game's tags replace. */
+/** The lines of the engine's lucarne.d.ts that the game's tags and layers replace. */
 const TAG_TYPE = 'type Tag = string;'
+const LAYER_TYPE = 'type Layer = string;'
 
 /** The names of the game's tags, from game.json (as runtime/tags.ts reads it: "solid" when none). */
 export async function gameTags(gameDir) {
@@ -60,12 +62,26 @@ export async function gameTags(gameDir) {
   return names.length ? [...new Set(names)] : ['solid']
 }
 
-/** lucarne.d.ts for a game: the engine's, its `Tag` the game's tag names. */
+/** The names of the game's layers, from game.json (as runtime/layers.ts reads it: "main" when none). */
+export async function gameLayers(gameDir) {
+  let raw = {}
+  try {
+    raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
+  } catch {
+    // No game.json, or a broken one: the engine's defaults.
+  }
+  const word = /^[A-Za-z_][A-Za-z0-9_-]*$/
+  const names = Array.isArray(raw.layers) ? raw.layers.filter((n) => typeof n === 'string' && word.test(n)).slice(0, 16) : []
+  return names.length ? [...new Set(names)] : ['main']
+}
+
+/** lucarne.d.ts for a game: the engine's, its `Tag` and `Layer` the game's names. */
 export async function gameTypes(gameDir) {
   const engine = await fsp.readFile(ENGINE_TYPES, 'utf8')
-  if (!engine.includes(TAG_TYPE)) throw new Error(`runtime/lucarne.d.ts has no "${TAG_TYPE}": run npm run dts.`)
-  const tags = await gameTags(gameDir)
-  return engine.replace(TAG_TYPE, `type Tag = ${tags.map((t) => JSON.stringify(t).replace(/"/g, "'")).join(' | ')};`)
+  for (const line of [TAG_TYPE, LAYER_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
+  const union = (names) => names.map((t) => JSON.stringify(t).replace(/"/g, "'")).join(' | ')
+  const [tags, layers] = await Promise.all([gameTags(gameDir), gameLayers(gameDir)])
+  return engine.replace(TAG_TYPE, `type Tag = ${union(tags)};`).replace(LAYER_TYPE, `type Layer = ${union(layers)};`)
 }
 
 /** Writes tsconfig.json and lucarne.d.ts into the game folder, when they differ from what they should be. */

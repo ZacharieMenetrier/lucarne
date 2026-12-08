@@ -164,8 +164,15 @@ Each step is checked on a throwaway game (`npm run dev -- "$TMPDIR/lucarne-test-
 - The code reading and changing tiles (hoed soil, an opened door).
 - How the code finds places in the world (where a door leads, where the hero starts):
   the user has ideas for it.
-- Tiles above the actors: done (a tile's, set on its tileset; still one tile a cell, no
-  layers). Next, for a tree or a tall wall that an actor stands in front of or
-  behind: tiles sorted by `y` with the actors, a second kind on the same tool. Not for
-  doors: an actor in a doorway has its feet below the frame's row.
-- Autotiles with a dual grid, animated tiles, rectangle and fill tools for tiles.
+- Tiles above the actors: replaced by layers (README: "Layers"). The game makes its own,
+  each tile is on its tileset's layer (the Layer tool), so painting never chooses one, and
+  a cell holds a tile per layer; actors and placed sprites have a layer too. Only the eraser
+  chooses a layer, in its bar (or All layers). Trees and tall walls sorted with the actors
+  are placed sprites.
+- Animated tiles: done (README: "Animated tiles"), each animation its own named thing of
+  any tiles of its tileset, at its own speed; its layer and walls its first frame's.
+- Autotiles: done (README: "Autotiles"), Dual grid and Lines, chosen in New tileset, on
+  the common templates, with frames played in step. The 47-tile blob and RPG Maker layouts
+  are left out on purpose.
+- Fill: done. A rectangle tool for tiles, and the game's code reading and changing tiles
+  (autotiles already join whatever changes, being worked out as they are drawn).

@@ -6,11 +6,14 @@
 
 import { Model } from './model'
 import {
+  BRUSH_SIZES,
   Bitmap,
   blit,
+  brushOffsets,
   clearRect,
   clipRect,
   constrainLine,
+  drawEllipse,
   drawRect,
   extract,
   flipH,
@@ -29,16 +32,29 @@ import type { BoardFile, Placements } from './board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from './layout'
 import { SHADE, TRANSPARENT, colorToHex, hexToColor, isShade, type Color } from './color'
 import { History } from './history'
-import { MAX_SIZE, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileBox, type TileCell } from './sprite'
+import { MAX_SIZE, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
+import { AUTOTILE_SIZE } from '../../runtime/autotiles'
+import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../../runtime/layers'
 import { DEFAULT_TAG, TAG_SLOTS, isTagName } from '../../runtime/tags'
-import { relayoutFont } from './font'
+import { fontCell, relayoutFont } from './font'
 import { findCopies, whyNotLinkable } from './copies'
+import { oklab } from '../../runtime/shade'
 
 export const MIN_FPS = 2
 export const MAX_FPS = 24
 
-export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'rectFill' | 'select' | 'move' | 'origin' | 'box' | 'above' | 'point'
+export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'ellipse' | 'select' | 'move' | 'origin' | 'box' | 'layer' | 'animation' | 'point'
+
+/** The tools that draw with a brush: a size each, and symmetry. */
+export type BrushTool = 'pencil' | 'eraser'
+
+/** What the pencil puts down: the color, or each pixel's color shaded, darker (its shadow) or
+ * lighter (the color it is the shadow of). */
+export type Shading = 'darker' | 'lighter' | null
+
+/** The tools that draw in an image: in linked copies, they draw in a copy. */
+const DRAWING_TOOLS: readonly ToolId[] = ['pencil', 'eraser', 'fill', 'line', 'rect', 'ellipse']
 
 export type { Corner }
 
@@ -114,7 +130,9 @@ type Change =
   | { kind: 'origin'; name: string; before: Point | null; after: Point | null }
   | { kind: 'points'; name: string; before: (FramePoints | undefined)[]; after: (FramePoints | undefined)[] }
   | { kind: 'tileBoxes'; name: string; before: TileBox[]; after: TileBox[] }
-  | { kind: 'above'; name: string; before: TileCell[]; after: TileCell[] }
+  | { kind: 'tileLayers'; name: string; before: TileLayer[]; after: TileLayer[] }
+  | { kind: 'spriteLayer'; name: string; before: string | undefined; after: string | undefined }
+  | { kind: 'tileAnimations'; name: string; before: TileAnimation[]; after: TileAnimation[] }
   | { kind: 'spriteBoxes'; name: string; before: (SpriteBox[] | undefined)[]; after: (SpriteBox[] | undefined)[] }
   | { kind: 'placeable'; name: string; after: boolean }
   | { kind: 'sprite'; name: string; before: SpriteState; after: SpriteState }
@@ -122,8 +140,16 @@ type Change =
 
 // Drag points are local to the active sprite, except 'place' (board).
 type Drag =
-  | { kind: 'paint'; before: Bitmap; last: Point }
-  | { kind: 'shape'; start: Point }
+  /**
+   * Pencil and eraser. `path`: the last two pixels the stroke went through, for the
+   * pencil's corners (see `stroke`). `covered`: how many of the stroke's dabs cover each
+   * pixel (by index), so a corner taken back restores only what nothing else drew, and
+   * shading changes a pixel once a stroke, from its color before it. `shading`: the
+   * pencil's, for this stroke (⌥ turned it the other way).
+   */
+  | { kind: 'paint'; before: Bitmap; last: Point; path: Point[]; covered: Map<number, number>; shading: Shading }
+  /** Line, rectangle, ellipse: `rect`, the box of the rectangle or ellipse so far. */
+  | { kind: 'shape'; start: Point; rect: Rect | null }
   | { kind: 'select'; start: Point; moved: boolean }
   | { kind: 'float'; start: Point; origin: Point }
   | { kind: 'pick' }
@@ -131,8 +157,8 @@ type Drag =
   /** The Point tool: moves `point` on the frame shown, or on every frame when it is new. */
   | { kind: 'point'; before: (FramePoints | undefined)[]; point: string; every: boolean }
   | { kind: 'box'; before: TileBox[]; column: number; row: number; tag: number; start: Point; moved: boolean }
-  /** The Above tool: every tile it goes over becomes `above`, as the first one did. */
-  | { kind: 'above'; before: TileCell[]; above: boolean }
+  /** The Layer tool: every tile it goes over goes on the layer chosen in the card. */
+  | { kind: 'layer'; before: TileLayer[] }
   /** The Box tool on a sprite: the box of `tag` on the frame shown, or on every frame when the sprite has none of that tag. */
   | { kind: 'spriteBox'; before: (SpriteBox[] | undefined)[]; tag: number; every: boolean; start: Point; moved: boolean }
   | { kind: 'place'; name: string; start: Point; origin: Point }
@@ -143,6 +169,19 @@ export class Editor extends Model {
   active: string | null = null
   tool: ToolId = 'pencil'
   color: Color
+  /** Each brush tool's size, its own: the pencil stays thin while the eraser is wide. */
+  brush: Record<BrushTool, number> = { pencil: 1, eraser: 1 }
+  /** The pencil and the eraser draw mirrored too, across the middle of the piece drawn in:
+   * a sprite's frame, a tileset's tile, a font's character. Left and right only: what is
+   * symmetric in a game seen from the side or from above is its left and its right. */
+  symmetry = false
+  /** Rectangles and ellipses are filled, or only their outline. */
+  filled = false
+  /** The pencil shades instead of putting the color down: each color it goes over takes its
+   * shadow (darker) or the color it is the shadow of (lighter), at the pencil's size and
+   * mirrored with symmetry, so a broad shadow is one stroke. ⌥ while pressing shades the
+   * other way. A mode of the pencil, not a tool: it draws as the pencil does. */
+  shading: Shading = null
   /** Preview of a line or rectangle in progress (active sprite). */
   overlay: Bitmap | null = null
   selection: Rect | null = null
@@ -175,6 +214,19 @@ export class Editor extends Model {
    * yet: its first drawing goes on every frame, as a new point does.
    */
   tag: number | null = null
+  /** The game's layers, from the bottom up, and the default one (see runtime/layers.ts), as game.json names them. */
+  layers: string[] = [DEFAULT_LAYER]
+  defaultLayer = DEFAULT_LAYER
+  /** The layer the Layer tool puts tiles on, chosen in a tileset's card. */
+  layer: string | null = null
+  /** The animation the Animation tool adds frames to, chosen in a tileset's card, and its
+   * frame chosen in the frames panel. */
+  animation: string | null = null
+  animationFrame = 0
+  /** The maps that hold an animation of a tileset (it cannot be deleted then; the page knows the maps). */
+  animationUsers: (tileset: string, name: string) => string[] = () => []
+  /** An animation of a tileset was renamed: the maps follow. */
+  onAnimationRenamed: (tileset: string, from: string, to: string) => void = () => {}
   /** The active sprite is playing its animation on the board. */
   playing = false
   playIndex = 0
@@ -183,6 +235,8 @@ export class Editor extends Model {
   onEdit: (name: string) => void = () => {}
   /** The game's tags were named (to save game.json). */
   onTags: (tags: string[]) => void = () => {}
+  /** The game's layers changed: named, renamed, deleted, moved, or another made the default (to save game.json). */
+  onLayers: (layers: LayerSettings) => void = () => {}
   /** A sprite moved, or the board color changed (to save board.json). */
   onMoved: () => void = () => {}
   /** Undo touched a sprite that may be off screen. */
@@ -451,7 +505,8 @@ export class Editor extends Model {
     if (tool === 'origin') return name !== null && !isStill(name)
     if (tool === 'point') return name !== null && !isStill(name) && this.point !== null
     if (tool === 'box') return name !== null && !isFont(name) && this.tag !== null
-    if (tool === 'above') return name !== null && isTileset(name)
+    if (tool === 'layer') return name !== null && isTileset(name) && this.layer !== null
+    if (tool === 'animation') return name !== null && isTileset(name) && this.animation !== null
     return true
   }
 
@@ -459,7 +514,8 @@ export class Editor extends Model {
   whyNot(tool: ToolId): string {
     if (tool === 'origin') return 'The origin is for sprites: a tileset or a font has none'
     if (tool === 'point') return this.point ? 'Points are for sprites: a tileset or a font has none' : "Pick a point in the sprite's card, or add one"
-    if (tool === 'above') return "Above is a tileset's: its tiles drawn over the actors. Pick a tileset"
+    if (tool === 'animation') return this.active !== null && isTileset(this.active) ? "Pick an animation in the tileset's card, or add one" : "Animations are a tileset's: its tiles, played in turn. Pick a tileset"
+    if (tool === 'layer') return this.active !== null && isTileset(this.active) ? "Pick a layer in the tileset's card" : "The Layer tool puts a tileset's tiles on a layer. Pick a tileset"
     return this.tag !== null ? "Boxes are a sprite's or a tileset's: a font has none" : "Pick a box in the image's card, or add one"
   }
 
@@ -478,7 +534,179 @@ export class Editor extends Model {
     if (this.tool === 'eraser' || this.tool === 'picker' || this.tool === 'select' || this.tool === 'move') {
       this.tool = 'pencil'
     }
+    // A color picked is to be put down: the pencil stops shading.
+    this.shading = null
     this.emit()
+  }
+
+  /** The brush tool in hand, or null. */
+  get brushTool(): BrushTool | null {
+    return this.tool === 'pencil' || this.tool === 'eraser' ? this.tool : null
+  }
+
+  /** The size the tool in hand draws at: its brush's, 1 for the others. */
+  get brushSize(): number {
+    const t = this.brushTool
+    return t ? this.brush[t] : 1
+  }
+
+  /** Sets the size of the brush in hand (one of BRUSH_SIZES). */
+  setBrushSize(size: number) {
+    const t = this.brushTool
+    if (!t || !(BRUSH_SIZES as readonly number[]).includes(size) || this.brush[t] === size) return
+    this.brush = { ...this.brush, [t]: size }
+    this.emit()
+  }
+
+  /** The next size up or down for the brush in hand ([ and ]). */
+  stepBrushSize(dir: 1 | -1) {
+    const i = BRUSH_SIZES.indexOf(this.brushSize as (typeof BRUSH_SIZES)[number])
+    const next = BRUSH_SIZES[Math.max(0, Math.min(BRUSH_SIZES.length - 1, i + dir))]
+    this.setBrushSize(next)
+  }
+
+  setSymmetry(on: boolean) {
+    if (on === this.symmetry) return
+    this.symmetry = on
+    this.emit()
+  }
+
+  setFilled(on: boolean) {
+    if (on === this.filled) return
+    this.filled = on
+    this.emit()
+  }
+
+  /** Sets what the pencil puts down, and takes the pencil. */
+  setShading(shading: Shading) {
+    this.shading = shading
+    if (this.tool !== 'pencil') this.setTool('pencil')
+    else this.emit()
+  }
+
+  /** Is what the tool in hand draws mirrored now? */
+  get mirrored(): boolean {
+    return this.symmetry && this.brushTool !== null
+  }
+
+  /** The width of the pieces the active image is mirrored in (see `symmetry`). */
+  pieceWidth(): number {
+    const bmp = this.bmp
+    const name = this.active
+    if (!bmp || !name) return 1
+    if (isTileset(name)) return this.tileSize
+    if (isFont(name)) return fontCell(bmp).width
+    return bmp.width
+  }
+
+  /** A pixel's column mirrored across the middle of its piece. */
+  private mirrorX(x: number, piece: number): number {
+    const x0 = Math.floor(x / piece) * piece
+    return x0 + piece - 1 - (x - x0)
+  }
+
+  /**
+   * The pixels of the active image a dab of the tool in hand at `q` covers: its brush, and
+   * mirrored when symmetry is on; each once, inside the image (and inside the copy drawn in,
+   * with linked copies).
+   */
+  private dabPixels(q: Point): Point[] {
+    const bmp = this.bmp
+    if (!bmp) return []
+    const area = this.linked ? this.copyRect(this.linked.source) : null
+    const piece = this.mirrored ? this.pieceWidth() : 0
+    const seen = new Set<number>()
+    const out: Point[] = []
+    const add = (x: number, y: number) => {
+      if (!bmp.inBounds(x, y) || (area && !rectContains(area, { x, y }))) return
+      const i = y * bmp.width + x
+      if (seen.has(i)) return
+      seen.add(i)
+      out.push({ x, y })
+    }
+    for (const o of brushOffsets(this.brushSize)) {
+      const x = q.x + o.x
+      const y = q.y + o.y
+      if (!bmp.inBounds(x, y)) continue
+      add(x, y)
+      if (piece) add(this.mirrorX(x, piece), y)
+    }
+    return out
+  }
+
+  /** The color shading turns a pixel into: its shadow, or the color it is the shadow of
+   * (the closest one, when several share it). Empty pixels and shade stay as they are, and so
+   * does a color with nothing darker (or lighter) in the palette. */
+  shadedColor(c: Color, lighter: boolean): Color {
+    if (c === TRANSPARENT || isShade(c)) return c
+    const hex = colorToHex(c).toLowerCase()
+    if (!lighter) {
+      const s = this.shadows[hex]
+      return s ? hexToColor(s) : c
+    }
+    let best: string | null = null
+    let bestDistance = Infinity
+    const lab = oklab(parseInt(hex.slice(1), 16))
+    for (const p of this.palette) {
+      const ph = p.toLowerCase()
+      if (ph === hex || this.shadows[ph] !== hex) continue
+      const l = oklab(parseInt(ph.slice(1, 7), 16))
+      const d = (l[0] - lab[0]) ** 2 + (l[1] - lab[1]) ** 2 + (l[2] - lab[2]) ** 2
+      if (d < bestDistance) {
+        bestDistance = d
+        best = ph
+      }
+    }
+    return best ? hexToColor(best) : c
+  }
+
+  /**
+   * What the tool in hand would draw under the pointer, in the active image's pixels: the
+   * pencil's color (or each pixel shaded), the eraser's empty pixels, over every pixel its brush
+   * covers. Empty while drawing (the stroke shows itself) or off the active image.
+   */
+  brushPreview(): { x: number; y: number; color: Color }[] {
+    const hv = this.hover
+    const pl = this.placed
+    const bmp = this.bmp
+    const tool = this.tool
+    if (!hv || !pl || !bmp || this.drag || (tool !== 'pencil' && tool !== 'eraser')) return []
+    if (this.hitTest(hv) !== this.active) return []
+    let area: Rect | null = null
+    if (this.link) {
+      const c = this.copyAt(hv)
+      if (!c?.on) return []
+      area = this.copyRect(c)
+    }
+    const q = { x: hv.x - pl.x, y: hv.y - pl.y }
+    const piece = this.mirrored ? this.pieceWidth() : 0
+    const seen = new Set<number>()
+    const out: { x: number; y: number; color: Color }[] = []
+    const add = (x: number, y: number) => {
+      const i = y * bmp.width + x
+      if (seen.has(i)) return
+      seen.add(i)
+      const color = tool === 'eraser' ? TRANSPARENT : this.shading ? this.shadedColor(bmp.get(x, y), this.shading === 'lighter') : this.color
+      out.push({ x, y, color })
+    }
+    for (const o of brushOffsets(this.brushSize)) {
+      const x = q.x + o.x
+      const y = q.y + o.y
+      if (!bmp.inBounds(x, y) || (area && !rectContains(area, { x, y }))) continue
+      add(x, y)
+      // A mirrored pixel in linked copies is drawn only inside the copy, as the stroke is.
+      if (piece) {
+        const mx = this.mirrorX(x, piece)
+        if (!area || rectContains(area, { x: mx, y })) add(mx, y)
+      }
+    }
+    return out
+  }
+
+  /** The size of the rectangle or ellipse being dragged, shown beside it. */
+  get shapeSize(): { w: number; h: number } | null {
+    const d = this.drag
+    return d?.kind === 'shape' && d.rect ? { w: d.rect.w, h: d.rect.h } : null
   }
 
   /** Each color of the palette's shadow (see runtime/shade.ts): what the board shows shade in. */
@@ -523,10 +751,12 @@ export class Editor extends Model {
     const bmp = this.bmp!
     switch (this.tool) {
       case 'pencil':
-      case 'eraser':
-        this.drag = { kind: 'paint', before: bmp.clone(), last: q }
+      case 'eraser': {
+        const shading = this.tool === 'pencil' && this.shading ? ((this.shading === 'lighter') !== p.alt ? 'lighter' : 'darker') : null
+        this.drag = { kind: 'paint', before: bmp.clone(), last: q, path: [], covered: new Map(), shading }
         this.plot(q)
         break
+      }
       case 'fill': {
         const before = bmp.clone()
         if (this.linked ? this.fillInCopy(this.linked.source, q) : floodFill(bmp, q.x, q.y, this.color)) this.commit(before)
@@ -575,18 +805,28 @@ export class Editor extends Model {
         this.drag = { kind: 'box', before: this.tileBoxes.map((b) => ({ ...b })), column, row, tag, start: q, moved: false }
         break
       }
-      case 'above': {
-        if (!this.toolApplies('above')) {
-          this.onMessage(this.whyNot('above'))
+      case 'animation': {
+        if (!this.toolApplies('animation')) {
+          this.onMessage(this.whyNot('animation'))
           break
         }
-        // A click turns the tile over the actors, or back under them; a drag does the same
-        // to every tile it goes over (a door frame is a few tiles).
-        const before = this.aboveTiles
+        // A click on a tile adds it as the animation's next frame.
+        const bmp = this.bmp
+        if (!bmp || q.x < 0 || q.y < 0 || q.x >= bmp.width || q.y >= bmp.height) break
         const ts = this.tileSize
-        const above = !before.some((c) => c.column === Math.floor(q.x / ts) && c.row === Math.floor(q.y / ts))
-        this.drag = { kind: 'above', before, above }
-        this.setTileAbove(q, above)
+        const a = this.chosenAnimation
+        if (a) this.changeAnimation({ ...a, frames: [...a.frames, { column: Math.floor(q.x / ts), row: Math.floor(q.y / ts) }] }, a.frames.length)
+        break
+      }
+      case 'layer': {
+        if (!this.toolApplies('layer')) {
+          this.onMessage(this.whyNot('layer'))
+          break
+        }
+        // A click puts the tile on the layer chosen; a drag, every tile it goes over (a roof
+        // is a few tiles).
+        this.drag = { kind: 'layer', before: this.tileLayers }
+        this.setTileLayer(q, this.layer!)
         break
       }
       case 'picker':
@@ -595,8 +835,8 @@ export class Editor extends Model {
         break
       case 'line':
       case 'rect':
-      case 'rectFill':
-        this.drag = { kind: 'shape', start: q }
+      case 'ellipse':
+        this.drag = { kind: 'shape', start: q, rect: null }
         this.updateShape(q)
         break
       case 'select':
@@ -623,6 +863,17 @@ export class Editor extends Model {
     if (this.drag || !this.sprites.has(name)) return
     this.activate(name)
     const pl = this.sprites.get(name)!
+    // An autotile is the size of its template, always.
+    if (pl.sprite.meta.format) {
+      this.onMessage('An autotile tileset is 4 × 4 tiles, as its template: it is not resized')
+      return
+    }
+    // A tileset grows and shrinks at its bottom: the maps point to its tiles by row, so a
+    // row added or cut on top would move every tile under them.
+    if (isTileset(name) && corner[0] === 'n') {
+      this.onMessage('A tileset adds or removes rows at its bottom: drag a bottom corner')
+      return
+    }
     const origin = this.rectOf(name)!
     this.drag = {
       kind: 'resize',
@@ -728,8 +979,8 @@ export class Editor extends Model {
         if (q.x !== d.start.x || q.y !== d.start.y) d.moved = true
         if (d.moved) this.dragBox(d, q)
         break
-      case 'above':
-        this.setTileAbove(q, d.above)
+      case 'layer':
+        this.setTileLayer(q, this.layer!)
         break
       case 'spriteBox':
         if (q.x !== d.start.x || q.y !== d.start.y) d.moved = true
@@ -815,9 +1066,9 @@ export class Editor extends Model {
         }
         break
       }
-      case 'above':
-        if (JSON.stringify(this.aboveTiles) !== JSON.stringify(d.before)) {
-          this.history.push({ kind: 'above', name: this.active!, before: d.before, after: this.aboveTiles })
+      case 'layer':
+        if (JSON.stringify(this.tileLayers) !== JSON.stringify(d.before)) {
+          this.history.push({ kind: 'tileLayers', name: this.active!, before: d.before, after: this.tileLayers })
           this.onEdit(this.active!)
         }
         break
@@ -854,15 +1105,62 @@ export class Editor extends Model {
     this.emitPointer()
   }
 
+  /** Draws the stroke on to `p`, through every pixel from `from`. */
   private plot(p: Point, from?: Point) {
+    const d = this.drag
+    if (d?.kind !== 'paint') return
+    for (const q of from ? linePoints(from.x, from.y, p.x, p.y) : [p]) this.stroke(d, q)
+    if (this.linked) this.spread(this.linked)
+  }
+
+  /**
+   * The stroke goes through one more pixel. The pencil at 1 pixel is pixel-perfect, always:
+   * where the stroke turns a corner (a pixel beside the one before and the one after, those
+   * two diagonal to each other), the corner pixel is taken back, so a freehand line stays one
+   * pixel thin with no doubled steps. A click still puts down any pixel, and a corner drawn
+   * on purpose is two strokes. Nothing to choose: drawn lines in pixel art never want the
+   * doubled corner.
+   */
+  private stroke(d: Extract<Drag, { kind: 'paint' }>, q: Point) {
+    const path = d.path
+    const b = path[path.length - 1]
+    if (b && b.x === q.x && b.y === q.y) return
+    const a = path[path.length - 2]
+    if (this.tool === 'pencil' && this.brushSize === 1 && a && b && Math.abs(a.x - q.x) === 1 && Math.abs(a.y - q.y) === 1) {
+      path.pop()
+      this.undab(d, b)
+    }
+    path.push(q)
+    if (path.length > 2) path.shift()
+    this.dab(d, q)
+  }
+
+  /** Dabs the tool's brush at `q`. Shading changes each pixel once a stroke, from the color
+   * it had before it: going over it again does not darken it further. */
+  private dab(d: Extract<Drag, { kind: 'paint' }>, q: Point) {
     const bmp = this.bmp!
     const c = this.tool === 'eraser' ? TRANSPARENT : this.color
-    const s = this.linked
-    const area = s && this.copyRect(s.source)
-    for (const q of from ? linePoints(from.x, from.y, p.x, p.y) : [p]) {
-      if (!area || rectContains(area, q)) bmp.set(q.x, q.y, c)
+    for (const t of this.dabPixels(q)) {
+      const i = t.y * bmp.width + t.x
+      const n = d.covered.get(i) ?? 0
+      d.covered.set(i, n + 1)
+      if (!d.shading) bmp.set(t.x, t.y, c)
+      else if (n === 0) bmp.set(t.x, t.y, this.shadedColor(d.before.get(t.x, t.y), d.shading === 'lighter'))
     }
-    if (s) this.spread(s)
+  }
+
+  /** Takes back a dab: what no other dab of the stroke covers is as before it. */
+  private undab(d: Extract<Drag, { kind: 'paint' }>, q: Point) {
+    const bmp = this.bmp!
+    for (const t of this.dabPixels(q)) {
+      const i = t.y * bmp.width + t.x
+      const n = (d.covered.get(i) ?? 1) - 1
+      if (n > 0) d.covered.set(i, n)
+      else {
+        d.covered.delete(i)
+        bmp.set(t.x, t.y, d.before.get(t.x, t.y))
+      }
+    }
   }
 
   /** Long press: takes the color shown at a board point, from any sprite,
@@ -1055,27 +1353,36 @@ export class Editor extends Model {
     else delete sprite.meta.boxes
   }
 
-  /** The tiles of the active tileset drawn over the actors (empty for a sprite). The list is
+  /** The tiles of the active tileset on a layer of their own (empty for a sprite). The list is
    * never changed in place: a new one replaces it. */
-  get aboveTiles(): TileCell[] {
-    return this.sprite?.meta.above ?? []
+  get tileLayers(): TileLayer[] {
+    return this.sprite?.meta.layers ?? []
   }
 
-  /** Makes the tile under a pixel of the active tileset drawn above the actors, or not, with
-   * no history. Nothing outside the tileset. */
-  private setTileAbove(q: Point, above: boolean) {
+  /** Puts the tile under a pixel of the active tileset on a layer, with no history. Nothing
+   * outside the tileset. The default layer is no entry: the tile has none of its own. */
+  private setTileLayer(q: Point, layer: string) {
     const sprite = this.sprite
     const bmp = this.bmp
     if (!sprite || !bmp || q.x < 0 || q.y < 0 || q.x >= bmp.width || q.y >= bmp.height) return
     const ts = this.tileSize
     const column = Math.floor(q.x / ts)
     const row = Math.floor(q.y / ts)
-    const list = this.aboveTiles
-    const has = list.some((c) => c.column === column && c.row === row)
-    if (has === above) return
-    const all = above ? sortTileBoxes([...list, { column, row }]) : list.filter((c) => c.column !== column || c.row !== row)
-    if (all.length) sprite.meta.above = all
-    else delete sprite.meta.above
+    const list = this.tileLayers
+    const now = list.find((c) => c.column === column && c.row === row)?.layer ?? this.defaultLayer
+    if (now === layer) return
+    // An autotile is on one layer, all of its tiles: one click moves them all.
+    if (sprite.meta.format) {
+      const every: TileLayer[] = []
+      if (layer !== this.defaultLayer) for (let r = 0; r < AUTOTILE_SIZE; r++) for (let c = 0; c < AUTOTILE_SIZE; c++) every.push({ column: c, row: r, layer })
+      if (every.length) sprite.meta.layers = every
+      else delete sprite.meta.layers
+      return
+    }
+    const rest = list.filter((c) => c.column !== column || c.row !== row)
+    const all = layer === this.defaultLayer ? rest : sortTileBoxes([...rest, { column, row, layer }])
+    if (all.length) sprite.meta.layers = all
+    else delete sprite.meta.layers
   }
 
   /** The box being dragged: from the pixel pressed to the one under the pointer, kept
@@ -1242,6 +1549,277 @@ export class Editor extends Model {
     return null
   }
 
+  // -------------------------------------------------------------------------
+  // Animations of a tileset (see runtime/maps.ts): named in its card, each made of any of its
+  // tiles in any order (a click on a tile adds it), played at its own speed. Its tiles stay
+  // tiles: the World page places either.
+
+  /** The active tileset's animations (empty for a sprite). The list is never changed in place. */
+  get tileAnimations(): TileAnimation[] {
+    return this.sprite?.meta.animations ?? []
+  }
+
+  /** The animation chosen in the active tileset's card, if it has it. */
+  get chosenAnimation(): TileAnimation | null {
+    return this.tileAnimations.find((a) => a.name === this.animation) ?? null
+  }
+
+  /** Chooses an animation in the tileset's card, and the Animation tool with it. */
+  chooseAnimation(name: string) {
+    if (!this.tileAnimations.some((a) => a.name === name)) return
+    if (this.animation !== name) this.animationFrame = 0
+    this.animation = name
+    this.setTool('animation')
+  }
+
+  /** A new animation of the active tileset, with no frame yet, chosen: a click on a tile adds one. Returns why not, or null. */
+  addAnimation(name: string): string | null {
+    const tileset = this.active
+    if (!tileset || !isTileset(tileset)) return 'Animations are a tileset\'s: pick a tileset'
+    if (!isAnimationName(name)) return "An animation's name is one word, as maps and the code write it: torch, water"
+    if (this.tileAnimations.some((a) => a.name === name)) return `There is an animation named ${name} already`
+    this.setAnimations([...this.tileAnimations, { name, frames: [], fps: ANIMATION_FPS }])
+    this.chooseAnimation(name)
+    return null
+  }
+
+  /** Renames an animation of the active tileset; the maps that hold it follow. Returns why not, or null. */
+  renameAnimation(from: string, to: string): string | null {
+    if (from === to) return null
+    if (!isAnimationName(to)) return "An animation's name is one word, as maps and the code write it: torch, water"
+    if (this.tileAnimations.some((a) => a.name === to)) return `There is an animation named ${to} already`
+    // Not a step of undo, as the maps that follow it are not: the board's history follows it
+    // too, or undoing a change from before would bring back a name the maps no longer hold.
+    const name = this.active!
+    const rename = (list: TileAnimation[]) => list.map((a) => (a.name === from ? { ...copyAnimation(a), name: to } : a))
+    this.sprite!.meta.animations = rename(this.tileAnimations)
+    this.history.rewrite((c) => eachChange(c, (c) => (c.kind === 'tileAnimations' && c.name === name ? { ...c, before: rename(c.before), after: rename(c.after) } : c)))
+    if (this.animation === from) this.animation = to
+    this.onEdit(name)
+    this.onAnimationRenamed(tilesetName(name), from, to)
+    this.emit()
+    return null
+  }
+
+  /** Deletes an animation of the active tileset: refused while a map holds it. Returns why not, or null. */
+  deleteAnimation(name: string): string | null {
+    const users = this.animationUsers(tilesetName(this.active!), name)
+    if (users.length) return `${name} is on the map${users.length > 1 ? 's' : ''} ${users.join(', ')}: erase it there first`
+    this.setAnimations(this.tileAnimations.filter((a) => a.name !== name).map(copyAnimation))
+    if (this.animation === name) {
+      this.animation = null
+      if (this.tool === 'animation') this.tool = 'pencil'
+    }
+    this.emit()
+    return null
+  }
+
+  /** Chooses a frame of the animation chosen, in the frames panel. */
+  setAnimationFrame(i: number) {
+    const a = this.chosenAnimation
+    if (!a) return
+    this.animationFrame = Math.max(0, Math.min(a.frames.length - 1, i))
+    this.emit()
+  }
+
+  /** The animation chosen's speed, in frames per second. */
+  setAnimationFps(fps: number) {
+    const a = this.chosenAnimation
+    const n = Math.max(MIN_FPS, Math.min(MAX_FPS, Math.round(fps)))
+    if (a && a.fps !== n) this.changeAnimation({ ...a, fps: n }, this.animationFrame)
+  }
+
+  /** Deletes the frame chosen of the animation chosen. */
+  deleteAnimationFrame() {
+    const a = this.chosenAnimation
+    if (!a || !a.frames.length) return
+    this.changeAnimation({ ...a, frames: a.frames.filter((_, i) => i !== this.animationFrame) }, Math.min(this.animationFrame, a.frames.length - 2))
+  }
+
+  /** Shows the frame chosen once more, right after it: held twice as long. */
+  repeatAnimationFrame() {
+    const a = this.chosenAnimation
+    const f = a?.frames[this.animationFrame]
+    if (!a || !f) return
+    const frames = [...a.frames]
+    frames.splice(this.animationFrame + 1, 0, { ...f })
+    this.changeAnimation({ ...a, frames }, this.animationFrame + 1)
+  }
+
+  /** Moves a frame of the animation chosen to another place (dragged in the frames panel). */
+  moveAnimationFrame(from: number, to: number) {
+    const a = this.chosenAnimation
+    if (!a || from === to || !a.frames[from] || !a.frames[to]) return
+    const frames = [...a.frames]
+    const [f] = frames.splice(from, 1)
+    frames.splice(to, 0, f)
+    this.changeAnimation({ ...a, frames }, to)
+  }
+
+  /** Replaces the animation chosen of the active tileset, as one undo step, and chooses a frame. */
+  private changeAnimation(next: TileAnimation, frame: number) {
+    this.setAnimations(this.tileAnimations.map((a) => (a.name === next.name ? copyAnimation(next) : copyAnimation(a))))
+    this.animationFrame = Math.max(0, frame)
+    this.emit()
+  }
+
+  /** Sets the active tileset's animations, as one undo step. */
+  private setAnimations(list: TileAnimation[]) {
+    const name = this.active
+    const sprite = this.sprite
+    if (!name || !sprite) return
+    const before = this.tileAnimations.map(copyAnimation)
+    if (list.length) sprite.meta.animations = list
+    else delete sprite.meta.animations
+    this.history.push({ kind: 'tileAnimations', name, before, after: list.map(copyAnimation) })
+    this.onEdit(name)
+  }
+
+  // -------------------------------------------------------------------------
+  // Layers (see runtime/layers.ts): the game's, named in a tileset's card and saved in
+  // game.json. A tileset's tiles are put on them with the Layer tool, a sprite placed on maps
+  // on one with its card's list; what has no layer of its own is on the default one.
+
+  /** The layer the active sprite is on when placed on maps: its own, else the default one. */
+  get spriteLayer(): string {
+    const own = this.sprite?.meta.layer
+    return own && this.layers.includes(own) ? own : this.defaultLayer
+  }
+
+  /** Chooses a layer in the image's card: on a tileset, the Layer tool puts tiles on it; a
+   * sprite placed on maps goes on it, as one undo step. */
+  chooseLayer(layer: string) {
+    const name = this.active
+    const sprite = this.sprite
+    if (!name || !sprite || !this.layers.includes(layer)) return
+    if (isTileset(name)) {
+      this.layer = layer
+      this.setTool('layer')
+      return
+    }
+    if (isStill(name) || layer === this.spriteLayer) return
+    const before = sprite.meta.layer
+    const after = layer === this.defaultLayer ? undefined : layer
+    if (after) sprite.meta.layer = after
+    else delete sprite.meta.layer
+    this.history.push({ kind: 'spriteLayer', name, before, after })
+    this.onEdit(name)
+    this.emit()
+  }
+
+  /** A new layer of the game, on top of the others, chosen. Returns why not, or null. */
+  addLayer(name: string): string | null {
+    const why = this.whyNotLayerName(name)
+    if (why) return why
+    if (this.layers.length >= MAX_LAYERS) return `A game has ${MAX_LAYERS} layers at most`
+    this.setLayers([...this.layers, name], this.defaultLayer)
+    this.chooseLayer(name)
+    return null
+  }
+
+  /**
+   * Renames a layer, in the whole game: every tile and sprite on it stays on it. The code's
+   * `layer: '…'` with the old name is a type error until it is renamed there too.
+   */
+  renameLayer(from: string, to: string): string | null {
+    if (from === to) return null
+    const why = this.whyNotLayerName(to)
+    if (why) return why
+    const layer = (l: string | undefined) => (l === from ? to : l)
+    const cells = (list: TileLayer[]) => list.map((c) => (c.layer === from ? { ...c, layer: to } : c))
+    for (const [name, pl] of this.sprites) {
+      const meta = pl.sprite.meta
+      const changed = meta.layer === from || meta.layers?.some((c) => c.layer === from)
+      if (!changed) continue
+      if (meta.layer === from) meta.layer = to
+      if (meta.layers) meta.layers = cells(meta.layers)
+      this.onEdit(name)
+    }
+    // The history follows, or undoing a change from before would bring back the old name.
+    this.history.rewrite((c) =>
+      eachChange(c, (c) =>
+        c.kind === 'tileLayers' ? { ...c, before: cells(c.before), after: cells(c.after) } : c.kind === 'spriteLayer' ? { ...c, before: layer(c.before), after: layer(c.after) } : c,
+      ),
+    )
+    if (this.layer === from) this.layer = to
+    this.setLayers(this.layers.map((l) => (l === from ? to : l)), this.defaultLayer === from ? to : this.defaultLayer)
+    return null
+  }
+
+  /** The images with a tile or a sprite on a layer, by their names on the board. */
+  layerUsers(layer: string): string[] {
+    return [...this.sprites].filter(([, pl]) => pl.sprite.meta.layer === layer || pl.sprite.meta.layers?.some((c) => c.layer === layer)).map(([name]) => name).sort()
+  }
+
+  /** Deletes a layer of the game: refused for the default one, and while a tile or a sprite is on it. */
+  deleteLayer(layer: string): string | null {
+    if (layer === this.defaultLayer) return `${layer} is the default layer: make another the default first`
+    const users = this.layerUsers(layer)
+    if (users.length) return `${users.map(shownName).join(', ')} ${users.length > 1 ? 'have' : 'has'} tiles or a sprite on ${layer}: put them on another layer first`
+    if (this.layer === layer) {
+      this.layer = null
+      if (this.tool === 'layer') this.tool = 'pencil'
+    }
+    this.setLayers(this.layers.filter((l) => l !== layer), this.defaultLayer)
+    return null
+  }
+
+  /** Moves a layer one step up (over the next) or down, in the game's order. */
+  moveLayer(layer: string, up: boolean) {
+    const i = this.layers.indexOf(layer)
+    const j = up ? i + 1 : i - 1
+    if (i < 0 || j < 0 || j >= this.layers.length) return
+    const layers = [...this.layers]
+    ;[layers[i], layers[j]] = [layers[j], layers[i]]
+    this.setLayers(layers, this.defaultLayer)
+  }
+
+  /** Makes a layer the default one: of what has no layer of its own (the actors, most tiles). */
+  makeDefaultLayer(layer: string) {
+    if (!this.layers.includes(layer) || layer === this.defaultLayer) return
+    this.setLayers(this.layers, layer)
+  }
+
+  /** The game's layers changed on disk (game.json). */
+  loadLayers({ layers, defaultLayer }: LayerSettings) {
+    this.layers = [...layers]
+    this.defaultLayer = defaultLayer
+    if (this.layer !== null && !this.layers.includes(this.layer)) {
+      this.layer = null
+      if (this.tool === 'layer') this.tool = 'pencil'
+    }
+    this.emit()
+  }
+
+  /**
+   * Layers the art names that the game does not have (an older tileset's tiles above the
+   * actors, or a file written by hand) become the game's, on top. Returns whether any did.
+   */
+  adoptLayers(): boolean {
+    const named = new Set<string>()
+    for (const [, pl] of this.sprites) {
+      if (pl.sprite.meta.layer) named.add(pl.sprite.meta.layer)
+      for (const c of pl.sprite.meta.layers ?? []) named.add(c.layer)
+    }
+    const missing = [...named].filter((n) => !this.layers.includes(n)).sort()
+    if (!missing.length) return false
+    this.setLayers([...this.layers, ...missing].slice(0, MAX_LAYERS), this.defaultLayer)
+    return true
+  }
+
+  private setLayers(layers: string[], defaultLayer: string) {
+    this.layers = layers
+    this.defaultLayer = defaultLayer
+    this.onLayers({ layers: [...layers], defaultLayer })
+    this.emit()
+  }
+
+  private whyNotLayerName(name: string): string | null {
+    if (!isLayerName(name)) return "A layer's name is one word, as the code writes it: layer: 'roofs'"
+    if (this.layers.includes(name)) return `There is a layer named ${name} already`
+    return null
+  }
+
   private pick(p: Point) {
     let c = this.bmp!.get(p.x, p.y)
     if (isShade(c)) c = SHADE
@@ -1261,11 +1839,13 @@ export class Editor extends Model {
     } else {
       let end: Point = p
       if (p.shift) {
-        // Square
+        // A square, a circle
         const s = Math.max(Math.abs(p.x - d.start.x), Math.abs(p.y - d.start.y))
         end = { x: d.start.x + Math.sign(p.x - d.start.x || 1) * s, y: d.start.y + Math.sign(p.y - d.start.y || 1) * s }
       }
-      drawRect(overlay, rectFromCorners(d.start, end), this.color, this.tool === 'rectFill')
+      d.rect = rectFromCorners(d.start, end)
+      if (this.tool === 'ellipse') drawEllipse(overlay, d.rect, this.color, this.filled)
+      else drawRect(overlay, d.rect, this.color, this.filled)
     }
     // In linked copies, only what is inside the copy is drawn.
     if (this.linked) {
@@ -1553,7 +2133,7 @@ export class Editor extends Model {
       c.on = !c.on
       return true
     }
-    if (!['pencil', 'eraser', 'fill', 'line', 'rect', 'rectFill'].includes(this.tool)) return false
+    if (!DRAWING_TOOLS.includes(this.tool)) return false
     if (!c?.on) {
       this.onMessage(c ? 'This copy is left out: click it with Select to bring it back' : 'The copies are linked: draw inside one, or Done (Esc)')
       return true
@@ -1763,7 +2343,7 @@ export class Editor extends Model {
   private editFrames(change: (state: FrameState) => void) {
     const pl = this.placed
     const name = this.active
-    if (!pl || !name || isStill(name)) return
+    if (!pl || !name || isStillImage(pl.sprite)) return
     this.stop()
     this.commitFloating()
     this.drag = null
@@ -1854,10 +2434,21 @@ export class Editor extends Model {
       if (boxes.length) pl.sprite.meta.boxes = boxes
       else delete pl.sprite.meta.boxes
       this.onEdit(c.name)
-    } else if (c.kind === 'above') {
+    } else if (c.kind === 'tileLayers') {
       const cells = (undo ? c.before : c.after).map((b) => ({ ...b }))
-      if (cells.length) pl.sprite.meta.above = cells
-      else delete pl.sprite.meta.above
+      if (cells.length) pl.sprite.meta.layers = cells
+      else delete pl.sprite.meta.layers
+      this.onEdit(c.name)
+    } else if (c.kind === 'tileAnimations') {
+      const list = (undo ? c.before : c.after).map(copyAnimation)
+      if (list.length) pl.sprite.meta.animations = list
+      else delete pl.sprite.meta.animations
+      if (this.animation !== null && !list.some((a) => a.name === this.animation)) this.animation = null
+      this.onEdit(c.name)
+    } else if (c.kind === 'spriteLayer') {
+      const layer = undo ? c.before : c.after
+      if (layer) pl.sprite.meta.layer = layer
+      else delete pl.sprite.meta.layer
       this.onEdit(c.name)
     } else if (c.kind === 'placeable') {
       if (undo !== c.after) pl.sprite.meta.place = true
@@ -1914,26 +2505,31 @@ export class Editor extends Model {
       this.setFrame(pl, f, this.resizedImage(name, b, w, h, ox, oy))
       items.push({ kind: 'pixels', name, f, before, after: pl.sprite.frames[f].clone() })
     })
-    // A tileset's tile boxes and tiles above stay with their pixels; those cut off go with them.
-    const shift = Math.round(oy / this.tileSize)
+    // A tileset only changes at its bottom (startResize): the tile boxes, layers and
+    // animation frames of the rows cut off go with them.
     const rows = Math.floor(h / this.tileSize)
     const tileBoxes = pl.sprite.meta.boxes
     if (tileBoxes) {
-      const moved = tileBoxes.map((b) => ({ ...b, row: b.row + shift })).filter((b) => b.row >= 0 && b.row < rows)
-      if (JSON.stringify(moved) !== JSON.stringify(tileBoxes)) {
-        if (moved.length) pl.sprite.meta.boxes = moved
+      const kept = tileBoxes.filter((b) => b.row < rows)
+      if (kept.length !== tileBoxes.length) {
+        if (kept.length) pl.sprite.meta.boxes = kept
         else delete pl.sprite.meta.boxes
-        items.push({ kind: 'tileBoxes', name, before: tileBoxes, after: moved.map((b) => ({ ...b })) })
+        items.push({ kind: 'tileBoxes', name, before: tileBoxes, after: kept.map((b) => ({ ...b })) })
       }
     }
-    const above = pl.sprite.meta.above
-    if (above) {
-      const moved = above.map((c) => ({ ...c, row: c.row + shift })).filter((c) => c.row >= 0 && c.row < rows)
-      if (JSON.stringify(moved) !== JSON.stringify(above)) {
-        if (moved.length) pl.sprite.meta.above = moved
-        else delete pl.sprite.meta.above
-        items.push({ kind: 'above', name, before: above, after: moved.map((c) => ({ ...c })) })
+    const layered = pl.sprite.meta.layers
+    if (layered) {
+      const kept = layered.filter((c) => c.row < rows)
+      if (kept.length !== layered.length) {
+        if (kept.length) pl.sprite.meta.layers = kept
+        else delete pl.sprite.meta.layers
+        items.push({ kind: 'tileLayers', name, before: layered, after: kept.map((c) => ({ ...c })) })
       }
+    }
+    const animations = pl.sprite.meta.animations
+    if (animations?.some((a) => a.frames.some((f) => f.row >= rows))) {
+      pl.sprite.meta.animations = animations.map((a) => ({ ...a, frames: a.frames.filter((f) => f.row < rows) }))
+      items.push({ kind: 'tileAnimations', name, before: animations, after: pl.sprite.meta.animations.map(copyAnimation) })
     }
     // A sprite's boxes stay with their pixels too, cut to the new frame (gone if outside it).
     const boxes = this.boxesOf(pl.sprite)
@@ -2022,12 +2618,17 @@ function sameState(a: SpriteState, b: SpriteState) {
 }
 
 function renameChange(c: Change, rename: (name: string) => string | null): Change | null {
-  if (c.kind === 'group') {
-    const items = c.items.map((i) => renameChange(i, rename)).filter((i): i is Change => i !== null)
-    return items.length ? { kind: 'group', items } : null
-  }
-  const name = rename(c.name)
-  return name === null ? null : { ...c, name }
+  return eachChange(c, (c) => {
+    const name = rename(c.name)
+    return name === null ? null : { ...c, name }
+  })
+}
+
+/** A change rewritten, each of a group's items through `fn`; null drops one (a group left empty too). */
+function eachChange(c: Change, fn: (c: Exclude<Change, { kind: 'group' }>) => Change | null): Change | null {
+  if (c.kind !== 'group') return fn(c)
+  const items = c.items.map((i) => eachChange(i, fn)).filter((i): i is Change => i !== null)
+  return items.length ? { kind: 'group', items } : null
 }
 
 /** What a change takes in memory, for History: its copies of pixels, and about 100 bytes
@@ -2042,12 +2643,19 @@ function changeBytes(c: Change): number {
     case 'frames':
     case 'sprite':
       return 100 + pixels(c.before.frames) + pixels(c.after.frames)
+    case 'tileAnimations':
+      return 100 * (1 + c.before.length + c.after.length) + 20 * [...c.before, ...c.after].reduce((n, a) => n + a.frames.length, 0)
     case 'tileBoxes':
-    case 'above':
+    case 'tileLayers':
       return 100 * (1 + c.before.length + c.after.length)
     default:
       return 100
   }
+}
+
+/** An animation's copy, sharing nothing with it. */
+function copyAnimation(a: TileAnimation): TileAnimation {
+  return { name: a.name, frames: a.frames.map((f) => ({ ...f })), fps: a.fps }
 }
 
 /** Is a pixel in a box? */

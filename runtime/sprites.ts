@@ -52,6 +52,8 @@ export interface SpriteData {
   points?: Record<string, { x: number; y: number }>[]
   /** The sheet: one frame after the other, left to right. */
   sheet: CanvasImageSource
+  /** The layer it is on when placed on a map (see layers.ts): the default one if left out. */
+  layer?: string
 }
 
 /** @internal A sprite's art: its frames, what is drawn on them, its durations. Shared by every picture of it. */
@@ -63,6 +65,8 @@ export class Art {
   readonly durations: readonly number[]
   readonly duration: number
   readonly sheet: CanvasImageSource
+  /** The layer it is on when placed on a map (see layers.ts), its name; the default one if undefined. */
+  readonly layer: string | undefined
   /** Each frame's points, relative to the origin. */
   readonly points: ReadonlyMap<string, Readonly<{ x: number; y: number }>>[]
   /** Each frame's boxes by tag slot, relative to the origin. */
@@ -78,6 +82,7 @@ export class Art {
     this.durations = data.durations
     this.duration = data.durations.reduce((a, b) => a + b, 0)
     this.sheet = data.sheet
+    this.layer = data.layer
     const o = this.origin
     this.points = data.durations.map((_, f) => new Map(Object.entries(data.points?.[f] ?? {}).map(([n, p]) =>
       [n, Object.freeze({ x: p.x - o.x, y: p.y - o.y })])))

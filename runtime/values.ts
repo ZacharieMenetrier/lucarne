@@ -6,6 +6,7 @@
 //
 //   export default class Guard extends Actor.with({
 //     box: sprite('guard').box('solid'),   // the engine's box (not editable)
+//     layer: 'main',                   // the engine's layer (not editable; see layers.ts)
 //     face: sprite('guard'),           // a sprite, picked per placed guard
 //     speed: number(0.5),
 //     mode: oneOf('idle', 'patrol'),   // 'idle' | 'patrol', a dropdown in the editor
@@ -23,6 +24,7 @@
 
 import { Box, type Rect } from './collision'
 import { Sprite, findSprite } from './sprites'
+import { layerIndex } from './layers'
 import { tagSlot, type Tag } from './tags'
 
 /** What a declaration holds, which says how the editor edits it. */
@@ -123,15 +125,17 @@ export interface Declaration {
   target?: Function
 }
 
-/** What a class declares: its declarations in header order (its parents' first), and its box. */
+/** What a class declares: its declarations in header order (its parents' first), its box and its layer. */
 export interface Schema {
   declarations: readonly Declaration[]
   /** The default of each declaration as the actor gets it (a Sprite for a sprite). */
   defaults: ReadonlyMap<string, unknown>
   box: Box | null
+  /** Its layer's name (see layers.ts), null for the default layer. */
+  layer: string | null
 }
 
-export const EMPTY_SCHEMA: Schema = { declarations: [], defaults: new Map(), box: null }
+export const EMPTY_SCHEMA: Schema = { declarations: [], defaults: new Map(), box: null, layer: null }
 
 const KIND_WORDS: Record<Kind, string> = {
   number: 'a number',
@@ -154,9 +158,15 @@ export function extendSchema(parent: Schema, header: Record<string, unknown>, pa
   const declarations = [...parent.declarations]
   const defaults = new Map(parent.defaults)
   let box = parent.box
+  let layer = parent.layer
   for (const [name, d] of Object.entries(header)) {
     if (name === 'box') {
       box = checkBox(d, `box in the header of a class extending ${parentName}`)
+      continue
+    }
+    if (name === 'layer') {
+      layerIndex(d, `layer in the header of a class extending ${parentName}`)
+      layer = d as string
       continue
     }
     let made: Declaration
@@ -181,7 +191,7 @@ export function extendSchema(parent: Schema, header: Record<string, unknown>, pa
     } else declarations.push(made)
     defaults.set(name, fallback)
   }
-  return { declarations, defaults, box }
+  return { declarations, defaults, box, layer }
 }
 
 /**

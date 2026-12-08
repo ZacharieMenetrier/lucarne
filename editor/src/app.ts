@@ -3,10 +3,11 @@
 // fonts (spritelist.ts), the animation (frames.ts).
 
 import { BOARD_GAP, shelfLayout } from './board'
+import { BRUSH_SIZES, brushOffsets } from './bitmap'
 import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../server/layout.mjs'
-import { SHADE, hexToColor, isHex } from './color'
+import { SHADE, colorToCss, hexToColor, isHex } from './color'
 import { h, openDialog, toast } from './dialog'
-import { Editor, type ToolId } from './editor'
+import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { FramesPanel } from './frames'
 import { icon } from './icons'
@@ -29,10 +30,34 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'picker', label: 'Eyedropper', key: 'I' },
   { id: 'line', label: 'Line', key: 'L' },
   { id: 'rect', label: 'Rectangle', key: 'R' },
-  { id: 'rectFill', label: 'Filled rectangle', key: '⇧R' },
+  { id: 'ellipse', label: 'Ellipse', key: 'C' },
   { id: 'select', label: 'Select', key: 'M' },
   { id: 'move', label: 'Move sprite', key: 'V' },
 ]
+
+/** The brush tools' sizes and onion skin, kept by this browser between sessions: how one
+ * draws, not what the game is. Symmetry is not: it is for a sprite at a time, and found on
+ * the next day it would draw where it is not wanted. */
+const BRUSH_KEY = 'lucarne.brush'
+
+/** What the pencil can put down, in its dropdown. */
+const SHADINGS: { value: Shading; label: string; title: string }[] = [
+  { value: null, label: 'Color', title: 'Puts the color down' },
+  { value: 'darker', label: 'Darker', title: 'Each color gone over takes its shadow (⌥: lighter, for a stroke)' },
+  { value: 'lighter', label: 'Lighter', title: 'Each color gone over takes the color it is the shadow of (⌥: darker, for a stroke)' },
+]
+/** The swatch of the color the pencil puts down, before the word Color. */
+const SWATCH = '<span class="shading-swatch" aria-hidden="true"></span>'
+const ONION_KEY = 'lucarne.onion'
+
+/** A brush size's button picture: the pixels it covers, at their size in a 4-pixel square. */
+function brushIcon(size: number): string {
+  const offsets = brushOffsets(size)
+  const lo = offsets.reduce((m, o) => Math.min(m, o.x), 0)
+  const shift = 2 - (lo + (size - 1) / 2) - 0.5
+  const cells = offsets.map((o) => `<rect x="${o.x + shift + 0.07}" y="${o.y + shift + 0.07}" width="0.86" height="0.86" rx="0.12"/>`).join('')
+  return `<svg viewBox="-0.4 -0.4 4.8 4.8" width="22" height="22" fill="currentColor" aria-hidden="true">${cells}</svg>`
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -46,13 +71,13 @@ const SETTINGS_KEY = SETTINGS_FILE
 
 /**
  * The mark a row of the image card starts with, as the board marks what it places: the origin
- * a blue dot, a point a grey one, tiles above the actors a blue ▲, a box a square in its tag's
- * color (`box` alone: a new one, its tag not named yet).
+ * a blue dot, a point a grey one, a layer a blue square (the default one a figure: the actors
+ * are on it), a box a square in its tag's color (`box` alone: a new one, its tag not named yet).
  */
-type Marker = 'origin' | 'point' | 'above' | 'box' | string
+type Marker = 'origin' | 'point' | 'layer' | 'default' | 'anim' | 'box' | string
 
 function marker(m: Marker) {
-  const known = ['origin', 'point', 'above', 'box'].includes(m)
+  const known = ['origin', 'point', 'layer', 'default', 'anim', 'box'].includes(m)
   return h('span', {
     className: `card-mark card-mark-${known ? m : 'box'}`,
     ...(known ? {} : { style: `--mark: ${m}` }),
@@ -66,19 +91,19 @@ function cardList(kind: string, title: string, addTitle: string, add: () => void
   return h('div', { id: `image-card-${kind}`, className: 'card-points' },
     h('div', { className: 'card-points-head' },
       h('span', {}, title),
-      h('button', { type: 'button', className: 'icon', title: addTitle, 'aria-label': `Add a ${singular}`, html: icon('add'), onclick: add })),
+      h('button', { type: 'button', className: 'icon', title: addTitle, 'aria-label': `Add ${/^[aeiou]/.test(singular) ? 'an' : 'a'} ${singular}`, html: icon('add'), onclick: add })),
     h('div', { id: `image-card-${singular}-list`, className: 'card-point-list' }))
 }
 
 /**
  * A row of the image card: one button that chooses what it places (and the tool with it), lit
- * while chosen, then its trash. The origin and the tiles above have neither name nor trash.
+ * while chosen, then its trash. The origin has neither name nor trash.
  */
 function cardRow(r: {
   id: string
   marker: Marker
   name: string
-  /** Not a name the code writes (Origin, Above the actors): in the text's font. */
+  /** Not a name the code writes (Origin): in the text's font. */
   plain?: boolean
   /** What it is, quiet, at its end: where the origin is. */
   value?: string
@@ -88,6 +113,8 @@ function cardRow(r: {
   rename?: () => void
   deleteTitle?: string
   remove?: () => void
+  /** More buttons while chosen, before the trash: an icon, its title, what it does. */
+  actions?: { icon: string; title: string; run: () => void }[]
 }) {
   return h('div', { className: `card-point${r.on ? ' active' : ''}`, 'data-id': r.id },
     h('button', {
@@ -97,6 +124,7 @@ function cardRow(r: {
       onclick: r.choose,
       ...(r.rename ? { ondblclick: r.rename } : {}),
     }, marker(r.marker), h('span', {}, r.name), ...(r.value ? [h('span', { className: 'card-point-value' }, r.value)] : [])),
+    ...(r.on ? (r.actions ?? []).map((a) => h('button', { type: 'button', className: 'icon', title: a.title, 'aria-label': a.title, html: icon(a.icon), onclick: a.run })) : []),
     ...(r.on && r.remove ? [h('button', {
       type: 'button',
       className: 'icon',
@@ -178,10 +206,18 @@ export class App {
     this.editor.shadows = project.shadows
     this.editor.tileSize = project.settings.tileSize
     this.editor.tags = [...project.settings.tags]
+    this.editor.layers = [...project.settings.layers]
+    this.editor.defaultLayer = project.settings.defaultLayer
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
     try {
       this.view.showChecker = localStorage.getItem('lucarne.checker') === '1'
       this.view.seeShade = localStorage.getItem('lucarne.see-shade') === '1'
+      this.onion = localStorage.getItem(ONION_KEY) === '1'
+      const brush = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as Record<string, unknown> | null
+      for (const t of ['pencil', 'eraser'] as const) {
+        const size = brush?.[t]
+        if (typeof size === 'number' && (BRUSH_SIZES as readonly number[]).includes(size)) this.editor.brush[t] = size
+      }
     } catch {}
     this.saver = new Autosave({
       save: (key) => {
@@ -225,6 +261,11 @@ export class App {
       this.project.settings = { ...this.project.settings, tags: [...tags] }
       void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
     }
+    // Layers are the game's (game.json) too, named here, in a tileset's card.
+    this.editor.onLayers = ({ layers, defaultLayer }) => {
+      this.project.settings = { ...this.project.settings, layers: [...layers], defaultLayer }
+      void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
+    }
     project.onChange((path) => {
       const file = project.kindOf(path)
       if (file?.kind === 'item') this.saver.changed(file.name)
@@ -239,6 +280,7 @@ export class App {
   async start() {
     this.buildTopbar()
     this.buildTools()
+    this.buildToolOptions()
     this.buildSelectionBar()
     this.buildCard()
     this.bindKeys()
@@ -306,6 +348,9 @@ export class App {
     const stale = [...placements.keys()].some((n) => !listed.has(n))
     const untangled = this.editor.untangle()
     if (unplaced.length || stale || untangled) this.saver.edited(BOARD_KEY)
+    // Layers the art names that game.json lacks (an older tileset's tiles above the actors)
+    // become the game's.
+    this.editor.adoptLayers()
     this.list.refresh()
   }
 
@@ -385,6 +430,7 @@ export class App {
     if (loaded.same) return true
     this.project.settings = loaded.value
     this.editor.loadTags(loaded.value.tags)
+    this.editor.loadLayers(loaded.value)
     this.setTileSize(loaded.value.tileSize)
     loaded.hold()
     return true
@@ -517,6 +563,215 @@ export class App {
   }
 
   /**
+   * The tool options, floating at the top of the canvas, beside the tools: only what the tool
+   * in hand can be set to, so most tools show nothing. Each says what it does by its picture or
+   * its word, as a pen on an iPad has no hover to show a title:
+   * - the pencil and the eraser: their size (each its own), drawn as the pixels it covers,
+   *   and symmetry;
+   * - the pencil: what it puts down, the color (until another is chosen) or shading;
+   * - the rectangle and the ellipse: outline or filled.
+   * What is chosen now and then, not looked at, is a dropdown: one button showing the choice,
+   * which opens the others under it (the size, what the pencil puts down). What is turned on
+   * and off as one draws is a button of its own (symmetry, filled).
+   * Onion skin is not a tool's: it is in the animation panel (see `renderOnion`).
+   */
+  private buildToolOptions() {
+    const bar = $('tool-options')
+    const ed = this.editor
+    const button = (props: Record<string, unknown>, ...text: (string | HTMLElement)[]) => h('button', { type: 'button', 'aria-pressed': 'false', ...props }, ...text)
+    const group = (name: string, label: string, ...buttons: HTMLElement[]) =>
+      h('div', { className: 'tool-options-group', 'data-group': name, role: 'group', 'aria-label': label }, ...buttons)
+    /** A dropdown: its button (drawn by `renderToolOptions`) and its choices, a pick closing it. */
+    const dropdown = (name: string, label: string, layout: 'row' | 'column', choices: { value: string; title: string; label: string; html: string; pick: () => void }[]) =>
+      group(name, label,
+        button({
+          className: 'dropdown',
+          'data-dropdown': name,
+          'aria-haspopup': 'true',
+          'aria-expanded': 'false',
+          onclick: () => this.openMenu(this.menuOpen === name ? null : name),
+        }),
+        h('div', { className: `tool-options-menu ${layout}`, 'data-menu': name, role: 'menu', 'aria-label': label, hidden: true },
+          ...choices.map((c) => button({
+            role: 'menuitemradio',
+            'data-value': c.value,
+            title: c.title,
+            'aria-label': c.label,
+            html: c.html,
+            onclick: () => {
+              c.pick()
+              this.openMenu(null)
+            },
+          }))))
+    bar.append(
+      dropdown('size', 'Brush size', 'row', BRUSH_SIZES.map((size) => ({
+        value: String(size),
+        title: `${size} pixel${size > 1 ? 's' : ''} across`,
+        label: `${size} pixel${size > 1 ? 's' : ''}`,
+        html: brushIcon(size),
+        pick: () => ed.setBrushSize(size),
+      }))),
+      group('symmetry', 'Symmetry', button({
+        'data-option': 'symmetry',
+        title: 'Symmetry: draws mirrored across the middle, of each tile on a tileset (Y)',
+        'aria-label': 'Symmetry',
+        html: icon('symmetry'),
+        onclick: () => ed.setSymmetry(!ed.symmetry),
+      })),
+      // What the pencil puts down: the color, or shading, at the pencil's size and mirrored
+      // with symmetry. The color until shading is chosen, and again once a color is picked.
+      dropdown('shading', 'What the pencil puts down', 'column', SHADINGS.map((c) => ({
+        value: c.value ?? '',
+        title: c.title,
+        label: c.label,
+        html: c.value ? c.label : `${SWATCH}${c.label}`,
+        pick: () => ed.setShading(c.value),
+      }))),
+      group('shape', 'Outline or filled',
+        button({ 'data-filled': 'false', onclick: () => ed.setFilled(false) }),
+        button({ 'data-filled': 'true', onclick: () => ed.setFilled(true) })),
+    )
+    // A dropdown closes on a press anywhere else (the canvas included: the press still
+    // draws), and on Esc, before Esc does anything else.
+    document.addEventListener('pointerdown', (e) => {
+      const open = this.menuOpen && bar.querySelector(`[data-group="${this.menuOpen}"]`)
+      if (open && !open.contains(e.target as Node)) this.openMenu(null)
+    }, true)
+    window.addEventListener('keydown', (e) => {
+      if (!this.menuOpen || e.key !== 'Escape') return
+      this.openMenu(null)
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }, true)
+    $('onion').innerHTML = icon('onion')
+    $('onion').addEventListener('click', () => this.toggleOnion())
+  }
+
+  /** The dropdown of the tool options open, by its group's name: one at a time. */
+  private menuOpen: string | null = null
+
+  private openMenu(name: string | null) {
+    if (name === this.menuOpen) return
+    this.menuOpen = name
+    for (const menu of $('tool-options').querySelectorAll<HTMLElement>('[data-menu]')) {
+      const open = menu.dataset.menu === name
+      menu.hidden = !open
+      const b = $('tool-options').querySelector(`[data-dropdown="${menu.dataset.menu}"]`)!
+      b.setAttribute('aria-expanded', String(open))
+      b.classList.toggle('open', open)
+    }
+  }
+
+  /**
+   * Onion skin, chosen in the animation panel: the frame before shows, faint, under the frame
+   * drawn, while the panel is open. It is how the frames are seen while drawing them one after
+   * the other, so it goes with the panel: closed, the image is drawn as it is.
+   */
+  private onion = false
+
+  private toggleOnion() {
+    this.onion = !this.onion
+    try {
+      localStorage.setItem(ONION_KEY, this.onion ? '1' : '')
+    } catch {}
+    // N with the panel closed: it opens, as onion skin shows only there.
+    if (this.onion && !this.frames.opened) this.frames.toggle()
+    this.render()
+  }
+
+  /** The onion skin button, and whether the board shows it. */
+  private renderOnion() {
+    const sprite = this.editor.sprite
+    const shown = this.frames.showsFrames
+    const button = $<HTMLButtonElement>('onion')
+    button.hidden = !shown
+    // Onion skin needs a frame before: a sprite with one frame has none.
+    button.disabled = !sprite || sprite.frames.length < 2
+    button.classList.toggle('active', this.onion)
+    button.setAttribute('aria-pressed', String(this.onion))
+    const on = this.onion && shown
+    if (this.view.onion !== on) {
+      this.view.onion = on
+      this.view.requestRender()
+    }
+  }
+
+  /** The brush sizes last kept, to keep them again only when they change. */
+  private keptBrush = ''
+
+  private renderToolOptions() {
+    const ed = this.editor
+    const bar = $('tool-options')
+    const tool = ed.tool
+    const sprite = ed.sprite
+    const press = (el: Element, on: boolean) => {
+      el.classList.toggle('active', on)
+      el.setAttribute('aria-pressed', String(on))
+    }
+    const show = (name: string, on: boolean) => {
+      const g = bar.querySelector<HTMLElement>(`[data-group="${name}"]`)!
+      g.hidden = !on
+      return g
+    }
+    /** Shows a dropdown's choice on its button (with its arrow), and marks it in its menu. */
+    const choose = (g: HTMLElement, value: string, html: string, label: string) => {
+      const b = g.querySelector<HTMLElement>('[data-dropdown]')!
+      if (b.dataset.shown !== html) {
+        b.dataset.shown = html
+        b.innerHTML = html + icon('expand')
+      }
+      b.title = label
+      b.setAttribute('aria-label', label)
+      for (const c of g.querySelectorAll<HTMLElement>('[data-value]')) {
+        const on = c.dataset.value === value
+        c.classList.toggle('active', on)
+        c.setAttribute('aria-checked', String(on))
+      }
+    }
+    const brush = ed.brushTool
+    const size = show('size', !!sprite && brush !== null)
+    const n = ed.brushSize
+    choose(size, String(n), brushIcon(n), `Brush size: ${n} pixel${n > 1 ? 's' : ''} across ([ and ])`)
+    press(show('symmetry', !!sprite && brush !== null).querySelector('button')!, ed.symmetry)
+    const shading = show('shading', !!sprite && tool === 'pencil')
+    const now = SHADINGS.find((c) => c.value === ed.shading)!
+    // The swatch is the color the pencil puts down: drawn again when it changes.
+    const swatch = ed.color === SHADE ? SWATCH.replace('shading-swatch', 'shading-swatch shade') : SWATCH.replace('>', ` style="background: ${colorToCss(ed.color)}">`)
+    choose(shading, now.value ?? '', now.value ? now.label : swatch + now.label, `${now.title} (D)`)
+    const colorChoice = shading.querySelector<HTMLElement>('[data-menu] [data-value=""]')!
+    if (colorChoice.dataset.shown !== swatch) {
+      colorChoice.dataset.shown = swatch
+      colorChoice.innerHTML = swatch + 'Color'
+    }
+    const shape = show('shape', !!sprite && (tool === 'rect' || tool === 'ellipse'))
+    if (!shape.hidden) {
+      const key = tool === 'rect' ? 'R' : 'C'
+      for (const b of shape.querySelectorAll<HTMLElement>('[data-filled]')) {
+        const filled = b.dataset.filled === 'true'
+        const picture = `${tool}${filled ? 'Fill' : ''}`
+        if (b.dataset.icon !== picture) {
+          b.dataset.icon = picture
+          b.innerHTML = icon(picture)
+          b.title = filled ? `Filled (⇧${key})` : `Outline (${key})`
+          b.setAttribute('aria-label', filled ? 'Filled' : 'Outline')
+        }
+        press(b, filled === ed.filled)
+      }
+    }
+    // A dropdown whose group is gone (another tool) closes.
+    if (this.menuOpen && bar.querySelector<HTMLElement>(`[data-group="${this.menuOpen}"]`)!.hidden) this.openMenu(null)
+    bar.hidden = ![...bar.children].some((g) => !(g as HTMLElement).hidden)
+
+    const kept = JSON.stringify(ed.brush)
+    if (kept !== this.keptBrush) {
+      this.keptBrush = kept
+      try {
+        localStorage.setItem(BRUSH_KEY, kept)
+      } catch {}
+    }
+  }
+
+  /**
    * The card of the image being drawn, over the canvas at the bottom right: its name and
    * size, its own tools, and for a sprite its animation and whether it is placed on maps by
    * itself. A font has none.
@@ -542,7 +797,7 @@ export class App {
     }, h('span', { html: icon('frames') }), h('span', { id: 'anim-toggle-count' }))
     // Top down: what the image is (its name, its size, its frames, whether it is placed on
     // maps as it is), then what is placed on it, each a row that chooses it: a sprite's origin
-    // and points, a tileset's tiles above, every image's boxes.
+    // and points, the layers (a tileset's, or a sprite's placed on maps), every image's boxes.
     const card = h('section', { id: 'image-card', className: 'float-card', 'aria-label': 'Image', hidden: true },
       h('header', { className: 'image-card-head' },
         h('h2', { id: 'image-card-name' }),
@@ -554,13 +809,146 @@ export class App {
       }, h('span', { id: 'image-card-place' }, 'Place on maps'), place),
       h('div', { id: 'image-card-tool', className: 'card-point-list' }),
       this.buildPoints(),
+      this.buildLayers(),
+      this.buildAnimations(),
       this.buildBoxes())
     $('stage').append(card)
   }
 
-  /** The keys the points and boxes lists were last drawn for: drawn again only when they change. */
+  /** The keys the points, layers and boxes lists were last drawn for: drawn again only when they change. */
   private pointsKey = ''
+  private layersKey = ''
+  private animationsKey = ''
+
+  /**
+   * A tileset's animations, in its card: a torch, water, each its own thing, made of any of its
+   * tiles in any order and played at its own speed. A row chooses its animation and the
+   * Animation tool with it: a click on a tile adds it as the next frame, and the frames panel
+   * shows them (to reorder, repeat, delete) and the speed. + names a new one. The chosen row has
+   * its trash; a double click on its name renames it, on every map.
+   */
+  private buildAnimations() {
+    return cardList('animations', 'Animations', 'Add an animation: tiles played in turn (a torch, water)', () => this.nameAnimation(null))
+  }
+
+  private renderAnimations() {
+    const ed = this.editor
+    // Animations are a plain tileset's: an autotile has frames instead.
+    const tileset = !!ed.sprite && isTileset(ed.sprite.name) && !ed.sprite.meta.format
+    $('image-card-animations').hidden = !tileset
+    if (!tileset) return
+    const list = $('image-card-animation-list')
+    const chosen = ed.tool === 'animation' ? ed.animation : null
+    const key = JSON.stringify([ed.active, ed.tileAnimations.map((a) => [a.name, a.frames.length]), chosen])
+    if (key === this.animationsKey || isTyping(list)) return
+    this.animationsKey = key
+    list.replaceChildren(...ed.tileAnimations.map((a) => cardRow({
+      id: a.name,
+      marker: 'anim',
+      name: a.name,
+      value: `${a.frames.length} frame${a.frames.length === 1 ? '' : 's'}`,
+      on: a.name === chosen,
+      title: a.name === chosen ? 'Double-click to rename it, on every map' : `Add frames to ${a.name}: click tiles, in turn`,
+      choose: () => {
+        ed.chooseAnimation(a.name)
+        this.render()
+      },
+      rename: () => this.nameAnimation(a.name),
+      deleteTitle: `Delete ${a.name} (its tiles stay)`,
+      remove: () => {
+        const why = ed.deleteAnimation(a.name)
+        if (why) toast(why)
+      },
+    })))
+  }
+
+  /** A field in the list to name a new animation (`from` null) or rename one. */
+  private nameAnimation(from: string | null) {
+    nameField({
+      list: $('image-card-animation-list'),
+      id: from,
+      marker: 'anim',
+      value: from ?? '',
+      placeholder: 'torch, water…',
+      label: from === null ? 'New animation' : `Rename ${from}`,
+      done: (name) => {
+        this.animationsKey = ''
+        const why = name ? (from === null ? this.editor.addAnimation(name) : this.editor.renameAnimation(from, name)) : null
+        if (why) toast(why)
+        this.render()
+      },
+    })
+  }
   private boxesKey = ''
+
+  /**
+   * The game's layers (see runtime/layers.ts), in a tileset's card, top first: a row chooses
+   * its layer and the Layer tool with it, a click on a tile puts it there. In a sprite placed
+   * on maps, a row puts the sprite on that layer. + names a new one, on top. The chosen row
+   * moves its layer up or down, makes it the default one (the actors' and most tiles'), or
+   * deletes it; a double click on its name renames it, in the whole game.
+   */
+  private buildLayers() {
+    return cardList('layers', 'Layers', 'Add a layer, on top: roofs, details, water…', () => this.nameLayer(null))
+  }
+
+  private renderLayers() {
+    const ed = this.editor
+    const sprite = ed.sprite
+    const tileset = !!sprite && isTileset(sprite.name)
+    const shown = tileset || ed.placeable
+    $('image-card-layers').hidden = !shown
+    if (!shown) return
+    const list = $('image-card-layer-list')
+    const chosen = tileset ? (ed.tool === 'layer' ? ed.layer : null) : ed.spriteLayer
+    const key = JSON.stringify([ed.active, tileset, ed.layers, ed.defaultLayer, chosen])
+    if (key === this.layersKey || isTyping(list)) return
+    this.layersKey = key
+    list.replaceChildren(...[...ed.layers].reverse().map((name) => {
+      const isDefault = name === ed.defaultLayer
+      const place = ed.layers.indexOf(name)
+      return cardRow({
+        id: name,
+        marker: isDefault ? 'default' : 'layer',
+        name,
+        value: isDefault ? 'default' : undefined,
+        on: name === chosen,
+        title: name === chosen
+          ? 'Double-click to rename the layer, in the whole game'
+          : tileset ? `Put tiles on ${name}: click a tile, or drag over tiles (U)` : `Put ${shownName(sprite!.name)} on ${name}, on the maps`,
+        choose: () => ed.chooseLayer(name),
+        rename: () => this.nameLayer(name),
+        actions: [
+          ...(place < ed.layers.length - 1 ? [{ icon: 'up', title: `Move ${name} up: over ${ed.layers[place + 1]}`, run: () => ed.moveLayer(name, true) }] : []),
+          ...(place > 0 ? [{ icon: 'down', title: `Move ${name} down: under ${ed.layers[place - 1]}`, run: () => ed.moveLayer(name, false) }] : []),
+          ...(isDefault ? [] : [{ icon: 'actor', title: `Make ${name} the default layer: of the actors, and of what has no layer of its own`, run: () => ed.makeDefaultLayer(name) }]),
+        ],
+        deleteTitle: `Delete the layer ${name}`,
+        remove: isDefault ? undefined : () => {
+          const why = ed.deleteLayer(name)
+          if (why) toast(why)
+        },
+      })
+    }))
+  }
+
+  /** A field in the list to name a new layer (`from` null) or rename one. */
+  private nameLayer(from: string | null) {
+    nameField({
+      list: $('image-card-layer-list'),
+      id: from,
+      marker: 'layer',
+      value: from ?? '',
+      placeholder: 'roofs, details, water…',
+      label: from === null ? 'New layer' : `Rename ${from}`,
+      done: (name) => {
+        this.layersKey = ''
+        const why = name ? (from === null ? this.editor.addLayer(name) : this.editor.renameLayer(from, name)) : null
+        if (why) toast(why)
+        this.render()
+      },
+    })
+  }
 
   /**
    * A sprite's points, in its card: where the game attaches another sprite (a hand, a hat).
@@ -691,10 +1079,12 @@ export class App {
     name.title = shownName(sprite.name)
     const { frameWidth: w, frameHeight: hgt } = sprite.meta
     const ts = ed.tileSize
-    $('image-card-size').textContent = tileset ? `${w} × ${hgt} · ${w / ts} × ${hgt / ts} tiles` : `${w} × ${hgt}`
+    const format = sprite.meta.format
+    $('image-card-size').textContent = format ? `${format === 'dual' ? 'Dual grid' : 'Lines'} · ${w / ts} × ${hgt / ts} tiles` : tileset ? `${w} × ${hgt} · ${w / ts} × ${hgt / ts} tiles` : `${w} × ${hgt}`
     const frames = sprite.meta.frames.length
     const toggle = $('anim-toggle')
-    toggle.hidden = tileset
+    // An autotile has frames, played in step; a plain tileset is one image (its animations are its own).
+    toggle.hidden = tileset && !format
     toggle.classList.toggle('active', this.frames.opened)
     toggle.setAttribute('aria-pressed', String(this.frames.opened))
     $('anim-toggle-count').textContent = `${frames} frame${frames > 1 ? 's' : ''}`
@@ -702,24 +1092,15 @@ export class App {
     card.querySelector<HTMLInputElement>('#image-card-place-row input')!.checked = ed.placeable
     $('image-card-points').hidden = tileset
     if (!tileset) this.renderPoints()
-    // The image's own one thing, before its lists: a sprite's origin (the pixel it is
-    // anchored by, not a point the game attaches to), a tileset's tiles above the actors.
+    // A sprite's own one thing, before its lists: its origin (the pixel it is anchored by, not
+    // a point the game attaches to).
     const one = $('image-card-tool')
+    one.hidden = tileset
     const origin = ed.origin
     const oneKey = JSON.stringify([tileset, ed.tool, origin])
-    if (one.dataset.key !== oneKey) {
+    if (!tileset && one.dataset.key !== oneKey) {
       one.dataset.key = oneKey
-      one.replaceChildren(tileset
-        ? cardRow({
-          id: 'above',
-          marker: 'above',
-          name: 'Above the actors',
-          plain: true,
-          on: ed.tool === 'above',
-          title: 'Tiles drawn over the actors: click a tile, or drag over tiles (U)',
-          choose: () => ed.setTool('above'),
-        })
-        : cardRow({
+      one.replaceChildren(cardRow({
           id: 'origin',
           marker: 'origin',
           name: 'Origin',
@@ -730,6 +1111,8 @@ export class App {
           choose: () => ed.setTool('origin'),
         }))
     }
+    this.renderLayers()
+    this.renderAnimations()
     this.renderBoxes()
   }
 
@@ -757,7 +1140,7 @@ export class App {
 
   private bindKeys() {
     const input = attachInput(this.view.canvas, this.view, this.editor)
-    const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', m: 'select', o: 'origin', v: 'move', u: 'above' }
+    const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', c: 'ellipse', m: 'select', o: 'origin', v: 'move', u: 'layer' }
 
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement
@@ -785,11 +1168,19 @@ export class App {
         return
       }
       if (e.altKey) return
-      if (k === 'r' && e.shiftKey) ed.setTool('rectFill')
+      // R and C: the rectangle and the ellipse, their outline; with ⇧, filled.
+      if ((k === 'r' || k === 'c') && toolKeys[k]) {
+        ed.setFilled(e.shiftKey)
+        ed.setTool(toolKeys[k])
+      }
+      // D: the pencil shading (darker), or putting the color down again.
+      else if (k === 'd' && !e.shiftKey) ed.setShading(ed.tool === 'pencil' && ed.shading ? null : 'darker')
       else if (k === 'h' && e.shiftKey) ed.flip('h')
       else if (k === 'v' && e.shiftKey) ed.flip('v')
       else if (k === 't' && e.shiftKey) ed.rotate()
       else if (!e.shiftKey && toolKeys[k]) {
+        // The Layer tool with no layer chosen yet starts on the default one.
+        if (toolKeys[k] === 'layer' && ed.layer === null) ed.layer = ed.defaultLayer
         if (ed.toolApplies(toolKeys[k])) ed.setTool(toolKeys[k])
         else toast(ed.whyNot(toolKeys[k]))
       }
@@ -800,6 +1191,9 @@ export class App {
       else if (k === ',' || k === '<') e.shiftKey ? ed.moveFrame(-1) : ed.setFrameIndex(ed.frame - 1)
       else if (k === '.' || k === '>') e.shiftKey ? ed.moveFrame(1) : ed.setFrameIndex(ed.frame + 1)
       else if (e.key === 'Escape' || e.key === 'Enter') ed.deselect()
+      else if (e.key === '[' || e.key === ']') ed.stepBrushSize(e.key === ']' ? 1 : -1)
+      else if (k === 'y' && !e.shiftKey) ed.setSymmetry(!ed.symmetry)
+      else if (k === 'n' && !e.shiftKey) this.toggleOnion()
       else if (e.key === '#') this.toggleGrid()
       else if (e.key === '0') this.view.fit()
       else if (e.key === '+' || e.key === '=') this.zoomStep(1)
@@ -843,6 +1237,7 @@ export class App {
       el.classList.toggle('active', el.dataset.tool === ed.tool)
     }
     this.renderCard()
+    this.renderToolOptions()
 
     // The selection bar: with Select, and while copies are linked (whatever the tool), as it
     // says so and ends it.
@@ -869,6 +1264,7 @@ export class App {
     this.palette.mark()
     this.list.mark()
     this.frames.render()
+    this.renderOnion()
   }
 
   private renderStatus(s: SaveStatus) {

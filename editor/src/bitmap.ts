@@ -203,3 +203,101 @@ export function replaceColor(bmp: Bitmap, from: Color, to: Color): boolean {
   }
   return changed
 }
+
+// ---------------------------------------------------------------------------
+// Brush and ellipse
+
+/** The brush sizes, in pixels across. Pixel art is drawn at 1; up to 4 blocks in a shape or
+ * erases a patch. A larger area is selected and cleared (Delete), not brushed. */
+export const BRUSH_SIZES = [1, 2, 3, 4] as const
+
+/**
+ * The pixels a brush of this size covers, around the pixel under the pointer: a disc, so a
+ * thick stroke has round ends and its diagonals are as thick as its straight parts (a square
+ * brush draws diagonals thicker). 2 is a square, 3 a plus, 4 a square without its corners. An
+ * even brush has no middle pixel: the pointer is on the one above and to the left of its
+ * middle.
+ */
+export function brushOffsets(size: number): Point[] {
+  const lo = 0 - Math.floor((size - 1) / 2) // never -0
+  const c = lo + (size - 1) / 2
+  const r = size / 2 - 0.25
+  const out: Point[] = []
+  for (let dy = lo; dy < lo + size; dy++) {
+    for (let dx = lo; dx < lo + size; dx++) if ((dx - c) ** 2 + (dy - c) ** 2 <= r * r) out.push({ x: dx, y: dy })
+  }
+  return out
+}
+
+/**
+ * The outline of the ellipse that fits a rectangle, as pixels (each once): Zingl's
+ * rasterization ("A Rasterizing Algorithm for Drawing Curves", 2012), which keeps the curve
+ * one pixel thin with no doubled corners and is symmetric at any size, even or odd.
+ */
+export function ellipsePoints(r: Rect): Point[] {
+  const seen = new Set<string>()
+  const out: Point[] = []
+  const put = (x: number, y: number) => {
+    const k = `${x},${y}`
+    if (seen.has(k)) return
+    seen.add(k)
+    out.push({ x, y })
+  }
+  let x0 = r.x
+  let x1 = r.x + r.w - 1
+  let a = x1 - x0
+  const b = r.h - 1
+  let b1 = b & 1
+  let dx = 4 * (1 - a) * b * b
+  let dy = 4 * (b1 + 1) * a * a
+  let err = dx + dy + b1 * a * a
+  let y0 = r.y + Math.floor((b + 1) / 2)
+  let y1 = y0 - b1
+  a = 8 * a * a
+  b1 = 8 * b * b
+  do {
+    put(x1, y0)
+    put(x0, y0)
+    put(x0, y1)
+    put(x1, y1)
+    const e2 = 2 * err
+    if (e2 <= dy) {
+      y0++
+      y1--
+      err += dy += a
+    }
+    if (e2 >= dx || 2 * err > dy) {
+      x0++
+      x1--
+      err += dx += b1
+    }
+  } while (x0 <= x1)
+  // A flat ellipse (one or two pixels wide) stops early: its tips are finished here.
+  while (y0 - y1 <= b) {
+    put(x0 - 1, y0)
+    put(x1 + 1, y0++)
+    put(x0 - 1, y1)
+    put(x1 + 1, y1--)
+  }
+  return out
+}
+
+/** Draws the ellipse that fits a rectangle: its outline, or filled (each row from its
+ * leftmost outline pixel to its rightmost). */
+export function drawEllipse(bmp: Bitmap, r: Rect, color: Color, filled: boolean) {
+  const points = ellipsePoints(r)
+  if (!filled) {
+    for (const p of points) bmp.set(p.x, p.y, color)
+    return
+  }
+  const rows = new Map<number, { min: number; max: number }>()
+  for (const p of points) {
+    const row = rows.get(p.y)
+    if (!row) rows.set(p.y, { min: p.x, max: p.x })
+    else {
+      row.min = Math.min(row.min, p.x)
+      row.max = Math.max(row.max, p.x)
+    }
+  }
+  for (const [y, { min, max }] of rows) for (let x = min; x <= max; x++) bmp.set(x, y, color)
+}

@@ -234,6 +234,11 @@ declare class Sprite {
 }
 /** The sprite named `name` (sprites/<name>.png), at frame `frame` (from 0), its origin on (0, 0). */
 export declare function sprite(name: string, frame?: number): Sprite;
+/**
+ * A layer's name, as the tileset's card names it. In a game folder, lucarne.d.ts lists the
+ * game's own (see server/gametypes.mjs): `'water' | 'main' | 'roofs'`.
+ */
+type Layer = string;
 /** What a declaration holds, which says how the editor edits it. */
 type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite';
 /**
@@ -286,7 +291,7 @@ type BoxInit = Rect & {
 /** Declared for TypeScript only: the values an actor's header declares, for `spawn`'s values. */
 declare const declared: unique symbol;
 /** The values a header declares, as the actor has them. */
-type ValuesOf<S> = { -readonly [K in keyof S as K extends 'box' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never; };
+type ValuesOf<S> = { -readonly [K in keyof S as K extends 'box' | 'layer' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never; };
 /** A class of actors, for queries: `find(Hero)`, `this.touching(Slime)`. */
 type ActorClass<T extends Actor> = abstract new (...a: any) => T;
 /**
@@ -309,11 +314,12 @@ export declare class Actor {
   /**
    * A class with these declarations added: what the editor can set on each placed actor, and
    * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
-   * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`. Every other
-   * key is a declaration made with `number()`, `text()`, `flag()`, `lines()`, `place()`,
-   * `oneOf()`, `link()`, or a sprite.
+   * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`, and `layer`
+   * the layer it is drawn on (`layer: 'sky'`, see `layer`). Every other key is a declaration
+   * made with `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a
+   * sprite.
    */
-  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | null>>(this: C, header: S): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & {
+  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | Layer | null>>(this: C, header: S): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & {
     readonly [declared]?: ValuesOf<S>;
   });
   /**
@@ -342,6 +348,15 @@ export declare class Actor {
    */
   get box(): Box | null;
   set box(v: Box | BoxInit | null);
+  /**
+   * The layer it is drawn on (see "Layers"): among the actors and placed sprites of that layer,
+   * by `y`, over the layer's tiles and under the layers above. Its header gives it
+   * (`Actor.with({ layer: 'sky' })`), else it is on the game's default layer; its scripts may
+   * change it (a bird taking off, a hero climbing onto a bridge). Only drawing: what stops it
+   * is its box's tag.
+   */
+  get layer(): Layer;
+  set layer(v: Layer);
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null;
   /** The name of the map under its feet now, or null outside every map. */
@@ -789,4 +804,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Volume, Waitable };

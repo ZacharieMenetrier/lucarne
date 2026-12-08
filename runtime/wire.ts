@@ -22,8 +22,8 @@ export interface Wire {
   cam: [number, number, number, number]
   ground: string
   ui: string
-  /** Each actor's place (x, y, from x, from y), by creation order. */
-  at: Map<number, [number, number, number, number]>
+  /** Each actor's place (x, y, from x, from y) and layer, by creation order. */
+  at: Map<number, [number, number, number, number, number]>
   /** Each actor's calls, as text, by creation order. */
   calls: Map<number, string>
 }
@@ -34,8 +34,8 @@ export interface Delta {
   cam: [number, number, number, number]
   ground?: string
   ui?: string
-  /** Actors that moved, or are new: [order, x, y, fx, fy]. */
-  at: [number, number, number, number, number][]
+  /** Actors that moved (or changed layer), or are new: [order, x, y, fx, fy, layer]. */
+  at: [number, number, number, number, number, number][]
   /** Actors that drew something else, or are new: [order, calls]. */
   calls: [number, string][]
   /** Actors gone from the picture. */
@@ -117,10 +117,10 @@ function fontNamed(name: string): Font | null {
 
 /** A picture as text. */
 export function toWire(pic: Picture): Wire {
-  const at = new Map<number, [number, number, number, number]>()
+  const at = new Map<number, [number, number, number, number, number]>()
   const calls = new Map<number, string>()
   for (const d of pic.actors) {
-    at.set(d.order, [r(d.x), r(d.y), r(d.fx), r(d.fy)])
+    at.set(d.order, [r(d.x), r(d.y), r(d.fx), r(d.fy), d.layer])
     calls.set(d.order, callsText(d.calls))
   }
   const c = pic.camera
@@ -148,7 +148,7 @@ export function apply(base: Wire | null, d: Delta): Wire {
     at.delete(order)
     calls.delete(order)
   }
-  for (const [order, x, y, fx, fy] of d.at) at.set(order, [x, y, fx, fy])
+  for (const [order, x, y, fx, fy, layer] of d.at) at.set(order, [x, y, fx, fy, layer])
   for (const [order, text] of d.calls) calls.set(order, text)
   return { ms: d.ms, cam: d.cam, ground: d.ground ?? base?.ground ?? '[]', ui: d.ui ?? base?.ui ?? '[]', at, calls }
 }
@@ -164,7 +164,7 @@ export function fromWire(w: Wire, update: number, known: Map<string, Call[]>): P
     return calls
   }
   const actors: Drawn[] = []
-  for (const [order, [x, y, fx, fy]] of w.at) actors.push({ order, x, y, fx, fy, calls: read(w.calls.get(order) ?? '[]') })
+  for (const [order, [x, y, fx, fy, layer]] of w.at) actors.push({ order, x, y, fx, fy, layer, calls: read(w.calls.get(order) ?? '[]') })
   actors.sort((a, b) => a.order - b.order)
   const [x, y, fx, fy] = w.cam
   return { update, ms: w.ms, camera: { x, y, fx, fy }, ground: read(w.ground), actors, ui: read(w.ui) }

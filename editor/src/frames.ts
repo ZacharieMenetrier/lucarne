@@ -1,10 +1,14 @@
 // The animation panel of the Pixels page: the frames of the sprite being drawn, to pick,
-// reorder (drag), add, duplicate or delete, and its speed.
+// reorder (drag), add, duplicate or delete, and its speed. On a tileset, with an animation
+// chosen in its card (the Animation tool), the same panel shows that animation: its tiles in
+// turn (a click on a tile of the tileset adds one), to pick, reorder, repeat or delete, and
+// its speed.
 
 import { h } from './dialog'
 import { MAX_FPS, MIN_FPS, type Editor } from './editor'
 import { icon } from './icons'
-import { isStill } from './sprite'
+import { extract } from './bitmap'
+import { isStillImage, isTileset } from './sprite'
 import { makeThumb } from './thumbs'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -17,18 +21,29 @@ export class FramesPanel {
   private framesKey = ''
   /** A frame was just dragged: the click that follows must not select. */
   private frameDragged = false
+  /** A tileset's animation playing in the panel: the frame shown, and its timer. */
+  private animPlaying: { index: number; timer: ReturnType<typeof setInterval> } | null = null
 
   /** Wires the panel's buttons (in index.html). */
   constructor(private readonly editor: Editor) {
     $('frame-add').innerHTML = icon('add')
     $('frame-dup').innerHTML = icon('copy')
     $('frame-del').innerHTML = icon('trash')
-    $('play').addEventListener('click', () => (this.editor.playing ? this.editor.stop() : this.editor.play()))
+    $('play').addEventListener('click', () => {
+      if (this.tileAnimation) return this.toggleAnimation()
+      this.editor.playing ? this.editor.stop() : this.editor.play()
+    })
     const fps = $<HTMLInputElement>('fps')
     fps.addEventListener('input', () => ($('fps-value').textContent = fps.value))
     fps.addEventListener('change', () => {
-      this.editor.setFps(Number(fps.value))
-      fps.value = String(this.editor.fps)
+      if (this.tileAnimation) {
+        this.editor.setAnimationFps(Number(fps.value))
+        fps.value = String(this.tileAnimation?.fps ?? fps.value)
+        if (this.animPlaying) this.toggleAnimation(true)
+      } else {
+        this.editor.setFps(Number(fps.value))
+        fps.value = String(this.editor.fps)
+      }
       $('fps-value').textContent = fps.value
     })
     fps.addEventListener('keydown', (e) => {
@@ -36,12 +51,94 @@ export class FramesPanel {
       if (e.key === 'Enter') fps.blur()
     })
     $('frame-add').addEventListener('click', () => this.editor.addFrame())
-    $('frame-dup').addEventListener('click', () => this.editor.duplicateFrame())
-    $('frame-del').addEventListener('click', () => this.editor.deleteFrame())
+    $('frame-dup').addEventListener('click', () => (this.tileAnimation ? this.editor.repeatAnimationFrame() : this.editor.duplicateFrame()))
+    $('frame-del').addEventListener('click', () => (this.tileAnimation ? this.editor.deleteAnimationFrame() : this.editor.deleteFrame()))
+  }
+
+  /** The tileset's animation the panel shows: the one chosen in its card, with the Animation tool. */
+  private get tileAnimation() {
+    const ed = this.editor
+    return ed.sprite && isTileset(ed.sprite.name) && ed.tool === 'animation' ? ed.chosenAnimation : null
+  }
+
+  /** Plays the tileset's animation in the panel, or stops it (`again`: starts it again, at its new speed). */
+  private toggleAnimation(again = false) {
+    const running = this.animPlaying
+    if (running) clearInterval(running.timer)
+    this.animPlaying = null
+    if (running && !again) return this.render()
+    const a = this.tileAnimation
+    if (!a || a.frames.length < 2) return this.render()
+    const state = { index: running?.index ?? 0, timer: setInterval(() => {
+      const now = this.tileAnimation
+      if (!now || now.frames.length < 2) return this.toggleAnimation()
+      state.index = (state.index + 1) % now.frames.length
+      this.render()
+    }, 1000 / a.fps) }
+    this.animPlaying = state
+    this.render()
+  }
+
+  /** The panel for a tileset's animation: its tiles in turn, as thumbs. */
+  private renderAnimation(a: { name: string; frames: { column: number; row: number }[]; fps: number }) {
+    const ed = this.editor
+    const sprite = ed.sprite!
+    const panel = $('frames')
+    if (panel.hidden) {
+      panel.hidden = false
+      this.framesKey = ''
+    }
+    const strip = $('frame-strip')
+    const key = `${sprite.name}|${a.name}|${JSON.stringify(a.frames)}|${ed.tileSize}`
+    if (key !== this.framesKey) {
+      this.framesKey = key
+      const t = ed.tileSize
+      strip.replaceChildren(...a.frames.map((f, i) => h('div', {
+        className: 'frame',
+        'data-frame': i,
+        title: 'Drag to reorder',
+        onclick: () => {
+          if (!this.frameDragged) ed.setAnimationFrame(i)
+        },
+        onpointerdown: (e: PointerEvent) => this.startFrameDrag(e, i),
+      },
+        h('div', { className: 'frame-view' }, makeThumb(extract(sprite.frames[0], { x: f.column * t, y: f.row * t, w: t, h: t }), 56)),
+        h('div', { className: 'frame-meta' }, String(i + 1)))))
+      if (!a.frames.length) strip.append(h('div', { className: 'frame-hint' }, 'Click tiles of the tileset to add them, in turn'))
+    }
+    const shown = this.animPlaying?.index ?? -1
+    for (const el of strip.querySelectorAll<HTMLElement>('.frame')) {
+      const i = Number(el.dataset.frame)
+      el.classList.toggle('active', i === ed.animationFrame)
+      el.classList.toggle('playing', i === shown)
+      el.classList.remove('linked', 'unlinked')
+    }
+    const fpsInput = $<HTMLInputElement>('fps')
+    fpsInput.disabled = false
+    if (document.activeElement !== fpsInput) {
+      fpsInput.value = String(Math.min(MAX_FPS, Math.max(MIN_FPS, a.fps)))
+      $('fps-value').textContent = fpsInput.value
+    }
+    const playState = this.animPlaying ? 'pause' : 'play'
+    if ($('play').dataset.state !== playState) {
+      $('play').dataset.state = playState
+      $('play').innerHTML = icon(playState)
+      $('play').setAttribute('aria-label', this.animPlaying ? 'Pause' : 'Play')
+    }
+    $<HTMLButtonElement>('play').disabled = a.frames.length < 2
+    // Frames are added by clicking tiles: no blank one. Duplicate shows the frame once more.
+    $<HTMLButtonElement>('frame-add').disabled = true
+    $<HTMLButtonElement>('frame-dup').disabled = !a.frames.length
+    $<HTMLButtonElement>('frame-del').disabled = !a.frames.length
   }
 
   get opened() {
     return this.open
+  }
+
+  /** The panel shows a sprite's frames (not a tileset's animation): onion skin is shown. */
+  get showsFrames() {
+    return !$('frames').hidden && !this.tileAnimation
   }
 
   toggle() {
@@ -54,8 +151,14 @@ export class FramesPanel {
   render() {
     const panel = $('frames')
     const ed = this.editor
+    const animation = this.tileAnimation
+    if (animation) return this.renderAnimation(animation)
+    if (this.animPlaying) {
+      clearInterval(this.animPlaying.timer)
+      this.animPlaying = null
+    }
     const sprite = ed.sprite
-    const hidden = !this.open || !sprite || isStill(sprite.name)
+    const hidden = !this.open || !sprite || isStillImage(sprite)
     if (panel.hidden !== hidden) {
       panel.hidden = hidden
       // The stage changed size: the canvas follows by itself (ResizeObserver).
@@ -96,7 +199,7 @@ export class FramesPanel {
       el.classList.toggle('unlinked', !!linked && !linked.has(i))
     }
     const fpsInput = $<HTMLInputElement>('fps')
-    fpsInput.disabled = !sprite || isStill(sprite.name)
+    fpsInput.disabled = !sprite || isStillImage(sprite)
     if (document.activeElement !== fpsInput) {
       fpsInput.value = sprite ? String(Math.min(MAX_FPS, Math.max(MIN_FPS, ed.fps))) : ''
       $('fps-value').textContent = sprite ? fpsInput.value : ''
@@ -111,7 +214,7 @@ export class FramesPanel {
     }
     $<HTMLButtonElement>('play').disabled = n < 2
     // A tileset or a font is one image: no animation.
-    const still = !sprite || isStill(sprite.name)
+    const still = !sprite || isStillImage(sprite)
     $<HTMLButtonElement>('frame-add').disabled = still
     $<HTMLButtonElement>('frame-dup').disabled = still
     $<HTMLButtonElement>('frame-del').disabled = n < 2
@@ -178,8 +281,11 @@ export class FramesPanel {
       for (const c of cells) c.style.transform = ''
       this.frameDragged = true
       setTimeout(() => (this.frameDragged = false), 0)
-      this.editor.moveFrameTo(from, to)
-      this.refreshThumbs()
+      if (this.tileAnimation) this.editor.moveAnimationFrame(from, to)
+      else {
+        this.editor.moveFrameTo(from, to)
+        this.refreshThumbs()
+      }
     }
     // Capture from the start so a fast drag outside the cell is still followed.
     cell.setPointerCapture(e.pointerId)
@@ -189,6 +295,11 @@ export class FramesPanel {
   }
 
   refreshThumbs() {
+    if (this.tileAnimation) {
+      // The tiles may have been drawn: their thumbs are made again.
+      this.framesKey = ''
+      return this.render()
+    }
     const panel = $('frames')
     const snap = panel.hidden ? null : this.editor.snapshot()
     if (!snap) return

@@ -34,6 +34,7 @@ import { blame, checkChange, currentPhase } from './phase'
 import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
+import { artLayer, defaultLayer, layerIndex, layerName, type Layer } from './layers'
 import { bit, collidesWith, tagName, tagSlot, type Tag } from './tags'
 import { beginUpdate, currentUpdate, endUpdate, isUpdating } from './time'
 import { EMPTY_SCHEMA, checkBox, checkValues, copyValue, extendSchema, isFileValue, type BoxInit, type Declaration, type Decl, type Place, type Schema } from './values'
@@ -53,6 +54,8 @@ export class Track implements Listed, OwnerState {
   x = 0
   y = 0
   box: Box | null = null
+  /** Its layer, by its place from the bottom (see layers.ts). */
+  layer = 0
   /** The areas it occupied in the update before (see "Areas"), when `heldAt` is the snapshot's. */
   held: Occupied[] = []
   heldAt = -1
@@ -170,6 +173,8 @@ export interface Scenery extends Listed {
   readonly y: number
   /** How it is turned around its origin. */
   readonly turn: Turn
+  /** Its layer, by its place from the bottom: its art's (see layers.ts). */
+  readonly layer: number
   /** Its boxes in the world, with their tag's slot: none when none is drawn on the sprite. */
   readonly walls: readonly { x: number; y: number; width: number; height: number; slot: number }[]
   /** Its place in depth: placed sprites go behind the actors at the same `y`. */
@@ -263,7 +268,7 @@ declare const declared: unique symbol
 
 /** The values a header declares, as the actor has them. */
 export type ValuesOf<S> = {
-  -readonly [K in keyof S as K extends 'box' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never
+  -readonly [K in keyof S as K extends 'box' | 'layer' ? never : K]: S[K] extends Decl<infer T> ? T : S[K] extends Sprite ? Sprite : never
 }
 
 /** A class of actors, for queries: `find(Hero)`, `this.touching(Slime)`. */
@@ -310,11 +315,12 @@ export class Actor {
   /**
    * A class with these declarations added: what the editor can set on each placed actor, and
    * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
-   * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`. Every other
-   * key is a declaration made with `number()`, `text()`, `flag()`, `lines()`, `place()`,
-   * `oneOf()`, `link()`, or a sprite.
+   * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`, and `layer`
+   * the layer it is drawn on (`layer: 'sky'`, see `layer`). Every other key is a declaration
+   * made with `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a
+   * sprite.
    */
-  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | null>>(
+  static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | Layer | null>>(
     this: C,
     header: S,
   ): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & { readonly [declared]?: ValuesOf<S> }) {
@@ -339,8 +345,10 @@ export class Actor {
     Object.defineProperty(this, track, { value: k })
     k.x = m.x
     k.y = m.y
-    k.box = boxReach(schemaOf(new.target).box)
-    for (const d of schemaOf(new.target).declarations) {
+    const schema = schemaOf(new.target)
+    k.box = boxReach(schema.box)
+    k.layer = schema.layer === null ? defaultLayer() : layerIndex(schema.layer, `layer of ${new.target.name}`)
+    for (const d of schema.declarations) {
       const v = m.values[d.name]
       if (d.kind === 'link') defineLink(this, d.name, m.picture ? null : (v as string | null))
       else (this as unknown as Record<string, unknown>)[d.name] = v
@@ -396,6 +404,21 @@ export class Actor {
     const k = this[track]
     k.box = boxReach(checkBox(v, `${nameOf(this)}.box = ${JSON.stringify(v)}`))
     relist(k)
+  }
+
+  /**
+   * The layer it is drawn on (see "Layers"): among the actors and placed sprites of that layer,
+   * by `y`, over the layer's tiles and under the layers above. Its header gives it
+   * (`Actor.with({ layer: 'sky' })`), else it is on the game's default layer; its scripts may
+   * change it (a bird taking off, a hero climbing onto a bridge). Only drawing: what stops it
+   * is its box's tag.
+   */
+  get layer(): Layer {
+    return layerName(this[track].layer)
+  }
+  set layer(v: Layer) {
+    checkChange('setting layer')
+    this[track].layer = layerIndex(v, `${nameOf(this)}.layer = ${JSON.stringify(v)}`)
   }
 
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
@@ -881,6 +904,7 @@ export function placeSprites() {
       x: p.x,
       y: p.y,
       turn: p.turn,
+      layer: artLayer(s.art.layer),
       walls,
       // Negative, in the maps' order: behind every actor at the same y, and among themselves
       // in the same order on every display.

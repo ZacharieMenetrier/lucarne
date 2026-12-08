@@ -27,7 +27,7 @@ const beep = () => {
 }
 const font = { name: 'm5x7', sheet: {} as CanvasImageSource, width: 8 * FONT_COLUMNS, height: 8 * FONT_ROWS, ink: (x: number) => x % 8 < 4 }
 /** Two maps side by side, 20 × 10 tiles each: a screen each. */
-const room = (name: string, x: number): MapData => ({ name, x, y: 0, width: 20, height: 10, tilesets: [], cells: new Uint32Array(200), actors: [], sprites: [] })
+const room = (name: string, x: number): MapData => ({ name, x, y: 0, width: 20, height: 10, tilesets: [], planes: [new Uint32Array(200)], actors: [], sprites: [] })
 const data: GameData = {
   settings: { ...DEFAULT_SETTINGS, columns: 20, rows: 10, tileSize: 16 },
   songs: [{ name: 'forest', song: songData }, { name: 'boss', song: songData }],

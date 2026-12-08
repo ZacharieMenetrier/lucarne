@@ -204,13 +204,10 @@ interface TextureDef {
   jitter?: number
 }
 
-/** The struck textures made of partials, and soft, retro and noise (held, made in `held`). */
+/** The struck textures made of partials. */
 const TEX: { [T in Texture]?: TextureDef } = {
-  soft: {},
   pluck: { partials: [[1, 1, 0.45], [3.93, 0.28, 0.08], [9.2, 0.08, 0.03]], click: 0.35 },
   glass: { partials: [[1, 1, 1.3], [1.003, 0.6, 1.3], [2.32, 0.35, 0.5], [4.25, 0.2, 0.25], [6.63, 0.1, 0.12]], click: 0.12 },
-  retro: {},
-  noise: {},
   wood: { partials: [[1, 1, 0.09], [2.35, 0.45, 0.04], [3.9, 0.3, 0.025], [5.6, 0.15, 0.015]], knock: { cutoff: 3, q: 1.6, length: 0.004, level: 0.9 }, jitter: 0.01 },
   water: { partials: [[1, 1, 0.055], [2, 0.06, 0.02]], knock: { cutoff: 4, q: 0.8, length: 0.0015, level: 0.15 }, chirp: 1, chirpTime: 0.03, jitter: 0.06 },
   metal: { partials: [[1, 1, 1.6], [1.008, 0.5, 1.6], [2.756, 0.7, 1.1], [5.404, 0.5, 0.7], [8.933, 0.35, 0.4], [13.34, 0.2, 0.25]], knock: { cutoff: 6, q: 2, length: 0.005, level: 0.6 }, jitter: 0.003 },
@@ -665,14 +662,17 @@ function glideOf(hits: Hit[], column: number) {
   }
 }
 
+/** How fast a struck voice rises to its first hit's level, and to each next one's, a sample. */
+const FIRST_ATTACK = 1 - Math.exp(-1 / (0.0006 * SR))
+const NEXT_ATTACK = 1 - Math.exp(-1 / (0.006 * SR))
+
 /** A voice's level at its sample `j`, as a partial's (struck): a fast attack to each hit's level,
  *  falling by `fall` a sample after. */
 function envelopeOf(hits: Hit[], column: number, fall: number) {
-  const firstAttack = 1 - Math.exp(-1 / (0.0006 * SR)), nextAttack = 1 - Math.exp(-1 / (0.006 * SR))
   let env = 0
   return (j: number) => {
     const h = Math.min(Math.floor(j / column), hits.length - 1), into = j - h * column
-    if (h === 0 ? into < 0.002 * SR : into < 0.015 * SR) env += (hits[h].level - env) * (h === 0 ? firstAttack : nextAttack)
+    if (h === 0 ? into < 0.002 * SR : into < 0.015 * SR) env += (hits[h].level - env) * (h === 0 ? FIRST_ATTACK : NEXT_ATTACK)
     else env *= fall
     return env
   }
@@ -940,21 +940,21 @@ function held({ sound: s, rows, volume, last, column, ring, wrap, out }: Drawing
       // Natural noise: the row sets brightness; low rows blend in a deep brown rumble that
       // flutters. Each hit opens the filter bright and lets it darken, adds a short low kick
       // and a volume punch. Small random crackles give debris. A gentle saturation glues it.
-      const sinceHit = (i - hitAt) / SR, low = clamp((400 - frequency) / 300, 0, 1), white = Math.random() * 2 - 1
+      const sinceHit = (i - hitAt) / SR, low = clamp((400 - frequency) / 300, 0, 1), w = white()
       if (!(i & 31)) {
         cutoff = clamp(frequency * 4, 80, 14000) * (1 + 3 * Math.exp(-sinceHit / 0.12))
         makeUp = Math.min(3, Math.sqrt(3000 / cutoff))
         filter.set(Math.min(cutoff, 16000), 0.6)
-        flutterTarget = Math.random() * 2 - 1
+        flutterTarget = white()
       }
       flutter += (flutterTarget - flutter) * 0.002
-      brown = (brown + 0.04 * white) * 0.996
-      const y = filter.low(white * (1 - 0.5 * low) + brown * 4 * low) * makeUp * (1 + 0.4 * low * flutter)
+      brown = (brown + 0.04 * w) * 0.996
+      const y = filter.low(w * (1 - 0.5 * low) + brown * 4 * low) * makeUp * (1 + 0.4 * low * flutter)
       kickFrequency = 45 + frequency * 0.15
       kickPhase += (TURN * kickFrequency * (1 + 1.5 * Math.exp(-sinceHit / 0.02))) / SR
       v = (y + low * 1.8 * Math.exp(-sinceHit / 0.12) * Math.sin(kickPhase)) * (1 + 0.8 * Math.exp(-sinceHit / 0.05))
       v = Math.tanh(1.6 * v) / SATURATION
-      if (i - crackAt < 0.015 * SR) v += white * 1.2 * Math.exp(-(i - crackAt) / (0.004 * SR))
+      if (i - crackAt < 0.015 * SR) v += w * 1.2 * Math.exp(-(i - crackAt) / (0.004 * SR))
       if (!crackle && level > 0.05 && Math.random() < (15 + 40 * low) / SR) crackle = { at: i, frequency: 800 + Math.random() * 3000, level: 0.15 + Math.random() * 0.45 }
       if (crackle) {
         const t = (i - crackle.at) / SR
@@ -982,7 +982,7 @@ function struck(drawing: Drawing, tex: TextureDef, partials: Partial[], longest:
   const { column, ring, out } = drawing, N = out.length
   for (const hits of runsOf(drawing)) {
     const first = hits[0], scale = ringScale(first.frequency), start = Math.floor(first.col * column)
-    const detune = 1 + (Math.random() * 2 - 1) * (tex.jitter ?? 0)
+    const detune = 1 + white() * (tex.jitter ?? 0)
     let knock: ReturnType<typeof svf> | null = null, knockLength = 0
     if (tex.knock) {
       knock = svf()
@@ -991,20 +991,14 @@ function struck(drawing: Drawing, tex: TextureDef, partials: Partial[], longest:
     }
     const phases = partials.map(() => Math.random() * 6.28)
     const len = Math.min(N - start, Math.floor(hits.length * column + longest * scale * ring.length * 5 * SR))
-    const firstAttack = 1 - Math.exp(-1 / (0.0006 * SR)), nextAttack = 1 - Math.exp(-1 / (0.006 * SR)), clickLength = Math.floor(0.003 * SR)
+    const clickLength = Math.floor(0.003 * SR)
     const count = hits.length
     // The voice's frequency, sample by sample, while it changes (a glide into each pixel, a
     // chirp all along); after `changing` it stays at the last pixel's.
     const changing = tex.chirp ? len : Math.min(len, Math.ceil(count * column))
-    const freq = new Float64Array(changing)
+    const glide = glideOf(hits, column), freq = new Float64Array(changing)
     for (let j = 0; j < changing; j++) {
-      const h = Math.min(Math.floor(j / column), count - 1), hit = hits[h], into = j - h * column
-      let f = hit.frequency
-      if (h > 0) {
-        const from = hits[h - 1].frequency
-        f = from + (hit.frequency - from) * Math.min(1, into / (column * 0.85))
-      }
-      f *= detune
+      let f = glide(j) * detune
       if (tex.chirp) f *= 1 + tex.chirp * (1 - Math.exp(-j / (tex.chirpTime! * SR)))
       freq[j] = f
     }
@@ -1039,7 +1033,7 @@ function struck(drawing: Drawing, tex: TextureDef, partials: Partial[], longest:
         const attacking = h === 0 ? into < 0.002 * SR : into < 0.015 * SR
         const f = (j < changing ? freq[j] : lastFrequency) * ratio
         if (f > 16000 || (!attacking && env < 2e-4)) continue
-        if (attacking) env += (hits[h].level * amount - env) * (h === 0 ? firstAttack : nextAttack)
+        if (attacking) env += (hits[h].level * amount - env) * (h === 0 ? FIRST_ATTACK : NEXT_ATTACK)
         else env *= fall
         tune(f)
         const x = c * cosStep - sn * sinStep
@@ -1067,13 +1061,13 @@ function struck(drawing: Drawing, tex: TextureDef, partials: Partial[], longest:
     // The attack's noise: a filtered knock, or a click.
     if (knock && tex.knock) {
       for (let j = 0; j < len && j < knockLength * 5; j++) {
-        knock.low(Math.random() * 2 - 1)
+        knock.low(white())
         out[start + j] += knock.band * tex.knock.level * first.level * 2.5 * Math.exp(-j / knockLength)
       }
     } else {
       let smooth = 0
       for (let j = 0; j < len && j < clickLength; j++) {
-        smooth += 0.5 * (Math.random() * 2 - 1 - smooth)
+        smooth += 0.5 * (white() - smooth)
         out[start + j] += smooth * (tex.click ?? 0) * first.level * (1 - j / clickLength)
       }
     }
@@ -1110,7 +1104,7 @@ function roomIR(length: number, rate: number): Float64Array[] {
     for (let i = 0; i < n; i++) {
       const t = i / rate
       const k = 1 - (1 - (0.1 + 0.7 * Math.exp(-t / (length * 0.3)))) ** (SR / rate)
-      y += k * ((Math.random() * 2 - 1) * Math.exp((-6.9 * t) / length) - y)
+      y += k * (white() * Math.exp((-6.9 * t) / length) - y)
       d[i] = y
     }
     return d

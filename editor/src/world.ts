@@ -45,12 +45,13 @@ import { Layout, resizeRect, type Corner } from './layout'
 import { History } from './history'
 import { sameValue } from './actors'
 import { isPlace, type Place } from '../../runtime/values'
-import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../../runtime/maps'
-import { cellAt, cloneMap, clonePlacement, holdsSprite, insideMap, newActorId, reframe, renameActor, renameSprite, renameTileset, sameCells, setCell, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
+import { MIRRORED, holdsAutoIn, turnMirrored, turnRight, turnedAround, type TileAnimation, type Turn } from '../../runtime/maps'
+import type { AutotileFormat } from '../../runtime/autotiles'
+import { cloneMap, clonePlacement, eraseCell, holdsAnimation, holdsSprite, insideMap, newActorId, paintCell, reframe, renameActor, renameAnimation, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from './map'
 
 /** What the pencil puts down and the eraser takes away: the palette's tab. */
 export type WorldTab = 'tiles' | 'objects'
-export type WorldTool = 'select' | 'pencil' | 'eraser' | 'picker' | 'map'
+export type WorldTool = 'select' | 'pencil' | 'eraser' | 'fill' | 'picker' | 'map'
 
 /** The palette's tabs, in the order a map is made: painted, furnished, peopled. */
 export const TABS: WorldTab[] = ['tiles', 'objects']
@@ -141,6 +142,10 @@ export interface Brush {
   w: number
   h: number
   turn: Turn
+  /** An animation of the tileset instead, by its name: one cell (`w`, `h` 1). */
+  anim?: string
+  /** The tileset's autotile instead (see runtime/autotiles.ts): one cell. */
+  auto?: true
 }
 
 /** The largest map, in cells on each side. */
@@ -206,9 +211,25 @@ export class World extends Model {
    * click hits), or null when it has none: the world has no knowledge of the game's code.
    */
   actorBounds: (actor: string) => Rect | null = () => null
-  /** A tileset's tiles drawn above the actors, by place (`row * TILESET_COLUMNS + column`),
-   * as the tileset on the board says now: the view draws them over the actors. */
-  aboveTiles: (tileset: string) => ReadonlySet<number> | null = () => null
+  /** The game's layers, from the bottom up, and the default one's place (see runtime/layers.ts). */
+  layers: string[] = ['main']
+  defaultLayer = 0
+  /** The layer of a tileset's tile, by its place from the bottom, as the tileset on the board
+   * says now (the page knows the board): painting puts it there, the view draws it there. */
+  tileLayer: (tileset: string, col: number, row: number) => number = () => this.defaultLayer
+  /** An animation of a tileset, as the tileset on the board says now (the page knows the board), or null when it has none of that name. */
+  animationOf: (tileset: string, name: string) => TileAnimation | null = () => null
+  /** A tileset's autotile format, or null for a plain one (the page knows the board; see runtime/autotiles.ts). */
+  tilesetFormat: (tileset: string) => AutotileFormat | null = () => null
+  /** How many frames a tileset has: an autotile may have more than one, played in step. */
+  tilesetFrames: (tileset: string) => number = () => 1
+  /** The layer an actor is drawn on, as its code's header says (the page runs the code). */
+  actorLayer: (actor: string) => number = () => this.defaultLayer
+  /** The layer a placed sprite is drawn on, as its art says (the page knows the board). */
+  spriteLayer: (sprite: string) => number = () => this.defaultLayer
+  /** What the eraser takes away on the Tiles tab: the tiles of one layer (its place from the
+   * bottom), chosen in its bar, or of all (null). Nothing else ever chooses a layer. */
+  eraseLayer: number | null = null
   /** The frame of an actor's sprite around its feet, which it snaps by, or null (see `snapActor`). */
   actorFrame: (actor: string) => Rect | null = () => null
   /** Actors snap to half tiles (the default), or go anywhere by the pixel (the page's toggle). */
@@ -236,6 +257,9 @@ export class World extends Model {
   onMessage: (text: string) => void = () => {}
 
   private drag: Drag | null = null
+  /** The eyedropper's last pick on the Tiles tab: picking the same cell again picks the tile
+   * under it. */
+  private picked: { name: string; x: number; y: number; depth: number } | null = null
   private history = new History<Change>(changeBytes)
   private placedIndex: PlacedIndex | null = null
   private spriteIndex: SpriteIndex | null = null
@@ -1238,6 +1262,26 @@ export class World extends Model {
     return changed
   }
 
+  /** An animation of a tileset was renamed: every map follows (undo keeps working). Returns the maps changed. */
+  renameAnimation(tileset: string, from: string, to: string): string[] {
+    const changed: string[] = []
+    for (const m of this.maps.values()) if (renameAnimation(m, tileset, from, to)) changed.push(m.name)
+    this.history.rewrite((c) => {
+      for (const m of c.maps) {
+        renameAnimation(m.before, tileset, from, to)
+        renameAnimation(m.after, tileset, from, to)
+      }
+      return c
+    })
+    this.emit()
+    return changed
+  }
+
+  /** The maps that hold an animation of a tileset (it cannot be deleted then). */
+  mapsHolding(tileset: string, name: string): string[] {
+    return [...this.maps.values()].filter((m) => holdsAnimation(m, tileset, name)).map((m) => m.name).sort()
+  }
+
   /** A tileset was renamed: every map follows (undo keeps working). Returns the maps changed. */
   renameTileset(from: string, to: string): string[] {
     const changed: string[] = []
@@ -1339,8 +1383,9 @@ export class World extends Model {
           at = { x: h - 1 - at.y, y: at.x }
           ;[w, h] = [h, w]
         }
-        const tile: Tile = { tileset: b.tileset, col: b.col + x, row: b.row + y }
-        if (b.turn) tile.turn = b.turn
+        const tile: Tile = b.auto ? { tileset: b.tileset, col: 0, row: 0, auto: true } : b.anim !== undefined ? { tileset: b.tileset, col: 0, row: 0, anim: b.anim } : { tileset: b.tileset, col: b.col + x, row: b.row + y }
+        // An autotile never turns: its pieces say which way it goes.
+        if (b.turn && !b.auto) tile.turn = b.turn
         out.push([{ x: c.x + at.x, y: c.y + at.y }, tile])
       }
     }
@@ -1363,6 +1408,10 @@ export class World extends Model {
     else if (this.tool === 'map') this.downMap(p)
     else if (this.tool === 'picker') this.pick(p)
     else if (this.tab === 'objects') {
+      if (this.tool === 'fill') {
+        this.onMessage('Fill paints tiles: on the Tiles tab')
+        return
+      }
       if (this.tool === 'eraser') {
         this.drag = { kind: 'erase', last: { x: p.x, y: p.y }, befores: new Map() }
         this.eraseAt(p, this.drag.befores)
@@ -1370,13 +1419,19 @@ export class World extends Model {
     } else {
       const name = this.hitTest(p)
       if (!name) return
-      if (this.tool === 'pencil' && !this.brush) {
+      if ((this.tool === 'pencil' || this.tool === 'fill') && !this.brush) {
         this.onMessage('Pick a tile in a tileset first')
         return
       }
       this.active = name
       const map = this.maps.get(name)!
       const c = this.cellOf(p)
+      if (this.tool === 'fill') {
+        const before = cloneMap(map)
+        this.fill(map, c)
+        this.record(new Map([[name, before]]))
+        return this.emit()
+      }
       this.drag = { kind: 'paint', name, before: cloneMap(map), start: c, last: c }
       this.paint(map, c, c)
     }
@@ -1394,8 +1449,53 @@ export class World extends Model {
     if (thing?.sprite) return this.setSprite(thing.sprite.sprite, thing.sprite.turn ?? 0)
     const name = this.hitTest(p)
     const c = this.cellOf(p)
-    const t = name ? cellAt(this.maps.get(name)!, c.x, c.y) : null
-    if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0 })
+    // The top tile first; the same cell again, the one under it, round and round.
+    const tiles = (name ? tilesAt(this.maps.get(name)!, c.x, c.y) : null) ?? []
+    tiles.sort((a, b) => this.layerOf(b) - this.layerOf(a))
+    const again = this.picked && this.picked.name === name && this.picked.x === c.x && this.picked.y === c.y
+    const depth = again && tiles.length ? (this.picked!.depth + 1) % tiles.length : 0
+    this.picked = name ? { name, x: c.x, y: c.y, depth } : null
+    const t = tiles[depth]
+    if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0, ...(t.anim !== undefined && { anim: t.anim }), ...(t.auto && { auto: true as const }) })
+  }
+
+  /**
+   * The cell the pencil would put an autotile in, under the pointer: the view draws the maps as
+   * if it were there, its neighbours joining it, so what a click does shows before it.
+   */
+  get autoPreview(): { map: string; x: number; y: number; tileset: string } | null {
+    const b = this.brush
+    if (!b?.auto || this.tool !== 'pencil' || !this.painting || !this.hover || this.drag) return null
+    const name = this.hitTest(this.hover)
+    if (!name) return null
+    const c = this.cellOf(this.hover)
+    return { map: name, x: c.x, y: c.y, tileset: b.tileset }
+  }
+
+  /**
+   * Does a world cell hold a tileset's autotile, seen from map `from` (see runtime/autotiles.ts)?
+   * A cell of another map is read there (maps that touch continue each other's); a cell outside
+   * every map counts as the cell of `from` next to it. The pencil's preview counts.
+   */
+  holdsAuto(from: GameMap, tileset: string, cx: number, cy: number, preview = this.autoPreview): boolean {
+    if (preview && preview.tileset === tileset && preview.x === cx && preview.y === cy) return true
+    const inside = cx >= from.x && cy >= from.y && cx < from.x + from.width && cy < from.y + from.height
+    const other = inside ? null : this.layout.hitTest({ x: cx, y: cy }, null)
+    return holdsAutoIn((other && this.maps.get(other)) || from, tileset, cx, cy)
+  }
+
+  /** The layer a tile is drawn on: its place from the bottom (see `tileLayer`). An animation is
+   * on its first frame's. */
+  layerOf = (tile: Tile) => {
+    if (tile.anim === undefined) return this.tileLayer(tile.tileset, tile.col, tile.row)
+    const first = this.animationOf(tile.tileset, tile.anim)?.frames[0]
+    return first ? this.tileLayer(tile.tileset, first.column, first.row) : this.defaultLayer
+  }
+
+  /** Chooses what the eraser takes away on the Tiles tab: a layer's place from the bottom, or every layer (null). */
+  setEraseLayer(layer: number | null) {
+    this.eraseLayer = layer === null || (layer >= 0 && layer < this.layers.length) ? layer : null
+    this.emit()
   }
 
   /**
@@ -1637,7 +1737,7 @@ export class World extends Model {
    * grid of its own size from there, so dragging repeats it whole instead of smearing it. */
   private paint(map: GameMap, c: Point, start: Point) {
     if (this.tool === 'eraser') {
-      setCell(map, c.x, c.y, null)
+      eraseCell(map, c.x, c.y, this.eraseLayer, this.layerOf)
       return
     }
     if (!this.brush) return
@@ -1646,7 +1746,47 @@ export class World extends Model {
       x: start.x + Math.floor((c.x - start.x) / b.w) * b.w,
       y: start.y + Math.floor((c.y - start.y) / b.h) * b.h,
     }
-    for (const [cell, tile] of this.stampAt(at)) setCell(map, cell.x, cell.y, tile)
+    for (const [cell, tile] of this.stampAt(at)) paintCell(map, cell.x, cell.y, tile, this.layerOf)
+  }
+
+  /**
+   * Fills from a cell what the pencil holds: every cell joined to it (up, down, left, right, in
+   * its map) that holds the same as it on the layer the pencil paints, nothing included. A
+   * block of tiles repeats on a grid of its own size from there, as a stroke stamps it. The
+   * other layers stay: grass filled under flowers keeps them.
+   */
+  private fill(map: GameMap, start: Point) {
+    const b = this.brush
+    if (!b) return
+    const stamp = this.stampAt(start)
+    if (!stamp.length) return
+    const layer = this.layerOf(stamp[0][1])
+    const here = (cx: number, cy: number) => {
+      const on = (tilesAt(map, cx, cy) ?? []).filter((t) => this.layerOf(t) === layer)
+      return JSON.stringify(on)
+    }
+    const target = here(start.x, start.y)
+    const size = this.brushSize
+    const seen = new Set<number>()
+    const queue: Point[] = [start]
+    const cells: Point[] = []
+    while (queue.length) {
+      const c = queue.pop()!
+      if (c.x < map.x || c.y < map.y || c.x >= map.x + map.width || c.y >= map.y + map.height) continue
+      const k = (c.y - map.y) * map.width + (c.x - map.x)
+      if (seen.has(k) || here(c.x, c.y) !== target) continue
+      seen.add(k)
+      cells.push(c)
+      queue.push({ x: c.x + 1, y: c.y }, { x: c.x - 1, y: c.y }, { x: c.x, y: c.y + 1 }, { x: c.x, y: c.y - 1 })
+    }
+    for (const c of cells) {
+      // Which tile of the block goes here, the block laid from the start cell.
+      const bx = (((c.x - start.x) % size.w) + size.w) % size.w
+      const by = (((c.y - start.y) % size.h) + size.h) % size.h
+      const at = { x: start.x + bx, y: start.y + by }
+      const tile = stamp.find(([cell]) => cell.x === at.x && cell.y === at.y)?.[1]
+      if (tile) paintCell(map, c.x, c.y, tile, this.layerOf)
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1703,11 +1843,11 @@ export class World extends Model {
 }
 
 /**
- * What a change takes in memory, for History: each copy of a map is 4 bytes a cell, about
- * 150 for each actor and its values, and 60 for each placed sprite.
+ * What a change takes in memory, for History: each copy of a map is 4 bytes a cell on each of
+ * its planes, about 150 for each actor and its values, and 60 for each placed sprite.
  */
 function changeBytes(c: Change): number {
-  const bytes = (m: GameMap) => 100 + m.cells.length * 4 + m.actors.length * 150 + m.sprites.length * 60
+  const bytes = (m: GameMap) => 100 + m.planes.length * m.width * m.height * 4 + m.actors.length * 150 + m.sprites.length * 60
   return c.maps.reduce((sum, m) => sum + bytes(m.before) + bytes(m.after), 0)
 }
 

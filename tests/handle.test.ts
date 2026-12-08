@@ -28,7 +28,7 @@ describe('the AI handle', () => {
       }
     }
     registerActors({ guard: Guard })
-    setMaps(16, [], [{ name: 'room', x: 0, y: 0, width: 4, height: 4, tilesets: [], cells: new Uint32Array(16), actors: [
+    setMaps(16, [], [{ name: 'room', x: 0, y: 0, width: 4, height: 4, tilesets: [], planes: [new Uint32Array(16)], actors: [
       { actor: 'guard', id: 'aaaaaaaa', x: 8, y: 8, values: { mode: 'patrol' } },
       { actor: 'guard', id: 'bbbbbbbb', x: 24, y: 8, values: {} },
     ], sprites: [] }])
@@ -41,7 +41,7 @@ describe('the AI handle', () => {
     startGame()
     const [a, b] = describeActors()
     expect(a).toEqual({
-      actor: 'guard', id: 'aaaaaaaa', map: 'room', x: 8, y: 8, speed: 0.5, mode: 'patrol',
+      actor: 'guard', id: 'aaaaaaaa', map: 'room', x: 8, y: 8, layer: 'main', speed: 0.5, mode: 'patrol',
       body: { sprite: 'walk', frame: 0, speed: 1 }, spotted: 'signal', friend: null, box: { x: 6, y: 6, width: 4, height: 2, tag: 'solid' },
     })
     expect(b.mode).toBe('idle')

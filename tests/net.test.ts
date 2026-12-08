@@ -196,7 +196,7 @@ describe('pictures on the wire', () => {
     const d = diff(first, second)
     // Only the hero that moved, and only where it is: it drew the same. (Moved between
     // updates, it jumps: shown where it is, with no in-between.)
-    expect(d.at).toEqual([[0, 11.23, 20, 11.23, 20]])
+    expect(d.at).toEqual([[0, 11.23, 20, 11.23, 20, 0]])
     expect([d.calls, d.gone, d.ground, d.ui]).toEqual([[], [], undefined, undefined])
     const back = apply(first, JSON.parse(JSON.stringify(d)) as Delta)
     expect(back).toEqual(second)

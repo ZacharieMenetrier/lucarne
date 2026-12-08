@@ -18,6 +18,7 @@ import { isHex } from './color'
 import { whiteInk } from './font'
 import { parseSettings, serializeSettings, type GameSettings } from '../../runtime/game'
 import { shadowsOf } from '../../runtime/shade'
+import { AUTOTILE_SIZE } from '../../runtime/autotiles'
 import { parseMap, serializeMap, type GameMap } from './map'
 import { decodeWav, encodeWav, parseInstrumentFile, parseSong, serializeInstrumentFile, serializeSong, type InstrumentFile, type Song } from '../../runtime/sound'
 import { parseSound, serializeSound, type Sound } from '../../runtime/sfx'
@@ -437,11 +438,22 @@ export class Project {
     }
     if (isTileset(name)) {
       if (!png) throw new Error(`Tileset not found: ${tilesetName(name)}`)
+      const tiles = json === null ? null : parseTilesetTiles(json, this.settings.tileSize)
+      // An autotile tileset: 4 × 4 tiles, its frames side by side (see runtime/autotiles.ts).
+      if (tiles?.format) {
+        const side = AUTOTILE_SIZE * this.settings.tileSize
+        const meta = defaultMeta(side, side)
+        meta.format = tiles.format
+        if (tiles.frames) meta.frames = tiles.frames
+        if (tiles.boxes.length) meta.boxes = tiles.boxes
+        if (tiles.layers.length) meta.layers = tiles.layers
+        return { name, meta, frames: splitSheet(await decodePng(png), meta) }
+      }
       const sheet = widenTileset(await decodePng(png), this.settings.tileSize)
       const meta = defaultMeta(sheet.width, sheet.height)
-      const { boxes, above } = json === null ? { boxes: [], above: [] } : parseTilesetTiles(json, this.settings.tileSize)
-      if (boxes.length) meta.boxes = boxes
-      if (above.length) meta.above = above
+      if (tiles?.boxes.length) meta.boxes = tiles.boxes
+      if (tiles?.layers.length) meta.layers = tiles.layers
+      if (tiles?.animations) meta.animations = tiles.animations
       return { name, meta, frames: [sheet] }
     }
     if (!png && json === null) throw new Error(`Sprite not found: ${name}`)
@@ -458,11 +470,15 @@ export class Project {
     }
     if (isTileset(sprite.name)) {
       const base = `${TILES_DIR}/${tilesetName(sprite.name)}`
-      await this.put(`${base}.png`, await encodePng(sprite.frames[0]))
-      // The JSON only says the tiles' boxes and which tiles are above: none, no file.
+      // An autotile's frames side by side, like a sprite's; a plain tileset is one image.
+      await this.put(`${base}.png`, await encodePng(sprite.meta.format ? composeSheet(sprite) : sprite.frames[0]))
+      // The JSON only says the tiles' boxes, the tiles on a layer of their own and the
+      // animations: none, no file.
       const boxes = sprite.meta.boxes ?? []
-      const above = sprite.meta.above ?? []
-      if (boxes.length || above.length) await this.putText(`${base}.json`, serializeTilesetTiles({ boxes, above }))
+      const layers = sprite.meta.layers ?? []
+      const animations = sprite.meta.animations ?? []
+      const format = sprite.meta.format
+      if (format || boxes.length || layers.length || animations.length) await this.putText(`${base}.json`, serializeTilesetTiles({ boxes, layers, animations, format, frames: format ? sprite.meta.frames : undefined }))
       else await this.drop(`${base}.json`)
       return
     }

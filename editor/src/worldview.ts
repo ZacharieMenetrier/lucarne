@@ -4,7 +4,8 @@
 // them, among the actors by y, the block of tiles, the sprite or the actor about to be placed, the frame of one screen of the game, and the links: an arrow
 // from an actor to where its place variable leads (see `Link` in world.ts).
 
-import { TILESET_COLUMNS, codeIndex, codeTileset, codeTurn } from '../../runtime/maps'
+import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../runtime/maps'
+import { eachDualPart, linesMask, linesPiece } from '../../runtime/autotiles'
 import { drawTurned } from '../../runtime/screen'
 import type { Bitmap } from './bitmap'
 import { toImageData } from './png'
@@ -55,6 +56,19 @@ export class WorldView extends Viewport {
     this.requestRender()
   }
 
+  /** The last picture showed an animation: it is drawn again soon, to play (see `drawTiles`). */
+  private animated = false
+  private replay = 0
+
+  /** Draws again in a moment while animations are on screen, as long as the page shows. */
+  private playOn() {
+    if (!this.animated || this.replay || !this.canvas.isConnected || this.canvas.offsetParent === null) return
+    this.replay = window.setTimeout(() => {
+      this.replay = 0
+      this.requestRender()
+    }, 1000 / 30)
+  }
+
   /** A tileset's pixels as a canvas, kept while they do not change. */
   sheet(name: string): HTMLCanvasElement | null {
     return this.canvasOf(this.tileset(name))
@@ -75,6 +89,12 @@ export class WorldView extends Viewport {
   }
 
   protected render() {
+    this.animated = false
+    this.draw()
+    this.playOn()
+  }
+
+  private draw() {
     const { ctx, canvas, world } = this
     const dpr = this.dpr
     const z = this.zoom
@@ -117,45 +137,50 @@ export class WorldView extends Viewport {
     // A link's handle is grabbed this far around it, whatever the zoom.
     world.handleReach = (LINK_REACH * dpr) / z
     const blocked = world.placeBlocked
-    for (const { name, map, x, y, w, h } of visible) {
+    for (const { x, y, w, h } of visible) {
       // Empty cells show a faint fill, so a map's extent reads even before it has tiles.
       ctx.fillStyle = bg
       ctx.fillRect(x, y, w, h)
       ctx.fillStyle = ink.empty
       ctx.fillRect(x, y, w, h)
+    }
 
-      this.drawTiles(map, x, y, false)
-
-      if (tz >= 8 * dpr) {
+    // Each layer from the bottom, as the game draws it (see runtime/layers.ts): its tiles, then
+    // its actors and placed sprites by y, a sprite behind an actor at the same y. Painting, the
+    // actors and sprites fade: they are there, but out of the way. With the eraser on a layer,
+    // the other layers fade too: what it would take away is what shows.
+    // Only those on screen: the index finds them without going through every actor.
+    const seen = { x: -this.ox / z, y: -this.oy / z, w: canvas.width / z, h: canvas.height / z }
+    type Thing = { layer: number; y: number; sprite: boolean; draw: () => void }
+    const things: Thing[] = [
+      ...world.actorsIn(seen).map((t: PlacedActor) => ({ layer: world.actorLayer(t.placement.actor), y: t.y, sprite: false, draw: () => this.drawActor(t.placement.actor, t.x, t.y, ink, t.placement) })),
+      ...world.spritesIn(seen).map((p) => ({ layer: world.spriteLayer(p.placement.sprite), y: p.y, sprite: true, draw: () => this.drawSprite(p) })),
+    ].sort((a, b) => a.layer - b.layer || a.y - b.y || Number(b.sprite) - Number(a.sprite))
+    const erasing = painting && tool === 'eraser' && world.eraseLayer !== null ? world.eraseLayer : null
+    let next = 0
+    for (let layer = 0; layer < world.layers.length; layer++) {
+      const faded = erasing !== null && layer !== erasing
+      ctx.globalAlpha = faded ? 0.25 : 1
+      for (const { map, x, y } of visible) this.drawTiles(map, x, y, layer)
+      ctx.globalAlpha = 1
+      if (layer === world.defaultLayer && tz >= 8 * dpr) {
         ctx.fillStyle = ink.grid
-        for (let i = 1; i < map.width; i++) ctx.fillRect(Math.round(x + i * tz), y, lw, h)
-        for (let i = 1; i < map.height; i++) ctx.fillRect(x, Math.round(y + i * tz), w, lw)
+        for (const { map, x, y, w, h } of visible) {
+          for (let i = 1; i < map.width; i++) ctx.fillRect(Math.round(x + i * tz), y, lw, h)
+          for (let i = 1; i < map.height; i++) ctx.fillRect(x, Math.round(y + i * tz), w, lw)
+        }
       }
+      ctx.globalAlpha = painting ? (faded ? 0.15 : 0.4) : 1
+      for (; next < things.length && things[next].layer <= layer; next++) things[next].draw()
+      ctx.globalAlpha = 1
+    }
 
+    for (const { name, x, y, w, h } of visible) {
       const isActive = name === world.active
       ctx.strokeStyle = isActive && blocked ? DANGER : name === world.selectedMap ? SELECTED : isActive ? ink.active : ink.outline
       ctx.lineWidth = lw
       ctx.strokeRect(x - lw / 2, y - lw / 2, w + lw, h + lw)
     }
-
-    // The actors and the placed sprites, from the back to the front, as the game draws them:
-    // by y, a sprite behind an actor at the same y. Painting, they fade: they are there, but
-    // out of the way.
-    // Only those on screen: the index finds them without going through every actor.
-    const seen = { x: -this.ox / z, y: -this.oy / z, w: canvas.width / z, h: canvas.height / z }
-    const actors = world.actorsIn(seen)
-    const sprites = world.spritesIn(seen)
-    ctx.globalAlpha = painting ? 0.4 : 1
-    for (let i = 0, j = 0; i < actors.length || j < sprites.length; ) {
-      if (j < sprites.length && (i === actors.length || sprites[j].y <= actors[i].y)) this.drawSprite(sprites[j++])
-      else {
-        const t: PlacedActor = actors[i++]
-        this.drawActor(t.placement.actor, t.x, t.y, ink, t.placement)
-      }
-    }
-    ctx.globalAlpha = 1
-    // The tiles drawn above the actors, over them, as in the game.
-    for (const { map, x, y } of visible) this.drawTiles(map, x, y, true)
     for (const t of world.selection) {
       const p = world.placed(t)
       if (p) this.outline(world.actorRect(p), SELECTED)
@@ -213,7 +238,9 @@ export class WorldView extends Viewport {
         ctx.globalAlpha = 0.7
         for (const [cell, tile] of world.stampAt(c)) {
           if (cell.x < map.x || cell.y < map.y || cell.x >= map.x + map.width || cell.y >= map.y + map.height) continue
-          drawTurned(ctx, sheet, tile.col * t, tile.row * t, t, t, this.ox + cell.x * tz, this.oy + cell.y * tz, tz, tz, tile.turn ?? 0)
+          // An autotile shows as the maps under it, drawn as if it were there (see `autoPreview`).
+          const at = tile.auto ? null : tile.anim !== undefined ? this.animationTile(tile.tileset, tile.anim) : { column: tile.col, row: tile.row }
+          if (at) drawTurned(ctx, sheet, at.column * t, at.row * t, t, t, this.ox + cell.x * tz, this.oy + cell.y * tz, tz, tz, tile.turn ?? 0)
         }
         ctx.globalAlpha = 1
       }
@@ -221,7 +248,7 @@ export class WorldView extends Viewport {
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
       ctx.strokeRect(this.ox + c.x * tz + lw / 2, this.oy + c.y * tz + lw / 2, b.w * tz - lw, b.h * tz - lw)
-    } else if (onTiles && hv && under && (tool === 'eraser' || tool === 'picker')) {
+    } else if (onTiles && hv && under && (tool === 'eraser' || tool === 'picker' || tool === 'fill')) {
       const c = world.cellOf(hv)
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
@@ -378,34 +405,103 @@ export class WorldView extends Viewport {
   }
 
   /**
-   * Draws the tiles of a map on screen, its top left at (x, y) on the canvas: those under the
-   * actors, or with `above`, those over them (see runtime/maps.ts). The board color goes
-   * under each tile, so its empty pixels show as in the game, not the empty cells' fill.
+   * Draws the tiles of one layer of a map on screen, its top left at (x, y) on the canvas (see
+   * runtime/layers.ts). The board color goes under each tile of the bottom layer, so its empty
+   * pixels show as in the game, not the empty cells' fill.
    */
-  private drawTiles(map: GameMap, x: number, y: number, above: boolean) {
+  private drawTiles(map: GameMap, x: number, y: number, layer: number) {
     const { ctx, canvas, world } = this
     const t = world.tileSize
     const tz = t * this.zoom
-    const aboves = map.tilesets.map((name) => world.aboveTiles(name))
-    if (above && !aboves.some((a) => a?.size)) return
     // Only the cells on screen.
     const c0 = Math.max(0, Math.floor(-x / tz))
     const r0 = Math.max(0, Math.floor(-y / tz))
     const c1 = Math.min(map.width - 1, Math.floor((canvas.width - x) / tz))
     const r1 = Math.min(map.height - 1, Math.floor((canvas.height - y) / tz))
+    if (c0 > c1 || r0 > r1) return
     const sheets = map.tilesets.map((name) => this.sheet(name))
+    // An autotile with frames plays them: drawn again in a moment.
+    if (map.tilesets.some((name) => world.tilesetFrames(name) > 1)) this.animated = true
+    const preview = world.autoPreview
+    const previewHere = preview && preview.map === map.name ? preview : null
+    // The Dual grid autotiles of the layer first, under its other tiles (see runtime/autotiles.ts).
+    const duals = new Set(map.tilesets.filter((name) => world.tilesetFormat(name) === 'dual'))
+    if (previewHere && world.tilesetFormat(previewHere.tileset) === 'dual') duals.add(previewHere.tileset)
+    for (const name of duals) if (world.tileLayer(name, 0, 0) === layer) this.drawDual(map, name, x, y, c0, r0, c1, r1)
     ctx.fillStyle = this.boardColor
-    for (let row = r0; row <= r1; row++) {
-      for (let col = c0; col <= c1; col++) {
-        const code = map.cells[row * map.width + col]
-        const sheet = code ? sheets[codeTileset(code)] : null
-        if (!sheet) continue
-        const i = codeIndex(code)
-        if ((aboves[codeTileset(code)]?.has(i) ?? false) !== above) continue
-        ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
-        drawTurned(ctx, sheet, (i % TILESET_COLUMNS) * t, Math.floor(i / TILESET_COLUMNS) * t, t, t, x + col * tz, y + row * tz, tz, tz, codeTurn(code))
+    for (const plane of map.planes) {
+      for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+          const code = plane[row * map.width + col]
+          const sheet = code ? sheets[codeTileset(code)] : null
+          if (!sheet) continue
+          const tileset = map.tilesets[codeTileset(code)]
+          const k = codeAnimation(code)
+          let tx: number
+          let ty: number
+          if (codeIndex(code) === AUTO) {
+            // A Lines autotile: the piece of the neighbours it joins. A Dual grid one is drawn above.
+            if (world.tilesetFormat(tileset) !== 'lines' || world.tileLayer(tileset, 0, 0) !== layer) continue
+            const p = this.linesPieceAt(map, tileset, map.x + col, map.y + row, preview)
+            tx = p.column
+            ty = p.row
+          } else if (k >= 0) {
+            // An animation plays, on its first frame's layer.
+            const a = world.animationOf(tileset, map.animations?.[k] ?? '')
+            const shown = a && this.animationTile(tileset, a.name)
+            if (!a || !shown) continue
+            if (world.tileLayer(tileset, a.frames[0].column, a.frames[0].row) !== layer) continue
+            tx = shown.column
+            ty = shown.row
+          } else {
+            const i = codeIndex(code)
+            tx = i % TILESET_COLUMNS
+            ty = Math.floor(i / TILESET_COLUMNS)
+            if (world.tileLayer(tileset, tx, ty) !== layer) continue
+          }
+          if (layer === 0) ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
+          drawTurned(ctx, sheet, tx * t, ty * t, t, t, x + col * tz, y + row * tz, tz, tz, codeTurn(code))
+        }
       }
     }
+    // The Lines autotile the pencil would put down, joined to its neighbours.
+    if (previewHere && world.tilesetFormat(previewHere.tileset) === 'lines' && world.tileLayer(previewHere.tileset, 0, 0) === layer) {
+      const sheet = this.sheet(previewHere.tileset)
+      const p = this.linesPieceAt(map, previewHere.tileset, previewHere.x, previewHere.y, preview)
+      if (sheet) drawTurned(ctx, sheet, p.column * t, p.row * t, t, t, x + (previewHere.x - map.x) * tz, y + (previewHere.y - map.y) * tz, tz, tz, 0)
+    }
+  }
+
+  /** The Lines piece of an autotile at a world cell, joined to its neighbours (see runtime/autotiles.ts). */
+  private linesPieceAt(map: GameMap, tileset: string, cx: number, cy: number, preview: World['autoPreview']) {
+    return linesPiece(linesMask((x, y) => this.world.holdsAuto(map, tileset, x, y, preview), cx, cy))
+  }
+
+  /**
+   * Draws a Dual grid autotile on a map's cells (c0, r0) to (c1, r1), its top left at (x, y)
+   * on the canvas, as the game does: a piece at each corner where four cells meet, half a tile
+   * off them, cut at the map's edges.
+   */
+  private drawDual(map: GameMap, tileset: string, x: number, y: number, c0: number, r0: number, c1: number, r1: number) {
+    const { ctx, world } = this
+    const sheet = this.sheet(tileset)
+    if (!sheet) return
+    const t = world.tileSize
+    const z = this.zoom
+    const preview = world.autoPreview
+    const holds = (cx: number, cy: number) => world.holdsAuto(map, tileset, cx, cy, preview)
+    // The parts come in world pixels: from the map's top left, then on the canvas.
+    eachDualPart(map, map.x + c0, map.y + r0, map.x + c1, map.y + r1, t, holds, (sx, sy, w, h, px, py) =>
+      ctx.drawImage(sheet, sx, sy, w, h, x + (px - map.x * t) * z, y + (py - map.y * t) * z, w * z, h * z),
+    )
+  }
+
+  /** The tile an animation of a tileset shows now (playing on the page's clock), or null when it has no frame. */
+  animationTile(tileset: string, name: string): { column: number; row: number } | null {
+    const a = this.world.animationOf(tileset, name)
+    if (!a?.frames.length) return null
+    if (a.frames.length > 1) this.animated = true
+    return a.frames[Math.floor((performance.now() * a.fps) / 1000) % a.frames.length]
   }
 
   /**

@@ -26,6 +26,8 @@
         <canvas id="canvas"></canvas>
         <!-- The tools, floating over the canvas at the top left, as on the World page. -->
         <nav id="tools" class="float-tools" aria-label="Tools"></nav>
+        <!-- What the tool in hand can be set to, beside the tools: only what applies to it. -->
+        <div id="tool-options" class="tool-options" role="toolbar" aria-label="Tool options" hidden></div>
         <div id="selbar" hidden></div>
         <!-- How the board is shown: on the canvas, since they only change the canvas. -->
         <div class="view-controls" role="toolbar" aria-label="View">
@@ -45,6 +47,8 @@
         <div class="frames-bar">
           <div class="bar-side">
             <label class="fps" title="Frames per second, for the whole animation">FPS <input id="fps" type="range" min="2" max="24" step="1" list="fps-ticks" /><output id="fps-value"></output><datalist id="fps-ticks"><option value="2"></option><option value="3"></option><option value="4"></option><option value="5"></option><option value="6"></option><option value="7"></option><option value="8"></option><option value="9"></option><option value="10"></option><option value="11"></option><option value="12"></option><option value="13"></option><option value="14"></option><option value="15"></option><option value="16"></option><option value="17"></option><option value="18"></option><option value="19"></option><option value="20"></option><option value="21"></option><option value="22"></option><option value="23"></option><option value="24"></option></datalist></label>
+            <!-- Onion skin: how the frames are seen while drawing them, so it is the animation's, here. -->
+            <button id="onion" class="small icon-btn" title="Onion skin: the frame before, faint, under the one drawn (N)" aria-label="Onion skin" aria-pressed="false"></button>
           </div>
           <button id="play" class="small icon-btn" title="Play / pause (Enter)" aria-label="Play"></button>
           <div class="bar-side end">

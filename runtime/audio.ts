@@ -103,16 +103,11 @@ const MUSIC_LEVEL = 10 ** (-9 / 20)
  * past full scale, and the browser would cut what is over (a harsh crackle). Turned down for
  * a moment instead, a few hundredths of a second, only when it happens: below its threshold,
  * nothing changes. A DynamicsCompressor made a limiter (its steepest ratio, no knee); it looks
- * a little ahead, so a hit is caught before it goes over.
+ * a little ahead, so a hit is caught before it goes over. It also turns everything up by its
+ * "makeup gain", 0.57 dB here: not heard, and its peaks still stay under full scale (measured).
  */
 const LIMIT_DB = -1
 const LIMIT_RATIO = 20
-/**
- * A compressor also turns everything up (its "makeup gain", Web Audio's spec: the curve's
- * value at full scale, inverted, to the power 0.6): taken back after it, so a sound under the
- * threshold is as loud as without it.
- */
-const MAKEUP_DB = 0.6 * -(LIMIT_DB + (0 - LIMIT_DB) / LIMIT_RATIO)
 /**
  * A volume (0 to 1) as heard: even steps of loudness, over 40 dB as on the Sounds page (1 is
  * as made, 0.5 is 20 dB under it), and 0 silence. A plain multiplication would put nearly all
@@ -150,11 +145,9 @@ function currentMix(): Mix {
   limiter.ratio.value = LIMIT_RATIO
   limiter.attack.value = 0.002
   limiter.release.value = 0.15
-  const trim = ctx.createGain()
-  trim.gain.value = 10 ** (-MAKEUP_DB / 20)
   music.connect(all)
   sounds.connect(all)
-  all.connect(limiter).connect(trim).connect(ctx.destination)
+  all.connect(limiter).connect(ctx.destination)
   mix = { context: ctx, all, music, sounds }
   apply(mix, false)
   return mix
@@ -175,6 +168,22 @@ export function hearVolumes(v: Volumes) {
   if (v.all === volumes.all && v.music === volumes.music && v.sounds === volumes.sounds) return
   volumes = { all: v.all, music: v.music, sounds: v.sounds }
   if (mix && mix.context === shared) apply(mix, true)
+}
+
+/** Takes a gain from where it is now to `to` in `seconds`: no click, whatever it was doing. */
+export function fade(node: GainNode, to: number, seconds: number) {
+  const gain = node.gain
+  const t = node.context.currentTime
+  gain.cancelScheduledValues(t)
+  gain.setValueAtTime(gain.value, t)
+  gain.linearRampToValueAtTime(to, t + seconds)
+}
+
+/** Samples as a mono AudioBuffer: it plays on any context, so it is kept across them. */
+export function bufferOf(data: Float32Array, rate: number): AudioBuffer {
+  const buffer = new AudioBuffer({ length: Math.max(1, data.length), sampleRate: rate, numberOfChannels: 1 })
+  buffer.getChannelData(0).set(data)
+  return buffer
 }
 
 function apply(m: Mix, glide: boolean) {

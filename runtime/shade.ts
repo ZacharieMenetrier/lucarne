@@ -6,11 +6,12 @@
 // a color of the palette that the artist picks for each color in the editor (`shadowsOf`), so
 // the screen keeps to the palette's colors and each hue darkens along its own ramp.
 //
-// How (see screen.ts): while the world draws, the ground (the game's `draw`, then the maps)
-// is drawn as usual, the actors on a layer of their own, and the shade of everything on a
-// mask. Then the ground is drawn again with darker pictures, kept only where the mask is, over
-// the ground, and the actors over it all. So shadows fall on the ground, never on an actor, and two shadows that
-// overlap make one shadow, not a darker one.
+// How (see screen.ts): while the world draws, everything is drawn as usual, and the shade of
+// what each layer draws on a mask (see layers.ts). When a layer is drawn, what is drawn so far
+// is drawn again where its mask is: the ground and the tiles with darker pictures, the actors
+// as they are. So a shadow falls on the ground and the tiles of its layer and the layers under
+// it, never on an actor, the layers above cover it, and two shadows that overlap make one
+// shadow, not a darker one.
 //
 // The darker pictures are made once for each picture, with its pixels read once: nothing is
 // read back from the screen, which is as large as the display.
@@ -156,7 +157,7 @@ function halve(rgb: number) {
   return (rgb >> 1) & 0x7f7f7f
 }
 
-function oklab(rgb: number): [number, number, number] {
+export function oklab(rgb: number): [number, number, number] {
   const lin = (v: number) => {
     const c = v / 255
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4

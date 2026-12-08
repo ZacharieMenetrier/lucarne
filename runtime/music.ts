@@ -16,8 +16,8 @@
 // (songworker.ts) the first time it is heard, and starts as soon as it is ready. It is kept
 // for the next times, across restarts, until the song or one of its instruments changes.
 
-import { audioContext, musicChannel } from './audio'
-import { renderSong, type Instrument, type Song as SongData } from './sound'
+import { audioContext, bufferOf, fade, musicChannel } from './audio'
+import type { Instrument, Song as SongData } from './sound'
 
 /** Seconds over which a song fades out when another takes its place, or the game stops. */
 const FADE = 0.4
@@ -125,10 +125,6 @@ export function hearMusic(name: string | null) {
 /** Renders a song off the game's thread; it starts when ready, if it is still the one heard. */
 function render(s: Song, made: (Instrument | undefined)[]) {
   for (const job of rendering.values()) if (job.song === s && same(job.made, made)) return
-  if (typeof Worker === 'undefined') {
-    done(s, made, renderSong(s.data, instruments, SONG_RATE))
-    return
-  }
   if (!worker) {
     const w = (worker = new Worker(new URL('./songworker.ts', import.meta.url), { type: 'module' }))
     w.onmessage = (e: MessageEvent<{ job: number; data: Float32Array }>) => {
@@ -148,13 +144,7 @@ function render(s: Song, made: (Instrument | undefined)[]) {
 }
 
 function done(s: Song, made: (Instrument | undefined)[], data: Float32Array) {
-  let buffer: AudioBuffer | null = null
-  if (data.length) {
-    // Not the context's: an AudioBuffer plays on any context.
-    buffer = new AudioBuffer({ length: data.length, sampleRate: SONG_RATE, numberOfChannels: 1 })
-    buffer.getChannelData(0).set(data)
-  }
-  const r: Rendered = { buffer, made }
+  const r: Rendered = { buffer: data.length ? bufferOf(data, SONG_RATE) : null, made }
   rendered.set(s, r)
   if (playing === s.name && !voice) start(r)
 }
@@ -176,13 +166,8 @@ function fadeOut() {
   const v = voice
   voice = null
   if (!v) return
-  const t = v.gain.context.currentTime
-  v.gain.gain.cancelScheduledValues(t)
-  v.gain.gain.setValueAtTime(v.gain.gain.value, t)
-  v.gain.gain.linearRampToValueAtTime(0, t + FADE)
-  try {
-    v.source.stop(t + FADE)
-  } catch {}
+  fade(v.gain, 0, FADE)
+  v.source.stop(v.gain.context.currentTime + FADE)
 }
 
 /** Stops the music (the game stopped, or a guest left). */
@@ -197,10 +182,5 @@ export function stopMusic() {
  */
 export function muteMusic(on: boolean) {
   muted = on
-  const v = voice
-  if (!v) return
-  const t = v.gain.context.currentTime
-  v.gain.gain.cancelScheduledValues(t)
-  v.gain.gain.setValueAtTime(v.gain.gain.value, t)
-  v.gain.gain.linearRampToValueAtTime(on ? 0 : 1, t + 0.05)
+  if (voice) fade(voice.gain, on ? 0 : 1, 0.05)
 }

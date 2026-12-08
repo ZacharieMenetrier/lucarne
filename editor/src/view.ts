@@ -4,10 +4,11 @@
 // stays crisp. There is no checkerboard: transparent pixels show the board.
 
 import { SHADE, TRANSPARENT, colorToCss, hexToColor, isHex, isShade, type Color } from './color'
-import { Bitmap, blit } from './bitmap'
+import { Bitmap, blit, type Point } from './bitmap'
 import type { Editor } from './editor'
 import { toImageData } from './png'
-import { isFont, isTileset } from './sprite'
+import { AUTOTILE_SIZE, pieceMask, type AutotileFormat } from '../../runtime/autotiles'
+import { isFont, isTileset, tileLayerName } from './sprite'
 import { tagColor, tagFill } from './tagcolors'
 import { FONT_CHARACTERS, FONT_COLUMNS, Font, measureGlyphs } from '../../runtime/fonts'
 import { darkerIn } from '../../runtime/shade'
@@ -15,7 +16,7 @@ import { fontCell } from './font'
 
 /** Written under the font being edited, with its own pixels: what it looks like as text. */
 const SPECIMEN = 'The quick brown fox jumps over the lazy dog. 0123456789 Élève, garçon, où ? « Déjà ! »'
-import { Viewport, isLight, markAbove } from './viewport'
+import { Viewport, isLight, markLayer } from './viewport'
 
 export { MAX_ZOOM, MIN_ZOOM } from './viewport'
 
@@ -28,6 +29,9 @@ const DANGER = '#e0566b'
 const ACCENT = '#41a6f6'
 /** A point's handle: grey, so a point never passes for the origin. */
 const POINT = '#8b8f99'
+/** How much the frame before shows through, with onion skin: enough to follow a shape,
+ * faint enough never to pass for pixels of the frame drawn. */
+const ONION_ALPHA = 0.3
 
 export class View extends Viewport {
   showGrid = false
@@ -38,6 +42,8 @@ export class View extends Viewport {
    * Off, shade shows the color the game gives it.
    */
   seeShade = false
+  /** Onion skin: the frame before shows, faint, under the frame being drawn. */
+  onion = false
   private checkerPattern: { tint: string; size: number; pattern: CanvasPattern } | null = null
   /** The hatching of each tag's boxes, by slot. */
   private hatchPatterns = new Map<number, { size: number; pattern: CanvasPattern }>()
@@ -106,9 +112,10 @@ export class View extends Viewport {
     const tool = editor.tool
     const hv = editor.hover
     const under = hv ? editor.hitTest(hv) : null
-    // Pencil and eraser: the hovered pixel previews the result, on the sprite being edited only.
-    // Linked copies are drawn in only inside a copy: elsewhere, nothing to preview.
-    const previewOn = hv && under && under === editor.active && (tool === 'pencil' || tool === 'eraser') && (!editor.link || editor.copyAt(hv)?.on) ? under : null
+    // Pencil and eraser: the pixels under the pointer show what a press does to them
+    // (the whole brush, mirrored with symmetry), on the image being drawn only.
+    const preview = editor.brushPreview()
+    const previewOn = preview.length ? editor.active : null
     canvas.classList.toggle('tool-move', tool === 'move')
     canvas.classList.toggle('tool-draw', tool !== 'move')
     canvas.classList.toggle('on-active', under !== null && under === editor.active)
@@ -140,12 +147,22 @@ export class View extends Viewport {
       ctx.fillStyle = bg
       ctx.fillRect(x, y, w, h)
       if (this.showChecker) this.fillChecker(x, y, w, h, ink.check)
+      // Onion skin: the frame before, faint, under the one being drawn (the last frame under
+      // the first: animations loop). Under it, not over: where the frame is drawn, it is seen
+      // as it is; where it is empty, what moved shows.
+      const frames = pl.sprite.frames
+      if (isActive && this.onion && frames.length > 1 && !editor.playing && !isFont(name)) {
+        const f = editor.shownIndex(name)
+        ctx.globalAlpha = ONION_ALPHA
+        this.drawBitmap(frames[(f + frames.length - 1) % frames.length], x, y, z, null)
+        ctx.globalAlpha = 1
+      }
       let img = bmp
       if ((isActive && (editor.floating || editor.overlay)) || name === previewOn) {
         img = bmp.clone()
         if (isActive && editor.floating) blit(img, editor.floating.bmp, editor.floating.x, editor.floating.y)
         if (isActive && editor.overlay) blit(img, editor.overlay, 0, 0)
-        if (name === previewOn) img.set(hv!.x - pl.x, hv!.y - pl.y, tool === 'eraser' ? 0 : editor.color)
+        if (name === previewOn) for (const p of preview) img.set(p.x, p.y, p.color)
       }
       // A font is ink only (the game chooses its color): shown in the board's ink.
       // The font being edited changes in place: its ink is made again every frame, as its
@@ -170,6 +187,11 @@ export class View extends Viewport {
           for (let i = t; i < h; i += t) ctx.fillRect(x, Math.round(y + i), w, lw)
         }
       }
+
+      // An autotile's template, faint over its art: in each piece, the corners it fills (Dual
+      // grid) or the sides it joins (Lines), as the common templates lay them out.
+      const format = isTileset(name) ? pl.sprite.meta.format : undefined
+      if (format) this.drawTemplate(format, x, y, editor.tileSize * z)
 
       // A font's cells, always shown, with the character each is for when it is empty.
       if (isFont(name)) this.drawFontCells(img, x, y, z, ink, isActive)
@@ -238,12 +260,40 @@ export class View extends Viewport {
       }
     }
 
-    // Tiles above the actors (Above tool only): tinted, with their mark.
-    if (tool === 'above') {
+    // Tiles on a layer of their own (Layer tool only): their layer's place from the bottom,
+    // and those on the layer chosen tinted. The rest are on the default layer.
+    if (tool === 'layer') {
       const t = editor.tileSize * z
       for (const { name, pl, x, y } of visible) {
         if (!isTileset(name)) continue
-        for (const c of pl.sprite.meta.above ?? []) markAbove(ctx, x + c.column * t, y + c.row * t, t, lw, true)
+        const rows = Math.round(pl.sprite.meta.frameHeight / editor.tileSize)
+        const columns = Math.round(pl.sprite.meta.frameWidth / editor.tileSize)
+        for (let row = 0; row < rows; row++) {
+          for (let column = 0; column < columns; column++) {
+            const layer = tileLayerName(pl.sprite.meta, column, row, editor.layers, editor.defaultLayer)
+            const on = layer === editor.layer && name === editor.active
+            if (layer !== editor.defaultLayer || on) markLayer(ctx, x + column * t, y + row * t, t, lw, editor.layers.indexOf(layer) + 1, on)
+          }
+        }
+      }
+    }
+
+    // The animation chosen (Animation tool only): each of its tiles marked with its frames'
+    // numbers, in turn ("2·4": shown second and fourth), tinted.
+    if (tool === 'animation' && editor.active && isTileset(editor.active)) {
+      const a = editor.chosenAnimation
+      const v = visible.find((x) => x.name === editor.active)
+      if (a && v) {
+        const t = editor.tileSize * z
+        const byTile = new Map<string, number[]>()
+        a.frames.forEach((f, i) => {
+          const k = `${f.column},${f.row}`
+          byTile.set(k, [...(byTile.get(k) ?? []), i + 1])
+        })
+        for (const [k, frames] of byTile) {
+          const [column, row] = k.split(',').map(Number)
+          markLayer(ctx, v.x + column * t, v.y + row * t, t, lw, frames.join('·'), true)
+        }
       }
     }
 
@@ -286,10 +336,70 @@ export class View extends Viewport {
       ctx.strokeRect(this.ox + hv.x * z + 0.5, this.oy + hv.y * z + 0.5, z - 1, z - 1)
     }
 
+    const active = visible.find((v) => v.name === editor.active)
+    // The eraser and the pencil shading show where they act: what they do may not show (an
+    // empty pixel erased, the darkest color shaded), so the brush is outlined.
+    if (active && preview.length && (tool === 'eraser' || editor.shading)) this.outlineCells(preview, active.x, active.y, z, lw, ink.cursor)
+
+    // Symmetry: the axis of each piece mirrored in (the frame, each tile, each character),
+    // while the pencil or the eraser is in hand.
+    if (active && editor.mirrored) {
+      const piece = editor.pieceWidth()
+      ctx.save()
+      ctx.strokeStyle = ACCENT
+      ctx.globalAlpha = 0.8
+      ctx.lineWidth = lw
+      ctx.setLineDash([4 * dpr, 4 * dpr])
+      ctx.beginPath()
+      for (let k = piece / 2; k < active.bmp.width; k += piece) {
+        const ax = Math.round(active.x + k * z) + (lw % 2) / 2
+        ctx.moveTo(ax, active.y)
+        ctx.lineTo(ax, active.y + active.h)
+      }
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    // The size of a rectangle or an ellipse being dragged, above the pointer, clear of a hand
+    // holding a pen: what makes an exact circle on an iPad, where there is no ⇧.
+    const size = editor.shapeSize
+    if (size && hv) this.drawLabel(`${size.w} × ${size.h}`, this.ox + (hv.x + 1) * z, this.oy + hv.y * z)
+
     // Selection (marching ants)
     const sel = editor.selection
     const pl = editor.placed
     if (sel && pl) this.ants(this.ox + (pl.x + sel.x) * z, this.oy + (pl.y + sel.y) * z, sel.w * z, sel.h * z)
+  }
+
+  /** The template of an autotile tileset whose top left is at (x, y), its tiles `t` canvas pixels wide (see runtime/autotiles.ts). */
+  private drawTemplate(format: AutotileFormat, x: number, y: number, t: number) {
+    const { ctx } = this
+    ctx.save()
+    ctx.fillStyle = 'rgba(65, 166, 246, 0.16)'
+    for (let row = 0; row < AUTOTILE_SIZE; row++) {
+      for (let column = 0; column < AUTOTILE_SIZE; column++) {
+        const mask = pieceMask(format, column, row)
+        const px = x + column * t
+        const py = y + row * t
+        const half = t / 2
+        if (format === 'dual') {
+          // Top left 1, top right 2, bottom left 4, bottom right 8: those quarters are the terrain.
+          if (mask & 1) ctx.fillRect(px, py, half, half)
+          if (mask & 2) ctx.fillRect(px + half, py, half, half)
+          if (mask & 4) ctx.fillRect(px, py + half, half, half)
+          if (mask & 8) ctx.fillRect(px + half, py + half, half, half)
+        } else {
+          // A band a third of the tile wide: its middle, and toward up 1, right 2, down 4, left 8.
+          const b = t / 3
+          ctx.fillRect(px + b, py + b, b, b)
+          if (mask & 1) ctx.fillRect(px + b, py, b, b)
+          if (mask & 2) ctx.fillRect(px + 2 * b, py + b, b, b)
+          if (mask & 4) ctx.fillRect(px + b, py + 2 * b, b, b)
+          if (mask & 8) ctx.fillRect(px, py + b, b, b)
+        }
+      }
+    }
+    ctx.restore()
   }
 
   /** Marching ants around a rectangle of canvas pixels (a selection, a linked copy). */
@@ -455,6 +565,54 @@ export class View extends Viewport {
     ctx.strokeStyle = tagColor(slot)
     ctx.lineWidth = lw
     ctx.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw)
+  }
+
+  /** Outlines a set of pixels of the image at (x, y): its outer edges only, one line around
+   * the brush however many pixels it covers. */
+  private outlineCells(cells: readonly Point[], x: number, y: number, z: number, lw: number, color: string) {
+    const ctx = this.ctx
+    const on = new Set(cells.map((c) => `${c.x},${c.y}`))
+    const has = (cx: number, cy: number) => on.has(`${cx},${cy}`)
+    const o = (lw % 2) / 2
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.globalAlpha = 0.7
+    ctx.lineWidth = lw
+    ctx.beginPath()
+    for (const c of cells) {
+      const left = Math.round(x + c.x * z) + o
+      const top = Math.round(y + c.y * z) + o
+      const right = Math.round(x + (c.x + 1) * z) - o
+      const bottom = Math.round(y + (c.y + 1) * z) - o
+      if (!has(c.x, c.y - 1)) (ctx.moveTo(left, top), ctx.lineTo(right, top))
+      if (!has(c.x, c.y + 1)) (ctx.moveTo(left, bottom), ctx.lineTo(right, bottom))
+      if (!has(c.x - 1, c.y)) (ctx.moveTo(left, top), ctx.lineTo(left, bottom))
+      if (!has(c.x + 1, c.y)) (ctx.moveTo(right, top), ctx.lineTo(right, bottom))
+    }
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  /** A small label above and to the right of a canvas point, kept on the canvas. */
+  private drawLabel(text: string, px: number, py: number) {
+    const ctx = this.ctx
+    const dpr = this.dpr
+    const s = Math.round(12 * dpr)
+    ctx.save()
+    ctx.font = `600 ${s}px system-ui, sans-serif`
+    const w = Math.ceil(ctx.measureText(text).width) + 12 * dpr
+    const h = Math.round(22 * dpr)
+    const lx = Math.max(4 * dpr, Math.min(this.canvas.width - w - 4 * dpr, px + 8 * dpr))
+    const ly = Math.max(4 * dpr, Math.min(this.canvas.height - h - 4 * dpr, py - h - 8 * dpr))
+    ctx.fillStyle = 'rgba(20, 20, 26, 0.85)'
+    ctx.beginPath()
+    ctx.roundRect(lx, ly, w, h, 6 * dpr)
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, lx + w / 2, ly + h / 2 + dpr / 2)
+    ctx.restore()
   }
 
   /** Draws pixels; `live` names a sprite that changes every frame. */

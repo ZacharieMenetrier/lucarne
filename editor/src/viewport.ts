@@ -220,34 +220,38 @@ export function isLight(css: string) {
   return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140
 }
 
-/** The editor's accent, for a tile drawn above the actors. */
-const ABOVE = '#41a6f6'
+/** The editor's accent, for a tile on a layer of its own. */
+const LAYER = '#41a6f6'
 
 /**
- * Marks a tile drawn above the actors, `size` canvas pixels wide at (x, y): a small triangle
- * pointing up in its top right corner, and with `tint` (the Above tool), the tile tinted and
- * outlined, so the art still shows. `lw` is a line's width.
+ * Marks a tile on a layer of its own (see runtime/layers.ts), `size` canvas pixels wide at
+ * (x, y): the layer's place from the bottom (1 for the bottom one) in a small badge at its top
+ * right, and with `tint` (the layer the Layer tool puts tiles on), the tile tinted and outlined,
+ * so the art still shows. `lw` is a line's width.
  */
-export function markAbove(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, lw: number, tint: boolean) {
+export function markLayer(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, lw: number, place: number | string, tint: boolean) {
   if (tint) {
     ctx.fillStyle = 'rgba(65, 166, 246, 0.28)'
     ctx.fillRect(x, y, size, size)
-    ctx.strokeStyle = ABOVE
+    ctx.strokeStyle = LAYER
     ctx.lineWidth = lw
     ctx.strokeRect(x + lw / 2, y + lw / 2, size - lw, size - lw)
   }
   if (size < 10 * lw) return
-  const s = Math.round(Math.min(size * 0.32, 12 * lw))
+  const s = Math.round(Math.min(size * 0.36, 13 * lw))
+  const text = String(place)
+  ctx.font = `600 ${Math.round(s * 0.75)}px system-ui, sans-serif`
+  // As wide as its text needs: an animation's frames on one tile read "2·4".
+  const w = Math.min(size - 4 * lw, Math.max(s, Math.ceil(ctx.measureText(text).width) + 4 * lw))
   const right = x + size - 2 * lw
   const top = y + 2 * lw
-  ctx.beginPath()
-  ctx.moveTo(right - s / 2, top)
-  ctx.lineTo(right, top + s * 0.8)
-  ctx.lineTo(right - s, top + s * 0.8)
-  ctx.closePath()
-  ctx.fillStyle = ABOVE
-  ctx.fill()
+  ctx.fillStyle = LAYER
+  ctx.fillRect(right - w, top, w, s)
   ctx.strokeStyle = '#000'
   ctx.lineWidth = lw
-  ctx.stroke()
+  ctx.strokeRect(right - w + lw / 2, top + lw / 2, w - lw, s - lw)
+  ctx.fillStyle = '#000'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, right - w / 2, top + s / 2 + lw / 2)
 }

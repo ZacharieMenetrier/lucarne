@@ -13,15 +13,28 @@
 // and a wall by the boxes drawn on it, as a tile is by its own (see "Placed sprites" in
 // world.ts). Whom a wall stops is its tag's (see tags.ts): water stops walkers, not flyers.
 //
-// A tile is drawn under the actors, or over them when its tileset marks it "above" (see
-// `drawMaps`): a door frame, a roof, that the actors walk under. It is the tile's, not the
-// map's: one click on the tileset changes it in every map. Maps have no layers: a cell
-// holds one tile, above or not, so a door frame is drawn with what is under it.
+// A tile is drawn on its layer (see layers.ts), which its tileset gives it: the same in every
+// map, so one click on the tileset moves it in all of them. A cell holds one tile per layer:
+// grass on one, a flower over it on another, a roof above the actors. Painting a tile replaces
+// the one of its layer in that cell and leaves the others (the editor's `paintCell`).
+//
+// A tileset may have animations: a torch, water. Each is its own thing, named, made of any of
+// the tileset's tiles in any order, played at its own speed; its tiles stay tiles, placed one
+// by one too. A cell holding an animation shows the frame its speed says now, on the game's
+// clock, every cell of it in step. It is its first frame in everything but looks: its layer,
+// its walls (walls never move: something whose wall changes is an actor).
+//
+// A map keeps its cells in planes, each a tile per cell: a cell's tiles are on the planes, in
+// no particular order, and each is drawn on its tile's layer as the tileset says now. So a
+// tile moved to another layer on its tileset never breaks a map: at worst, a cell holds two
+// tiles of one layer, both drawn, until one is painted over.
 //
 // The editor loads every tileset and map before the game's code runs.
 
 import type { Rect, Rects } from './collision'
-import { drawTile } from './screen'
+import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type AutotileFormat } from './autotiles'
+import { artLayer } from './layers'
+import { drawTile, drawTilePart } from './screen'
 
 /** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
 export const TILESET_COLUMNS = 8
@@ -32,6 +45,21 @@ export const TILESET_COLUMNS = 8
  * one tile drawn once makes the four corners of a fence, or both sides of a path.
  */
 export type Turn = number
+
+/**
+ * Where a tile's place in its tileset (`codeIndex`) holds an animation instead: from here up,
+ * the place is the animation's in its map's `animations` (see `animationCode`). A tileset of
+ * 512 pixels has 4096 tiles at most (4-pixel tiles), far under it.
+ */
+export const ANIMATION = 0x8000
+
+/** Where a tile's place in its tileset says the cell holds its tileset's autotile (see autotiles.ts). */
+export const AUTO = 0xffff
+
+/** A cell's code for an autotile: its tileset, by its place in the map's `tilesets`. Autotiles never turn. */
+export function autoCode(tileset: number): number {
+  return tileset * 0x80000 + AUTO + 1
+}
 
 /** A tile mirrored left to right (a `Turn`). */
 export const MIRRORED = 4
@@ -55,6 +83,10 @@ export interface Tile {
   col: number
   row: number
   turn?: Turn
+  /** An animation of the tileset instead, by its name (`col` and `row` are then 0). */
+  anim?: string
+  /** The tileset's autotile instead (see autotiles.ts; `col` and `row` are then 0). */
+  auto?: true
 }
 
 /**
@@ -65,6 +97,17 @@ export interface Tile {
  */
 export function tileCode(tileset: number, col: number, row: number, turn: Turn = 0): number {
   return tileset * 0x80000 + turn * 0x10000 + row * TILESET_COLUMNS + col + 1
+}
+
+/** A cell's code for an animation: its tileset (by its place in the map's `tilesets`), the animation by its place in the map's `animations`, how it is turned. */
+export function animationCode(tileset: number, animation: number, turn: Turn = 0): number {
+  return tileset * 0x80000 + turn * 0x10000 + ANIMATION + animation + 1
+}
+
+/** The place of an animation in its map's `animations`, or -1 for a tile (code not 0). */
+export function codeAnimation(code: number): number {
+  const i = codeIndex(code)
+  return i >= ANIMATION && i !== AUTO ? i - ANIMATION : -1
 }
 
 /** The place of a tile's tileset in its map's `tilesets` (code not 0). */
@@ -145,9 +188,12 @@ export interface MapData {
   height: number
   /** The tilesets its cells take their tiles from, by their place (see `tileCode`). */
   tilesets: string[]
-  /** Its cells, row by row from the top left: a tile's code (`tileCode`), 0 for an empty
-   * cell (the background shows). */
-  cells: Uint32Array
+  /** The names of the animations its cells hold, by their place (see `animationCode`); each
+   * cell says its tileset. None if left out. */
+  animations?: string[]
+  /** Its cells, in planes (at least one): each holds a tile's code (`tileCode`) per cell, row by
+   * row from the top left, 0 for none. Where no plane holds a tile, the background shows. */
+  planes: Uint32Array[]
   /** The actors that start in it, in the order they are created. */
   actors: Placement[]
   /** The sprites placed on it. */
@@ -174,14 +220,36 @@ export interface TileCell {
   row: number
 }
 
+/**
+ * An animation of a tileset (tiles/<name>.json): its name, as maps place it, its frames, any
+ * tiles of the tileset in any order (one may come back: it is shown longer), and its speed.
+ */
+export interface TileAnimation {
+  name: string
+  frames: TileCell[]
+  /** Frames per second. */
+  fps: number
+}
+
+/** A tile on a layer of its own (tiles/<name>.json): the others are on the default layer. */
+export interface TileLayer extends TileCell {
+  layer: string
+}
+
 export interface TilesetData {
   name: string
   /** Its pixels: whole tiles, `tileSize` wide and high. */
   sheet: CanvasImageSource
   /** The boxes of its tiles (none if left out). */
   boxes?: TileBox[]
-  /** Its tiles drawn over the actors (none if left out). */
-  above?: TileCell[]
+  /** The layers of its tiles that are not on the default one (none if left out). */
+  layers?: TileLayer[]
+  /** Its animations (none if left out). */
+  animations?: TileAnimation[]
+  /** An autotile's format (see autotiles.ts); none for a plain tileset. */
+  format?: AutotileFormat
+  /** An autotile's frames, side by side in `sheet`, by their durations in milliseconds; one if left out. */
+  durations?: number[]
 }
 
 export type { Rect }
@@ -202,10 +270,17 @@ interface LoadedMap {
   sheets: (CanvasImageSource | undefined)[]
   /** By tileset, then by tile (`codeIndex`): its boxes, if it has some. */
   solids: ((TileBox[] | undefined)[] | undefined)[]
-  /** By tileset: its tiles drawn over the actors, by `codeIndex`. */
-  above: (Set<number> | undefined)[]
-  /** Does any of its tilesets have tiles drawn over the actors? */
-  hasAbove: boolean
+  /** By tileset, then by tile (`codeIndex`): its layer, when not the default one. */
+  layers: (number[] | undefined)[]
+  /** By the place of each name in the map's `animations`, then by tileset: its frames (tiles
+   * by `codeIndex`) and how long each shows; undefined when the tileset has no such animation. */
+  animations: ({ frames: number[]; ms: number } | undefined)[][]
+  /** By tileset: its autotile format, null for a plain tileset (see autotiles.ts). */
+  formats: (AutotileFormat | null)[]
+  /** By tileset: an autotile's frames' durations, when it has more than one. */
+  durations: (number[] | undefined)[]
+  /** The layers it has tiles on, as a mask (bit n: layer n): a layer it has none on is skipped. */
+  onLayers: number
 }
 
 /**
@@ -236,10 +311,25 @@ export function setMaps(tileSize: number, tilesets: TilesetData[], list: MapData
       return [t.name, byTile]
     }),
   )
-  const aboves = new Map(tilesets.map((t) => [t.name, new Set((t.above ?? []).map((c) => c.row * TILESET_COLUMNS + c.column))]))
+  const layered = new Map(
+    tilesets.map((t) => {
+      const byTile: number[] = []
+      for (const c of t.layers ?? []) byTile[c.row * TILESET_COLUMNS + c.column] = artLayer(c.layer)
+      return [t.name, byTile]
+    }),
+  )
+  const animated = new Map(tilesets.map((t) => [t.name, t.animations ?? []]))
+  const tilesetNamed = new Map(tilesets.map((t) => [t.name, t]))
   maps = list.map((data) => {
-    const above = data.tilesets.map((t) => aboves.get(t))
-    return { data, sheets: data.tilesets.map((t) => sheets.get(t)), solids: data.tilesets.map((t) => solids.get(t)), above, hasAbove: above.some((s) => !!s?.size) }
+    const animations = (data.animations ?? []).map((name) =>
+      data.tilesets.map((t) => {
+        const a = animated.get(t)?.find((x) => x.name === name)
+        return a && a.frames.length && a.fps > 0 ? { frames: a.frames.map((c) => c.row * TILESET_COLUMNS + c.column), ms: 1000 / a.fps } : undefined
+      }),
+    )
+    const m: LoadedMap = { data, sheets: data.tilesets.map((t) => sheets.get(t)), solids: data.tilesets.map((t) => solids.get(t)), layers: data.tilesets.map((t) => layered.get(t)), animations, formats: data.tilesets.map((t) => tilesetNamed.get(t)?.format ?? null), durations: data.tilesets.map((t) => { const d = tilesetNamed.get(t)?.durations; return d && d.length > 1 ? d : undefined }), onLayers: 0 }
+    for (const plane of data.planes) for (const code of plane) if (code) m.onLayers |= 1 << layerOfCode(m, code)
+    return m
   })
   byName = new Map(maps.map((m) => [m.data.name, m]))
   chunks = new Map()
@@ -293,13 +383,17 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
         continue
       }
       const d = m.data
-      const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
-      const boxes = code ? m.solids[codeTileset(code)]?.[codeIndex(code)] : undefined
-      if (!boxes) continue
-      for (let b of boxes) {
-        if (!(mask & (1 << b.tag))) continue
-        if (codeTurn(code)) b = turnedRect(b, codeTurn(code), size)
-        out.add(cx * size + b.x, cy * size + b.y, b.width, b.height)
+      const i = (cy - d.y) * d.width + (cx - d.x)
+      // A wall on any layer stops what its tag collides with: layers are only drawing.
+      for (const plane of d.planes) {
+        const code = plane[i]
+        const boxes = code ? m.solids[codeTileset(code)]?.[wallTile(m, code, cx, cy)] : undefined
+        if (!boxes) continue
+        for (let b of boxes) {
+          if (!(mask & (1 << b.tag))) continue
+          if (codeTurn(code)) b = turnedRect(b, codeTurn(code), size)
+          out.add(cx * size + b.x, cy * size + b.y, b.width, b.height)
+        }
       }
     }
   }
@@ -350,34 +444,122 @@ function rectOf(m: MapData): MapRect {
 }
 
 /**
- * Draws the tiles seen by a camera at (camX, camY) showing `width` × `height` game pixels:
- * those under the actors, or with `above`, those over them (see the top of this file).
- * Only the tiles on screen are drawn, from the tilesets themselves (no picture of the map
- * is kept), so a tileset or a map can change at any time.
+ * The tile a cell shows (its place in its tileset, code not 0): its own, or for an animation
+ * its frame `ms` into it (-1 when its tileset has no such animation). An animation is its first
+ * frame at 0, as its layer and its walls are.
  */
-export function drawMaps(camX: number, camY: number, width: number, height: number, above = false) {
+function tileOfCode(m: LoadedMap, code: number, ms: number): number {
+  // An autotile's tiles are all on one layer: its first one's.
+  if (codeIndex(code) === AUTO) return 0
+  const k = codeAnimation(code)
+  if (k < 0) return codeIndex(code)
+  const a = m.animations[k]?.[codeTileset(code)]
+  if (!a) return -1
+  return a.frames[Math.floor(ms / a.ms) % a.frames.length]
+}
+
+/** The layer a cell's tile is drawn on (code not 0): its tileset's word, else the default layer. */
+function layerOfCode(m: LoadedMap, code: number): number {
+  return m.layers[codeTileset(code)]?.[tileOfCode(m, code, 0)] ?? artLayer(undefined)
+}
+
+/**
+ * Draws the tiles of one layer (see layers.ts) seen by a camera at (camX, camY) showing
+ * `width` × `height` game pixels, the animations at `ms` on the game's clock. Only the tiles on
+ * screen are drawn, from the tilesets themselves (no picture of the map is kept), so a tileset
+ * or a map can change at any time.
+ */
+export function drawMaps(camX: number, camY: number, width: number, height: number, layer: number, ms = 0) {
   const left = Math.floor(camX / size)
   const top = Math.floor(camY / size)
   const right = Math.floor((camX + width) / size)
   const bottom = Math.floor((camY + height) / size)
   for (const m of maps) {
-    // Most maps have no tile above: their second pass reads no cell.
-    if (above && !m.hasAbove) continue
+    // Most maps have tiles on a few layers: the others read no cell.
+    if (!(m.onLayers & (1 << layer))) continue
     const d = m.data
     const x0 = Math.max(left, d.x)
     const y0 = Math.max(top, d.y)
     const x1 = Math.min(right, d.x + d.width - 1)
     const y1 = Math.min(bottom, d.y + d.height - 1)
-    for (let cy = y0; cy <= y1; cy++) {
-      for (let cx = x0; cx <= x1; cx++) {
-        const code = d.cells[(cy - d.y) * d.width + (cx - d.x)]
-        if (!code) continue
-        const t = codeTileset(code)
-        const i = codeIndex(code)
-        if ((m.above[t]?.has(i) ?? false) !== above) continue
-        const sheet = m.sheets[t]
-        if (sheet) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size, codeTurn(code))
+    if (x0 > x1 || y0 > y1) continue
+    // The Dual grid autotiles of the layer first, under its other tiles.
+    m.formats.forEach((format, t) => {
+      if (format === 'dual' && (m.layers[t]?.[0] ?? artLayer(undefined)) === layer) drawDual(m, t, x0, y0, x1, y1, ms)
+    })
+    for (const plane of d.planes) {
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const code = plane[(cy - d.y) * d.width + (cx - d.x)]
+          if (!code || layerOfCode(m, code) !== layer) continue
+          const t = codeTileset(code)
+          const sheet = m.sheets[t]
+          if (!sheet) continue
+          if (codeIndex(code) === AUTO) {
+            if (m.formats[t] !== 'lines') continue
+            const p = linesPiece(linesMask((x, y) => holdsAuto(m, t, x, y), cx, cy))
+            drawTile(sheet, frameX(m, t, ms) + p.column * size, p.row * size, size, cx * size, cy * size)
+            continue
+          }
+          const i = tileOfCode(m, code, ms)
+          if (i >= 0) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size, codeTurn(code))
+        }
       }
     }
   }
+}
+
+/** Where an autotile's frame shown `ms` into it starts in its sheet (its frames side by side). */
+function frameX(m: LoadedMap, t: number, ms: number): number {
+  const d = m.durations[t]
+  if (!d) return 0
+  const total = d.reduce((a, b) => a + b, 0)
+  let left = total > 0 ? ms % total : 0
+  for (let f = 0; f < d.length; f++) {
+    left -= d[f]
+    if (left < 0) return f * AUTOTILE_SIZE * size
+  }
+  return 0
+}
+
+/**
+ * Does a cell of the world hold the autotile of tileset `t` of map `m`? A cell of another map is
+ * read there (maps that touch continue each other's); a cell outside every map counts as the
+ * cell of `m` next to it, so no edge shows along a map's border.
+ */
+function holdsAuto(m: LoadedMap, t: number, cx: number, cy: number): boolean {
+  return holdsAutoIn((mapOfCell(cx, cy) ?? m).data, m.data.tilesets[t], cx, cy)
+}
+
+/**
+ * Does a cell of the world hold a tileset's autotile, read in map `at`: a cell outside it
+ * counts as its cell next to it. The engine and the editor's world both read autotiles so.
+ */
+export function holdsAutoIn(at: MapData, tileset: string, cx: number, cy: number): boolean {
+  const t = at.tilesets.indexOf(tileset)
+  if (t < 0) return false
+  const x = Math.max(0, Math.min(at.width - 1, cx - at.x))
+  const y = Math.max(0, Math.min(at.height - 1, cy - at.y))
+  const code = autoCode(t)
+  const i = y * at.width + x
+  for (const plane of at.planes) if (plane[i] === code) return true
+  return false
+}
+
+/** Draws a Dual grid autotile of a map over its cells (x0, y0) to (x1, y1) (see `eachDualPart`). */
+function drawDual(m: LoadedMap, t: number, x0: number, y0: number, x1: number, y1: number, ms: number) {
+  const sheet = m.sheets[t]
+  if (!sheet) return
+  const fx = frameX(m, t, ms)
+  eachDualPart(m.data, x0, y0, x1, y1, size, (cx, cy) => holdsAuto(m, t, cx, cy), (sx, sy, w, h, x, y) => drawTilePart(sheet, fx + sx, sy, w, h, x, y))
+}
+
+/** The tile whose boxes are a cell's walls: a Lines piece by its neighbours, a Dual grid cell's full piece, else what the cell shows first. */
+function wallTile(m: LoadedMap, code: number, cx: number, cy: number): number {
+  if (codeIndex(code) !== AUTO) return tileOfCode(m, code, 0)
+  const t = codeTileset(code)
+  const format = m.formats[t]
+  if (!format) return -1
+  const p = format === 'lines' ? linesPiece(linesMask((x, y) => holdsAuto(m, t, x, y), cx, cy)) : fullPiece('dual')
+  return p.row * TILESET_COLUMNS + p.column
 }

@@ -13,7 +13,6 @@ const PATHS: Record<string, string> = {
   select: 'M180-180v60q-24.75 0-42.37-17.63Q120-155.25 120-180h60Zm-60-105v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60h60v60h-60Zm60-165h-60q0-24.75 17.63-42.38Q155.25-840 180-840v60Zm105 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 600h60q0 24.75-17.62 42.37Q804.75-120 780-120v-60Zm0-105v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60q24.75 0 42.38 17.62Q840-804.75 840-780h-60Z', // select
   origin: 'M430.5-430.59q-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5t-49.41-20.59ZM450-640v-200h60v200h-60Zm0 520v-200h60v200h-60Zm190-330v-60h200v60H640Zm-520 0v-60h200v60H120Z', // point_scan
   box: 'M120-120v-720h720v720H120Zm60-60h600v-600H180v600Zm60-60v-240h480v240H240Z', // a box inside its tile (custom)
-  above: 'M120-120v-480h240v60H180v360h360v-180h60v240H120Zm240-240v-480h480v480H360Z', // a tile in front of another (custom)
   undo: 'M259-200v-60h310q70 0 120.5-46.5T740-422q0-69-50.5-115.5T569-584H274l114 114-42 42-186-186 186-186 42 42-114 114h294q95 0 163.5 64T800-422q0 94-68.5 158T568-200H259Z', // undo
   checker: 'M120-120v-720h720v720H120Zm60-60h600v-600H180v600Zm0-600h300v300H180v-300Zm300 300h300v300H480v-300Z', // checkerboard
   shade: 'M120-120v-720h720v720H120Zm60-60h600v-600H180v600Zm0 0h600v-600L180-180Z', // a square half dark, like the shade ink (custom)
@@ -51,9 +50,25 @@ const STROKES: Record<string, string> = {
   links: 'M200-240Q240-720 720-720M620-820 720-720 620-620M140-240a60 60 0 1 0 120 0a60 60 0 1 0 -120 0', // an arrow bending from a ring: a link
   info: 'M480-120a360 360 0 1 0 0-720a360 360 0 1 0 0 720M480-450v160M480-630v4', // a circled i
   restart: 'M480-200A280 280 0 1 0 200-480M310-590 200-480 90-590', // rotate, the other way round: back to the start
+  up: 'M480-200V-740M280-540 480-740 680-540', // an arrow up: a layer over the next
+  down: 'M480-760V-220M280-420 480-220 680-420', // an arrow down: a layer under the one before
+}
+
+// Drawn by hand with more than one shape, in currentColor (some faint).
+const SHAPES: Record<string, string> = {
+  // A circle's outline, and a filled one: the Ellipse tool, and its outline or filled.
+  ellipse: '<circle cx="480" cy="-480" r="330" fill="none" stroke="currentColor" stroke-width="60"/>',
+  ellipseFill: '<circle cx="480" cy="-480" r="360" fill="currentColor"/>',
+  // A dashed axis between a shape and its mirror image.
+  symmetry: '<path d="M480-880V-80" fill="none" stroke="currentColor" stroke-width="50" stroke-dasharray="90 70"/><path d="M370-720 130-260h240Z M590-720 830-260H590Z" fill="none" stroke="currentColor" stroke-width="50" stroke-linejoin="round"/>',
+  // The frame before, faint, behind the frame drawn: onion skin.
+  onion: '<rect x="120" y="-840" width="460" height="460" rx="50" fill="currentColor" opacity=".35"/><rect x="380" y="-580" width="460" height="460" rx="50" fill="currentColor"/>',
 }
 
 export function icon(name: string): string {
+  if (SHAPES[name]) {
+    return `<svg viewBox="0 -960 960 960" width="22" height="22" aria-hidden="true">${SHAPES[name]}</svg>`
+  }
   if (STROKES[name]) {
     return `<svg viewBox="0 -960 960 960" width="22" height="22" fill="none" stroke="currentColor" stroke-width="60" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${STROKES[name]}"/></svg>`
   }

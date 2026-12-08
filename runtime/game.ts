@@ -10,6 +10,7 @@
 // (Esc) stops the whole game, for everyone.
 
 import { askRestart } from './scripts'
+import { DEFAULT_LAYER, parseLayers } from './layers'
 import { DEFAULT_TAG, parseTags } from './tags'
 import { freezeGame, gameFrozen } from './world'
 
@@ -65,6 +66,10 @@ export interface GameSettings {
   tags: string[]
   /** The pairs of tag slots that collide (see tags.ts). */
   collide: [number, number][]
+  /** The layers, from the bottom up (see layers.ts). */
+  layers: string[]
+  /** The layer of what has none of its own (see layers.ts). */
+  defaultLayer: string
 }
 
 /** 320 × 176 pixels: ×6 on a 1080p display, with thin bars above and below. */
@@ -72,7 +77,7 @@ export const DEFAULT_COLUMNS = 20
 export const DEFAULT_ROWS = 11
 /** The most common tile size in pixel art: most games never set it. */
 export const DEFAULT_TILE_SIZE = 16
-export const DEFAULT_SETTINGS: GameSettings = { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE, tags: [DEFAULT_TAG], collide: [[0, 0]] }
+export const DEFAULT_SETTINGS: GameSettings = { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE, tags: [DEFAULT_TAG], collide: [[0, 0]], layers: [DEFAULT_LAYER], defaultLayer: DEFAULT_LAYER }
 
 /** The settings that are numbers. */
 type Sizes = 'columns' | 'rows' | 'tileSize'
@@ -133,13 +138,15 @@ export function parseSettings(text: string | null): GameSettings {
     rows: fit(read('rows') ?? DEFAULT_ROWS),
     tileSize,
     ...parseTags(raw),
+    ...parseLayers(raw),
   }
 }
 
 /** game.json as the editor writes it: every setting, so the file says what the game is. */
 export function serializeSettings(s: GameSettings): string {
   const pairs = s.collide.map(([a, b]) => `[${a}, ${b}]`).join(', ')
-  return `{\n  "columns": ${s.columns},\n  "rows": ${s.rows},\n  "tileSize": ${s.tileSize},\n  "tags": ${JSON.stringify(s.tags).replace(/","/g, '", "')},\n  "collide": [${pairs}]\n}\n`
+  const list = (names: string[]) => JSON.stringify(names).replace(/","/g, '", "')
+  return `{\n  "columns": ${s.columns},\n  "rows": ${s.rows},\n  "tileSize": ${s.tileSize},\n  "tags": ${list(s.tags)},\n  "collide": [${pairs}],\n  "layers": ${list(s.layers)},\n  "defaultLayer": ${JSON.stringify(s.defaultLayer)}\n}\n`
 }
 
 /** Updates per second. */

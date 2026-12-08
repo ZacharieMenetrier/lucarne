@@ -5,13 +5,11 @@
 // short crossfade so the change is not heard as a click.
 
 import type { Bars } from './music'
-import { audioContext, renewAudio } from '../../runtime/audio'
+import { audioContext, bufferOf, fade, renewAudio } from '../../runtime/audio'
 import { renderNote, renderSong, songSteps, stepSeconds, type Instrument, type Song } from '../../runtime/sound'
 
 /** Seconds of crossfade when the song changes while it plays. */
 const SWAP = 0.02
-
-export { audioContext }
 
 interface Voice {
   source: AudioBufferSourceNode
@@ -84,10 +82,8 @@ export class MusicPlayer {
    */
   click(bar: Float32Array, at: number): () => void {
     const ctx = this.audio()
-    const buffer = ctx.createBuffer(1, Math.max(1, bar.length), ctx.sampleRate)
-    buffer.getChannelData(0).set(bar)
     const source = ctx.createBufferSource()
-    source.buffer = buffer
+    source.buffer = bufferOf(bar, ctx.sampleRate)
     source.loop = true
     source.connect(ctx.destination)
     source.start(at)
@@ -125,8 +121,7 @@ export class MusicPlayer {
 
   private voiceOf(data: Float32Array, loop: { from: number; to: number } | null, offset: number, fadeIn = 0): Voice {
     const ctx = this.audio()
-    const buffer = ctx.createBuffer(1, Math.max(1, data.length), ctx.sampleRate)
-    buffer.getChannelData(0).set(data)
+    const buffer = bufferOf(data, ctx.sampleRate)
     const source = ctx.createBufferSource()
     source.buffer = buffer
     if (loop) {
@@ -145,14 +140,7 @@ export class MusicPlayer {
   }
 
   private fadeOut(v: Voice) {
-    const ctx = this.ctx
-    if (!ctx) return
-    const t = ctx.currentTime
-    v.gain.gain.cancelScheduledValues(t)
-    v.gain.gain.setValueAtTime(v.gain.gain.value, t)
-    v.gain.gain.linearRampToValueAtTime(0, t + SWAP)
-    try {
-      v.source.stop(t + SWAP + 0.01)
-    } catch {}
+    fade(v.gain, 0, SWAP)
+    v.source.stop(v.gain.context.currentTime + SWAP + 0.01)
   }
 }
