@@ -1,16 +1,37 @@
+/* Geist, shipped with the editor so it looks the same everywhere and works offline (OFL,
+   fonts/Geist.license.txt). One variable file covers every weight. */
+@font-face {
+  font-family: 'Geist';
+  src: url('./fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* The look: neutral greys, floating rounded rectangles with a faint outline (so they read
+   over any board color, even one the same as the panels), and one app color, crimson, kept
+   for Play. Highlights are light grey, not a color: the colors on screen are the game's. */
 :root {
-  --bg: #16161c;
-  --panel: #1e1e26;
-  --panel-2: #262630;
-  --line: #33333f;
-  --text: #e8e8ee;
-  --muted: #8a8a99;
-  --accent: #41a6f6;
+  --bg: #161616;
+  --panel: #1e1e1e;
+  --panel-2: #2e2e2e;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --text: #ededed;
+  --muted: #8f8f8f;
+  --accent: #ededed;
+  --brand: #b13e53;
   --danger: #e0566b;
-  --stage-bg: #202028;
-  --radius: 8px;
+  --stage-bg: #1a1a1a;
+  --radius: 12px;
+  /* A shape inside a floating one: its radius minus the padding between them (12 - 3). */
+  --radius-in: 9px;
+  --gap: 8px;
+  --bar: 38px;
+  --side: 216px;
+  --shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
 }
 
@@ -74,7 +95,7 @@ button {
   touch-action: manipulation;
 }
 button:hover:not(:disabled) {
-  border-color: #4a4a5a;
+  border-color: var(--line-strong);
 }
 button:disabled {
   opacity: 0.35;
@@ -83,7 +104,7 @@ button:disabled {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0d1b2a;
+  color: #141414;
   font-weight: 600;
 }
 button.danger {
@@ -111,70 +132,165 @@ button.active {
 
 /* --- Layout ---------------------------------------------------------------- */
 
-#app {
-  display: grid;
-  grid-template-columns: 1fr 240px;
-  grid-template-rows: 52px minmax(0, 1fr) auto;
-  grid-template-areas:
-    'top top'
-    'stage side'
-    'frames side';
-  height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+/* Every page is the same: a top row of floating controls (menu, pages, Saved, Play), the
+   tools floating down the left, a tall panel on the right under Play, all 8px (--gap) from
+   the window's edges and from each other. On the Pixels and World pages the board fills the
+   whole window behind them, so it can be any color; elsewhere the work sits in a card. */
+:root {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  /* Where the floating things start, from the window's edges. */
+  --edge-t: calc(var(--safe-t) + var(--gap));
+  --edge-r: calc(var(--safe-r) + var(--gap));
+  --edge-b: calc(var(--safe-b) + var(--gap));
+  --edge-l: calc(var(--safe-l) + var(--gap));
+  /* Under the top row; left of the right panel. */
+  --below-bar: calc(var(--edge-t) + var(--bar) + var(--gap));
+  --beside-side: calc(var(--edge-r) + var(--side) + var(--gap));
 }
 
-#topbar {
-  grid-area: top;
+/* A floating rectangle: its own background, a faint outline so it reads on a board of the
+   same color, and a soft shadow. Shapes inside it are flat, without an outline. */
+.floating,
+.editor-switch,
+.view-controls,
+.float-tools,
+.float-card,
+#side,
+#frames,
+.world-side,
+.world-tools,
+.code-side,
+.music-transport > .bar-side:not(.end):not(:empty),
+.music-transport .music-length,
+.music-buttons > button:not(.music-play),
+:is(#topbar, .page-bar) > :is(.menu, .save-status, #save-status, .sync) {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+/* The top row: no bar of its own, only its floating controls. It lets clicks through between
+   them, to the board under it. */
+#topbar,
+.page-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  position: relative;
+  gap: var(--gap);
+  height: var(--bar);
+  padding: 0;
+  background: none;
+  border: 0;
+  pointer-events: none;
 }
+:is(#topbar, .page-bar) > * {
+  pointer-events: auto;
+}
+/* Over the board (Pixels, World): floating at the top of the window. */
+#topbar,
+#world-page .page-bar {
+  position: absolute;
+  z-index: 3;
+  top: var(--edge-t);
+  left: var(--edge-l);
+  right: var(--edge-r);
+  margin: 0;
+}
+/* Above a card (Music, Sounds, Code, Settings, Play): a row of its own. */
 .page-bar {
   position: relative;
+  flex: none;
+  margin: var(--gap) var(--gap) 0;
 }
-/* Play: the main action of every top bar, at its right end, in the accent color. */
+:is(#topbar, .page-bar) > .menu {
+  display: flex;
+  width: var(--bar);
+  height: var(--bar);
+}
+:is(#topbar, .page-bar) > .menu > .menu-button {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: calc(var(--radius) - 1px);
+}
+:is(#topbar, .page-bar) > button.icon {
+  width: var(--bar);
+  height: var(--bar);
+}
+/* Saved: a small square before the word, the same as the page being shown. */
+:is(#topbar, .page-bar) > :is(.save-status, #save-status) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--bar);
+  margin: 0;
+  padding: 0 12px;
+}
+:is(#topbar, .page-bar) > :is(.save-status, #save-status)::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+/* Play: the main action of every top row, at its right end. Light, with the app's one color
+   as a round light, like the lit pane of the logo. */
 .run-game {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 14px 0 9px;
-  background: var(--accent);
-  border-color: var(--accent);
-  border-radius: 8px;
-  color: #0d1b2a;
+  gap: 8px;
+  height: var(--bar);
+  padding: 0 16px 0 13px;
+  background: #f2f2f2;
+  border: 0;
+  border-radius: var(--radius);
+  /* A dark hairline too, so it reads on a light board. */
+  box-shadow: var(--shadow), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  color: #141414;
   font-weight: 600;
   font-size: 13px;
 }
 .run-game svg {
-  width: 18px;
-  height: 18px;
+  display: none;
+}
+.run-game::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand);
 }
 .run-game:hover:not(:disabled) {
-  border-color: var(--accent);
-  filter: brightness(1.08);
+  background: #ffffff;
 }
-/* Pixels | World, next to the menu: the same quiet pill as the world's palette tabs. */
+/* The pages, next to the menu. The one shown is a flat chip with a small square before its
+   name: the soft pixel. */
 .editor-switch {
   display: flex;
   gap: 2px;
+  height: var(--bar);
   padding: 3px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 10px;
 }
 .editor-switch button {
-  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-in);
   background: transparent;
   color: var(--muted);
   font-size: 13px;
+  font-weight: 500;
   transition: background-color 0.12s, color 0.12s;
 }
 .editor-switch button:hover:not(.active) {
@@ -182,43 +298,43 @@ button.active {
 }
 .editor-switch button.active {
   background: var(--panel-2);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+  color: #ffffff;
 }
-/* How the canvas is shown (fit, grid, checkerboard, see-through shade, board color): floating on the canvas,
-   bottom left, as they only concern it. */
+.editor-switch button.active::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+/* How the board is shown (fit, grid, checkerboard, see-through shade, board color): floating
+   at the bottom left, as they only concern it. Above the frames when they show. */
 .view-controls {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  z-index: 2;
+  left: var(--edge-l);
+  bottom: calc(var(--edge-b) + var(--frames-h, 0px));
   display: flex;
   gap: 2px;
   padding: 3px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  opacity: 0.85;
-}
-.view-controls:hover {
-  opacity: 1;
 }
 .view-controls button.icon {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-color: transparent;
   background: transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-in);
 }
 .view-controls button.icon svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
 }
 .view-controls button.icon:hover:not(:disabled) {
   background: var(--panel-2);
 }
 .view-controls button.icon.active {
   background: var(--panel-2);
-  color: var(--accent);
+  color: #ffffff;
 }
 .spacer {
   flex: 1;
@@ -284,9 +400,9 @@ button.active {
   padding: 0;
 }
 .tool.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #0d1b2a;
+  background: var(--panel-2);
+  border-color: transparent;
+  color: #ffffff;
 }
 /* Tools for one kind of image only (origin: sprites, walls: tilesets), set apart below
    the drawing tools, and greyed out on the other kind: always in the same place. */
@@ -303,9 +419,10 @@ button.active {
   border-color: var(--line);
 }
 
+/* The board fills the window, under everything that floats. */
 #stage {
-  grid-area: stage;
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   background: var(--stage-bg);
 }
@@ -319,6 +436,37 @@ button.active {
   /* Small thin crosshair with an open center */
   --crosshair: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='17' height='17'><path d='M8.5 1v4M8.5 12v4M1 8.5h4M12 8.5h4' stroke='black' stroke-opacity='.45' stroke-width='3'/><path d='M8.5 1v4M8.5 12v4M1 8.5h4M12 8.5h4' stroke='white' stroke-width='1'/></svg>") 8 8;
   cursor: default;
+}
+/* The part of the board the floating panels leave free: framing centers there (viewport.ts).
+   Registered as lengths so they read back in pixels. */
+@property --free-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --free-right {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --free-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --free-left {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+/* Tools on the left (36px buttons in a 3px-padded, outlined column: 44px), the view
+   controls at the bottom (40px), the panel on the right. */
+#canvas,
+.world-canvas {
+  --free-top: var(--below-bar);
+  --free-right: var(--beside-side);
+  --free-bottom: calc(var(--edge-b) + 40px + var(--gap) + var(--frames-h, 0px));
+  --free-left: calc(var(--edge-l) + 44px + var(--gap));
 }
 #canvas.tool-draw {
   cursor: default;
@@ -338,23 +486,25 @@ button.active {
   cursor: nesw-resize;
 }
 
+/* What can be done with the selection: floating at the top of the free part of the board,
+   under the top row. */
 #selbar,
 .selbar {
   position: absolute;
-  top: 10px;
-  left: 50%;
+  top: var(--below-bar);
+  left: calc(50% + (var(--edge-l) + 52px - var(--beside-side)) / 2);
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px;
-  padding: 4px;
+  gap: 2px;
+  padding: 3px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow);
   width: max-content;
-  max-width: calc(100% - 20px);
+  max-width: calc(100% - var(--edge-l) - 52px - var(--beside-side) - 2 * var(--gap));
 }
 #selbar[hidden],
 .selbar[hidden] {
@@ -395,13 +545,18 @@ button.active {
   display: flex;
 }
 
+/* The panel on the right: floating, from under Play to the bottom; its list scrolls inside. */
 #side {
-  grid-area: side;
+  position: absolute;
+  z-index: 3;
+  top: var(--below-bar);
+  right: var(--edge-r);
+  bottom: var(--edge-b);
+  width: var(--side);
   display: flex;
   flex-direction: column;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
   min-height: 0;
+  overflow: hidden;
 }
 #side section {
   padding: 10px;
@@ -420,25 +575,25 @@ button.active {
 /* Folder tabs over a list: on a darker strip across the panel, the tab shown is outlined and
    opens into the panel under it, where its list and its New button are. The World page's
    palette keeps the pill. */
+/* Tabs over a list: a sunken strip, the tab shown a flat chip on it. */
 .tabs {
   flex: none;
   display: flex;
   gap: 2px;
-  margin: -10px -10px 0;
-  padding: 6px 10px 0;
+  padding: 2px;
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
+  border-radius: 10px;
 }
 .tabs button {
-  height: 32px;
-  margin-bottom: -1px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 8px 8px 0 0;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   transition: color 0.12s, background-color 0.12s;
 }
@@ -446,8 +601,7 @@ button.active {
   color: var(--text);
 }
 .tabs button.active {
-  border-color: var(--line);
-  background: var(--panel);
+  background: var(--panel-2);
   color: var(--text);
 }
 /* Makes one of what the list above shows: the foot of its panel, under the list, always in view.
@@ -1069,15 +1223,19 @@ input[type='checkbox'] {
 
 /* --- Animation panel (bottom) ---------------------------------------------- */
 
+/* The frames of an animation: floating along the bottom, left of the right panel. The view
+   controls and the image's card sit above them (--frames-h, set by app.ts). */
 #frames {
-  grid-area: frames;
+  position: absolute;
+  z-index: 3;
+  left: var(--edge-l);
+  right: var(--beside-side);
+  bottom: var(--edge-b);
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 8px 10px 10px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
 }
 #frames[hidden] {
   display: none;
@@ -1569,29 +1727,47 @@ input[type='checkbox'].switch:indeterminate::before {
   resize: vertical;
   line-height: 1.4;
 }
-.world-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+/* The World page as the Pixels page: the maps fill the window, the rest floats over them. */
+#world-page .world-body {
+  position: absolute;
+  inset: 0;
 }
 /* The tools of the Pixels and World pages, floating over the canvas at the top left: no bar
    of their own. */
+/* The tools, floating down the left under the top row, in one rectangle. */
 .float-tools {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: var(--below-bar);
+  left: var(--edge-l);
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
+  padding: 3px;
 }
-.float-tools .tool {
-  background: var(--panel);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+:is(.float-tools, .world-tools) .tool {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-in);
+  background: transparent;
+  color: var(--muted);
 }
-.float-tools .tool.active {
-  background: var(--accent);
+:is(.float-tools, .world-tools) .tool svg {
+  width: 19px;
+  height: 19px;
+}
+:is(.float-tools, .world-tools) .tool:hover:not(:disabled, .active) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+:is(.float-tools, .world-tools) .tool.active {
+  background: var(--panel-2);
+  color: #ffffff;
+}
+:is(.float-tools, .world-tools) .tool-divider {
+  width: 24px;
+  margin: 3px auto;
 }
 /* What the tool in hand can be set to, beside the tools (Pixels page): one row, as tall as a
    tool so it lines up with them, its groups apart by a line. Quieter than the tools: what is
@@ -1718,18 +1894,14 @@ input[type='checkbox'].switch:indeterminate::before {
 .float-card {
   position: absolute;
   z-index: 2;
-  width: 232px;
+  width: var(--side);
   box-sizing: border-box;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 8px 8px;
+  padding: 8px 10px 10px;
   font-size: 12px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 .float-card[hidden],
 .float-card [hidden] {
@@ -2057,16 +2229,16 @@ input[type='checkbox'].switch:indeterminate::before {
 /* The selection on the maps, at the bottom right: out of the way of the pencil's bar at the
    top, it grows up from the corner. */
 .world-card {
-  bottom: 10px;
-  right: 10px;
-  max-height: calc(100% - 70px);
+  bottom: var(--edge-b);
+  right: var(--beside-side);
+  max-height: calc(100% - var(--below-bar) - var(--edge-b));
 }
 /* The image being drawn, at the bottom right, as the selection on the maps: out of the way
    of the selection bar at the top. */
 #image-card {
-  bottom: 10px;
-  right: 10px;
-  max-height: calc(100% - 70px);
+  bottom: calc(var(--edge-b) + var(--frames-h, 0px));
+  right: var(--beside-side);
+  max-height: calc(100% - var(--below-bar) - var(--edge-b) - var(--frames-h, 0px));
 }
 .world-card-counts {
   display: flex;
@@ -2081,17 +2253,19 @@ input[type='checkbox'].switch:indeterminate::before {
   justify-content: space-between;
   gap: 8px;
 }
+/* The tools of the Music and Sounds pages: the same floating column as on Pixels and World,
+   as tall as its buttons. */
 .world-tools {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 10px 0;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
+  align-self: start;
+  gap: 2px;
+  padding: 3px;
 }
 .world-stage {
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   background: var(--stage-bg);
 }
@@ -2189,8 +2363,16 @@ input[type='checkbox'].switch:indeterminate::before {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
+  overflow: hidden;
+}
+/* On the World page: floating on the right, from under Play to the bottom. */
+#world-page .world-side {
+  position: absolute;
+  z-index: 3;
+  top: var(--below-bar);
+  right: var(--edge-r);
+  bottom: var(--edge-b);
+  width: var(--side);
 }
 .world-side section {
   padding: 10px;
@@ -2211,16 +2393,15 @@ input[type='checkbox'].switch:indeterminate::before {
   grid-auto-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 10px 10px 0;
-  padding: 3px;
+  padding: 2px;
   background: var(--bg);
-  border: 1px solid var(--line);
   border-radius: 10px;
 }
 .palette-tabs button {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
@@ -2232,8 +2413,6 @@ input[type='checkbox'].switch:indeterminate::before {
 .palette-tabs button.active {
   background: var(--panel-2);
   color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
 }
 /* Each tab's panel takes the height under the tabs that the maps leave, and scrolls. */
 .world-palette section {
@@ -2443,16 +2622,6 @@ input[type='checkbox'].switch:indeterminate::before {
 }
 body[data-page='settings'] #settings-page {
   display: flex;
-}
-.page-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 52px;
-  padding: 0 10px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
 }
 .page-bar h1 {
   margin: 0;
@@ -2880,11 +3049,15 @@ button.icon.play-control {
 body[data-page='music'] #music-page {
   display: flex;
 }
+/* Music and Sounds: the tools, the work in a card with its transport under it, the panel on
+   the right from under Play to the bottom. */
 .music-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr) 240px;
+  gap: var(--gap);
+  padding: var(--gap);
+  grid-template-columns: 44px minmax(0, 1fr) var(--side);
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas:
     'tools stage side'
@@ -2901,10 +3074,15 @@ body[data-page='music'] #music-page {
   position: relative;
   overflow: hidden;
   background: var(--stage-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 .music-selbar {
-  /* Under the ruler, which is dragged across to select bars. */
+  /* Under the ruler, which is dragged across to select bars; centered on the card. */
   top: 34px;
+  left: 50%;
+  max-width: calc(100% - 20px);
   z-index: 1;
 }
 .music-canvas {
@@ -2935,16 +3113,29 @@ body[data-page='music'] #music-page {
 }
 /* As tall as the side panel's New button beside it (button.list-new), so that their top lines
    meet in one. */
+/* Under the card: the tempo, the buttons, the length, each floating on its own. */
 .music-transport {
   grid-area: transport;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 10px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
+  gap: var(--gap);
+  height: var(--bar);
+}
+.music-transport > .bar-side:not(.end):not(:empty),
+.music-transport .music-length {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--bar);
+  padding: 0 4px 0 12px;
+  justify-self: start;
+}
+.music-transport .music-length {
+  padding: 0 12px;
+}
+.music-transport .music-length:empty {
+  visibility: hidden;
 }
 .music-tempo {
   display: flex;
@@ -2964,19 +3155,30 @@ body[data-page='music'] #music-page {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.music-play {
-  width: 40px;
-}
 .music-play.active {
-  color: var(--accent);
+  background: #ffffff;
 }
 .music-buttons {
   display: flex;
-  gap: 6px;
+  gap: var(--gap);
 }
-.music-record,
-.music-stop {
-  width: 40px;
+.music-buttons > button {
+  display: grid;
+  place-items: center;
+  width: var(--bar);
+  height: var(--bar);
+  padding: 0;
+}
+/* Play is the light one, as Play in the top row. */
+.music-buttons > button.music-play {
+  background: #f2f2f2;
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: #141414;
+}
+.music-record {
+  color: var(--danger);
 }
 /* The Sounds page's Loop: lit while on. */
 .sound-loop[aria-pressed='true'] {
@@ -3208,7 +3410,7 @@ body[data-page='sounds'] #sounds-page {
   display: flex;
 }
 #sounds-page .music-body {
-  grid-template-columns: 60px minmax(0, 1fr) 260px;
+  grid-template-columns: 44px minmax(0, 1fr) 260px;
 }
 .sound-stage {
   display: grid;
@@ -3378,10 +3580,13 @@ body[data-page='sounds'] #sounds-page {
 body[data-page='code'] #code-page {
   display: flex;
 }
+/* Code: the file in a card, the files in the panel on the right. */
 .code-body {
   flex: 1;
   min-height: 0;
   display: grid;
+  gap: var(--gap);
+  padding: var(--gap);
   grid-template-columns: minmax(0, 1fr) 260px;
 }
 .code-main {
@@ -3389,6 +3594,11 @@ body[data-page='code'] #code-page {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 .code-host {
   flex: 1;
@@ -3553,8 +3763,7 @@ body[data-page='code'] #code-page {
 
 /* The files, as the Pixels page's images: tabs, then the rows, then the New button. */
 .code-side {
-  background: var(--panel);
-  border-left: 1px solid var(--line);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 0;
