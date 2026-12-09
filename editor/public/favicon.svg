@@ -1,63 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
-<rect width="16" height="16" fill="#0d2b45"/>
-<rect x="0" y="0" width="16" height="1" fill="#0d2b45"/>
-<rect x="0" y="1" width="16" height="1" fill="#0d2b45"/>
-<rect x="0" y="2" width="16" height="1" fill="#0d2b45"/>
-<rect x="0" y="3" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="3" width="10" height="1" fill="#ffaa5e"/>
-<rect x="13" y="3" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="4" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="4" width="1" height="1" fill="#ffaa5e"/>
-<rect x="4" y="4" width="3" height="1" fill="#ffd4a3"/>
-<rect x="7" y="4" width="2" height="1" fill="#d08159"/>
-<rect x="9" y="4" width="3" height="1" fill="#ffd4a3"/>
-<rect x="12" y="4" width="1" height="1" fill="#ffaa5e"/>
-<rect x="13" y="4" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="5" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="5" width="1" height="1" fill="#ffaa5e"/>
-<rect x="4" y="5" width="3" height="1" fill="#ffecd6"/>
-<rect x="7" y="5" width="2" height="1" fill="#ffaa5e"/>
-<rect x="9" y="5" width="3" height="1" fill="#ffecd6"/>
-<rect x="12" y="5" width="1" height="1" fill="#ffaa5e"/>
-<rect x="13" y="5" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="6" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="6" width="1" height="1" fill="#ffaa5e"/>
-<rect x="4" y="6" width="3" height="1" fill="#ffecd6"/>
-<rect x="7" y="6" width="2" height="1" fill="#ffaa5e"/>
-<rect x="9" y="6" width="3" height="1" fill="#ffecd6"/>
-<rect x="12" y="6" width="1" height="1" fill="#ffaa5e"/>
-<rect x="13" y="6" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="7" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="7" width="10" height="1" fill="#ffaa5e"/>
-<rect x="13" y="7" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="8" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="8" width="10" height="1" fill="#ffaa5e"/>
-<rect x="13" y="8" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="9" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="9" width="1" height="1" fill="#ffaa5e"/>
-<rect x="4" y="9" width="3" height="1" fill="#ffd4a3"/>
-<rect x="7" y="9" width="2" height="1" fill="#d08159"/>
-<rect x="9" y="9" width="3" height="1" fill="#ffd4a3"/>
-<rect x="12" y="9" width="1" height="1" fill="#ffaa5e"/>
-<rect x="13" y="9" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="10" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="10" width="1" height="1" fill="#ffaa5e"/>
-<rect x="4" y="10" width="3" height="1" fill="#ffecd6"/>
-<rect x="7" y="10" width="2" height="1" fill="#ffaa5e"/>
-<rect x="9" y="10" width="3" height="1" fill="#ffecd6"/>
-<rect x="12" y="10" width="1" height="1" fill="#ffaa5e"/>
-<rect x="13" y="10" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="11" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="11" width="1" height="1" fill="#ffaa5e"/>
-<rect x="4" y="11" width="3" height="1" fill="#ffecd6"/>
-<rect x="7" y="11" width="2" height="1" fill="#ffaa5e"/>
-<rect x="9" y="11" width="3" height="1" fill="#ffecd6"/>
-<rect x="12" y="11" width="1" height="1" fill="#ffaa5e"/>
-<rect x="13" y="11" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="12" width="3" height="1" fill="#0d2b45"/>
-<rect x="3" y="12" width="10" height="1" fill="#ffaa5e"/>
-<rect x="13" y="12" width="3" height="1" fill="#0d2b45"/>
-<rect x="0" y="13" width="16" height="1" fill="#0d2b45"/>
-<rect x="0" y="14" width="16" height="1" fill="#0d2b45"/>
-<rect x="0" y="15" width="16" height="1" fill="#0d2b45"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>Lucarne</title>
+  <defs><filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="4"/></filter><clipPath id="flame-clip"><path d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z"/></clipPath><style>.p{fill:#161616}@media (prefers-color-scheme:dark){.p{fill:#F2F2F2}}</style></defs>
+  <g class="p"><rect x="8" y="8" width="38" height="38" rx="10"/><rect x="8" y="54" width="38" height="38" rx="10"/><rect x="54" y="54" width="38" height="38" rx="10"/></g>
+  <path d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z" fill="#B13E53"/><g clip-path="url(#flame-clip)"><circle cx="73" cy="36.5" r="8.8" fill="#FFE45C" filter="url(#glow)"/></g><circle cx="73" cy="36.5" r="7" fill="#FFD23F"/>
 </svg>
