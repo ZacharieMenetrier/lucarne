@@ -158,9 +158,7 @@ export class SpriteList {
     const t = this.host.editor.tileSize
     const most = Math.floor(MAX_SIZE / t)
     const height = h('input', { type: 'number', min: 1, max: most, value: rows, name: 'rows', inputMode: 'numeric' })
-    const el = h('div', {},
-      h('label', {}, 'Rows', height),
-      h('p', { className: 'muted' }, `${TILESET_COLUMNS} tiles wide, in tiles of ${t} × ${t} pixels (the game’s tile size). Add rows later by dragging a corner.`))
+    const el = h('div', {}, h('label', {}, 'Rows', height))
     const read = () => ({ w: TILESET_COLUMNS * t, h: Number(height.value) * t })
     const check = () => {
       const v = Number(height.value)

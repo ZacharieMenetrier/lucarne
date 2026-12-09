@@ -1,8 +1,9 @@
 // The Build page (#build, on the Mac only): makes the game's web build, build/<folder>.zip in
-// the game folder (see server/export.mjs), and says how to put it on itch.io. A build is
-// made from the files on disk: what the editor has not saved yet is saved first, as Play does.
+// the game folder (see server/export.mjs), shows it in the Finder, and gives the settings it
+// takes on itch.io. A build is made from the files on disk: what the editor has not saved yet
+// is saved first, as Play does.
 
-import { h } from './dialog'
+import { confirmDialog, h } from './dialog'
 import { createEditorSwitch, createMenu, onPage } from './menu'
 import { formatTypeErrors, type TypeError } from './play'
 import type { Project } from './project'
@@ -26,30 +27,52 @@ const ITCH_MAX = { width: 960, height: 720 }
 
 export function buildBuildPage(project: Project, session: Session) {
   const button = h('button', { type: 'button', className: 'primary' }, 'Build')
-  const status = h('p', { className: 'settings-status', role: 'status' })
+  const file = h('span', { className: 'build-file' })
+  const reveal = h('button', { type: 'button', className: 'small', hidden: true }, 'Show in Finder')
+  const status = h('p', { className: 'build-status', role: 'status', hidden: true })
   const errors = h('pre', { className: 'build-errors', hidden: true })
-  const last = h('p', { className: 'muted' })
+  const zipName = h('strong', {})
   const viewport = h('strong', {})
-  const zipName = h('code', {})
+
+  /** The build in build/ now, if any: a new one replaces it. */
+  let current: Built | null = null
 
   const showLast = (built: Built | null) => {
-    zipName.textContent = built?.path ?? `build/${project.name}.zip`
-    last.textContent = built ? `${built.path}, ${formatSize(built.size)}, built ${new Date(built.time).toLocaleString()}.` : 'No build yet.'
+    current = built
+    const name = (built?.path ?? `build/${project.name}.zip`).split('/').pop()!
+    zipName.textContent = name
+    file.replaceChildren(...(built
+      ? [h('strong', {}, name), h('span', { className: 'muted' }, `${formatSize(built.size)} · ${formatTime(built.time)}`)]
+      : [h('span', { className: 'muted' }, 'No build yet')]))
+    reveal.hidden = !built
   }
   const showViewport = () => {
     const size = screenSize({ ...DEFAULT_SETTINGS, ...project.settings })
     const scale = Math.max(1, Math.floor(Math.min(ITCH_MAX.width / size.width, ITCH_MAX.height / size.height)))
     viewport.textContent = `${size.width * scale} × ${size.height * scale}`
   }
-  const setStatus = (text: string, kind: 'ok' | 'error' | '' = '') => {
+  const say = (text: string, kind: 'ok' | 'error') => {
     status.textContent = text
     status.dataset.kind = kind
+    status.hidden = false
+  }
+  const fail = (text: string, typeErrors?: TypeError[]) => {
+    say(text, 'error')
+    if (typeErrors?.length) {
+      errors.textContent = formatTypeErrors(typeErrors)
+      errors.hidden = false
+    }
   }
 
   button.addEventListener('click', async () => {
+    if (current) {
+      const replace = await confirmDialog('Replace the build?', `${current.path} will be deleted and replaced by the new one.`, 'Replace', true)
+      if (!replace) return
+    }
     button.disabled = true
-    errors.hidden = true
-    setStatus('Building…')
+    button.textContent = 'Building…'
+    const started = performance.now()
+    status.hidden = errors.hidden = true
     try {
       // What the pages hold but have not written yet goes to disk first: a build reads the folder.
       await session.saveAll()
@@ -58,50 +81,41 @@ export function buildBuildPage(project: Project, session: Session) {
       const result = (await res.json()) as ExportResult
       if (result.ok) {
         showLast(result)
-        setStatus('Built.', 'ok')
-      } else {
-        setStatus(result.error, 'error')
-        if (result.typeErrors?.length) {
-          errors.textContent = formatTypeErrors(result.typeErrors)
-          errors.hidden = false
-        }
-      }
+        say(`Built in ${((performance.now() - started) / 1000).toFixed(1)} s.`, 'ok')
+      } else fail(result.error, result.typeErrors)
     } catch (err) {
-      setStatus(`The build failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
+      fail(`The build failed: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
       button.disabled = false
+      button.textContent = 'Build'
     }
   })
+  reveal.addEventListener('click', () => {
+    void fetch('/__lucarne/export/reveal', { method: 'POST' }).catch(() => {})
+  })
 
-  const web = h('section', { className: 'settings-form' },
-    h('h2', {}, 'Web'),
-    h('p', { className: 'muted' },
-      'A page that plays the game and nothing else, in one zip: for itch.io, or any website. ',
-      'It plays alone, or online with players of the same game: in this build, or in the editor.'),
-    h('div', { className: 'settings-actions' }, button),
-    status,
-    errors,
-    last,
-  )
-  const itch = h('section', { className: 'settings-form' },
+  // The steps on itch.io's page for a new project, its settings named as it names them.
+  const itch = h('section', { className: 'build-itch' },
     h('h2', {}, 'On itch.io'),
-    h('ol', { className: 'build-steps' },
+    h('ol', {},
       h('li', {}, 'Create a new project, with Kind of project: ', h('strong', {}, 'HTML'), '.'),
       h('li', {}, 'Upload ', zipName, ' and tick ', h('strong', {}, 'This file will be played in the browser'), '.'),
-      h('li', {}, 'In Embed options, set the viewport to ', viewport, ' and tick ', h('strong', {}, 'Fullscreen button'), '.')),
-    h('p', { className: 'muted' }, 'Each build replaces the one before. build/ holds builds, not the game: add it to the game’s .gitignore.'),
-  )
+      h('li', {}, 'In Embed options, set the viewport to ', viewport, ' and tick ', h('strong', {}, 'Fullscreen button'), '.')))
 
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
-    h('div', { className: 'page-body' }, web, itch),
+    h('div', { className: 'page-body' },
+      h('div', { className: 'build-sheet' },
+        h('div', { className: 'build-row' }, button, file, reveal),
+        status,
+        errors,
+        itch)),
   )
   document.body.append(page)
 
   onPage(async (p) => {
     if (p !== 'build') return
-    setStatus('')
-    errors.hidden = true
+    status.hidden = errors.hidden = true
     showViewport()
     showLast(null)
     try {
@@ -111,6 +125,14 @@ export function buildBuildPage(project: Project, session: Session) {
       // The server is gone: the build button says so when pressed.
     }
   })
+}
+
+/** When a build was made: the time today, else the day too. */
+function formatTime(ms: number) {
+  const d = new Date(ms)
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === new Date().toDateString()) return time
+  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`
 }
 
 function formatSize(bytes: number) {

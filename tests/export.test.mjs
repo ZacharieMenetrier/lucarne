@@ -76,6 +76,8 @@ describe('the web build', () => {
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result).toMatchObject({ ok: true, path: 'build/my-game.zip' })
     expect(await lastBuild(dir)).toEqual({ path: result.path, size: result.size, time: result.time })
+    // build/ keeps itself out of git: nothing to add to the game's .gitignore.
+    expect(fs.readFileSync(path.join(dir, 'build/.gitignore'), 'utf8')).toBe('*\n')
 
     const files = unzip(fs.readFileSync(path.join(dir, 'build/my-game.zip')))
     const index = files.get('index.html').toString('utf8')

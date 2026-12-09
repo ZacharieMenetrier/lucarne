@@ -57,13 +57,14 @@ stops at GitHub's limit: it says when to sync again, and goes on where it stoppe
 
 In the menu, on the Mac, **Build** makes the game's web build: `build/<folder>.zip` in the game
 folder (`build/my-game.zip`), a page that plays the game and nothing else. Each build replaces
-the one before; add `build/` to the game's `.gitignore`. A build reads the game folder as Play
+the one before (after asking), and **Show in Finder** selects it. `build/` keeps itself out of git (its own
+`.gitignore`). A build reads the game folder as Play
 does, after saving what the editor has not saved yet, and is refused while the code does not
 build or has type errors.
 
 On itch.io, create a project of kind **HTML**, upload the zip and tick **This file will be
-played in the browser**. In the embed options, the Build page gives the viewport (the game
-times the largest whole number that fits itch's column) and suggests the fullscreen button.
+played in the browser**. In the embed options, set the viewport the Build page gives (the game
+times the largest whole number that fits itch's column) and tick the fullscreen button.
 
 The zip holds `index.html` and `assets/` (the player: the engine and its instruments), then
 `game/`: the game's files as they are in the folder (`game.json`, `palette.json`, `game.js`
@@ -2032,7 +2033,7 @@ Editor code lives in `editor/src/`:
 - `palettes.ts`, `lospec.ts`: palettes from Lospec, bundled to pick offline, and importing another one
 - `session.ts`: what the pages share: playing, syncing with GitHub, and saving every page first
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
-- `buildpage.ts`: the Build page (Mac only), which asks the server for the web build (`server/export.mjs`: the player bundled by Vite, the game's files and the zip)
+- `buildpage.ts`: the Build page (Mac only), which asks the server for the web build (`server/export.mjs`: the player bundled by Vite, the game's files and the zip) and to show it in the Finder
 - `gamedata.ts`: the game's data and code as the engine plays them, read through a `Project`: shared by Play, the World page and the web build
 - `player.ts`, `editor/player.html`: the web build's page, reading the game from the build's `game/` folder
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, the seed, the Saves menu, `?play` and `window.lucarne`); `handle.ts` what `window.lucarne` says of actors and services; `saves.ts` the saves' IndexedDB store

@@ -15,6 +15,7 @@
 // type-checked first, and a build is refused while it does not build or has type errors, as
 // Play is. The zip is written whole and then renamed, so build/ never holds half a build.
 
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -39,6 +40,14 @@ export async function lastBuild(gameDir) {
   return stat ? { path: rel, size: stat.size, time: stat.mtimeMs } : null
 }
 
+/** Shows the last build in the Finder, selected: what goes on itch.io. False when there is none. */
+export async function revealBuild(gameDir) {
+  const abs = path.join(gameDir, buildPath(gameDir))
+  if (!(await isFile(abs))) return false
+  await new Promise((resolve, reject) => execFile('open', ['-R', abs], (err) => (err ? reject(err) : resolve())))
+  return true
+}
+
 /**
  * Builds the game (game.js first, with `builder`, see build.mjs) and writes its zip.
  * → { ok: true, path, size, time } | { ok: false, error, typeErrors? }
@@ -47,13 +56,16 @@ export async function exportGame(gameDir, builder) {
   const code = await builder.build()
   if (code.missing) return { ok: false, error: 'The game has no code yet: write an actor in actors/ first.' }
   if (!code.ok) return { ok: false, error: `The game's code does not build:\n\n${code.error}` }
-  if (code.typeErrors?.length) return { ok: false, error: `The game's code has type errors: a build needs none, as Play does.`, typeErrors: code.typeErrors }
+  if (code.typeErrors?.length) return { ok: false, error: 'Fix the type errors first:', typeErrors: code.typeErrors }
 
   const entries = [...(await playerFiles(gameDir)), ...(await gameFiles(gameDir))]
   const zip = zipOf(entries)
   const rel = buildPath(gameDir)
   const out = path.join(gameDir, rel)
   await fs.mkdir(path.dirname(out), { recursive: true })
+  // build/ holds builds, not the game: it keeps itself out of git, with no line in the game's own
+  // .gitignore to remember.
+  await fs.writeFile(path.join(path.dirname(out), '.gitignore'), '*\n')
   const tmp = path.join(path.dirname(out), `.${path.basename(out)}.${process.pid}.tmp`)
   await fs.writeFile(tmp, zip)
   await fs.rename(tmp, out)

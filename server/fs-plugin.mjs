@@ -13,6 +13,7 @@
 //   GET    /__lucarne/export            → { path, size, time } of the last web build, or null
 //   POST   /__lucarne/export            → builds the game and writes its web build (see export.mjs)
 //                                         → { ok, path?, size?, time?, error?, typeErrors? }
+//   POST   /__lucarne/export/reveal     → { shown }: the last web build, selected in the Finder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -31,7 +32,7 @@ import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gameBuilder } from './build.mjs'
-import { exportGame, lastBuild } from './export.mjs'
+import { exportGame, lastBuild, revealBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
 import { gameSources } from './rules.mjs'
 import { versionOf } from './version.mjs'
@@ -124,6 +125,10 @@ export function lucarneFs(gameDir) {
     if (route === '/export' && req.method === 'POST') {
       exporting ??= exportGame(root, builder).finally(() => (exporting = null))
       return sendJson(res, await exporting)
+    }
+
+    if (route === '/export/reveal' && req.method === 'POST') {
+      return sendJson(res, { shown: await revealBuild(root) })
     }
 
     if (route === '/code' && req.method === 'GET') {
