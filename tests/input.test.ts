@@ -78,6 +78,20 @@ describe("this machine's screen", () => {
     expect(readLocal().pointers).toEqual([])
   })
 
+  it('takes the keys when pressed: in an iframe whose page took them, a press gives them back', () => {
+    const w = window as unknown as { focus: () => void }
+    const before = w.focus
+    let focused = 0
+    w.focus = () => focused++
+    try {
+      const { send } = screenAt()
+      send('pointerdown', { clientX: 31, clientY: 62 })
+      expect(focused).toBe(1)
+    } finally {
+      w.focus = before
+    }
+  })
+
   it('follows a finger that moves, and several at once', () => {
     const { send } = screenAt()
     send('pointerdown', { pointerId: 1, clientX: 0, clientY: 0 })

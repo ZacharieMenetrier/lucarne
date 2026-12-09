@@ -1,7 +1,7 @@
 // The browser APIs the runtime touches, enough for node: the tests and the benchmarks.
 
 const g = globalThis as Record<string, unknown>
-g.window ??= { addEventListener() {}, removeEventListener() {}, devicePixelRatio: 1 }
+g.window ??= { addEventListener() {}, removeEventListener() {}, focus() {}, devicePixelRatio: 1 }
 g.navigator ??= {}
 g.requestAnimationFrame = () => 0
 g.cancelAnimationFrame = () => {}

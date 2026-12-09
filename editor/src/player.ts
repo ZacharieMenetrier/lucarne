@@ -116,9 +116,14 @@ async function main() {
     canvas.style.width = `${canvas.width / dpr}px`
     canvas.style.height = `${canvas.height / dpr}px`
   }
-  window.addEventListener('resize', fit)
+  // In an iframe (itch.io), the keys go to the game without a click on it first. The host page's
+  // fullscreen button takes the focus when pressed, and going in or out of fullscreen resizes
+  // the game's window: it takes the keys back then, or the keyboard would play the host page.
+  window.addEventListener('resize', () => {
+    fit()
+    window.focus()
+  })
   fit()
-  // In an iframe (itch.io), the keys go to the game without a click on it first.
   window.focus()
   await runner.start()
 }

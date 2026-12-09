@@ -464,6 +464,10 @@ function onPointerDown(e: PointerEvent) {
   // turn a game's prompts into mouse ones).
   device = mouse ? 'mouse' : 'touch'
   e.preventDefault()
+  // Cancelled, the press no longer moves the focus: a game in an iframe (a web build on
+  // itch.io) whose page took the keys would never get them back. A press on the game gives
+  // them to it.
+  window.focus()
 }
 
 function onPointerMove(e: PointerEvent) {
