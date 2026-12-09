@@ -5,6 +5,7 @@
 
 import * as engine from '../../runtime/index'
 import { describeGameError, loadGame, type GameData, type GameModule } from '../../runtime/engine'
+import { MEETING_POINT } from '../../runtime/webrtc'
 import type { TilesetData } from '../../runtime/maps'
 import type { FontData } from '../../runtime/fonts'
 import type { SpriteData } from '../../runtime/sprites'
@@ -49,6 +50,15 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
 
 /** What each game's data was read from: its sprites' files, and its own instruments. */
 const sourcesOf = new WeakMap<GameData, { files: [string, SpriteFiles][]; instruments: BlobPart[] }>()
+
+/**
+ * Where games meet to play online: the engine's one meeting point, unless this editor's server
+ * serves its own (`lucarne dev --local-meet`, for working on the meeting point itself), which
+ * it says in the page (see server/meet.mjs).
+ */
+export function meetingPoint(): string {
+  return document.querySelector<HTMLMetaElement>('meta[name="lucarne-meet"]')?.content || MEETING_POINT
+}
 
 /**
  * The version of a game, to play together: guests must have the same code and the same files

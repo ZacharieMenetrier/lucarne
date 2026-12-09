@@ -2,6 +2,10 @@
 name = "lucarne-meet"
 main = "server/worker.mjs"
 compatibility_date = "2026-12-01"
+# One address, https://lucarne-meet.lucarne.workers.dev: every web build carries it.
+workers_dev = true
+# No address per uploaded version: games only ever meet at the one above.
+preview_urls = false
 
 [[durable_objects.bindings]]
 name = "ROOMS"

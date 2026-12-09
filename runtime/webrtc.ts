@@ -4,14 +4,25 @@
 // buttons (a late picture is worth nothing: the next one is already on its way).
 //
 // The meeting point only passes the first messages (the offer, the answer, the addresses
-// each browser can be reached at); then the two browsers talk directly. Locally (`lucarne
-// dev`, two windows on one Mac or on one network) they reach each other with no help; online,
-// the meeting point also gives the servers that relay when they cannot (STUN, TURN).
+// each browser can be reached at); then the two browsers talk directly. It also gives STUN
+// servers, where each browser learns its address on the internet. Nothing relays a game (no TURN, see server/worker.mjs): two browsers whose networks
+// do not let them reach each other cannot play together, and the join says so.
 
 import type { Network, Peer } from './net'
 
+/**
+ * The meeting point every game meets through: in the editor, on any machine, and in web
+ * builds (server/worker.mjs, on Cloudflare's free plan). One address, never a game's setting:
+ * every web build carries it, so it never changes. `lucarne dev --local-meet` serves one on the
+ * Mac instead, for working on the meeting point itself.
+ */
+export const MEETING_POINT = 'https://lucarne-meet.lucarne.workers.dev'
+
 /** How long joining waits for the host's browser to answer. */
 const JOIN_MS = 15000
+/** Why a join fails when the host answered but the two browsers could not reach each other. */
+const NO_DIRECT_ROUTE = 'The two networks do not let these machines connect directly: try from another network (a phone\'s connection, home Wi-Fi).'
+
 /** How long a last word (a goodbye) has to arrive before the connection closes anyway. */
 const LAST_WORD_MS = 2000
 
@@ -132,19 +143,24 @@ class Link implements Peer {
 
 /** What went wrong with the meeting point, for a person to read. */
 function refusal(err: unknown): string {
-  const status = (err as { status?: number }).status
-  if (status === 429) return 'Too many tries from here: wait a minute.'
+  const { status, answered } = err as { status?: number; answered?: boolean }
+  // Without its own answer, a 429 is Cloudflare's: the free plan's requests for the day are spent.
+  if (status === 429) return answered ? 'Too many tries from here: wait a minute.' : 'Online play is busy today: try again tomorrow.'
   if (status === 503) return 'The meeting point is full: try again later.'
-  return 'The meeting point could not be reached.'
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'This machine is not connected to the internet.'
+  // Cloudflare's own refusals (the day's requests spent) may not let the page read them at all.
+  return 'The meeting point could not be reached: try again in a while (online play may be busy today).'
 }
 
-/** The meeting point's routes, at `base` (`/__lucarne/meet` in `lucarne dev`). */
+/** The meeting point's routes, at `base` (MEETING_POINT, or `/__lucarne/meet` locally). */
 async function ask<T>(base: string, route: string, body: unknown): Promise<T> {
   const res = await fetch(`${base}/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const answer = (await res.json().catch(() => ({}))) as T & { error?: string }
   if (!res.ok) {
-    const err = new Error(answer.error ?? `Error ${res.status}`) as Error & { status: number }
+    const err = new Error(answer.error ?? `Error ${res.status}`) as Error & { status: number; answered: boolean }
     err.status = res.status
+    // The meeting point's own refusal (JSON, with its error), not Cloudflare's in front of it.
+    err.answered = typeof answer.error === 'string'
     throw err
   }
   return answer
@@ -330,7 +346,14 @@ export class WebNetwork implements Network {
     })()
     try {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('The connection could not be made.')), JOIN_MS)
+        // The host answered and the browsers tried each other's addresses (checking), or not.
+        const timer = setTimeout(() => reject(new Error(pc.iceConnectionState === 'new' ? 'The host\'s game did not answer.' : NO_DIRECT_ROUTE)), JOIN_MS)
+        // Every address tried and none reached: no need to wait for the timeout.
+        pc.oniceconnectionstatechange = () => {
+          if (pc.iceConnectionState !== 'failed') return
+          clearTimeout(timer)
+          reject(new Error(NO_DIRECT_ROUTE))
+        }
         const check = () => {
           if (ctl.readyState === 'open' && play.readyState === 'open') {
             clearTimeout(timer)

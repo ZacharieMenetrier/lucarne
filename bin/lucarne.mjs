@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// lucarne dev [folder] [--port 5173]
+// lucarne dev [folder] [--port 5173] [--local-meet]
 //
 // Opens the editor on the game folder (the current folder by default), on this computer
 // only. --port is for a second editor next to the one on 5173 (testing the editor itself).
+// --local-meet serves a meeting point on this computer, and online play meets there instead
+// of the one online: for working on the meeting point itself (server/meet.mjs), or offline.
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -18,7 +20,7 @@ const editorRoot = path.resolve(here, '../editor')
 const args = process.argv.slice(2)
 const command = args[0] && !args[0].startsWith('-') ? args.shift() : 'dev'
 
-const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173]'
+const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173] [--local-meet]'
 if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
   console.log(USAGE)
   process.exit(command === 'dev' || command === 'help' ? 0 : 1)
@@ -26,6 +28,7 @@ if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
 
 let dir = '.'
 let port = 5173
+let localMeet = false
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (a === '--port') {
@@ -34,7 +37,8 @@ for (let i = 0; i < args.length; i++) {
       console.error(`--port takes a port number, e.g. --port 5174.\n${USAGE}`)
       process.exit(1)
     }
-  } else if (a.startsWith('-')) {
+  } else if (a === '--local-meet') localMeet = true
+  else if (a.startsWith('-')) {
     console.error(`Unknown option: ${a}\n${USAGE}`)
     process.exit(1)
   } else dir = a
@@ -53,8 +57,8 @@ await writeGameTypes(gameDir)
 const server = await createServer({
   configFile: false,
   root: editorRoot,
-  // The meeting point of games online first: its routes are under /__lucarne too.
-  plugins: [lucarneMeet(), lucarneFs(gameDir)],
+  // A local meeting point first: its routes are under /__lucarne too.
+  plugins: [...(localMeet ? [lucarneMeet()] : []), lucarneFs(gameDir)],
   // The installed web app is tied to this exact origin, so never drift to another port.
   // Only this computer reaches it: the server reads and writes the game folder, and the iPad
   // has its own storage, synced through GitHub.
@@ -68,4 +72,5 @@ try {
   process.exit(1)
 }
 console.log(`\n  Lucarne — game folder: ${gameDir}`)
+if (localMeet) console.log('  Online play meets on this computer (--local-meet).')
 server.printUrls()

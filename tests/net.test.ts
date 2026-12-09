@@ -4,7 +4,7 @@
 import { DEFAULT_SETTINGS } from '../runtime/game'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Meeting } from '../server/meet.mjs'
-import handler, { Rooms, iceServers } from '../server/worker.mjs'
+import handler, { Rooms, STUN } from '../server/worker.mjs'
 import { playGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
 import { sampleInput } from '../runtime/input'
 import { inPhase } from '../runtime/phase'
@@ -151,7 +151,7 @@ describe('the meeting point, open to anyone', () => {
 
 describe('the meeting point as a Worker', () => {
   const worker = () => {
-    const rooms = new Rooms({}, {})
+    const rooms = new Rooms()
     const env = { ROOMS: { idFromName: () => 'rooms', get: () => rooms } }
     const post = (route: string, body: string, ip = '1.2.3.4') =>
       handler.fetch(new Request(`https://meet.example/${route}`, { method: 'POST', body, headers: { 'CF-Connecting-IP': ip } }), env)
@@ -167,13 +167,12 @@ describe('the meeting point as a Worker', () => {
     expect((await post('host', JSON.stringify({ version: 'v1' }), '5.6.7.8')).status).toBe(200)
   })
 
-  it('gives STUN alone when the TURN service fails', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('down'))
-    try {
-      expect(await iceServers({ TURN_KEY_ID: 'id', TURN_KEY_API_TOKEN: 'token' })).toEqual([{ urls: 'stun:stun.cloudflare.com:3478' }])
-    } finally {
-      fetch.mockRestore()
-    }
+  it('gives STUN servers only: nothing relays a game, so nothing is billed', async () => {
+    const post = worker()
+    const hosted = await (await post('host', JSON.stringify({ version: 'v1' }))).json()
+    const joined = await (await post('join', JSON.stringify({ code: hosted.code, version: 'v1' }), '5.6.7.8')).json()
+    expect([hosted.ice, joined.ice]).toEqual([STUN, STUN])
+    expect(STUN.every((s) => s.urls.startsWith('stun:'))).toBe(true)
   })
 })
 
@@ -520,6 +519,26 @@ describe('opening a room', () => {
     } finally {
       fetch.mockRestore()
       vi.useRealTimers()
+    }
+  })
+  it("says which refusal it was: the meeting point's own limit, or Cloudflare's for the day", async () => {
+    const answers: (() => Response | Promise<Response>)[] = [
+      () => new Response(JSON.stringify({ error: 'Too many tries: wait a minute.' }), { status: 429 }),
+      () => new Response('<html>Error 1027</html>', { status: 429 }),
+      () => new Response(JSON.stringify({ error: 'The meeting point is full: try again later.' }), { status: 503 }),
+      () => Promise.reject(new TypeError('Failed to fetch')),
+    ]
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => answers.shift()!())
+    try {
+      const web = new WebNetwork('/meet')
+      const host = () => web.host('v1', () => {}, () => {})
+      await expect(host()).rejects.toThrow('Too many tries from here: wait a minute.')
+      await expect(host()).rejects.toThrow('Online play is busy today: try again tomorrow.')
+      await expect(host()).rejects.toThrow('The meeting point is full: try again later.')
+      await expect(host()).rejects.toThrow('The meeting point could not be reached')
+      web.shutdown()
+    } finally {
+      fetch.mockRestore()
     }
   })
 })

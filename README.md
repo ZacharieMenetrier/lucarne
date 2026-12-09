@@ -71,8 +71,8 @@ and the editor's folders; not `board.json`, not the sources) and `game/files.jso
 them. The page fills its window with the game, scaled by whole numbers with black bars, as Play
 does, and nothing more: the game starts at once (its sound with the first key or touch, as the
 browser wants), each launch has a fresh seed, saves are kept in that browser, and there is no
-`window.lucarne`. Online play needs the meeting point of `lucarne dev`, so a build plays alone
-or in local coop for now. It is served over HTTP (itch.io, any static host): opened from the
+`window.lucarne`. Online play goes through the engine's meeting point, as in the editor: a
+build plays with other copies of it, and with the editor holding the same game. It is served over HTTP (itch.io, any static host): opened from the
 disk (`file://`), the browser refuses to read its files.
 
 ## Game files
@@ -1327,7 +1327,8 @@ code, on these building blocks:
   and the script never goes on. It throws when it cannot, saying why for a person to read: no
   game with that code, another version of the game (both copies must be the same: code, sprites,
   maps, sounds, songs and instruments, compared by their files when going online), full (8
-  players), or no connection. Stopping the script that joins (a
+  players), or no connection (the host's game did not answer, or the two networks do not let
+  the machines connect directly: nothing relays a game). Stopping the script that joins (a
   "cancel" in the game's menu) cancels the join, as does a restart: this machine keeps its game.
 - `net.leave(player)` sends a guest away (a "leave" in their menu, which their own UI shows):
   their machine goes back to its own game. A player added with `lucarne.join()` just leaves, one
@@ -1356,10 +1357,11 @@ stays smooth when they arrive unevenly (`runtime/playout.ts`). The play bar show
 the guests and the bytes sent per update; on a guest, how far behind it paints.
 
 The **meeting point** is where a host gets its code and a guest finds the host
-(`server/meet.mjs`): only the first messages go through it. `lucarne dev` serves it, so two
-windows on the same Mac play together with nothing else; the iPad has none, and plays alone.
-The same meeting point can run online as a Cloudflare Worker (`server/worker.mjs`, see
-"Development"), for friends on other networks.
+(`server/meet.mjs`): only the first messages go through it. There is one, online
+(`MEETING_POINT` in `runtime/webrtc.ts`, see "Development"), and every game meets there: in the
+editor, on the Mac or the iPad, and in web builds, which play with the editor when they hold the
+same game. A game never chooses another. Playing online needs the internet, even for two windows
+on one Mac.
 
 ### Saves
 
@@ -1931,13 +1933,20 @@ npm run build        # lucarne.d.ts, then the installable static version, in dis
 npm run dts          # runtime/lucarne.d.ts again, after changing what runtime/index.ts exports
 ```
 
-The meeting point online is a Cloudflare Worker (`server/worker.mjs`, `wrangler.toml`): the
-same `Meeting` as in `lucarne dev`, its rooms in one Durable Object, with Cloudflare's STUN and
-TURN relay. Once a Cloudflare account exists: `npx wrangler login`, a TURN key (dashboard:
-Realtime › TURN Server) given as the secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`
-(`npx wrangler secret put …`), `npx wrangler deploy`, then point `WebNetwork` in
-`editor/src/play.ts` at the address it prints. It is not deployed yet: games meet only through
-`lucarne dev` for now.
+The meeting point is a Cloudflare Worker (`server/worker.mjs`, `wrangler.toml`), at
+`https://lucarne-meet.lucarne.workers.dev`: `Meeting` (`server/meet.mjs`), its rooms in one
+Durable Object. Every web build carries that address, so it never changes. Browsers learn their
+address on the internet from free STUN servers (Cloudflare's and Google's) and then connect
+directly. There is no TURN relay: relaying is paid per gigabyte with no limit, and a meeting
+point open to anyone must never cost anything. On the Workers Free plan, past its daily limits,
+requests fail until the next day, and nothing is billed. Two players whose networks do not let
+them connect directly (some mobile carriers, company networks) cannot play together, and the
+join says so. After a change to `server/meet.mjs` or `server/worker.mjs`: `npx wrangler deploy`
+(once `npx wrangler login` was done on the Cloudflare account, on the Workers Free plan).
+
+`lucarne dev --local-meet` serves a `Meeting` on the Mac instead, and the editor meets there
+(the page says so): to try a change to the meeting point in the browser before deploying it, or
+to play online with no internet. Never a game's setting.
 
 Being open to anyone, the meeting point keeps its secrets and its limits: a host's key and each
 guest's name are 128 random bits, a guest speaks with the host alone, and each address opens at

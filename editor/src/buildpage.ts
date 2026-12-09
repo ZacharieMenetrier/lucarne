@@ -77,7 +77,7 @@ export function buildBuildPage(project: Project, session: Session) {
     h('h2', {}, 'Web'),
     h('p', { className: 'muted' },
       'A page that plays the game and nothing else, in one zip: for itch.io, or any website. ',
-      'It plays alone or in local coop; playing online needs ', h('code', {}, 'lucarne dev'), ' for now.'),
+      'It plays alone, or online with players of the same game: in this build, or in the editor.'),
     h('div', { className: 'settings-actions' }, button),
     status,
     errors,

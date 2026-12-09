@@ -1662,7 +1662,8 @@ body[data-page='world'] #world-page {
   width: 14px;
   height: 14px;
 }
-/* A switch: on is accent, its knob to the right. */
+/* A switch: on is the light accent, its knob dark and to the right, as the light buttons'
+   dark text (button.primary). */
 input[type='checkbox'].switch {
   appearance: none;
   -webkit-appearance: none;
@@ -1693,7 +1694,7 @@ input[type='checkbox'].switch:checked {
 }
 input[type='checkbox'].switch:checked::before {
   transform: translateX(12px);
-  background: #fff;
+  background: #141414;
 }
 input[type='checkbox'].switch:indeterminate::before {
   transform: translateX(6px);

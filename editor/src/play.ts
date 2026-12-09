@@ -32,7 +32,7 @@ import { icon } from './icons'
 import { tagColor, tagFill } from './tagcolors'
 import { currentPage, dropdown } from './menu'
 import type { Project } from './project'
-import { gameDataFrom, gameVersion, importGame, localPlayerId } from './gamedata'
+import { gameDataFrom, gameVersion, importGame, localPlayerId, meetingPoint } from './gamedata'
 import { IndexedSaves } from './saves'
 import { mapStack, type CodePlace, type SourceMap } from './code'
 import { openCode } from './codelinks'
@@ -250,8 +250,8 @@ export class Player {
         setLocalId(localPlayerId())
         resetSeats()
         resetNet()
-        // Online play meets through `lucarne dev` for now: guests must have the same game.
-        setNetwork(this.storage.kind === 'server' ? new WebNetwork('/__lucarne/meet') : null, () => gameVersion(code, data))
+        // Online play goes through the meeting point: guests must have the same game.
+        setNetwork(new WebNetwork(meetingPoint()), () => gameVersion(code, data))
         await openSaves(new IndexedSaves(this.storage.label), (err) => {
           this.saveFailure = `A save could not be kept (it stays until the editor closes): ${describe(err)}`
           console.error(err)

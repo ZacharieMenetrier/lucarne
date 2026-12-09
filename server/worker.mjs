@@ -6,24 +6,26 @@
 // of the object) forgets the rooms: the games playing go on, and each host opens its room again
 // under the same code (see meet.mjs).
 //
-// Browsers that cannot reach each other directly go through Cloudflare's TURN relay, with
-// credentials minted here with the account's TURN key (never sent to a browser), valid a day
-// and minted again every hour: everyone joining in that hour shares them.
+// Browsers learn their address from the internet through STUN and then connect directly.
+// There is no TURN relay. Relaying is paid per gigabyte with no limit, so anyone could run up a
+// bill on a meeting point open to all. Without TURN, the meeting point cannot cost anything
+// on the Workers Free plan: past its daily limits, requests fail until the next day. The
+// price is that two players behind strict networks (some mobile carriers, company networks)
+// cannot play together: their join fails with a message that says so.
 //
-// To deploy (once a Cloudflare account exists, and `npx wrangler login` was done):
+// To deploy (once a Cloudflare account exists, on the Workers Free plan, and `npx wrangler
+// login` was done):
 //
-//   1. Create a TURN key (Cloudflare dashboard: Realtime › TURN Server), then give the Worker
-//      its id and token: `npx wrangler secret put TURN_KEY_ID`, `… TURN_KEY_API_TOKEN`.
-//   2. `npx wrangler deploy` (wrangler.toml, at the root of the engine).
-//   3. Point the editor at the address it prints (`WebNetwork` in editor/src/play.ts).
+//   1. `npx wrangler deploy` (wrangler.toml, at the root of the engine).
+//   2. Point the editor at the address it prints (`WebNetwork` in editor/src/play.ts).
 
 import { BODY_LIMIT, Meeting } from './meet.mjs'
 
-/** How long TURN credentials last, and how often new ones are minted, in seconds. */
-const TURN_TTL = 86400
-const TURN_RENEW = 3600
-/** How long the TURN service has to answer, in milliseconds: else STUN alone. */
-const TURN_WAIT_MS = 3000
+/**
+ * The STUN servers browsers ask for their address: free, with no limit. Two providers, so
+ * that one down does not stop online play.
+ */
+export const STUN = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }]
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -33,19 +35,8 @@ const CORS = {
 
 /** The Durable Object that holds every room. */
 export class Rooms {
-  constructor(_state, env) {
-    let turn = null
-    this.meeting = new Meeting({
-      ice: async () => {
-        if (!turn || Date.now() > turn.until) {
-          const servers = await iceServers(env)
-          // Without TURN (the service failed), it is asked again in a minute.
-          const relayed = servers.some((s) => [].concat(s.urls).some((u) => u.startsWith('turn')))
-          turn = { servers, until: Date.now() + (relayed || !env.TURN_KEY_ID ? TURN_RENEW * 1000 : 60000) }
-        }
-        return turn.servers
-      },
-    })
+  constructor() {
+    this.meeting = new Meeting({ ice: STUN })
   }
 
   /** A request the Worker checked: its route, its JSON, and who sent it (`X-Client`). */
@@ -105,30 +96,6 @@ async function readLimited(request, limit) {
     at += p.byteLength
   }
   return new TextDecoder().decode(all)
-}
-
-/** STUN, and TURN when the account has a key and the TURN service answers; else STUN alone. */
-export async function iceServers(env) {
-  const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }]
-  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return stun
-  try {
-    const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ttl: TURN_TTL }),
-      signal: AbortSignal.timeout(TURN_WAIT_MS),
-    })
-    if (!res.ok) return stun
-    const { iceServers } = await res.json()
-    // Port 53 is blocked by browsers: a TURN address on it only makes joining wait.
-    return (Array.isArray(iceServers) ? iceServers : [iceServers]).map((s) => ({
-      ...s,
-      urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)),
-    }))
-  } catch {
-    // The TURN service is down or slow: browsers on the same kind of network still meet.
-    return stun
-  }
 }
 
 function json(value, status = 200) {

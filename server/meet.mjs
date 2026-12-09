@@ -3,10 +3,10 @@
 // browsers' WebRTC offers and addresses); once they are connected, the game goes straight
 // between them, and the meeting point no longer sees it.
 //
-// `lucarne dev` serves it (`lucarneMeet`), so two windows on the same Mac play together with
-// nothing else. The same `Meeting` runs online as a Cloudflare Worker (worker.mjs): it knows
-// nothing of the server around it, only requests, answers, and who asks (`client`, to limit
-// how often one address opens rooms or tries codes).
+// Games meet through the one online, a Cloudflare Worker (worker.mjs); `lucarne dev
+// --local-meet` serves the same `Meeting` on the Mac instead (`lucarneMeet`), to work on it.
+// `Meeting` knows nothing of the server around it, only requests, answers, and who asks
+// (`client`, to limit how often one address opens rooms or tries codes).
 //
 //   POST /__lucarne/meet/host   { version, code?, key? }  → { code, key, ice } (with the code
 //                                                           and key of a room the meeting point
@@ -50,9 +50,9 @@ const PER_MINUTE = { host: 10, join: 30 }
 
 export class Meeting {
   /**
-   * `ice`: the ICE servers browsers connect through (STUN, TURN), or a function that makes
-   * them (TURN credentials, see worker.mjs). None locally: two windows on one machine, or on
-   * one network, reach each other directly. `random` makes codes (tests give their own).
+   * `ice`: the STUN servers browsers learn their address from (see worker.mjs). None locally:
+   * two windows on one machine, or on one network, reach each other directly. `random` makes
+   * codes (tests give their own).
    */
   constructor({ ice = [], random = Math.random, now = Date.now } = {}) {
     this.ice = ice
@@ -100,18 +100,13 @@ export class Meeting {
     if (++c.count > PER_MINUTE[route]) throw failure(429, 'Too many tries: wait a minute.')
   }
 
-  /** The ICE servers to give a browser now. */
-  async iceServers() {
-    return typeof this.ice === 'function' ? await this.ice() : this.ice
-  }
-
   async host({ version, code: wanted, key: theirs }) {
     if (typeof version !== 'string' || version.length > 100) throw failure(400, 'A room is opened with the version of the game.')
     // A room the meeting point forgot (it restarted, or the host's page was hidden a long
     // while): the same room again, so the code the players were given still works.
     if (typeof wanted === 'string' && typeof theirs === 'string' && CODE.test(wanted) && /^[0-9a-f]{32}$/.test(theirs)) {
       const known = this.rooms.get(wanted)
-      if (known && known.key === theirs) return { code: wanted, key: theirs, ice: await this.iceServers() }
+      if (known && known.key === theirs) return { code: wanted, key: theirs, ice: this.ice }
       if (!known) return this.open(wanted, version, theirs)
     }
     let code
@@ -123,7 +118,7 @@ export class Meeting {
   async open(code, version, key) {
     if (this.rooms.size >= MAX_ROOMS) throw failure(503, 'The meeting point is full: try again later.')
     this.rooms.set(code, { version, key, open: true, seen: this.now(), guests: new Set(), boxes: new Map() })
-    return { code, key, ice: await this.iceServers() }
+    return { code, key, ice: this.ice }
   }
 
   async join({ code, version }) {
@@ -133,7 +128,7 @@ export class Meeting {
     if (room.guests.size >= MAX_JOINS) throw failure(429, 'Too many joins for that game.')
     const guest = secret()
     room.guests.add(guest)
-    return { guest, ice: await this.iceServers() }
+    return { guest, ice: this.ice }
   }
 
   send({ code, from, to, key, data }) {
@@ -214,11 +209,18 @@ function failure(status, message) {
   return err
 }
 
-/** The meeting point inside `lucarne dev`: a Vite plugin serving /__lucarne/meet/. */
+/**
+ * A meeting point inside `lucarne dev --local-meet`: a Vite plugin serving /__lucarne/meet/,
+ * for working on the meeting point itself (games otherwise meet through the one online, see
+ * MEETING_POINT in runtime/webrtc.ts). The page says it is there, and the editor meets here.
+ */
 export function lucarneMeet() {
   const meeting = new Meeting()
   return {
     name: 'lucarne-meet',
+    transformIndexHtml() {
+      return [{ tag: 'meta', attrs: { name: 'lucarne-meet', content: '/__lucarne/meet' }, injectTo: 'head' }]
+    },
     configureServer(server) {
       server.middlewares.use('/__lucarne/meet', (req, res) => {
         const route = (req.url ?? '').replace(/^\//, '').split('?')[0]

@@ -5,8 +5,8 @@
 //
 // What the editor's Play adds is not here: no play bar, no pause (Esc is the game's), no
 // `window.lucarne`, no type check (a build is refused while the code has type errors). Each
-// launch has a fresh seed. Online play needs a meeting point, which a build has none of yet:
-// a game that hosts or joins gets the engine's error. Saves are the browser's, as in the
+// launch has a fresh seed. Online play goes through the engine's meeting point, as in the
+// editor: a build and the editor play together when they hold the same game. Saves are the browser's, as in the
 // editor (IndexedDB, under the game's name).
 
 import { describeGameError, playGame } from '../../runtime/engine'
@@ -16,7 +16,8 @@ import { freshSeed } from '../../runtime/random'
 import { openSaves } from '../../runtime/saves'
 import { resetSeats, setLocalId } from '../../runtime/players'
 import { resetNet, setNetwork } from '../../runtime/net'
-import { gameDataFrom, importGame, localPlayerId } from './gamedata'
+import { gameDataFrom, gameVersion, importGame, localPlayerId, meetingPoint } from './gamedata'
+import { WebNetwork } from '../../runtime/webrtc'
 import { Project } from './project'
 import { IndexedSaves } from './saves'
 import { readText, type Storage } from './storage'
@@ -98,7 +99,7 @@ async function main() {
   setLocalId(localPlayerId())
   resetSeats()
   resetNet()
-  setNetwork(null, async () => '')
+  setNetwork(new WebNetwork(meetingPoint()), () => gameVersion(code, data))
   await openSaves(new IndexedSaves(manifest.name), (err) => console.error('A save could not be kept:', err))
 
   const runner: Runner = new Runner(

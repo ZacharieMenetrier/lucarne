@@ -99,7 +99,11 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
   connects): drive two headless Chrome processes, one page each (a hidden page gets no
   frames), with `--allow-loopback-in-peer-connection` and
   `--disable-features=WebRtcHideLocalIpsWithMdns` (otherwise macOS asks for local network
-  access), through the DevTools protocol.
+  access), through the DevTools protocol. Pages meet through the real meeting point online
+  (`https://lucarne-meet.lucarne.workers.dev`, shared with every player: open a few rooms,
+  never many). To try a change to `server/meet.mjs` or `server/worker.mjs` before it is
+  deployed, start the test editor with `--local-meet`. Deploying (`npx wrangler deploy`) is
+  the user's call.
 - A game folder type-checks on its own: `lucarne dev` writes `tsconfig.json` and
   `lucarne.d.ts` there. After changing what `runtime/index.ts` exports, run `npm run dts`
   (a test fails while `runtime/lucarne.d.ts` is out of date).
