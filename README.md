@@ -10,13 +10,29 @@ the game sits in one world, at its place.
 
 ## Running the editor
 
+Install [Node.js](https://nodejs.org) (22 or later), then, in a terminal:
+
+```bash
+npx lucarne2d dev my-game
+```
+
+and open `http://localhost:5173`. That makes the folder `my-game` (if missing) and opens
+the editor on it; `npx lucarne2d dev` alone opens the current folder. npx keeps the version
+it downloaded first: `npx lucarne2d@latest dev my-game` takes the newest. Stop the editor
+with Ctrl+C in the terminal.
+
+To try the drawing, map, music and sound editors without installing anything, open
+[the editor online](https://zachariemenetrier.github.io/lucarne/): it saves in the browser,
+and cannot build a game's code.
+
+Working on the engine itself, from a clone of this repository:
+
 ```bash
 npm install
 npm run dev -- ../my-game   # opens the editor on a game folder (created if missing)
 ```
 
 Games live in their own folders (and their own repos), never inside this one.
-In a game folder: `npx lucarne dev` (or `node path/to/lucarne/bin/lucarne.mjs dev .`).
 The editor is reachable from this computer only: the iPad has its own storage, synced
 through GitHub (below).
 

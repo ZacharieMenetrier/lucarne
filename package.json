@@ -1,7 +1,25 @@
 {
-  "name": "lucarne",
+  "name": "lucarne2d",
   "version": "0.1.0",
   "description": "A pixel art game engine where you draw, compose, code and play in one place.",
+  "keywords": [
+    "game engine",
+    "pixel art",
+    "2d",
+    "game editor",
+    "sprite editor",
+    "tilemap",
+    "music",
+    "typescript"
+  ],
+  "homepage": "https://zachariemenetrier.github.io/lucarne/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZacharieMenetrier/lucarne.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ZacharieMenetrier/lucarne/issues"
+  },
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -22,10 +40,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.mjs",
     "bench": "LUCARNE_BENCH=1 vitest run --config vitest.config.mjs",
-    "dts": "node scripts/dts.mjs"
+    "dts": "node scripts/dts.mjs",
+    "prepublishOnly": "npm run dts"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
