@@ -23,8 +23,11 @@
   --danger: #e0566b;
   --stage-bg: #1a1a1a;
   --radius: 12px;
-  /* A shape inside a rounded one: its radius minus the padding between them (12 - 3). */
+  /* A shape inside a rounded one: its radius minus all that is between them, so that both
+     curves run side by side. In a strip, its padding (12 - 3); in a floating box, its 1px
+     border too (12 - 1 - 3). */
   --radius-in: 9px;
+  --radius-float-in: 8px;
   --gap: 8px;
   /* Docked: the top bar's height, the tools' column, the Pixels page's panel. */
   --topbar: 52px;
@@ -182,19 +185,6 @@ button.active {
 #topbar {
   grid-area: top;
 }
-/* Saved: a small square before the word, the same as the page being shown. */
-:is(#topbar, .page-bar) > :is(.save-status, #save-status) {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-:is(#topbar, .page-bar) > :is(.save-status, #save-status)::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: currentColor;
-}
 /* Play: the main action of every top bar, at its right end. Light, with the app's one color
    as a round light, like the lit pane of the logo. */
 .run-game {
@@ -223,8 +213,7 @@ button.active {
 .run-game:hover:not(:disabled) {
   background: #ffffff;
 }
-/* The pages, next to the menu, on a sunken strip. The one shown is a flat chip with a small
-   square before its name: the soft pixel. */
+/* The pages, next to the menu, on a sunken strip. The one shown is a flat chip. */
 .editor-switch {
   display: flex;
   gap: 2px;
@@ -253,13 +242,6 @@ button.active {
   background: var(--panel-2);
   color: #ffffff;
 }
-.editor-switch button.active::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: currentColor;
-}
 /* How the board is shown (fit, grid, checkerboard, see-through shade, board color): floating
    on it, bottom left, as they only concern it. */
 .view-controls {
@@ -276,7 +258,7 @@ button.active {
   height: 32px;
   border-color: transparent;
   background: transparent;
-  border-radius: var(--radius-in);
+  border-radius: var(--radius-float-in);
 }
 .view-controls button.icon svg {
   width: 17px;
@@ -441,6 +423,8 @@ button.active {
   display: flex;
   align-items: center;
   white-space: nowrap;
+  /* Its border and its 4px of padding in. */
+  border-radius: calc(var(--radius) - 5px);
 }
 #selbar [hidden] {
   display: none;
@@ -1521,6 +1505,8 @@ button.icon-btn[hidden] {
   gap: 8px;
   text-align: left;
   padding: 8px 10px;
+  /* The menu's border and its 4px of padding in. */
+  border-radius: calc(var(--radius) - 5px);
   background: transparent;
   border-color: transparent;
 }
@@ -1669,7 +1655,7 @@ body[data-page='world'] #world-page {
   color: var(--text);
 }
 .place-field button.icon.active {
-  background: var(--accent);
+  background: var(--panel-2);
   color: #fff;
 }
 .place-field button.icon svg {
@@ -1822,7 +1808,7 @@ input[type='checkbox'].switch:indeterminate::before {
   padding: 0;
   border-color: transparent;
   background: transparent;
-  border-radius: var(--radius-in);
+  border-radius: var(--radius-float-in);
   color: var(--muted);
 }
 /* A dropdown: the choice made (a picture or a word) and a small arrow, which opens the
@@ -2097,11 +2083,12 @@ input[type='checkbox'].switch:indeterminate::before {
   height: 26px;
   border-radius: 6px;
 }
+/* Lit as the sprite list's rows are: the accent is near white, so text never sits on it. */
 .card-point:not(.active):hover {
-  background: var(--panel-2);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 .card-point.active {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: #fff;
 }
 .float-card .card-point-name {
@@ -2138,9 +2125,6 @@ input[type='checkbox'].switch:indeterminate::before {
   font-family: ui-monospace, monospace;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-.card-point.active .card-point-value {
-  color: rgba(255, 255, 255, 0.8);
 }
 .card-point:has(.card-point-name:focus-visible) {
   box-shadow: 0 0 0 2px var(--accent);
@@ -2181,17 +2165,11 @@ input[type='checkbox'].switch:indeterminate::before {
   background: var(--accent);
   box-shadow: 2px -2px 0 -0.5px var(--panel), 2px -2px 0 0 var(--accent);
 }
-.card-point.active .card-mark-anim {
-  background: #fff;
-}
 .frame-hint {
   align-self: center;
   padding: 0 12px;
   color: var(--muted);
   font-size: 13px;
-}
-.card-point.active .card-mark-layer {
-  background: #fff;
 }
 /* The default layer's: what has no layer of its own (the actors, most tiles) is on it. */
 .card-mark-default {
@@ -2201,16 +2179,10 @@ input[type='checkbox'].switch:indeterminate::before {
   clip-path: circle(28% at 50% 22%) , polygon(15% 100%, 85% 100%, 75% 50%, 25% 50%);
   clip-path: path('M4 0a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4ZM0.8 10L1.6 5.6h4.8L7.2 10Z');
 }
-.card-point.active .card-mark-default {
-  background: #fff;
-}
 .card-mark-box {
   border-radius: 2px;
   background: var(--mark, transparent);
   border: 1.5px solid var(--mark, var(--muted));
-}
-.card-point.active .card-mark {
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
 }
 .card-point-field {
   gap: 8px;
@@ -3209,7 +3181,7 @@ body[data-page='music'] #music-page {
 .sound-loop[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: #141414;
 }
 /* Singing a melody (singdialog.ts): the beat, the count, the voice's level. */
 .sing-beats {
@@ -3616,7 +3588,7 @@ body[data-page='sounds'] #sounds-page {
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: 3px;
+  /* Square: its row's corners (6px) are as far away as they are round. */
   background: var(--panel-2);
   shape-rendering: crispEdges;
 }
@@ -3974,5 +3946,5 @@ body[data-page='code'] #code-page {
 .play-saves.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: #141414;
 }

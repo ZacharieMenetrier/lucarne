@@ -92,11 +92,6 @@ export class SongGrid {
   private dragAt: { x: number; y: number } | null = null
   /** The + or − next to the flag under the pointer. */
   private barButton: 'add' | 'remove' | null = null
-  /**
-   * The pointer is on the ruler (or last pressed it): + and − show only then, or with bars
-   * selected, so that the ruler is only numbers until it is used.
-   */
-  private rulerHot = false
   private scrollFrame = 0
 
   constructor(private readonly host: SongGridHost) {
@@ -263,7 +258,6 @@ export class SongGrid {
       if (this.drag) return
       this.hover = null
       this.barButton = null
-      this.rulerHot = false
       this.draw()
     })
     c.addEventListener('wheel', (e) => {
@@ -315,7 +309,6 @@ export class SongGrid {
     const song = ed.song
     if (!song) return
     const hit = this.at(x, y)
-    this.rulerHot = hit.area === 'ruler'
     if (hit.area === 'ruler') {
       const button = this.barButtonAt(x, y)
       if (button === 'add') return ed.addBar()
@@ -537,10 +530,11 @@ export class SongGrid {
     ed.end()
   }
 
-  /** Where + and − are: the right end of the bars selected, or of the flag's bar (canvas x). */
+  /** Where + and − are, always shown so they are found without hovering: the right end of the
+   *  bars selected, or of the flag's bar (canvas x). */
   private barButtonsEnd(): number | null {
     const ed = this.editor
-    if (!ed.song || (!this.rulerHot && !ed.bars)) return null
+    if (!ed.song) return null
     const end = ed.bars ? ed.bars.to : Math.floor(ed.start / this.bar) * this.bar + this.bar
     const x = GUTTER + end * this.stepWidth - this.sx
     // Scrolled out of view, or too narrow for them (zoomed out a lot): none.
@@ -557,11 +551,6 @@ export class SongGrid {
   }
 
   private hoverAt(x: number, y: number) {
-    const hot = y >= 0 && y < RULER
-    if (hot !== this.rulerHot) {
-      this.rulerHot = hot
-      this.draw()
-    }
     const button = this.barButtonAt(x, y)
     if (button !== this.barButton) {
       this.barButton = button

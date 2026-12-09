@@ -485,7 +485,7 @@ export class CodePage {
     })
     const all = [...fromBuild, ...this.errors]
     this.problems = all
-    this.status.textContent = all.length ? `${all.length} error${all.length === 1 ? '' : 's'}` : 'Ready'
+    this.status.textContent = all.length ? `${all.length} error${all.length === 1 ? '' : 's'}` : 'Saved'
     this.status.dataset.status = all.length ? 'error' : 'saved'
     this.errorsPanel.hidden = all.length === 0
     this.errorsPanel.replaceChildren(...all.map((e) => h('button', {
