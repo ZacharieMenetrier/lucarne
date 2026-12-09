@@ -17,6 +17,15 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el
 }
 
+/**
+ * Lights a slider's track up to its thumb (style.css reads --f, how far along it is, 0 to 1):
+ * after its value is set, by the page or as it moves.
+ */
+export function fillSlider(input: HTMLInputElement) {
+  const min = +input.min || 0, max = input.max === '' ? 100 : +input.max
+  input.style.setProperty('--f', String(max > min ? (+input.value - min) / (max - min) : 0))
+}
+
 export interface DialogButton {
   label: string
   value: string

@@ -4,7 +4,7 @@
 // turn (a click on a tile of the tileset adds one), to pick, reorder, repeat or delete, and
 // its speed.
 
-import { h } from './dialog'
+import { fillSlider, h } from './dialog'
 import { MAX_FPS, MIN_FPS, type Editor } from './editor'
 import { icon } from './icons'
 import { extract } from './bitmap'
@@ -34,7 +34,10 @@ export class FramesPanel {
       this.editor.playing ? this.editor.stop() : this.editor.play()
     })
     const fps = $<HTMLInputElement>('fps')
-    fps.addEventListener('input', () => ($('fps-value').textContent = fps.value))
+    fps.addEventListener('input', () => {
+      $('fps-value').textContent = fps.value
+      fillSlider(fps)
+    })
     fps.addEventListener('change', () => {
       if (this.tileAnimation) {
         this.editor.setAnimationFps(Number(fps.value))
@@ -45,6 +48,7 @@ export class FramesPanel {
         fps.value = String(this.editor.fps)
       }
       $('fps-value').textContent = fps.value
+      fillSlider(fps)
     })
     fps.addEventListener('keydown', (e) => {
       e.stopPropagation()
@@ -118,6 +122,7 @@ export class FramesPanel {
     if (document.activeElement !== fpsInput) {
       fpsInput.value = String(Math.min(MAX_FPS, Math.max(MIN_FPS, a.fps)))
       $('fps-value').textContent = fpsInput.value
+      fillSlider(fpsInput)
     }
     const playState = this.animPlaying ? 'pause' : 'play'
     if ($('play').dataset.state !== playState) {
@@ -203,6 +208,7 @@ export class FramesPanel {
     if (document.activeElement !== fpsInput) {
       fpsInput.value = sprite ? String(Math.min(MAX_FPS, Math.max(MIN_FPS, ed.fps))) : ''
       $('fps-value').textContent = sprite ? fpsInput.value : ''
+      fillSlider(fpsInput)
     }
     // Only touch the button when its state changes: replacing its icon on every
     // animation tick would swallow clicks (press and release on different nodes).

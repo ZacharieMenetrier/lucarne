@@ -27,6 +27,7 @@ import { actorOfFile, classNameOf, CODE_GROUPS, isCodeFile, newFileText } from '
 import { setOpenCode } from './codelinks'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
+import { dockNew } from './listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, goTo, onPage } from './menu'
 import type { TypeError as GameError } from './play'
 import type { Project } from './project'
@@ -177,6 +178,7 @@ export class CodePage {
             this.newButton))))
     this.showTab(this.tab)
     document.body.append(this.root)
+    dockNew(this.newButton, () => this.list)
     setOpenCode((path, line, col) => {
       goTo('code')
       void this.open(path, line, col)

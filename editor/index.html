@@ -22,11 +22,12 @@
         <span id="save-status" class="save-status" data-status="saved">Saved</span>
       </header>
 
+      <!-- The tools, docked down the left, as on every page. -->
+      <nav id="tools" class="world-tools" aria-label="Tools"></nav>
+
       <main id="stage">
         <canvas id="canvas"></canvas>
-        <!-- The tools, floating over the canvas at the top left, as on the World page. -->
-        <nav id="tools" class="float-tools" aria-label="Tools"></nav>
-        <!-- What the tool in hand can be set to, beside the tools: only what applies to it. -->
+        <!-- What the tool in hand can be set to, at the top left of the board: only what applies to it. -->
         <div id="tool-options" class="tool-options" role="toolbar" aria-label="Tool options" hidden></div>
         <div id="selbar" hidden></div>
         <!-- How the board is shown: on the canvas, since they only change the canvas. -->
@@ -73,7 +74,7 @@
           <p id="palette-warning" class="warning" hidden></p>
         </section>
         <!-- The images on the board, by kind: one list at a time, under its tab. The button
-             under the list makes one of the kind shown. -->
+             at the end of the list (under it once it scrolls) makes one of the kind shown. -->
         <section id="images-panel">
           <div class="tabs" role="tablist" aria-label="Images">
             <button type="button" role="tab" data-image-tab="sprite">Sprites</button>

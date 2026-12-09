@@ -24,10 +24,11 @@ const COLORS = ['#41a6f6', '#ffcd75', '#a7f070', '#ef7d57', '#73eff7', '#e0566b'
 export const instrumentColor = (i: number) => COLORS[i % COLORS.length]
 
 /** The grid's sizes, in CSS pixels. */
-const RULER = 24
-const GUTTER = 44
+const RULER = 28
+/** The keyboard on the left: wide enough for a piano's keys, and the drums' names. */
+const GUTTER = 72
 const ROW = 14
-const LANE = 22
+const LANE = 28
 const MIN_STEP = 6
 const MAX_STEP = 48
 /** How close to the end of a note the pencil resizes it rather than moving it. */
@@ -47,12 +48,17 @@ const SCROLL_MAX = 40
  * The + and − buttons in the ruler, at the right end of the flag's bar (of the bars selected):
  * their size, and where each starts before that end (CSS pixels).
  */
-const BAR_BUTTON = 14
+const BAR_BUTTON = 18
 const MINUS_AT = BAR_BUTTON + 4
 const PLUS_AT = MINUS_AT + BAR_BUTTON + 3
 /** Bars of grid after the end of the song, to paint further. */
 const AFTER = 2
 const ROWS = HIGHEST - LOWEST + 1
+/** The black keys, by their place in the octave from C: their rows are a little darker. */
+const BLACK = new Set([1, 3, 6, 8, 10])
+const isBlack = (pitch: number) => BLACK.has(pitch % 12)
+/** The grid's text: the editor's font. */
+const FONT = "500 10px Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
 
 /** What is under a point of the grid. */
 type Hit =
@@ -86,10 +92,17 @@ export class SongGrid {
   private dragAt: { x: number; y: number } | null = null
   /** The + or − next to the flag under the pointer. */
   private barButton: 'add' | 'remove' | null = null
+  /**
+   * The pointer is on the ruler (or last pressed it): + and − show only then, or with bars
+   * selected, so that the ruler is only numbers until it is used.
+   */
+  private rulerHot = false
   private scrollFrame = 0
 
   constructor(private readonly host: SongGridHost) {
     this.bindPointer()
+    // The labels are in the editor's font, which may come after the first drawing.
+    void document.fonts?.ready.then(() => this.draw())
   }
 
   private get editor() {
@@ -250,6 +263,7 @@ export class SongGrid {
       if (this.drag) return
       this.hover = null
       this.barButton = null
+      this.rulerHot = false
       this.draw()
     })
     c.addEventListener('wheel', (e) => {
@@ -301,6 +315,7 @@ export class SongGrid {
     const song = ed.song
     if (!song) return
     const hit = this.at(x, y)
+    this.rulerHot = hit.area === 'ruler'
     if (hit.area === 'ruler') {
       const button = this.barButtonAt(x, y)
       if (button === 'add') return ed.addBar()
@@ -525,7 +540,7 @@ export class SongGrid {
   /** Where + and − are: the right end of the bars selected, or of the flag's bar (canvas x). */
   private barButtonsEnd(): number | null {
     const ed = this.editor
-    if (!ed.song) return null
+    if (!ed.song || (!this.rulerHot && !ed.bars)) return null
     const end = ed.bars ? ed.bars.to : Math.floor(ed.start / this.bar) * this.bar + this.bar
     const x = GUTTER + end * this.stepWidth - this.sx
     // Scrolled out of view, or too narrow for them (zoomed out a lot): none.
@@ -542,6 +557,11 @@ export class SongGrid {
   }
 
   private hoverAt(x: number, y: number) {
+    const hot = y >= 0 && y < RULER
+    if (hot !== this.rulerHot) {
+      this.rulerHot = hot
+      this.draw()
+    }
     const button = this.barButtonAt(x, y)
     if (button !== this.barButton) {
       this.barButton = button
@@ -589,6 +609,13 @@ export class SongGrid {
     return { stage: v('--stage-bg', '#202028'), panel: v('--panel', '#1e1e26'), line: v('--line', '#33333f'), text: v('--text', '#e8e8ee'), muted: v('--muted', '#8a8a99'), accent: v('--accent', '#41a6f6'), bg: v('--bg', '#16161c') }
   }
 
+  /**
+   * Drawn calm: the rows are the keys of a piano (the black keys' a little darker), with a line
+   * only under each C, where an octave starts; the columns have a line at every bar, a fainter
+   * one at every beat, and one at every step only when zoomed in enough to aim at it. The
+   * instrument edited is in its color; the others are there in theirs too, faint, so that each
+   * can be told apart and none is mistaken for the one edited.
+   */
   draw() {
     const ctx = this.canvas.getContext('2d')
     const song = this.editor.song
@@ -620,144 +647,163 @@ export class SongGrid {
     const Y = (pitch: number) => RULER + (HIGHEST - pitch) * ROW - this.sy
     const first = Math.max(0, Math.floor(this.sx / SW))
     const last = Math.min(total, Math.ceil((this.sx + W - GUTTER) / SW))
+    const bar = this.bar
+    const beat = this.beat
+    const sel = ed.bars
+    // Every pitch on screen, top to bottom.
+    const top = Math.min(HIGHEST, HIGHEST - Math.floor(this.sy / ROW))
+    const bottom = Math.max(LOWEST, HIGHEST - Math.ceil((this.sy + lanesTop - RULER) / ROW))
+    /** The columns' lines, from `y` down `h`: bars, beats, and steps when zoomed in. */
+    const columns = (y: number, h: number) => {
+      if (SW >= 14) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.025)'
+        for (let s = first; s <= last; s++) if (s % beat) ctx.fillRect(Math.round(X(s)), y, px, h)
+      }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)'
+      for (let s = Math.ceil(first / beat) * beat; s <= last; s += beat) if (s % bar) ctx.fillRect(Math.round(X(s)), y, px, h)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.13)'
+      for (let s = Math.ceil(first / bar) * bar; s <= last; s += bar) ctx.fillRect(Math.round(X(s)), y, px, h)
+    }
+    const block = (x: number, y: number, w: number, h: number, fill: string) => {
+      ctx.fillStyle = fill
+      ctx.beginPath()
+      ctx.roundRect(x, y, w, h, Math.min(3, h / 2, w / 2))
+      ctx.fill()
+    }
+    const ring = (x: number, y: number, w: number, h: number) => {
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.roundRect(x - 1.5, y - 1.5, w + 3, h + 3, Math.min(4.5, h / 2 + 1.5))
+      ctx.stroke()
+    }
+    // After the end of the song: darker, it does not play. Up to the right edge, wherever the
+    // end is (scrolled past, it is left of the view: a width of W would stop short).
+    const end = Math.max(GUTTER, X(steps))
 
     // --- The notes' area.
     ctx.save()
     ctx.beginPath()
     ctx.rect(GUTTER, RULER, W - GUTTER, lanesTop - RULER)
     ctx.clip()
-    // After the end of the song: darker, it does not play. Up to the right edge, wherever the
-    // end is (scrolled past, it is left of the view: a width of W would stop short).
-    const end = Math.max(GUTTER, X(steps))
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)'
+    // The black keys' rows, and a line under every C (where an octave starts).
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.13)'
+    for (let p = bottom; p <= top; p++) if (isBlack(p)) ctx.fillRect(GUTTER, Y(p), W, ROW)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.03)'
+    for (let p = bottom; p <= top; p++) if (p % 12 === 5) ctx.fillRect(GUTTER, Math.round(Y(p) + ROW) - px, W, px)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)'
+    for (let p = bottom; p <= top; p++) if (p % 12 === 0) ctx.fillRect(GUTTER, Math.round(Y(p) + ROW) - px, W, px)
+    columns(RULER, lanesTop - RULER)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)'
     ctx.fillRect(end, RULER, W - end, lanesTop - RULER)
-    // The cells, faint like the pixel grid; a little stronger at every beat (what tells 3/4
-    // from 6/8), stronger again at every bar and under every C.
-    const bar = this.bar
-    const beat = this.beat
-    // Every other bar a little lighter, so that bars read as blocks and can be counted.
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.018)'
-    for (let s = Math.ceil(first / bar) * bar - bar; s <= last; s += bar) if ((s / bar) % 2) ctx.fillRect(X(s), RULER, bar * SW, lanesTop - RULER)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)'
-    for (let p = LOWEST; p <= HIGHEST; p++) ctx.fillRect(GUTTER, Math.round(Y(p) + ROW) - px, W, px)
-    if (SW >= 8) for (let s = first; s <= last; s++) ctx.fillRect(Math.round(X(s)), RULER, px, lanesTop - RULER)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)'
-    for (let s = Math.ceil(first / beat) * beat; s <= last; s += beat) if (s % bar) ctx.fillRect(Math.round(X(s)), RULER, px, lanesTop - RULER)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.11)'
-    for (let p = LOWEST; p <= HIGHEST; p++) if (p % 12 === 0) ctx.fillRect(GUTTER, Math.round(Y(p) + ROW) - px, W, px)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'
-    for (let s = Math.ceil(first / bar) * bar; s <= last; s += bar) ctx.fillRect(Math.round(X(s)), RULER, px, lanesTop - RULER)
 
     // The bars selected: a band across every instrument.
-    const sel = ed.bars
     if (sel) {
-      ctx.fillStyle = withAlpha(C.accent, 0.1)
+      ctx.fillStyle = withAlpha(C.accent, 0.06)
       ctx.fillRect(X(sel.from), RULER, (sel.to - sel.from) * SW, lanesTop - RULER)
     }
 
-    // The row and step under the pointer.
+    // The row under the pointer, and the note the pencil would place there.
     if (this.hover && this.hover.pitch !== null && !ed.drum && !this.drag) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)'
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.035)'
       ctx.fillRect(GUTTER, Y(this.hover.pitch), W, ROW)
       if (ed.tool === 'pencil' && !ed.noteAt(this.hover.step, this.hover.pitch)) {
-        ctx.fillStyle = withAlpha(instrumentColor(ed.selected), 0.3)
-        ctx.fillRect(X(this.hover.step) + 1, Y(this.hover.pitch) + 1, ed.length * SW - 2, ROW - 2)
+        block(X(this.hover.step) + 1, Y(this.hover.pitch) + 1, Math.max(3, ed.length * SW - 2), ROW - 2, withAlpha(instrumentColor(ed.selected), 0.35))
       }
     }
 
-    // The others first, as faint gray shadows behind; then the selected instrument, solid: it is
-    // the only color in the grid. The one hovered in the list, last, as outlines of its color.
-    // Bars selected: every instrument's notes there are selected, so in their color and outlined.
+    // The others first, faint in their own colors; then the selected instrument, solid. The
+    // one hovered in the list, last, as outlines of its color. Bars selected: every
+    // instrument's notes there are selected, so solid and ringed.
     const pitched = (i: number) => !!song.instruments[i] && !this.instruments.isDrum(song.instruments[i].instrument)
     const visible = (n: Note) => n.pitch !== null && noteEnd(n) >= first && n.step <= last
     const inBars = (n: Note) => !!sel && n.step >= sel.from && n.step < sel.to
     const selected = (n: Note) => ed.selection.has(n) || inBars(n)
-    const outline = (x: number, y: number, w: number, h: number) => {
-      ctx.strokeStyle = '#fff'
-      ctx.lineWidth = 2 * px
-      ctx.strokeRect(x - px, y - px, w + 2 * px, h + 2 * px)
-    }
+    const rect = (n: Note) => [X(n.step) + 1, Y(n.pitch!) + 1, Math.max(3, n.length * SW - 2), ROW - 2] as const
     song.instruments.forEach((t, i) => {
       if (i === ed.selected || !pitched(i)) return
       for (const n of t.notes) {
         if (!visible(n)) continue
-        const [x, y, w] = [X(n.step) + 1, Y(n.pitch!) + 1, Math.max(2, n.length * SW - 2)]
-        ctx.fillStyle = inBars(n) ? instrumentColor(i) : 'rgba(255, 255, 255, 0.1)'
-        ctx.fillRect(x, y, w, ROW - 2)
-        if (inBars(n)) outline(x, y, w, ROW - 2)
+        const [x, y, w, h] = rect(n)
+        if (inBars(n)) {
+          block(x, y, w, h, instrumentColor(i))
+          ring(x, y, w, h)
+          continue
+        }
+        // Faint, and outlined in its color: its hue reads, and it reads as not the one edited.
+        block(x, y, w, h, withAlpha(instrumentColor(i), 0.1))
+        ctx.strokeStyle = withAlpha(instrumentColor(i), 0.4)
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, Math.min(2.5, w / 2))
+        ctx.stroke()
       }
     })
     if (pitched(ed.selected)) {
       for (const n of song.instruments[ed.selected].notes) {
         if (!visible(n)) continue
-        const x = X(n.step) + 1
-        const y = Y(n.pitch!) + 1
-        const w = Math.max(2, n.length * SW - 2)
-        ctx.fillStyle = instrumentColor(ed.selected)
-        ctx.fillRect(x, y, w, ROW - 2)
-        if (selected(n)) {
-          ctx.strokeStyle = '#fff'
-          ctx.lineWidth = 2 * px
-          ctx.strokeRect(x - px, y - px, w + 2 * px, ROW - 2 + 2 * px)
-        }
+        const [x, y, w, h] = rect(n)
+        block(x, y, w, h, instrumentColor(ed.selected))
+        if (selected(n)) ring(x, y, w, h)
       }
     }
     const shown = this.shown
     if (shown !== null && shown !== ed.selected && pitched(shown)) {
-      ctx.lineWidth = 2 * px
+      ctx.lineWidth = 1.5
       ctx.strokeStyle = instrumentColor(shown)
       for (const n of song.instruments[shown].notes) {
         if (!visible(n)) continue
-        const w = Math.max(2, n.length * SW - 2)
-        ctx.strokeRect(X(n.step) + 1 + px, Y(n.pitch!) + 1 + px, w - 2 * px, ROW - 2 - 2 * px)
+        const [x, y, w, h] = rect(n)
+        ctx.beginPath()
+        ctx.roundRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, 2.5)
+        ctx.stroke()
       }
+    }
+    // A song with no notes yet: what to do, where it is done.
+    if (!song.instruments.some((t) => t.notes.length) && song.instruments.length && !ed.drum && !this.drag) {
+      ctx.font = FONT.replace('10px', '13px')
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = C.muted
+      ctx.fillText(ed.tool === 'pencil' ? 'Click to place a note, drag to make it longer' : 'Pick the pencil to place notes', GUTTER + (W - GUTTER) / 2, RULER + (lanesTop - RULER) / 2)
     }
     ctx.restore()
 
-    // --- The drums' rows.
+    // --- The drums' rows: one per drum, its hits as squares on the steps.
     if (lanes.length) {
       ctx.save()
       ctx.beginPath()
       ctx.rect(GUTTER, lanesTop, W - GUTTER, H - lanesTop)
       ctx.clip()
-      ctx.fillStyle = C.bg
+      ctx.fillStyle = C.panel
       ctx.fillRect(GUTTER, lanesTop, W, H - lanesTop)
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'
-      ctx.fillRect(end, lanesTop, W - end, H - lanesTop)
       if (sel) {
-        ctx.fillStyle = withAlpha(C.accent, 0.1)
+        ctx.fillStyle = withAlpha(C.accent, 0.06)
         ctx.fillRect(X(sel.from), lanesTop, (sel.to - sel.from) * SW, H - lanesTop)
       }
       lanes.forEach((part, k) => {
         const y = lanesTop + k * LANE
-        if (part === ed.selected) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.04)'
+        const front = part === ed.selected
+        if (front) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.035)'
           ctx.fillRect(GUTTER, y, W, LANE)
         }
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)'
-        if (SW >= 8) for (let s = first; s <= last; s++) ctx.fillRect(Math.round(X(s)), y, px, LANE)
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'
-        for (let s = Math.ceil(first / bar) * bar; s <= last; s += bar) ctx.fillRect(Math.round(X(s)), y, px, LANE)
-        // Beats, so the hits can be counted.
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)'
-        for (let s = Math.ceil(first / beat) * beat; s <= last; s += beat) ctx.fillRect(Math.round(X(s)), y + LANE - 4, px, 4)
-        ctx.fillStyle = C.line
+        columns(y, LANE)
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)'
+        ctx.fillRect(end, y, W - end, LANE)
+        ctx.fillStyle = k ? 'rgba(255, 255, 255, 0.05)' : C.line
         ctx.fillRect(GUTTER, y, W, px)
-        const front = part === ed.selected
+        const size = Math.max(3, Math.min(SW - 4, LANE - 12))
+        const hit = (step: number) => [X(step) + (SW - size) / 2, y + (LANE - size) / 2, size, size] as const
         for (const n of song.instruments[part].notes) {
           if (n.step < first - 1 || n.step > last) continue
-          const x = X(n.step) + 2
-          ctx.fillStyle = front || inBars(n) ? instrumentColor(part) : withAlpha(instrumentColor(part), 0.55)
-          ctx.fillRect(x, y + 4, Math.max(2, SW - 4), LANE - 8)
-          if ((front && ed.selection.has(n)) || inBars(n)) {
-            ctx.strokeStyle = '#fff'
-            ctx.lineWidth = 2 * px
-            ctx.strokeRect(x - px, y + 4 - px, Math.max(2, SW - 4) + 2 * px, LANE - 8 + 2 * px)
-          }
+          const [hx, hy, hw, hh] = hit(n.step)
+          block(hx, hy, hw, hh, front || inBars(n) ? instrumentColor(part) : withAlpha(instrumentColor(part), 0.45))
+          if ((front && ed.selection.has(n)) || inBars(n)) ring(hx, hy, hw, hh)
         }
         if (this.hover?.lane === k && !this.drag && ed.tool === 'pencil' && !ed.noteAt(this.hover.step, null, part)) {
-          ctx.fillStyle = withAlpha(instrumentColor(part), 0.3)
-          ctx.fillRect(X(this.hover.step) + 2, y + 4, Math.max(2, SW - 4), LANE - 8)
+          const [hx, hy, hw, hh] = hit(this.hover.step)
+          block(hx, hy, hw, hh, withAlpha(instrumentColor(part), 0.35))
         }
       })
       ctx.restore()
@@ -778,51 +824,70 @@ export class SongGrid {
         y0 = lanesTop + k * LANE
         y1 = y0 + LANE
       }
-      ctx.fillStyle = withAlpha(C.accent, 0.12)
-      ctx.fillRect(X(s0), y0, (s1 - s0) * SW, y1 - y0)
-      ctx.strokeStyle = C.accent
-      ctx.lineWidth = px
-      ctx.strokeRect(X(s0) + px / 2, y0 + px / 2, (s1 - s0) * SW - px, y1 - y0 - px)
+      ctx.fillStyle = withAlpha(C.accent, 0.08)
+      ctx.strokeStyle = withAlpha(C.accent, 0.6)
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.roundRect(X(s0) + 0.5, y0 + 0.5, (s1 - s0) * SW - 1, y1 - y0 - 1, 4)
+      ctx.fill()
+      ctx.stroke()
     }
 
-    // --- The keys: the octaves, named at every C, and the row under the pointer.
+    // --- The keys: a piano on its side, C named at each octave, the key under the pointer lit.
     ctx.fillStyle = C.panel
     ctx.fillRect(0, RULER, GUTTER, H - RULER)
-    ctx.fillStyle = C.line
-    ctx.fillRect(GUTTER - px, RULER, px, H - RULER)
     ctx.save()
     ctx.beginPath()
     ctx.rect(0, RULER, GUTTER, lanesTop - RULER)
     ctx.clip()
-    ctx.font = '11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'
+    ctx.font = FONT
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'right'
-    for (let p = LOWEST; p <= HIGHEST; p++) {
+    const hovered = this.hover?.lane === null && !ed.drum ? this.hover.pitch : null
+    const lit = withAlpha(instrumentColor(ed.selected), 0.55)
+    for (let p = bottom; p <= top; p++) {
       const y = Y(p)
-      if (y < RULER - ROW || y > lanesTop) continue
-      const hovered = this.hover?.pitch === p && this.hover.lane === null
-      if (p % 12 === 0 || hovered) {
-        ctx.fillStyle = hovered ? C.text : C.muted
-        ctx.fillText(noteName(p), GUTTER - 7, y + ROW / 2 + 0.5)
+      if (isBlack(p)) continue
+      if (p === hovered) {
+        ctx.fillStyle = lit
+        ctx.fillRect(0, y, GUTTER, ROW)
       }
-      if (p % 12 === 0) {
-        ctx.fillStyle = C.line
+      // Between two white keys (B and C, E and F): a line, as on a piano.
+      if (p % 12 === 0 || p % 12 === 5) {
+        ctx.fillStyle = p % 12 === 0 ? C.line : 'rgba(255, 255, 255, 0.04)'
         ctx.fillRect(0, Math.round(y + ROW) - px, GUTTER, px)
       }
     }
+    for (let p = bottom; p <= top; p++) {
+      if (!isBlack(p)) continue
+      block(-3, Y(p) + 2, 39, ROW - 4, p === hovered ? lit : C.bg)
+    }
+    for (let p = bottom; p <= top; p++) {
+      if (p % 12 !== 0 && p !== hovered) continue
+      ctx.fillStyle = p === hovered ? C.text : C.muted
+      ctx.fillText(noteName(p), GUTTER - 6, Y(p) + ROW / 2 + 0.5)
+    }
     ctx.restore()
-    // Each drum row's color, by its row.
+    // Each drum's row: its name, in its color, lit when it is the one edited.
+    ctx.font = FONT
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
     lanes.forEach((part, k) => {
       const y = lanesTop + k * LANE
-      ctx.fillStyle = C.line
+      const front = part === ed.selected
+      if (front) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.035)'
+        ctx.fillRect(0, y, GUTTER, LANE)
+      }
+      ctx.fillStyle = k ? 'rgba(255, 255, 255, 0.05)' : C.line
       ctx.fillRect(0, y, GUTTER, px)
-      ctx.fillStyle = instrumentColor(part)
-      ctx.globalAlpha = part === ed.selected ? 1 : 0.55
-      ctx.fillRect(GUTTER - 18, y + LANE / 2 - 4, 8, 8)
-      ctx.globalAlpha = 1
+      ctx.fillStyle = front ? instrumentColor(part) : withAlpha(instrumentColor(part), 0.6)
+      ctx.fillText(fitText(ctx, song.instruments[part].instrument, GUTTER - 16), 8, y + LANE / 2 + 0.5)
     })
+    ctx.fillStyle = C.line
+    ctx.fillRect(GUTTER - px, RULER, px, H - RULER)
 
-    // --- The ruler: the bars, the end of the song, where playing starts.
+    // --- The ruler: the bars, numbered; the end of the song; where playing starts.
     ctx.fillStyle = C.panel
     ctx.fillRect(0, 0, W, RULER)
     ctx.fillStyle = C.line
@@ -831,47 +896,45 @@ export class SongGrid {
     ctx.beginPath()
     ctx.rect(GUTTER, 0, W - GUTTER, RULER)
     ctx.clip()
-    ctx.font = '11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'
+    if (sel) block(X(sel.from) + 2, 4, (sel.to - sel.from) * SW - 4, RULER - 8, withAlpha(C.accent, 0.14))
+    ctx.font = FONT
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
-    if (sel) {
-      ctx.fillStyle = withAlpha(C.accent, 0.35)
-      ctx.fillRect(X(sel.from), 0, (sel.to - sel.from) * SW, RULER - px)
-    }
     for (let s = Math.floor(first / bar) * bar; s <= last; s += bar) {
-      ctx.fillStyle = s < steps ? C.muted : withAlpha(C.muted, 0.45)
-      ctx.fillText(String(s / bar + 1), X(s) + (s === ed.start ? 11 : 5), RULER / 2)
-      ctx.fillStyle = C.line
-      ctx.fillRect(Math.round(X(s)), RULER - 7, px, 7)
+      const inSel = !!sel && s >= sel.from && s < sel.to
+      ctx.fillStyle = inSel ? C.text : s < steps ? C.muted : withAlpha(C.muted, 0.4)
+      ctx.fillText(String(s / bar + 1), X(s) + 7, RULER / 2 - 2)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.13)'
+      ctx.fillRect(Math.round(X(s)), RULER - 6, px, 6)
     }
-    // The end of the song: where it loops.
+    // The end of the song, where it loops: a short bar.
     ctx.fillStyle = C.muted
-    ctx.fillRect(Math.round(X(steps)) - px, 4, 2 * px, RULER - 4)
-    // Where playing starts: a small flag.
-    const sx = Math.round(X(ed.start))
-    ctx.fillStyle = C.accent
-    ctx.beginPath()
-    ctx.moveTo(sx, RULER - 1)
-    ctx.lineTo(sx, 6)
-    ctx.lineTo(sx + 7, 9.5)
-    ctx.lineTo(sx, 13)
-    ctx.closePath()
-    ctx.fill()
-    ctx.fillRect(sx, 6, 1.5, RULER - 7)
+    ctx.fillRect(Math.round(X(steps)) - px, 6, 1.5, RULER - 6)
     // + and −, at the right of its bar (of the bars selected): a bar added after it, the bars taken out.
-    const top = Math.round((RULER - BAR_BUTTON) / 2)
+    const buttonTop = Math.round((RULER - BAR_BUTTON) / 2)
     const buttonsEnd = this.barButtonsEnd()
     if (buttonsEnd !== null) for (const [kind, at] of [['add', PLUS_AT], ['remove', MINUS_AT]] as const) {
       const bx = Math.round(buttonsEnd) - at
-      ctx.fillStyle = withAlpha(C.text, this.barButton === kind ? 0.22 : 0.09)
-      ctx.beginPath()
-      ctx.roundRect(bx, top, BAR_BUTTON, BAR_BUTTON, 3)
-      ctx.fill()
+      block(bx, buttonTop, BAR_BUTTON, BAR_BUTTON, withAlpha(C.text, this.barButton === kind ? 0.2 : 0.08))
       ctx.fillStyle = C.text
       const m = bx + BAR_BUTTON / 2
-      ctx.fillRect(m - 4, top + BAR_BUTTON / 2 - 0.75, 8, 1.5)
-      if (kind === 'add') ctx.fillRect(m - 0.75, top + BAR_BUTTON / 2 - 4, 1.5, 8)
+      ctx.fillRect(m - 4, buttonTop + BAR_BUTTON / 2 - 0.75, 8, 1.5)
+      if (kind === 'add') ctx.fillRect(m - 0.75, buttonTop + BAR_BUTTON / 2 - 4, 1.5, 8)
     }
+    ctx.restore()
+    // Where playing starts: a small marker on the ruler's edge, over the gutter's corner too.
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(GUTTER - 6, 0, W - GUTTER + 6, RULER)
+    ctx.clip()
+    const sx = Math.round(X(ed.start))
+    ctx.fillStyle = C.text
+    ctx.beginPath()
+    ctx.moveTo(sx - 5, RULER - 8)
+    ctx.lineTo(sx + 5, RULER - 8)
+    ctx.lineTo(sx, RULER - 2)
+    ctx.closePath()
+    ctx.fill()
     ctx.restore()
 
     // --- The playhead.
@@ -880,10 +943,18 @@ export class SongGrid {
       const x = X(at)
       if (x >= GUTTER) {
         ctx.fillStyle = C.text
-        ctx.fillRect(Math.round(x), 0, 1.5, H)
+        ctx.fillRect(Math.round(x), RULER - 8, 1.5, H - RULER + 8)
       }
     }
   }
+}
+
+/** `text`, cut short with an ellipsis to fit `width` pixels in the context's font. */
+function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
+  if (ctx.measureText(text).width <= width) return text
+  let n = text.length
+  while (n > 1 && ctx.measureText(text.slice(0, n) + '…').width > width) n--
+  return text.slice(0, n) + '…'
 }
 
 /** A #rrggbb color with an alpha. */

@@ -8,13 +8,19 @@
 // it over and over, as a game can: it goes on as the sound is changed, to hear it change. It is
 // how the editor plays, not part of the sound. Each texture has its own
 // color, so a sound's look tells its texture: its pixels and thumbnails take it, never the
-// settings' controls, which are the rest of the editor's (gray pills, the accent).
+// settings' controls, which are the rest of the editor's (the sunken tabs, the switch).
+//
+// The settings, top down: what the sound is made of (Texture, then Grit and Glide, which
+// change its grain and line), then how it unfolds (Speed, Echo, Ring, Volume), each a slider
+// of its few steps. Random and Clear act on the whole drawing, so they are icons in the
+// panel's head, as the palette's Edit.
 
 import type { Session } from './session'
 import { renderOnChange } from './model'
 import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
-import { confirmDialog, h, openDialog, toast } from './dialog'
+import { confirmDialog, fillSlider, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
+import { dockNew } from './listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from './menu'
 import { isPlaying } from './play'
 import type { Project } from './project'
@@ -119,13 +125,9 @@ export class SoundsPage {
   private looping = false
   /** When the loop playing started its first time round (audio time). */
   private loopStarted = 0
-  private readonly echo: HTMLInputElement
-  private readonly ring: HTMLInputElement
-  private readonly level: HTMLInputElement
-  private readonly echoLabel: HTMLElement
-  private readonly ringLabel: HTMLElement
-  private readonly levelLabel: HTMLElement
-  private readonly segments = new Map<'texture' | 'speed' | 'grit', HTMLButtonElement[]>()
+  /** The sliders: each shows its step of the open sound (`at`) and names it. */
+  private readonly sliders: { input: HTMLInputElement; value: HTMLElement; at: (s: Sound) => number; name: (i: number) => string }[] = []
+  private readonly segments = new Map<'texture' | 'grit', HTMLButtonElement[]>()
   private readonly glide: HTMLInputElement
   /** Saves the sounds, by name. */
   private readonly autosave: Autosave
@@ -182,46 +184,54 @@ export class SoundsPage {
       this.loopButton.blur()
     } })
 
-    const segment = (key: 'texture' | 'speed' | 'grit', values: readonly string[], columns: number) => {
+    const segment = (key: 'texture' | 'grit', values: readonly string[], columns: number) => {
       const buttons = values.map((v) => h('button', { type: 'button', 'data-value': v, onclick: () => this.setting(key, v as never) }, words(v)))
       this.segments.set(key, buttons)
-      return h('div', { className: 'sound-segment', style: `grid-template-columns: repeat(${columns}, minmax(0, 1fr))` }, ...buttons)
+      return h('div', { className: 'sound-segment', role: 'group', 'aria-label': words(key), style: `grid-template-columns: repeat(${columns}, minmax(0, 1fr))` }, ...buttons)
     }
     const field = (label: string, control: HTMLElement) => h('div', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label), control)
-    const slider = (label: string, max: number, name: (i: number) => string, set: (i: number) => void) => {
-      const value = h('span', {})
+    /**
+     * A setting of a few steps, as a slider. Its value is named over it as it moves; the sound
+     * changes (and plays) when it is let go.
+     */
+    const slider = <K extends Setting>(label: string, key: K, values: readonly Sound[K][], name: (i: number) => string) => {
+      const value = h('span', { className: 'sound-value' })
+      // A few steps are notches on the track (style.css).
+      const few = values.length <= 6
       const input = h('input', {
-        type: 'range', min: 0, max, step: 1, 'aria-label': label,
-        // The name follows the slider; the sound changes (and plays) when it is let go.
-        oninput: () => (value.textContent = name(+input.value)),
-        onchange: () => set(+input.value),
+        type: 'range', min: 0, max: values.length - 1, step: 1, 'aria-label': label,
+        className: few ? 'notched' : undefined,
+        style: few ? `--steps: ${values.length - 1}` : undefined,
+        oninput: () => {
+          value.textContent = name(+input.value)
+          fillSlider(input)
+        },
+        onchange: () => this.setting(key, values[+input.value]),
       })
-      return { input, value, el: h('label', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label, value), input) }
+      this.sliders.push({ input, value, name, at: (s) => values.indexOf(s[key]) })
+      return h('label', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label, value), input)
     }
-    const echo = slider('Echo', ECHOES.length - 1, (i) => words(ECHOES[i]), (i) => this.setting('echo', ECHOES[i]))
-    const ring = slider('Ring', RINGS.length - 1, (i) => words(RINGS[i]), (i) => this.setting('ring', RINGS[i]))
-    const level = slider('Volume', LOUDEST, levelName, (i) => this.setting('level', i))
-    this.echo = echo.input
-    this.echoLabel = echo.value
-    this.ring = ring.input
-    this.ringLabel = ring.value
-    this.level = level.input
-    this.levelLabel = level.value
-    this.glide = h('input', { type: 'checkbox', onchange: () => this.setting('glide', this.glide.checked) })
+    const levels = Array.from({ length: LOUDEST + 1 }, (_, i) => i)
+    this.glide = h('input', { type: 'checkbox', className: 'switch', onchange: () => this.setting('glide', this.glide.checked) })
+    const headButton = (iconName: string, label: string, title: string, run: () => void) =>
+      h('button', { type: 'button', className: 'small icon-btn', title, 'aria-label': label, html: icon(iconName), onclick: run })
     this.settings = h('section', { className: 'sound-settings' },
-      h('div', { className: 'panel-head' }, h('h2', {}, 'Sound')),
+      h('div', { className: 'panel-head' },
+        h('h2', {}, 'Sound'),
+        h('div', { className: 'panel-actions' },
+          headButton('dice', 'Random', 'Random: make one up', () => this.random()),
+          headButton('sweep', 'Clear', 'Clear: take every pixel away', () => this.editor.clear()))),
       field('Texture', segment('texture', TEXTURES, 4)),
-      field('Speed', segment('speed', SPEEDS, 4)),
       field('Grit', segment('grit', GRITS, 3)),
-      echo.el,
-      ring.el,
-      level.el,
       h('label', { className: 'sound-check', title: 'Pitch slides between neighbouring pixels' }, h('span', { className: 'sound-key' }, 'Glide'), this.glide),
-      h('div', { className: 'sound-row' },
-        h('button', { type: 'button', className: 'small', title: 'A random sound', onclick: () => this.random() }, 'Random'),
-        h('button', { type: 'button', className: 'small', title: 'Take every pixel away', onclick: () => this.editor.clear() }, 'Clear')))
+      h('div', { className: 'sound-sliders' },
+        slider('Speed', 'speed', SPEEDS, (i) => words(SPEEDS[i])),
+        slider('Echo', 'echo', ECHOES, (i) => words(ECHOES[i])),
+        slider('Ring', 'ring', RINGS, (i) => words(RINGS[i])),
+        slider('Volume', 'level', levels, levelName)))
     this.list = h('div', { className: 'world-list' })
 
+    const newSound = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New sound</span>`, onclick: () => void this.newSound() })
     this.root = h('div', { id: 'sounds-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -249,8 +259,9 @@ export class SoundsPage {
           h('section', { className: 'music-songs' },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Sounds')),
             this.list,
-            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New sound</span>`, onclick: () => void this.newSound() })))))
+            newSound))))
     document.body.append(this.root)
+    dockNew(newSound, () => this.list)
 
     this.bindPointer()
     this.bindKeys()
@@ -681,12 +692,12 @@ export class SoundsPage {
     }
     for (const [key, buttons] of this.segments) for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.value === s[key]))
     this.glide.checked = s.glide
-    this.echo.value = String(ECHOES.indexOf(s.echo))
-    this.echoLabel.textContent = words(s.echo)
-    this.ring.value = String(RINGS.indexOf(s.ring))
-    this.ringLabel.textContent = words(s.ring)
-    this.level.value = String(s.level)
-    this.levelLabel.textContent = levelName(s.level)
+    for (const { input, value, at, name } of this.sliders) {
+      const i = at(s)
+      input.value = String(i)
+      value.textContent = name(i)
+      fillSlider(input)
+    }
     const n = last + 1
     this.length.textContent = n ? `${n} column${n > 1 ? 's' : ''} · ${Math.round(drawnSeconds(s) * 1000)} ms` : 'Empty'
   }

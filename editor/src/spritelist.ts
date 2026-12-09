@@ -8,6 +8,7 @@ import { confirmDialog, h, openDialog, toast } from './dialog'
 import type { Editor } from './editor'
 import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, type PresetFont } from './font'
 import { icon } from './icons'
+import { dockNew } from './listnew'
 import { createActionsMenu } from './menu'
 import type { Project } from './project'
 import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from './sprite'
@@ -65,6 +66,7 @@ export class SpriteList {
       el.addEventListener('click', () => this.showTab(el.dataset.imageTab as ImageKind))
     }
     this.showTab('sprite')
+    dockNew($('images-new'), () => $(`${this.tab}-list`))
   }
 
   /** Shows one kind of image in the list, its tab lit, and the button under it makes that kind. */
@@ -451,7 +453,8 @@ export class SpriteList {
       else lists[kind].insertBefore(row, next[kind])
     }
     for (const [kind, list] of Object.entries(lists) as [ImageKind, HTMLElement][]) {
-      if (!list.firstChild) list.append(h('p', { className: 'muted' }, `No ${KIND_LABELS[kind]}s yet.`))
+      // Before the New button, when it is in the list.
+      if (!list.querySelector(':scope > .sprite-row')) list.prepend(h('p', { className: 'muted' }, `No ${KIND_LABELS[kind]}s yet.`))
     }
     this.mark()
   }

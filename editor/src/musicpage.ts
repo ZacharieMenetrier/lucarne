@@ -3,11 +3,12 @@
 // the palette) and what is painted (the songs, as the sprites).
 //
 // The song is one grid: time from left to right, in sixteenths (a line at every bar), the
-// notes from bottom to top (a line at every octave). Every instrument of the song is on it: the
-// one selected filled with its color, the others behind it as faint gray shadows, so that the
-// one edited is the only color in the grid (they are not edited there: an instrument is picked
-// in the list; hovering it in the list outlines its notes in its color, over the others). A
-// drum has no pitch: it is a row of its own, under the notes. The ruler on top shows the bars, and where playing starts
+// notes from bottom to top along a piano's keys (a line at every octave). Every instrument of
+// the song is on it: the one selected filled with its color, the others behind it faint and
+// outlined in theirs, so that the one edited is the only solid color in the grid (they are not
+// edited there: an instrument is picked in the list; hovering it in the list outlines its notes
+// in its color, over the others). A drum has no pitch: it is a row of its own, under the notes,
+// named in its color. The ruler on top shows the bars, and where playing starts
 // (a click); dragging across it selects bars, every instrument at once (music.ts), and dragging
 // them moves them.
 // Under the grid, the tempo, the time, Play and Stop: Play plays from the flag, the song or the
@@ -19,6 +20,7 @@ import { renderOnChange } from './model'
 import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
+import { dockNew } from './listnew'
 import { Instruments } from './instruments'
 import { MusicEditor, type MusicTool } from './music'
 import { MusicPlayer } from './musicplayer'
@@ -61,7 +63,7 @@ export class MusicPage {
   private readonly instrumentsPanel: HTMLElement
   private readonly songList: HTMLElement
   private readonly tempo: HTMLInputElement
-  private readonly time: HTMLSelectElement
+  private readonly time: HTMLElement
   private readonly playButton: HTMLButtonElement
   private readonly recordButton: HTMLButtonElement
   private readonly stopButton: HTMLButtonElement
@@ -131,10 +133,12 @@ export class MusicPage {
       },
     })
     // The time signature: it only sets where the bar and beat lines fall; notes never move.
-    this.time = h('select', {
-      'aria-label': 'Time signature',
-      onchange: () => this.editor.setTime(this.time.value as Time),
-    }, ...Object.keys(TIMES).map((t) => h('option', { value: t }, t)))
+    // Three, side by side as the Sounds page's choices: all seen at once, one press.
+    this.time = h('div', { className: 'sound-segment music-time', role: 'group', 'aria-label': 'Time signature' },
+      ...Object.keys(TIMES).map((t) => h('button', { type: 'button', 'data-value': t, title: `${t} time`, onclick: (e: Event) => {
+        this.editor.setTime(t as Time)
+        ;(e.currentTarget as HTMLElement).blur()
+      } }, t)))
     this.playButton = h('button', { type: 'button', className: 'small icon-btn music-play', title: 'Play / stop (Space)', 'aria-label': 'Play', onclick: () => {
       this.togglePlay()
       // Space plays and stops: the button must not keep the focus, or it would click too.
@@ -158,6 +162,8 @@ export class MusicPage {
         html: icon(t.icon),
         onclick: () => this.editor.setTool(t.id),
       })))
+    const addInstrument = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>Add an instrument</span>`, onclick: () => void this.addInstrument() })
+    const newSong = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New song</span>`, onclick: () => void this.newSong() })
     this.root = h('div', { id: 'music-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -170,20 +176,23 @@ export class MusicPage {
         this.stage = h('main', { className: 'music-stage' }, this.grid.canvas, this.selbar = this.buildSelectionBar(), this.empty),
         h('div', { className: 'music-transport' },
           h('div', { className: 'bar-side' },
-            h('label', { className: 'music-tempo', title: 'Quarter notes per minute' }, 'Tempo', this.tempo),
-            h('label', { className: 'music-tempo' }, 'Time', this.time)),
+            // The tempo in the unit it is said in: no label needed.
+            h('label', { className: 'music-tempo', title: 'Tempo: quarter notes per minute' }, this.tempo, h('span', {}, 'bpm')),
+            this.time),
           h('div', { className: 'music-buttons' }, this.playButton, this.stopButton, this.recordButton),
           h('div', { className: 'bar-side end' }, this.length)),
         h('aside', { className: 'world-side' },
           this.instrumentsPanel = h('section', { className: 'music-instruments' },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Instruments')),
             this.instrumentList,
-            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>Add an instrument</span>`, onclick: () => void this.addInstrument() })),
+            addInstrument),
           h('section', { className: 'music-songs' },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Songs')),
             this.songList,
-            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New song</span>`, onclick: () => void this.newSong() })))))
+            newSong))))
     document.body.append(this.root)
+    dockNew(addInstrument, () => this.instrumentList)
+    dockNew(newSong, () => this.songList)
 
     new ResizeObserver(() => this.grid.fit()).observe(this.stage)
     this.bindKeys()
@@ -688,8 +697,10 @@ export class MusicPage {
     const song = this.editor.song
     if (document.activeElement !== this.tempo) this.tempo.value = song ? String(song.tempo) : ''
     this.tempo.disabled = !song
-    this.time.value = song?.time ?? DEFAULT_TIME
-    this.time.disabled = !song
+    for (const b of this.time.querySelectorAll<HTMLButtonElement>('button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.value === (song?.time ?? DEFAULT_TIME)))
+      b.disabled = !song
+    }
     this.playButton.disabled = !song
     this.stopButton.disabled = !song
     const state = this.player.playing ? 'pause' : 'play'
@@ -736,23 +747,24 @@ export class MusicPage {
             title: missing ? `${t.instrument}: no such instrument, it is silent` : t.instrument,
             onclick: () => ed.select(i),
           },
-          // Its color, a square to click to mute it (an outline: not heard). In the row's
-          // button, so it stops there: muting does not select.
-          h('span', {
-            className: 'instrument-swatch' + (muted ? ' muted' : ''),
-            style: `--c: ${instrumentColor(i)}`,
+          // Its color, as its notes and its row in the grid have it.
+          h('span', { className: 'instrument-swatch' + (muted ? ' muted' : ''), style: `--c: ${instrumentColor(i)}` }),
+          h('span', { className: 'sprite-label' + (missing ? ' missing' : '') }, t.instrument)),
+          // Heard or not: a speaker, shown on the row under the pointer, and always once muted.
+          h('button', {
+            type: 'button',
+            className: 'small icon-btn instrument-mute' + (muted ? ' on' : ''),
             role: 'switch',
             'aria-checked': String(!muted),
             'aria-label': `Hear the ${t.instrument}`,
             title: muted ? `Unmute the ${t.instrument}` : `Mute the ${t.instrument}`,
+            html: icon(muted ? 'speakerOff' : 'speaker'),
             onclick: (e: Event) => {
-              e.stopPropagation()
               ed.toggleMute(t.instrument)
               this.refreshSound()
+              ;(e.currentTarget as HTMLElement).blur()
             },
           }),
-          h('span', { className: 'sprite-label' + (missing ? ' missing' : '') }, t.instrument),
-          this.instruments.isDrum(t.instrument) ? h('small', { className: 'instrument-kind' }, 'drum') : null),
           menu.el))
     })
 

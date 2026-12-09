@@ -1441,18 +1441,20 @@ left (pencil, eraser, select), the song in the middle, and on the right the song
 **instruments** (what is painted with, like the palette) and the **songs** (like the sprites).
 
 - **The grid** is time from left to right, in sixteenth notes (a line at every beat, a
-  stronger one at every bar), and the
-  notes from bottom to top (a line at every octave, its C named). A note starts and lasts a
-  whole number of sixteenths. There is no key and no scale: every note is there.
+  stronger one at every bar, one at every sixteenth once zoomed in), and the notes from
+  bottom to top, along a piano on its side: the black keys' rows a little darker, a line
+  under every C, which is named. A note starts and lasts a whole number of sixteenths. There
+  is no key and no scale: every note is there. A click on a key plays it.
 - **A song has each instrument once**, and each one a color. + adds one: a click on a name
   plays it, as often as wanted, and Add takes it; one already in the song can't be picked.
   **Replace…** in an instrument's menu plays its notes with another. Every instrument is on
-  the grid: the selected one filled with its color, the others as faint gray shadows behind
-  it (they are edited by picking them in the list; hovering one there outlines its notes in
-  its color). Several notes at once are a chord,
+  the grid: the selected one filled with its color, the others faint and outlined in theirs
+  behind it (they are edited by picking them in the list; hovering one there outlines its
+  notes in its color). The speaker on an instrument's row mutes it while the song is edited
+  (the game always plays every instrument). Several notes at once are a chord,
   but an instrument never covers itself: when a note starts while the same pitch still
   sounds there, the earlier one stops, as a string struck again starts over. A drum (an
-  instrument without a note) has no pitch: it is a row of hits, under the notes.
+  instrument without a note) has no pitch: it is a row of hits, under the notes, named in its color on the left.
 - **Accompany** (in an instrument's menu) writes chords under the song for that instrument,
   replacing its notes (one undo). It finds the song's key, then a chord every half bar (every
   bar in 3/4) among the key's chords: the one whose notes sound the longest there, a note on
@@ -1488,9 +1490,9 @@ left (pencil, eraser, select), the song in the middle, and on the right the song
   ⌘C, ⌘X, ⌘V (where playing starts), ⌘D, Delete act on the whole section; dragging it in the
   ruler, or ← →, moves it by bars. A section pasted, duplicated or moved replaces what was on
   the bars it lands on. A click in the grid or on a note goes back to selecting notes.
-- **The flag** in the ruler is always on the start of a bar: a click on a bar puts it there,
+- **The flag** (▾ in the ruler) is always on the start of a bar: a click on a bar puts it there,
   and selecting bars puts it on the first one. **+** at the right end of its bar (of the bars
-  selected) adds an empty bar right after it and pushes the rest of the song right; **−** takes its
+  selected; shown while the pointer is on the ruler, or bars are selected) adds an empty bar right after it and pushes the rest of the song right; **−** takes its
   bar (the bars selected) out and pulls the rest left. Keys: I and ⇧Delete.
 - **The selection bar** floats over the grid with the select tool, or while bars are
   selected, as on the Pixels page: Copy, Cut, Paste, Duplicate, Clear, and Done (Enter),
@@ -1500,7 +1502,7 @@ left (pencil, eraser, select), the song in the middle, and on the right the song
   Play again stops, and the flag stays where it was, to hear the same passage again. **Stop** (■, or Enter with nothing
   selected) goes back to the beginning with nothing selected, to hear the song from its start.
   A song ends with the bar of its last note: it grows as it is painted. It has two
-  settings, under the grid: its **tempo**, in quarter notes per minute (120 unless set),
+  settings, under the grid: its **tempo**, in quarter notes per minute (bpm, 120 unless set),
   and its **time**: 4/4 (bars of 16 sixteenths, the default), 3/4 (12 sixteenths in 3
   beats) or 6/8 (12 sixteenths in 2 beats). The time only says where the bars and beats
   fall: changing it moves no note and changes no speed.
@@ -1594,14 +1596,14 @@ middle with Play under it (Space), its settings and the game's sounds on the rig
   begins, a sizzle up high) and Rustle (leaves, paper, gravel). For the grainy ones (Sparkle, Stream, Fire, Rustle) a louder
   column is also denser. Struck ones make every pixel a hit: Pluck, Twang (a bowstring, a
   spring's boing), Glass, Metal, Wood, Click, Water (a drop), Slime (squishes, mud) and Bird
-  (chirps; with glide, one call along the line). **Speed**, how long a column
-  lasts (Blink 1/60 s, Fast 1/30, Mid 1/20, Slow 1/12). **Grit** (Clean, Warm, Crunchy).
-  **Echo**, from Off to Huge. **Ring**: a struck texture rings shorter or longer, a held one
-  is cut shorter (dry) or gets a tail. **Volume**, the whole sound's, from the loudest down
-  to 40 dB under it: the columns' volumes only set how loud each is next to the others.
-  **Glide** slides the pitch from pixel to pixel (a
-  struck sound bends rather than being struck again). **Random** makes one up, **Clear**
-  takes the pixels away. Undo and redo are under the tools (⌘Z, ⇧⌘Z).
+  (chirps; with glide, one call along the line). **Grit** (Clean, Warm, Crunchy). **Glide**
+  slides the pitch from pixel to pixel (a struck sound bends rather than being struck again).
+  Then the sliders: **Speed**, how long a column lasts (Blink 1/60 s, Fast 1/30, Mid 1/20,
+  Slow 1/12). **Echo**, from Off to Huge. **Ring**: a struck texture rings shorter or longer,
+  a held one is cut shorter (dry) or gets a tail. **Volume**, the whole sound's, from the
+  loudest down to 40 dB under it: the columns' volumes only set how loud each is next to the
+  others. The two icons at the top of the panel act on the whole drawing: **Random** (the die)
+  makes one up, **Clear** (the broom) takes the pixels away. Undo and redo are ⌘Z, ⇧⌘Z.
 - **Loop**, next to Play (L), plays the sound over and over, as a game can, and goes on as
   you change it. It is how the editor plays, not part of the sound. A loop is as long as the
   drawing, to its last pixel (empty columns at the start are its pause), several times over

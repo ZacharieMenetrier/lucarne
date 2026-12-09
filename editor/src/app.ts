@@ -479,13 +479,6 @@ export class App {
     $('see-shade').addEventListener('click', () => this.toggleSeeShade())
     $('background').addEventListener('click', () => void this.editBackground())
     $('fit').addEventListener('click', () => this.view.fit())
-    // The frames float along the bottom: what floats above them (the view controls, the
-    // image's card, the free part of the board) moves up by their height and the gap.
-    const frames = $('frames')
-    new ResizeObserver(() => {
-      const h = frames.offsetHeight
-      $('app').style.setProperty('--frames-h', h ? `calc(${h}px + var(--gap))` : '0px')
-    }).observe(frames)
   }
 
   /** The editor's own board color, used when the game sets none. */

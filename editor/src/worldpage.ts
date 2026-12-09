@@ -21,6 +21,7 @@ import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { Inspector, type Row } from './inspector'
 import { confirmDialog, h, openDialog, toast } from './dialog'
 import { icon } from './icons'
+import { dockNew } from './listnew'
 import { attachInput } from './input'
 import { newMap, repairIds, type Placement, type SpritePlacement } from './map'
 import { mapStack, type SourceMap } from './code'
@@ -169,8 +170,8 @@ export class WorldPage {
     this.objectSearch = search('Search', () => this.filterObjects())
     const button = (title: string, name: string, run: () => void, extra: Record<string, unknown> = {}) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run, ...extra })
-    // The tools float over the maps, top left: no bar of their own.
-    const tools = h('nav', { className: 'float-tools', 'aria-label': 'Tools' },
+    // The tools, docked down the left, as on every page.
+    const tools = h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
       ...(Object.keys(TOOLS) as WorldTool[]).map((id) => h('button', {
         type: 'button',
         className: 'tool',
@@ -209,6 +210,7 @@ export class WorldPage {
     this.stampBar = h('div', { className: 'selbar world-stampbar', role: 'toolbar', 'aria-label': 'What the pencil puts down', hidden: true },
       this.stampPreview, this.stampActor, this.stampTurns)
     this.eraseBar = h('div', { className: 'selbar world-erasebar', role: 'toolbar', 'aria-label': 'What the eraser takes away', hidden: true })
+    const newMap = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New map</span>`, onclick: () => void this.newMap() })
     this.root = h('div', { id: 'world-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -217,8 +219,8 @@ export class WorldPage {
         this.status,
         ...session.barEnd()),
       h('div', { className: 'world-body' },
+        tools,
         h('main', { className: 'world-stage' }, canvas,
-          tools,
           this.stampBar,
           this.eraseBar,
           this.card,
@@ -251,8 +253,9 @@ export class WorldPage {
           h('section', { className: 'world-maps', 'aria-label': 'Maps' },
             h('div', { className: 'panel-head' }, h('h2', {}, 'Maps')),
             this.mapList,
-            h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New map</span>`, onclick: () => void this.newMap() })))))
+            newMap))))
     document.body.append(this.root)
+    dockNew(newMap, () => this.mapList)
 
     this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name))
     this.world.spriteFrame = (name) => {

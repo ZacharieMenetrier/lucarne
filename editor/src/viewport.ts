@@ -73,21 +73,6 @@ export abstract class Viewport {
 
   // --- Framing ----------------------------------------------------------------
 
-  /** The part of the canvas left free by the panels floating over it, in physical pixels:
-   * framing centers there. The page says where they are in CSS (--free-top, --free-right,
-   * --free-bottom, --free-left, registered as lengths so that they read back in pixels). */
-  protected free(): Rect {
-    const style = getComputedStyle(this.canvas)
-    const px = (name: string) => (parseFloat(style.getPropertyValue(name)) || 0) * this.dpr
-    const x = px('--free-left')
-    const y = px('--free-top')
-    const w = this.canvas.width - x - px('--free-right')
-    const h = this.canvas.height - y - px('--free-bottom')
-    // A window too small for the panels: the whole canvas.
-    if (w < 64 * this.dpr || h < 64 * this.dpr) return { x: 0, y: 0, w: this.canvas.width, h: this.canvas.height }
-    return { x, y, w, h }
-  }
-
   /** Shows everything. */
   fit() {
     const b = this.scene.bounds()
@@ -95,7 +80,7 @@ export abstract class Viewport {
   }
 
   protected fitRect(r: Rect, ratio: number) {
-    const { w: cw, h: ch } = this.free()
+    const { width: cw, height: ch } = this.canvas
     const z = Math.min((cw * ratio) / r.w, (ch * ratio) / r.h)
     this.zoomRaw = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.floor(z)))
     this.centerOn(r)
@@ -103,9 +88,8 @@ export abstract class Viewport {
 
   protected centerOn(r: Rect) {
     const z = this.zoom
-    const f = this.free()
-    this.ox = Math.round(f.x + f.w / 2 - (r.x + r.w / 2) * z)
-    this.oy = Math.round(f.y + f.h / 2 - (r.y + r.h / 2) * z)
+    this.ox = Math.round(this.canvas.width / 2 - (r.x + r.w / 2) * z)
+    this.oy = Math.round(this.canvas.height / 2 - (r.y + r.h / 2) * z)
     this.requestRender()
   }
 
@@ -114,8 +98,7 @@ export abstract class Viewport {
     const r = this.scene.rectOf(name)
     if (!r) return
     const z = this.zoom
-    const f = this.free()
-    const tooBig = r.w * z > f.w * 0.9 || r.h * z > f.h * 0.9
+    const tooBig = r.w * z > this.canvas.width * 0.9 || r.h * z > this.canvas.height * 0.9
     if (zoomIn || tooBig) this.fitRect(r, zoomIn ? 0.7 : 0.85)
     else this.centerOn(r)
   }
@@ -135,11 +118,10 @@ export abstract class Viewport {
     if (x + r.w * z < 0 || y + r.h * z < 0 || x > this.canvas.width || y > this.canvas.height) this.centerOn(r)
   }
 
-  /** The point at the middle of the free part of the screen. */
+  /** The point at the middle of the screen. */
   center(): Point {
     const z = this.zoom
-    const f = this.free()
-    return { x: (f.x + f.w / 2 - this.ox) / z, y: (f.y + f.h / 2 - this.oy) / z }
+    return { x: (this.canvas.width / 2 - this.ox) / z, y: (this.canvas.height / 2 - this.oy) / z }
   }
 
   // --- Coordinates ------------------------------------------------------------

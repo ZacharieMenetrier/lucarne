@@ -20,7 +20,6 @@ const PATHS: Record<string, string> = {
   snap: 'M120-840h240v120H120v-120Zm480 0h240v120H600v-120ZM120-680h240v200q0 50 35 85t85 35q50 0 85-35t35-85v-200h240v200q0 150-105 255T480-120q-150 0-255-105T120-480v-200Z', // a magnet (custom)
   fit: 'M820-610v-130H690v-60h130q24 0 42 18t18 42v130h-60Zm-740 0v-130q0-24 18-42t42-18h130v60H140v130H80Zm610 450v-60h130v-130h60v130q0 24-18 42t-42 18H690Zm-550 0q-24 0-42-18t-18-42v-130h60v130h130v60H140Zm60-120v-400h560v400H200Zm60-60h440v-280H260v280Zm0 0v-280 280Z', // fit_screen
   actor: 'M480-481q-66 0-108-42t-42-108q0-66 42-108t108-42q66 0 108 42t42 108q0 66-42 108t-108 42ZM160-160v-94q0-38 19-65t49-41q67-30 128.5-45T480-420q62 0 123 15.5t127.5 44.5q31 14 50 41t19 65v94H160Zm60-60h520v-34q0-16-9.5-30.5T707-306q-64-31-117-42.5T480-360q-57 0-111 11.5T252-306q-14 7-23 21.5t-9 30.5v34Zm260-321q39 0 64.5-25.5T570-631q0-39-25.5-64.5T480-721q-39 0-64.5 25.5T390-631q0 39 25.5 64.5T480-541Zm0-90Zm0 411Z', // person
-  pointer: 'm320-410 79-110h170L320-716v306ZM551-80 406-392 240-160v-720l560 440H516l144 309-109 51ZM399-520Z', // arrow_selector_tool
   map: 'm612-120-264-93-178 69q-17 8-33.5-1.5T120-174v-558q0-13 7.5-23t19.5-15l201-70 264 92 177-69q17-7 33.5 2.5T840-786v565q0 11-7.5 19T814-189l-202 69Zm-34-75v-505l-196-66v505l196 66Zm60 0 142-47v-509l-142 51v505Zm-458-17 142-54v-505l-142 47v512Zm458-488v505-505Zm-316-66v505-505Z', // map
   move: 'M480-80 317-243l44-44 89 89v-189h60v189l89-89 44 44L480-80ZM238-322 80-480l159-159 44 44-85 85h189v60H198l84 84-44 44Zm484 0-44-44 84-84H574v-60h188l-84-84 44-44 158 158-158 158ZM450-574v-188l-84 84-44-44 158-158 158 158-44 44-84-84v188h-60Z', // open_with
   frames: 'M320-120v-520h520v520H320Zm60-60h400v-400H380v400ZM120-320v-520h520v100h-60v-40H180v400h140v60H120Z', // stacked frames (custom)
@@ -52,6 +51,7 @@ const STROKES: Record<string, string> = {
   restart: 'M480-200A280 280 0 1 0 200-480M310-590 200-480 90-590', // rotate, the other way round: back to the start
   up: 'M480-200V-740M280-540 480-740 680-540', // an arrow up: a layer over the next
   down: 'M480-760V-220M280-420 480-220 680-420', // an arrow down: a layer under the one before
+  pointer: 'M146-814 814-546 514-446 414-146Z', // an arrowhead, its tip up and to the left: the Select tool
 }
 
 // Drawn by hand with more than one shape, in currentColor (some faint).
@@ -61,6 +61,13 @@ const SHAPES: Record<string, string> = {
   ellipseFill: '<circle cx="480" cy="-480" r="360" fill="currentColor"/>',
   // A dashed axis between a shape and its mirror image.
   symmetry: '<path d="M480-880V-80" fill="none" stroke="currentColor" stroke-width="50" stroke-dasharray="90 70"/><path d="M370-720 130-260h240Z M590-720 830-260H590Z" fill="none" stroke="currentColor" stroke-width="50" stroke-linejoin="round"/>',
+  // A die: a random sound.
+  dice: '<rect x="150" y="-810" width="660" height="660" rx="120" fill="none" stroke="currentColor" stroke-width="60"/><circle cx="330" cy="-630" r="55" fill="currentColor"/><circle cx="630" cy="-630" r="55" fill="currentColor"/><circle cx="480" cy="-480" r="55" fill="currentColor"/><circle cx="330" cy="-330" r="55" fill="currentColor"/><circle cx="630" cy="-330" r="55" fill="currentColor"/>',
+  // A broom, tilted, sweeping: Clear, every pixel taken away.
+  sweep: '<g transform="rotate(40 480 -480)" fill="none" stroke="currentColor" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"><path d="M480-900V-590M330-590H630V-470H330ZM330-470 290-110H670L630-470M430-370 415-110M530-370 545-110"/></g>',
+  // A speaker and its sound, or crossed out: an instrument heard, or muted.
+  speaker: '<path d="M160-380v-200h140l180-160v520L300-380Z" fill="currentColor"/><path d="M620-610q50 50 50 130t-50 130M720-700q90 80 90 220t-90 220" fill="none" stroke="currentColor" stroke-width="60" stroke-linecap="round"/>',
+  speakerOff: '<path d="M160-380v-200h140l180-160v520L300-380Z" fill="currentColor"/><path d="M620-580l200 200M820-580l-200 200" fill="none" stroke="currentColor" stroke-width="60" stroke-linecap="round"/>',
   // The frame before, faint, behind the frame drawn: onion skin.
   onion: '<rect x="120" y="-840" width="460" height="460" rx="50" fill="currentColor" opacity=".35"/><rect x="380" y="-580" width="460" height="460" rx="50" fill="currentColor"/>',
 }
