@@ -58,7 +58,7 @@ const ROWS = HIGHEST - LOWEST + 1
 const BLACK = new Set([1, 3, 6, 8, 10])
 const isBlack = (pitch: number) => BLACK.has(pitch % 12)
 /** The grid's text: the editor's font. */
-const FONT = "500 10px Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
+const FONT = "500 10px 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
 
 /** What is under a point of the grid. */
 type Hit =
