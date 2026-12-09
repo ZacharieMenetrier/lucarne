@@ -349,7 +349,7 @@ let sequence = 0
 let bytesPerUpdate = 0
 
 async function openRoom(): Promise<string> {
-  if (!network) throw new Error('Playing online needs `lucarne dev`: there is no meeting point here.')
+  if (!network) throw new Error('Playing online needs `lucarne dev` for now: there is no meeting point here (on iPad, or in a web build).')
   const started = session
   const code = await network.host(await gameVersion(), welcome, () => {
     if (hosting?.code === code) hosting.open = false
@@ -483,7 +483,7 @@ export function netStats(): { role: 'host' | 'guest' | null; code: string | null
 let watching: Guesting | null = null
 
 async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
-  if (!network) throw new Error('Playing online needs `lucarne dev`: there is no meeting point here.')
+  if (!network) throw new Error('Playing online needs `lucarne dev` for now: there is no meeting point here (on iPad, or in a web build).')
   const runner = watcher
   if (!runner) throw new Error('net.join(): no game is running here.')
   // The script that asked was stopped (a "cancel"), the game started again or stopped while

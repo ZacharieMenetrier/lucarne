@@ -19,7 +19,8 @@ export { versionOf }
 export type Base = string | null | undefined
 
 export interface Storage {
-  readonly kind: 'server' | 'opfs'
+  /** The local server, the browser's own files, or a game's web build (player.ts: read only). */
+  readonly kind: 'server' | 'opfs' | 'build'
   /** Name shown in the interface. */
   readonly label: string
   read(path: string): Promise<Uint8Array | null>

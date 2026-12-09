@@ -10,6 +10,9 @@
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //   GET    /__lucarne/code              → the game's code files: every .ts of actors/, services/, code/
+//   GET    /__lucarne/export            → { path, size, time } of the last web build, or null
+//   POST   /__lucarne/export            → builds the game and writes its web build (see export.mjs)
+//                                         → { ok, path?, size?, time?, error?, typeErrors? }
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -28,6 +31,7 @@ import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gameBuilder } from './build.mjs'
+import { exportGame, lastBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
 import { gameSources } from './rules.mjs'
 import { versionOf } from './version.mjs'
@@ -42,6 +46,8 @@ const SETTLE_MS = 30
 export function lucarneFs(gameDir) {
   const root = path.resolve(gameDir)
   let builder = null
+  /** The web build under way: a second press waits for it rather than building alongside. */
+  let exporting = null
   /** The write or delete under way on each file: the next one waits for it (see `alone`). */
   const busy = new Map()
   let writes = 0
@@ -109,6 +115,15 @@ export function lucarneFs(gameDir) {
 
     if (route === '/build' && req.method === 'POST') {
       return sendJson(res, await builder.build())
+    }
+
+    if (route === '/export' && req.method === 'GET') {
+      return sendJson(res, await lastBuild(root))
+    }
+
+    if (route === '/export' && req.method === 'POST') {
+      exporting ??= exportGame(root, builder).finally(() => (exporting = null))
+      return sendJson(res, await exporting)
     }
 
     if (route === '/code' && req.method === 'GET') {

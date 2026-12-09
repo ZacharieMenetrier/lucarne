@@ -53,6 +53,28 @@ hundred, and what is sent is one request. Images and recordings come one request
 only the ones that changed, so a first sync of a game of more than about 4,900 of them
 stops at GitHub's limit: it says when to sync again, and goes on where it stopped.
 
+## Building for the web
+
+In the menu, on the Mac, **Build** makes the game's web build: `build/<folder>.zip` in the game
+folder (`build/my-game.zip`), a page that plays the game and nothing else. Each build replaces
+the one before; add `build/` to the game's `.gitignore`. A build reads the game folder as Play
+does, after saving what the editor has not saved yet, and is refused while the code does not
+build or has type errors.
+
+On itch.io, create a project of kind **HTML**, upload the zip and tick **This file will be
+played in the browser**. In the embed options, the Build page gives the viewport (the game
+times the largest whole number that fits itch's column) and suggests the fullscreen button.
+
+The zip holds `index.html` and `assets/` (the player: the engine and its instruments), then
+`game/`: the game's files as they are in the folder (`game.json`, `palette.json`, `game.js`
+and the editor's folders; not `board.json`, not the sources) and `game/files.json`, which lists
+them. The page fills its window with the game, scaled by whole numbers with black bars, as Play
+does, and nothing more: the game starts at once (its sound with the first key or touch, as the
+browser wants), each launch has a fresh seed, saves are kept in that browser, and there is no
+`window.lucarne`. Online play needs the meeting point of `lucarne dev`, so a build plays alone
+or in local coop for now. It is served over HTTP (itch.io, any static host): opened from the
+disk (`file://`), the browser refuses to read its files.
+
 ## Game files
 
 ```
@@ -1934,7 +1956,7 @@ by frame or profile it (`node --cpu-prof` on a bundle of a script calling it):
 `editor.scale.ts` the World page's gestures. The tests (`tests/`) give each part its file
 (`core.test.ts` the board and its tools, `runtime.test.ts` drawing, maps and walls,
 `engine.test.ts` actors, services, scripts, freezing, animations, saves and restarts,
-`build.test.mjs` the build and its rules, `types.test.mjs` lucarne.d.ts and type checks,
+`build.test.mjs` the build and its rules, `export.test.mjs` the web build, `types.test.mjs` lucarne.d.ts and type checks,
 `example.test.mjs` the example game of `tests/example-game/` played through, `changes.test.ts`
 the files other apps change, `sound.test.ts` the music…); `tests/browser.ts` fakes the browser
 and a canvas for node, `tests/memory.ts` a game folder in memory.
@@ -2001,6 +2023,9 @@ Editor code lives in `editor/src/`:
 - `palettes.ts`, `lospec.ts`: palettes from Lospec, bundled to pick offline, and importing another one
 - `session.ts`: what the pages share: playing, syncing with GitHub, and saving every page first
 - `menu.ts`, `settings.ts`: the burger menu, pages, and the settings page (`game.json`, GitHub)
+- `buildpage.ts`: the Build page (Mac only), which asks the server for the web build (`server/export.mjs`: the player bundled by Vite, the game's files and the zip)
+- `gamedata.ts`: the game's data and code as the engine plays them, read through a `Project`: shared by Play, the World page and the web build
+- `player.ts`, `editor/player.html`: the web build's page, reading the game from the build's `game/` folder
 - `play.ts`: play mode (loads `game.js`, runs it, pause and stop, the seed, the Saves menu, `?play` and `window.lucarne`); `handle.ts` what `window.lucarne` says of actors and services; `saves.ts` the saves' IndexedDB store
 - `codepage.ts`, `code.ts`: the Code page (CodeMirror, the language server, the files and their errors), and its logic without DOM: new files, class names, source maps (tested in `tests/code.test.mjs`); `codelinks.ts` opens a file there from anywhere
 - `dialog.ts`, `icons.ts`, `style.css`: dialogs and toasts, the icons, the look of every page

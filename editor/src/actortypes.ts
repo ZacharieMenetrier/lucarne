@@ -18,7 +18,8 @@ import { resetPictureServices } from '../../runtime/services'
 import { Actor, actorClasses, pictureActor, schemaOf } from '../../runtime/world'
 import { drawActorOn } from '../../runtime/pictures'
 import type { Rect } from './bitmap'
-import { fetchGameCode, importGame, isPlaying, loadGameFrom, useEngine } from './play'
+import { fetchGameCode, isPlaying, useEngine } from './play'
+import { importGame, loadGameFrom } from './gamedata'
 import type { Project } from './project'
 
 /** A class's picture: `x`, `y` place its top left relative to the actor's feet. */

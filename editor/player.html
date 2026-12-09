@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- A game's web build (see server/export.mjs): the game alone, filling the window, with
+     black bars around it. Nothing else is on screen: its menus, its pause and its touch
+     controls are its own code. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Lucarne</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+      body > * {
+        grid-area: 1 / 1;
+      }
+      canvas {
+        display: block;
+        outline: none;
+        touch-action: none;
+      }
+      #message {
+        max-width: min(640px, calc(100vw - 32px));
+        margin: 0;
+        color: #f4f4f4;
+        font: 13px/1.5 ui-monospace, Menlo, monospace;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <pre id="message" hidden></pre>
+    <script type="module" src="./src/player.ts"></script>
+  </body>
+</html>

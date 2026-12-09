@@ -77,6 +77,8 @@ Lucarne is developed AI first: an AI must be able to run, play and check everyth
 - To test the editor itself (tools, interface), run a separate server on a throwaway game
   folder, which `lucarne dev` creates: the `test-editor` preview config, i.e.
   `npm run dev -- "$TMPDIR/lucarne-test-game" --port 5174`. That is why `--port` exists.
+- To check a web build (the Build page, `server/export.mjs`), unzip it into
+  `$TMPDIR/lucarne-test-build` and start the `web-build` preview config (port 5175).
 - Test editor logic with vitest first (`editor.ts` has no DOM). Use the browser only for what
   the interface shows.
 - To check a game, play it at `localhost:5173/?play` (`?play&seed=42` with a fixed seed;
