@@ -16,6 +16,7 @@ npm test            # ~5 s, every test; run it and the type check after every ch
 npm run typecheck   # ~1 s
 npm run dts         # after changing what runtime/index.ts exports (a test fails until then)
 npm run bench       # what the engine and the editor cost at the size of a large game
+npm run icons       # after changing the logo: scripts/icons.mjs draws every icon and favicon
 ```
 
 ## Convention over configuration
