@@ -103,7 +103,7 @@ my-game/
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
                        "frames": [{ "duration": 100 }],  // each may list its points and its boxes
-                       "origin": { "x": 8, "y": 15 },    // optional, a pixel
+                       "origin": { "x": 8, "y": 15 },    // a pixel; its top left if left out
                        "place": true }   // optional: placed on maps by itself (see "Placing sprites on maps")
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
   tiles/outdoor.json its format and frames (an autotile, see "Autotiles"), the boxes of its
@@ -582,14 +582,15 @@ the actors'. A game that made none has one, `main`, and everything is on it.
   same in every map, set with the **Layer tool** (U): choose a layer in the tileset's card,
   then click a tile, or drag over tiles. Painting a tile then puts it on its layer. An
   animation is on its first frame's, an autotile's tiles all on one (a click moves them all).
-- **One layer is the default** (marked with a figure in the card): what has no layer of its
-  own is on it, the actors and most tiles.
-- **The layers are named in a tileset's card**: + names a new one, on top. The chosen row
-  moves its layer up or down, makes it the default, or deletes it (refused while a tile or a
-  sprite is on it); a double click renames it, in the whole game. `game.json` keeps them from
-  the bottom up: `"layers": ["water", "main", "roofs"], "defaultLayer": "main"`.
-- **A sprite placed on maps** is on its art's layer, chosen in its card's Layers (shown with
-  Place on maps): a rug on the floor, under the actors.
+- **One layer is the default** (marked with a figure in a tileset's card): what has no layer
+  of its own is on it, the actors and most tiles.
+- **The layers are made on the Settings page**, the one place for them, top first: add one
+  (on top), rename one in its field (in the whole game), move it up or down, make it the
+  default, or delete it (refused while a tile or a sprite is on it). A tileset's card lists
+  them to put tiles on, and its arrow goes there. `game.json` keeps them from the bottom up:
+  `"layers": ["water", "main", "roofs"], "defaultLayer": "main"`.
+- **A sprite placed on maps** is on its art's layer, picked in its card's **Layer** (shown
+  with Place on maps): a rug on the floor, under the actors.
 - **An actor** is on its header's: `Actor.with({ layer: 'sky' })`, else the default. Its
   scripts may change it, `this.layer = 'sky'`: a bird taking off, a hero climbing onto a
   bridge. `lucarne dev` writes the game's layers into its `lucarne.d.ts`, so a misspelled one
@@ -1835,7 +1836,7 @@ never disagree.
 | The pencil puts down the color, or shades darker or lighter | D: shading or the color again; ⌥ while drawing: shading the other way | tool options |
 | Line, rectangle, ellipse | L, R, C; ⇧R, ⇧C filled (⇧ while dragging: snap angle, square, circle) | toolbar; outline or filled in the tool options |
 | Onion skin, while the animation panel is open | N (opens the panel) | animation panel |
-| Origin, on a sprite: click a pixel (click it again to clear) | O | its card |
+| Origin, on a sprite (its top left until moved): click a pixel | O | its card |
 | A box, chosen in its card's Boxes: on a sprite, drag to draw it on the frame shown; on a tileset, click a tile to cover it, drag to draw part of it; click in a box to take it off | | its card |
 | A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile's tiles all go together) | U | its card |
 | An animation, chosen in a tileset's card: click a tile to add it as the next frame | | its card |
@@ -1911,13 +1912,15 @@ blue; with the Animation tool, the tiles of the animation chosen are marked with
 frames' numbers.
 
 **The image's card**, small, over the canvas at the bottom right, shows the image being
-drawn: its name and size, and for a sprite how many frames it has, a view toggle that shows
-or hides the panel of its frames and their speed under the canvas (A), and its **Place on
-maps** switch. Then what is placed on it, a row each, marked as the board marks it: a
-sprite's **Origin** (O, where it is at the row's end) and its **Points**, a tileset's **Layers**
-(U; a sprite's too, when it is placed on maps) and **Animations**, and every image's
-**Boxes** (see "Points", "Layers", "Animated tiles", "Boxes and tags"). A row chooses what it places and the
-tool with it. A font has no card. Opening another kind of image while one of these tools is
+drawn as a sheet: its name and size, then its settings, a row each: **Animation**, a toggle
+button that shows or hides the panel of its frames and their speed under the canvas (A),
+saying how many frames there are; a sprite's **Origin**, where it is (X and Y) and a button that
+takes the Origin tool to click it on the sprite (O); its **Place on maps** switch, and once
+placed on maps its **Layer**, picked from the game's. Then
+what is placed on it, a section each, marked as the board marks it: a sprite's **Points**, a
+tileset's **Layers** (U, made on the Settings page) and **Animations**, and
+every image's **Boxes** (see "Points", "Layers", "Animated tiles", "Boxes and tags"). A row
+chooses what it places and the tool with it. A font has no card. Opening another kind of image while one of these tools is
 in use gives the pencil back.
 
 The switch at the left of the top bar goes between the editors, in the order a game is

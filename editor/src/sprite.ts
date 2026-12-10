@@ -28,6 +28,20 @@ import { TAG_SLOTS } from '../../runtime/tags'
 
 export type { TileAnimation, TileBox, TileCell, TileLayer }
 
+/**
+ * A sprite's origin: every sprite has one, its top left until it is moved. That default is
+ * the runtime's too (runtime/sprites.ts), so the file leaves it out.
+ */
+export function originOf(meta: SpriteMeta): { x: number; y: number } {
+  return meta.origin ? { ...meta.origin } : { x: 0, y: 0 }
+}
+
+/** Sets a sprite's origin; its top left is the default, kept out of the file. */
+export function storeOrigin(meta: SpriteMeta, p: { x: number; y: number }) {
+  if (p.x === 0 && p.y === 0) delete meta.origin
+  else meta.origin = { x: p.x, y: p.y }
+}
+
 /** A box of a sprite's frame: its tag's slot, and its rectangle in the frame's pixels. */
 export type SpriteBox = BoxData
 
@@ -47,7 +61,8 @@ export interface SpriteMeta {
   frameHeight: number
   /** One entry per frame. */
   frames: FrameMeta[]
-  /** Origin pixel of the sprite (where it is anchored in the game), if set. */
+  /** Origin pixel of the sprite (where it is anchored in the game); its top left when left
+   * out. Read it with `originOf`, set it with `storeOrigin`. */
   origin?: { x: number; y: number }
   /** Placed on maps by itself, with no code (a table, a tree): listed with the actors in the
    * world editor. Only the editor reads it; the game places whatever a map names. */

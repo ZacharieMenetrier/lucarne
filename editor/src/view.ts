@@ -8,7 +8,7 @@ import { Bitmap, blit, type Point } from './bitmap'
 import type { Editor } from './editor'
 import { toImageData } from './png'
 import { AUTOTILE_SIZE, pieceMask, type AutotileFormat } from '../../runtime/autotiles'
-import { isFont, isTileset, tileLayerName } from './sprite'
+import { isFont, isStill, isTileset, originOf, tileLayerName } from './sprite'
 import { tagColor, tagFill } from './tagcolors'
 import { FONT_CHARACTERS, FONT_COLUMNS, Font, measureGlyphs } from '../../runtime/fonts'
 import { darkerIn } from '../../runtime/shade'
@@ -202,12 +202,13 @@ export class View extends Viewport {
       ctx.strokeRect(x - lw / 2, y - lw / 2, w + lw, h + lw)
     }
 
-    // Origin (Origin tool only): the origin pixel marked, on every sprite. The pixel the
-    // pointer is on shows where a click puts it.
+    // Origin (Origin tool only): the origin pixel marked, on every sprite (its top left until
+    // it is moved). The pixel the pointer is on shows where a click puts it.
     if (tool === 'origin') {
-      for (const { pl, bmp, x, y } of visible) {
-        const o = pl.sprite.meta.origin
-        if (!o || o.x >= bmp.width || o.y >= bmp.height) continue
+      for (const { name, pl, bmp, x, y } of visible) {
+        if (isStill(name)) continue
+        const o = originOf(pl.sprite.meta)
+        if (o.x < 0 || o.y < 0 || o.x >= bmp.width || o.y >= bmp.height) continue
         this.drawMark(x + o.x * z, y + o.y * z, z, 'origin')
       }
       const o = editor.origin

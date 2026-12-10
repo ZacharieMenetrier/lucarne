@@ -1,5 +1,5 @@
-// The settings page (#settings): the game's own settings (game.json), its collision matrix,
-// and GitHub sync.
+// The settings page (#settings): the game's own settings (game.json), its layers, its
+// collision matrix, and GitHub sync.
 
 import { h } from './dialog'
 import {
@@ -15,6 +15,7 @@ import {
 import { DEFAULT_SETTINGS, SETTING_LIMITS, screenSize, settingsError, type GameSettings } from '../../runtime/game'
 import { normalCollide } from '../../runtime/tags'
 import { createEditorSwitch, createMenu, onPage } from './menu'
+import { icon } from './icons'
 import { tagColor } from './tagcolors'
 import type { Storage } from './storage'
 
@@ -28,6 +29,18 @@ export interface GameSettingsAccess {
   /** The tilesets' names. */
   tilesets(): string[]
   save(settings: GameSettings): Promise<void>
+  /**
+   * The game's layers, bottom first, and what changes them: through the Pixels page's editor,
+   * which renames them in the art too and saves game.json. Each change returns why not, or null.
+   */
+  layers: {
+    list(): { layers: string[]; defaultLayer: string }
+    add(name: string): string | null
+    rename(from: string, to: string): string | null
+    remove(name: string): string | null
+    move(name: string, up: boolean): void
+    makeDefault(name: string): void
+  }
 }
 
 /**
@@ -36,6 +49,7 @@ export interface GameSettingsAccess {
  */
 export function buildSettingsPage(storage: Storage, onSaved: () => void, game: GameSettingsAccess) {
   const gameForm = buildGameForm(game)
+  const layers = buildLayers(game)
   const matrix = buildCollisionMatrix(game)
   const field = (props: Record<string, unknown>) =>
     h('input', { type: 'text', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, ...props })
@@ -137,13 +151,14 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
 
   const page = h('div', { id: 'settings-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Settings')),
-    h('div', { className: 'page-body' }, gameForm.el, matrix.el, form),
+    h('div', { className: 'page-body' }, gameForm.el, layers.el, matrix.el, form),
   )
   document.body.append(page)
 
   onPage((p) => {
     if (p !== 'settings') return
     gameForm.fill()
+    layers.fill()
     matrix.fill()
     fill()
     setStatus('')
@@ -231,6 +246,89 @@ function buildGameForm(game: GameSettingsAccess) {
 }
 
 /**
+ * The game's layers (game.json's `layers`, see runtime/layers.ts), the one place they are made:
+ * top first, as they are drawn over one another. A row's name is a field (renamed in the whole
+ * game), its radio makes it the default layer, its arrows move it, its trash deletes it (refused
+ * while a tile or a sprite is on it, and for the default one). Each change is saved at once.
+ */
+function buildLayers(game: GameSettingsAccess) {
+  const list = h('div', { className: 'layer-list', role: 'list' })
+  const status = h('p', { className: 'settings-status', role: 'status' })
+  const say = (why: string | null) => {
+    status.textContent = why ?? ''
+    status.dataset.kind = why ? 'error' : ''
+  }
+  const iconButton = (name: string, title: string, run: () => void, disabled = false) =>
+    h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), disabled, onclick: run })
+  const fill = () => {
+    const { layers, defaultLayer } = game.layers.list()
+    list.replaceChildren(...[...layers].reverse().map((name) => {
+      const place = layers.indexOf(name)
+      const isDefault = name === defaultLayer
+      const field = h('input', {
+        type: 'text',
+        value: name,
+        autocapitalize: 'off',
+        autocomplete: 'off',
+        spellcheck: false,
+        'aria-label': `Name of the layer ${name}`,
+        onchange: () => {
+          const to = field.value.trim()
+          const why = to ? game.layers.rename(name, to) : null
+          say(why)
+          fill()
+        },
+        onkeydown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter') field.blur()
+          else if (e.key === 'Escape') {
+            field.value = name
+            field.blur()
+          }
+        },
+      })
+      const radio = h('input', {
+        type: 'radio',
+        name: 'default-layer',
+        checked: isDefault,
+        onchange: () => {
+          game.layers.makeDefault(name)
+          say(null)
+          fill()
+        },
+      })
+      return h('div', { className: 'layer-row', role: 'listitem' },
+        field,
+        h('label', { className: 'layer-default', title: 'What has no layer of its own is on it: the actors, most tiles' }, radio, h('span', {}, 'Default')),
+        iconButton('up', `Move ${name} up: over ${layers[place + 1] ?? ''}`, () => (game.layers.move(name, true), say(null), fill()), place === layers.length - 1),
+        iconButton('down', `Move ${name} down: under ${layers[place - 1] ?? ''}`, () => (game.layers.move(name, false), say(null), fill()), place === 0),
+        iconButton('trash', isDefault ? `${name} is the default layer: make another the default first` : `Delete the layer ${name}`, () => {
+          say(game.layers.remove(name))
+          fill()
+        }, isDefault))
+    }))
+  }
+  const name = h('input', { type: 'text', placeholder: 'roofs, water, sky…', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': 'New layer' })
+  const add = h('form', { className: 'layer-add', autocomplete: 'off' }, name, h('button', { type: 'submit' }, 'Add'))
+  add.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const n = name.value.trim()
+    if (!n) return
+    const why = game.layers.add(n)
+    say(why)
+    if (!why) name.value = ''
+    fill()
+  })
+  const el = h('section', { className: 'settings-form' },
+    h('h2', {}, 'Layers'),
+    h('p', { className: 'muted' }, 'The top layer is drawn over the others.'),
+    list,
+    add,
+    status,
+  )
+  return { el, fill }
+}
+
+/**
  * The collision matrix (game.json's `collide`, see runtime/tags.ts): which tags block each
  * other when actors move. One check per pair of named tags, half a grid since it is symmetric;
  * each change is saved at once. Tags are named in the image card's Boxes, on the Pixels page.
@@ -247,7 +345,7 @@ function buildCollisionMatrix(game: GameSettingsAccess) {
     const cols = [...named].reverse()
     table.append(h('tr', {}, h('th', {}), ...cols.map((t) => h('th', { className: 'collide-col', title: t.name }, h('span', {}, h('i', { style: `background: ${tagColor(t.slot)}` }), t.name)))))
     for (const row of named) {
-      const tr = h('tr', {}, h('th', { className: 'collide-row' }, h('i', { style: `background: ${tagColor(row.slot)}` }), row.name))
+      const tr = h('tr', {}, h('th', { className: 'collide-row' }, h('span', {}, row.name, h('i', { style: `background: ${tagColor(row.slot)}` }))))
       for (const col of cols) {
         if (col.slot < row.slot) {
           tr.append(h('td', {}))
@@ -280,9 +378,7 @@ function buildCollisionMatrix(game: GameSettingsAccess) {
   }
   const el = h('section', { className: 'settings-form' },
     h('h2', {}, 'Collisions'),
-    h('p', { className: 'muted' },
-      'Which tags block each other when actors move: an actor\'s box, and the boxes drawn on tiles and placed sprites. ',
-      'Queries (touching, actorsIn) find what they ask for, whatever is checked here. Tags are named in the image card\'s Boxes, on the Pixels page.'),
+    h('p', { className: 'muted' }, 'Which tags block each other when actors move.'),
     grid,
     status,
   )

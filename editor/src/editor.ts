@@ -32,7 +32,7 @@ import type { BoardFile, Placements } from './board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from './layout'
 import { SHADE, TRANSPARENT, colorToHex, hexToColor, isShade, type Color } from './color'
 import { History } from './history'
-import { MAX_SIZE, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from './sprite'
+import { MAX_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from './sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../runtime/fonts'
 import { AUTOTILE_SIZE } from '../../runtime/autotiles'
 import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../../runtime/layers'
@@ -767,13 +767,9 @@ export class Editor extends Model {
           this.onMessage(this.whyNot('origin'))
           break
         }
-        const before = this.origin
-        if (before && before.x === q.x && before.y === q.y) {
-          this.setOrigin(null, before)
-        } else {
-          this.drag = { kind: 'origin', before }
-          this.setOriginRaw(q)
-        }
+        // A sprite always has its origin: a click or a drag moves it, never clears it.
+        this.drag = { kind: 'origin', before: this.origin }
+        this.setOriginRaw(q)
         break
       }
       case 'point': {
@@ -1042,8 +1038,8 @@ export class Editor extends Model {
         }
         break
       case 'origin': {
-        const after = this.origin
-        if (after && (!d.before || d.before.x !== after.x || d.before.y !== after.y)) this.setOrigin(after, d.before)
+        const after = this.origin!
+        if (!d.before || d.before.x !== after.x || d.before.y !== after.y) this.setOrigin(after, d.before)
         break
       }
       case 'point':
@@ -1201,27 +1197,29 @@ export class Editor extends Model {
     this.emit()
   }
 
-  /** Origin of the active sprite (local pixel), or null. */
+  /**
+   * Origin of the active sprite (local pixel); null on a tileset or a font, which have none.
+   * Every sprite has one: its top left until it is moved, as the runtime reads a sprite
+   * without one (see `originOf`).
+   */
   get origin(): Point | null {
-    return this.sprite?.meta.origin ?? null
+    const name = this.active
+    return name && this.sprite && !isStill(name) ? originOf(this.sprite.meta) : null
   }
 
   /** Moves the origin to a pixel of the active image, with no history. */
-  private setOriginRaw(p: Point | null) {
+  private setOriginRaw(p: Point) {
     const sprite = this.sprite
     if (!sprite) return
-    if (p) {
-      const bmp = this.bmp!
-      sprite.meta.origin = { x: Math.max(0, Math.min(bmp.width - 1, p.x)), y: Math.max(0, Math.min(bmp.height - 1, p.y)) }
-    } else delete sprite.meta.origin
+    const bmp = this.bmp!
+    storeOrigin(sprite.meta, { x: Math.max(0, Math.min(bmp.width - 1, p.x)), y: Math.max(0, Math.min(bmp.height - 1, p.y)) })
   }
 
-  /** Sets (or clears, with null) the origin as one undo step. */
-  private setOrigin(after: Point | null, before: Point | null) {
+  /** Records a move of the origin as one undo step (already made). */
+  private setOrigin(after: Point, before: Point | null) {
     const name = this.active
     if (!name) return
-    this.setOriginRaw(after)
-    this.history.push({ kind: 'origin', name, before, after: this.origin })
+    this.history.push({ kind: 'origin', name, before, after })
     this.onEdit(name)
   }
 
@@ -1676,9 +1674,10 @@ export class Editor extends Model {
   }
 
   // -------------------------------------------------------------------------
-  // Layers (see runtime/layers.ts): the game's, named in a tileset's card and saved in
-  // game.json. A tileset's tiles are put on them with the Layer tool, a sprite placed on maps
-  // on one with its card's list; what has no layer of its own is on the default one.
+  // Layers (see runtime/layers.ts): the game's, made, named and ordered on the Settings page
+  // and saved in game.json. A tileset's tiles are put on them with the Layer tool, chosen in
+  // its card's list; a sprite placed on maps on one with its card's Layer; what has no layer
+  // of its own is on the default one.
 
   /** The layer the active sprite is on when placed on maps: its own, else the default one. */
   get spriteLayer(): string {
@@ -1707,13 +1706,15 @@ export class Editor extends Model {
     this.emit()
   }
 
-  /** A new layer of the game, on top of the others, chosen. Returns why not, or null. */
+  /**
+   * A new layer of the game, on top of the others (from the Settings page: nothing is put on
+   * it, nor any tool taken). Returns why not, or null.
+   */
   addLayer(name: string): string | null {
     const why = this.whyNotLayerName(name)
     if (why) return why
     if (this.layers.length >= MAX_LAYERS) return `A game has ${MAX_LAYERS} layers at most`
     this.setLayers([...this.layers, name], this.defaultLayer)
-    this.chooseLayer(name)
     return null
   }
 
@@ -2422,9 +2423,7 @@ export class Editor extends Model {
       this.setFrame(pl, c.f, (undo ? c.before : c.after).clone())
       this.onEdit(c.name)
     } else if (c.kind === 'origin') {
-      const o = undo ? c.before : c.after
-      if (o) pl.sprite.meta.origin = { ...o }
-      else delete pl.sprite.meta.origin
+      storeOrigin(pl.sprite.meta, (undo ? c.before : c.after) ?? { x: 0, y: 0 })
       this.onEdit(c.name)
     } else if (c.kind === 'points') {
       this.setPoints(pl.sprite, undo ? c.before : c.after)

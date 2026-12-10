@@ -643,6 +643,31 @@ describe('sprite origin', () => {
     meta.origin = { x: 2, y: 3 }
     expect(parseMeta(serializeMeta(meta)).origin).toEqual({ x: 2, y: 3 })
   })
+
+  it("is always there: the top left until moved, kept inside the sprite, never cleared", () => {
+    const ed = new Editor(['#ff0000'])
+    ed.addSprite(newSprite('hero', 8, 8), 0, 0)
+    ed.activate('hero')
+    expect(ed.origin).toEqual({ x: 0, y: 0 })
+    ed.setTool('origin')
+    const click = (x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
+    click(3, 7)
+    expect(ed.origin).toEqual({ x: 3, y: 7 })
+    // A click on it again leaves it there.
+    click(3, 7)
+    expect(ed.origin).toEqual({ x: 3, y: 7 })
+    // Dragged off the sprite: kept on its edge, one undo step.
+    ed.down(at(3, 7))
+    ed.move(at(20, -4))
+    ed.up(at(20, -4))
+    expect(ed.origin).toEqual({ x: 7, y: 0 })
+    ed.undo()
+    expect(ed.origin).toEqual({ x: 3, y: 7 })
+    // Back on the top left, the file leaves it out: that is the default.
+    click(0, 0)
+    expect(ed.sprite!.meta.origin).toBeUndefined()
+    expect(ed.origin).toEqual({ x: 0, y: 0 })
+  })
 })
 
 describe("a sprite's points", () => {
@@ -1218,7 +1243,8 @@ describe('layers', () => {
     expect(ed.addLayer('roofs')).toBe('There is a layer named roofs already')
     expect(ed.addLayer('two words')).toBe("A layer's name is one word, as the code writes it: layer: 'roofs'")
     expect(ed.addLayer('sky')).toBeNull()
-    expect([ed.layers, ed.layer]).toEqual([['ground', 'main', 'roofs', 'sky'], 'sky'])
+    // Added from the Settings page: the layer chosen and the tool stay.
+    expect([ed.layers, ed.layer, ed.tool]).toEqual([['ground', 'main', 'roofs', 'sky'], 'roofs', 'layer'])
     expect(ed.renameLayer('roofs', 'top')).toBeNull()
     expect(ed.tileLayers).toEqual([{ column: 0, row: 0, layer: 'top' }])
     ed.moveLayer('top', true)
@@ -1227,7 +1253,7 @@ describe('layers', () => {
     expect(ed.deleteLayer('main')).toBe('main is the default layer: make another the default first')
     ed.makeDefaultLayer('ground')
     expect(ed.deleteLayer('sky')).toBeNull()
-    expect([ed.layers, ed.defaultLayer, ed.layer]).toEqual([['ground', 'main', 'top'], 'ground', null])
+    expect([ed.layers, ed.defaultLayer, ed.layer]).toEqual([['ground', 'main', 'top'], 'ground', 'top'])
     expect(saved.at(-1)).toEqual({ layers: ['ground', 'main', 'top'], defaultLayer: 'ground' })
   })
 

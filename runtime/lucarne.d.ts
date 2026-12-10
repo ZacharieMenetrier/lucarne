@@ -235,7 +235,7 @@ declare class Sprite {
 /** The sprite named `name` (sprites/<name>.png), at frame `frame` (from 0), its origin on (0, 0). */
 export declare function sprite(name: string, frame?: number): Sprite;
 /**
- * A layer's name, as the tileset's card names it. In a game folder, lucarne.d.ts lists the
+ * A layer's name, as the Settings page names it. In a game folder, lucarne.d.ts lists the
  * game's own (see server/gametypes.mjs): `'water' | 'main' | 'roofs'`.
  */
 type Layer = string;

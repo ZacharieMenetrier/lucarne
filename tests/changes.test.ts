@@ -58,6 +58,21 @@ describe('the project', () => {
     expect((parseMap('town', storage.file('maps/town.json')!)).actors).toHaveLength(1)
   })
 
+  it('writes a file twice in a row, the second over the first (two layers added at once)', async () => {
+    const storage = new MemoryStorage({ 'maps/town.json': townText })
+    const project = new Project(storage)
+    const loaded = await project.loadMap('town')
+    loaded.hold()
+    const map = loaded.value as GameMap
+    const first = project.saveMap({ ...map, x: 8 })
+    const second = project.saveMap({ ...map, x: 16 })
+    await Promise.all([first, second])
+    expect(parseMap('town', storage.file('maps/town.json')!).x).toBe(16)
+    // Another app's change is still refused, after the queue as before it.
+    storage.outside('maps/town.json', townByHand)
+    await expect(project.saveMap(map)).rejects.toBeInstanceOf(ChangedOnDisk)
+  })
+
   it('holds nothing by reading alone: what plays does not let a page write over a change', async () => {
     const storage = new MemoryStorage({ 'maps/town.json': townText })
     const project = new Project(storage)

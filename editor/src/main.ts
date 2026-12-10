@@ -38,6 +38,14 @@ async function main() {
       await project.saveSettings(s)
       app.setTileSize(s.tileSize)
     },
+    layers: {
+      list: () => ({ layers: [...app.editor.layers], defaultLayer: app.editor.defaultLayer }),
+      add: (name) => app.editor.addLayer(name),
+      rename: (from, to) => app.editor.renameLayer(from, to),
+      remove: (name) => app.editor.deleteLayer(name),
+      move: (name, up) => app.editor.moveLayer(name, up),
+      makeDefault: (name) => app.editor.makeDefaultLayer(name),
+    },
   })
   // ?play opens straight into the game (what an AI uses to test it); ?play&seed=42 with that seed.
   const params = new URLSearchParams(location.search)

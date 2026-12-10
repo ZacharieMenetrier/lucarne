@@ -1955,23 +1955,25 @@ input[type='checkbox'].switch:indeterminate::before {
 .float-card-note:empty {
   display: none;
 }
-/* The image card: its name, its size and its frames toggle, whether it is placed on maps;
-   then what is placed on it, a row each, under a quiet title. Everything lines up on the
-   rows' text, 8px in. */
+/* The image card, a sheet: its name and size, then its own settings, a row each (the name at
+   the left, what sets it at the right), then a section per list. Sections are divided by a
+   hairline; everything lines up on the rows' text, 8px in. */
 #image-card {
-  width: 240px;
-  gap: 8px;
-  padding: 8px;
+  width: 248px;
+  gap: 0;
+  padding: 4px 8px 8px;
   border-radius: 12px;
 }
 .image-card-head {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
-  padding: 4px 4px 0 8px;
+  padding: 8px 8px 10px;
 }
 .image-card-head h2 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -1979,88 +1981,153 @@ input[type='checkbox'].switch:indeterminate::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.image-card-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 24px;
+#image-card-size {
+  flex: none;
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* Its frames: a view toggle, as the board's are (grid, checkerboard): no fill until hovered,
-   its icon blue while the panel shows. */
-.card-view-toggle {
+.card-section {
   display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  margin-right: -4px;
-  padding: 0 7px;
-  font-size: 11px;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
 }
-.card-view-toggle:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--panel-2);
-  border-color: var(--line);
+.card-section:last-child {
+  padding-bottom: 0;
 }
-.card-view-toggle > span:first-child {
-  display: grid;
+/* A plain tileset has none of the sprite's settings: no empty section. */
+.card-props:not(:has(> :not([hidden]))) {
+  display: none;
 }
-.card-view-toggle svg {
-  width: 14px;
-  height: 14px;
-}
-.card-view-toggle.active,
-.card-view-toggle.active:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--panel-2);
-  border-color: transparent;
-}
-.card-view-toggle.active > span:first-child {
-  color: var(--accent);
-}
-.image-card-place {
+.card-prop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 28px;
-  padding: 0 4px 0 8px;
-  border-radius: 6px;
+  min-height: 30px;
+  padding: 0 0 0 8px;
+}
+.card-prop-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.card-prop-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+label.card-prop {
   cursor: pointer;
 }
-.image-card-place:hover {
+label.card-prop:hover .card-prop-name {
+  color: var(--text);
+}
+label.card-prop .switch {
+  margin-right: 3px;
+}
+/* A value shown, not typed (the origin's X and Y): small and quiet, its axis quieter still
+   before it, no field. */
+.card-coordinate {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 34px;
+  font-variant-numeric: tabular-nums;
+}
+.card-coordinate > span {
+  font-size: 10px;
+  color: var(--muted);
+  opacity: 0.7;
+}
+.card-coordinate > output {
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  color: var(--muted);
+}
+/* A choice among a few names (the layer): a field, with its chevron. */
+.float-card select.card-select {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 128px;
+  height: 24px;
+  padding: 0 24px 0 8px;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238f8f8f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center,
+    var(--bg);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.12s;
+}
+.float-card select.card-select:hover {
+  border-color: var(--line-strong);
+}
+.float-card select.card-select:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+/* A toggle button: a button at rest (filled, outlined), lit in the light accent while on, its
+   text dark on it, as the switches' on. Never a switch: a switch says what the image is. */
+.float-card button.card-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  font-size: 12px;
+  color: var(--text);
   background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+.float-card button.card-toggle.icon {
+  width: 24px;
+  padding: 0;
+}
+.float-card button.card-toggle:hover:not(:disabled) {
+  border-color: var(--muted);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.float-card button.card-toggle > span:first-child {
+  display: grid;
+}
+.float-card button.card-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.float-card button.card-toggle.active,
+.float-card button.card-toggle.active:hover:not(:disabled) {
+  color: #141414;
+  background: var(--accent);
+  border-color: var(--accent);
 }
 /* A list's title, small and quiet, with its + at its end; its rows under it, indented, so
    they read as its own. */
-.card-points {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.card-points > .card-point-list {
-  margin-left: 10px;
-}
 .card-points-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 22px;
-  padding: 0 1px 0 8px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
+  height: 26px;
+  padding: 0 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
 }
 .float-card .card-points-head button.icon {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
 }
 .float-card .card-points-head button.icon svg {
@@ -2108,9 +2175,6 @@ input[type='checkbox'].switch:indeterminate::before {
   border-radius: inherit;
   outline: none;
 }
-.float-card .card-point-name.plain {
-  font-family: inherit;
-}
 .card-point-name > span:nth-child(2) {
   flex: 1;
   min-width: 0;
@@ -2119,7 +2183,7 @@ input[type='checkbox'].switch:indeterminate::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* What the row's thing is, quiet, at its end: where the origin is. */
+/* What the row's thing is, quiet, at its end: the default layer, an animation's frames. */
 .card-point-value {
   flex: none;
   font-size: 11px;
@@ -2147,13 +2211,9 @@ input[type='checkbox'].switch:indeterminate::before {
   height: 8px;
   box-sizing: border-box;
 }
-.card-mark-point,
-.card-mark-origin {
+.card-mark-point {
   border-radius: 50%;
   background: #8b8f99;
-}
-.card-mark-origin {
-  background: var(--accent);
 }
 /* A layer: a square in the color the board marks its tiles with. */
 .card-mark-layer {
@@ -2567,8 +2627,22 @@ input[type='checkbox'].switch:indeterminate::before {
   cursor: pointer;
   background: repeating-conic-gradient(#3a3a44 0 25%, #2e2e36 0 50%) 0 0 / 8px 8px;
 }
+/* The Settings page's sections, apart by a faint line across the whole window, with room on
+   either side of it (above, the section's empty status line already makes some). The line is
+   wider than the section, centered on it; the page clips it at the window's edges. */
 .page-body > .settings-form + .settings-form {
-  margin-top: 36px;
+  position: relative;
+  margin-top: 12px;
+  padding-top: 32px;
+}
+.page-body > .settings-form + .settings-form::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  border-top: 1px solid var(--line);
 }
 
 /* --- Settings and Build pages --------------------------------------------------- */
@@ -2596,6 +2670,7 @@ body[data-page='build'] #build-page {
 }
 .page-body {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 28px 16px 40px;
 }
@@ -3947,6 +4022,71 @@ body[data-page='code'] #code-page {
   text-decoration: underline;
   cursor: pointer;
 }
+/* The game's layers, on the Settings page: top first, a row each, its name a field, then its
+   default radio, its arrows and its trash. */
+.layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.layer-row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  margin-right: 8px;
+  padding: 5px 9px;
+  font-size: 13px;
+  font-family: ui-monospace, monospace;
+}
+.layer-row input[type='text']:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.settings-form label.layer-default {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.layer-default input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.layer-default:has(input:checked) {
+  color: var(--text);
+}
+.layer-row button.icon {
+  width: 30px;
+  height: 30px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.layer-row button.icon:hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.layer-row button.icon svg {
+  width: 16px;
+  height: 16px;
+}
+.layer-add {
+  display: flex;
+  gap: 8px;
+}
+.layer-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 9px;
+  font-size: 13px;
+  font-family: ui-monospace, monospace;
+}
 /* The collision matrix, on the Settings page: half a grid of checks, a tag per row and column. */
 .collide-table {
   border-collapse: collapse;
@@ -3957,8 +4097,9 @@ body[data-page='code'] #code-page {
   text-align: center;
   padding: 2px 4px;
 }
+/* A row's tag: its name aligned left, its square at its right, next to its checks. */
 .collide-row {
-  text-align: right;
+  text-align: left;
   padding-right: 8px;
   font-weight: normal;
   white-space: nowrap;
@@ -3985,6 +4126,15 @@ body[data-page='code'] #code-page {
 }
 .collide-col i {
   margin: 0 0 4px 0;
+}
+.collide-row > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.collide-row i {
+  margin: 0;
 }
 /* The game's boxes, over its canvas (the Boxes button). */
 .play-canvas-wrap {

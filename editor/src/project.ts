@@ -283,10 +283,30 @@ export class Project {
   }
 
   /** Writes a file over the version the pages hold (see `versions`). */
-  private async put(path: string, data: Uint8Array) {
-    await this.storage.write(path, data, this.versions.get(path))
-    this.versions.set(path, versionOf(data))
-    this.wrote(path)
+  private put(path: string, data: Uint8Array) {
+    return this.queue(path, async () => {
+      await this.storage.write(path, data, this.versions.get(path))
+      this.versions.set(path, versionOf(data))
+      this.wrote(path)
+    })
+  }
+
+  /** The last write or removal of each file, while it runs. */
+  private writing = new Map<string, Promise<unknown>>()
+
+  /**
+   * Runs a write or a removal of a file once the one before it is done: each says which version
+   * it replaces, so two at once (two layers added in a row) would find the file changed by the
+   * other, as if on disk.
+   */
+  private queue(path: string, run: () => Promise<void>): Promise<void> {
+    const before = this.writing.get(path) ?? Promise.resolve()
+    const now = before.catch(() => {}).then(run)
+    this.writing.set(path, now)
+    void now.catch(() => {}).finally(() => {
+      if (this.writing.get(path) === now) this.writing.delete(path)
+    })
+    return now
   }
 
   private putText(path: string, text: string) {
@@ -294,10 +314,12 @@ export class Project {
   }
 
   /** Removes a file, if it is still the version the pages hold. */
-  private async drop(path: string) {
-    await this.storage.remove(path, this.versions.get(path))
-    this.versions.set(path, null)
-    this.wrote(path)
+  private drop(path: string) {
+    return this.queue(path, async () => {
+      await this.storage.remove(path, this.versions.get(path))
+      this.versions.set(path, null)
+      this.wrote(path)
+    })
   }
 
   private async readFile(path: string): Promise<[string, Uint8Array | null]> {

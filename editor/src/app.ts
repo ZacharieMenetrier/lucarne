@@ -11,7 +11,7 @@ import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from './autosave'
 import { FramesPanel } from './frames'
 import { icon } from './icons'
-import { createEditorSwitch, createMenu, currentPage } from './menu'
+import { createEditorSwitch, createMenu, currentPage, goTo } from './menu'
 import { attachInput } from './input'
 import { PalettePanel } from './palettepanel'
 import { normalizeHex, type Project } from './project'
@@ -70,14 +70,14 @@ const SETTINGS_KEY = SETTINGS_FILE
 // ---------------------------------------------------------------------------
 
 /**
- * The mark a row of the image card starts with, as the board marks what it places: the origin
- * a blue dot, a point a grey one, a layer a blue square (the default one a figure: the actors
+ * The mark a row of the image card starts with, as the board marks what it places: a point a
+ * grey dot, a layer a blue square (the default one a figure: the actors
  * are on it), a box a square in its tag's color (`box` alone: a new one, its tag not named yet).
  */
-type Marker = 'origin' | 'point' | 'layer' | 'default' | 'anim' | 'box' | string
+type Marker = 'point' | 'layer' | 'default' | 'anim' | 'box' | string
 
 function marker(m: Marker) {
-  const known = ['origin', 'point', 'layer', 'default', 'anim', 'box'].includes(m)
+  const known = ['point', 'layer', 'default', 'anim', 'box'].includes(m)
   return h('span', {
     className: `card-mark card-mark-${known ? m : 'box'}`,
     ...(known ? {} : { style: `--mark: ${m}` }),
@@ -85,27 +85,35 @@ function marker(m: Marker) {
   })
 }
 
-/** A list of the image card (its points, its boxes): a title and its +, and the rows. */
-function cardList(kind: string, title: string, addTitle: string, add: () => void) {
+/**
+ * A list of the image card (its points, its boxes): a title and its button, and the rows. The
+ * button is + unless said otherwise (the layers': where they are made).
+ */
+function cardList(kind: string, title: string, buttonTitle: string, run: () => void, button?: { icon: string; label: string }) {
   const singular = kind.replace(/e?s$/, '')
-  return h('div', { id: `image-card-${kind}`, className: 'card-points' },
+  return h('div', { id: `image-card-${kind}`, className: 'card-section card-points' },
     h('div', { className: 'card-points-head' },
       h('span', {}, title),
-      h('button', { type: 'button', className: 'icon', title: addTitle, 'aria-label': `Add ${/^[aeiou]/.test(singular) ? 'an' : 'a'} ${singular}`, html: icon('add'), onclick: add })),
+      h('button', {
+        type: 'button',
+        className: 'icon',
+        title: buttonTitle,
+        'aria-label': button?.label ?? `Add ${/^[aeiou]/.test(singular) ? 'an' : 'a'} ${singular}`,
+        html: icon(button?.icon ?? 'add'),
+        onclick: run,
+      })),
     h('div', { id: `image-card-${singular}-list`, className: 'card-point-list' }))
 }
 
 /**
- * A row of the image card: one button that chooses what it places (and the tool with it), lit
- * while chosen, then its trash. The origin has neither name nor trash.
+ * A row of a list of the image card: one button that chooses what it places (and the tool
+ * with it), lit while chosen, then its trash.
  */
 function cardRow(r: {
   id: string
   marker: Marker
   name: string
-  /** Not a name the code writes (Origin): in the text's font. */
-  plain?: boolean
-  /** What it is, quiet, at its end: where the origin is. */
+  /** What it is, quiet, at its end: the default layer, an animation's frames. */
   value?: string
   on: boolean
   title: string
@@ -119,7 +127,7 @@ function cardRow(r: {
   return h('div', { className: `card-point${r.on ? ' active' : ''}`, 'data-id': r.id },
     h('button', {
       type: 'button',
-      className: `card-point-name${r.plain ? ' plain' : ''}`,
+      className: 'card-point-name',
       title: r.title,
       onclick: r.choose,
       ...(r.rename ? { ondblclick: r.rename } : {}),
@@ -261,7 +269,7 @@ export class App {
       this.project.settings = { ...this.project.settings, tags: [...tags] }
       void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
     }
-    // Layers are the game's (game.json) too, named here, in a tileset's card.
+    // Layers are the game's (game.json) too, made on the Settings page (see settings.ts).
     this.editor.onLayers = ({ layers, defaultLayer }) => {
       this.project.settings = { ...this.project.settings, layers: [...layers], defaultLayer }
       void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
@@ -772,42 +780,74 @@ export class App {
   }
 
   /**
-   * The card of the image being drawn, over the canvas at the bottom right: its name and
-   * size, its own tools, and for a sprite its animation and whether it is placed on maps by
-   * itself. A font has none.
+   * The card of the image being drawn, over the canvas at the bottom right, as a sheet: its
+   * name and size; then its own settings, one a row, its name at the left and what sets it
+   * at the right (its frames, its origin, whether it is placed on maps); then what is placed
+   * on it, a list each (points, layers, animations, boxes). A font has none.
    */
   private buildCard() {
+    const ed = this.editor
+    // Each kind of control says what it does: a switch is a yes or no of the image (placed on
+    // maps); a toggle button shows something or uses a tool, lit while it does; a field is a
+    // number to type.
     const place = h('input', {
       type: 'checkbox',
       className: 'switch',
       'aria-labelledby': 'image-card-place',
-      onchange: () => this.editor.setPlaceable(place.checked),
+      onchange: () => ed.setPlaceable(place.checked),
     })
-    // How the sprite is shown, not what it is: a view toggle, as the board's (grid,
-    // checkerboard), lit while the panel of its frames is open under the canvas. It says how
-    // many frames there are, which is what it shows. Never a switch: switches say what the
-    // image is (placed on maps).
+    // How the sprite is shown, not what it is: the panel of its frames under the canvas. It
+    // says how many frames there are, which is what the panel shows.
     const frames = h('button', {
       type: 'button',
       id: 'anim-toggle',
-      className: 'card-view-toggle',
+      className: 'card-toggle',
       title: 'Show its frames and their speed, under the canvas (A)',
       'aria-pressed': 'false',
+      'aria-labelledby': 'image-card-frames anim-toggle-count',
       onclick: () => this.toggleFrames(),
     }, h('span', { html: icon('frames') }), h('span', { id: 'anim-toggle-count' }))
-    // Top down: what the image is (its name, its size, its frames, whether it is placed on
-    // maps as it is), then what is placed on it, each a row that chooses it: a sprite's origin
-    // and points, the layers (a tileset's, or a sprite's placed on maps), every image's boxes.
+    // The origin, where it is (shown, not typed: it is set by clicking the sprite), and the
+    // Origin tool to click it there.
+    const coordinate = (axis: 'x' | 'y') =>
+      h('span', { className: 'card-coordinate' },
+        h('span', { 'aria-hidden': 'true' }, axis.toUpperCase()),
+        h('output', { id: `image-card-origin-${axis}`, 'aria-label': `Origin ${axis.toUpperCase()}` }))
+    const pick = h('button', {
+      type: 'button',
+      id: 'origin-pick',
+      className: 'card-toggle icon',
+      title: 'Click it on the sprite (O)',
+      'aria-label': 'Click the origin on the sprite',
+      'aria-pressed': 'false',
+      html: icon('origin'),
+      onclick: () => ed.setTool(ed.tool === 'origin' ? 'pencil' : 'origin'),
+    })
+    // One layer, of the game's: a choice among them, as a select. Only for a sprite placed on
+    // maps: an actor's layer is its header's.
+    const layer = h('select', {
+      id: 'image-card-layer-select',
+      className: 'card-select',
+      'aria-labelledby': 'image-card-layer',
+      onchange: () => ed.chooseLayer(layer.value),
+    })
+    const prop = (id: string, label: string, title: string, ...controls: HTMLElement[]) =>
+      h('div', { id: `${id}-row`, className: 'card-prop', title },
+        h('span', { id, className: 'card-prop-name' }, label),
+        h('div', { className: 'card-prop-value' }, ...controls))
     const card = h('section', { id: 'image-card', className: 'float-card', 'aria-label': 'Image', hidden: true },
       h('header', { className: 'image-card-head' },
         h('h2', { id: 'image-card-name' }),
-        h('div', { className: 'image-card-meta' }, h('span', { id: 'image-card-size' }), frames)),
-      h('label', {
-        id: 'image-card-place-row',
-        className: 'image-card-place',
-        title: 'Listed with the actors in the World editor, to place on the maps as it is: a table, a tree',
-      }, h('span', { id: 'image-card-place' }, 'Place on maps'), place),
-      h('div', { id: 'image-card-tool', className: 'card-point-list' }),
+        h('span', { id: 'image-card-size' })),
+      h('div', { className: 'card-section card-props' },
+        prop('image-card-frames', 'Animation', '', frames),
+        prop('image-card-origin', 'Origin', 'The pixel it is anchored by in the game: its top left until it is moved', coordinate('x'), coordinate('y'), pick),
+        h('label', {
+          id: 'image-card-place-row',
+          className: 'card-prop',
+          title: 'Listed with the actors in the World editor, to place on the maps as it is: a table, a tree',
+        }, h('span', { id: 'image-card-place', className: 'card-prop-name' }, 'Place on maps'), place),
+        prop('image-card-layer', 'Layer', 'The layer it is drawn on, on the maps (layers are made in Settings)', layer)),
       this.buildPoints(),
       this.buildLayers(),
       this.buildAnimations(),
@@ -883,71 +923,52 @@ export class App {
 
   /**
    * The game's layers (see runtime/layers.ts), in a tileset's card, top first: a row chooses
-   * its layer and the Layer tool with it, a click on a tile puts it there. In a sprite placed
-   * on maps, a row puts the sprite on that layer. + names a new one, on top. The chosen row
-   * moves its layer up or down, makes it the default one (the actors' and most tiles'), or
-   * deletes it; a double click on its name renames it, in the whole game.
+   * its layer and the Layer tool with it, a click on a tile puts it there. Layers are made,
+   * renamed, ordered and deleted on the Settings page, the one place for them: the list's
+   * button goes there.
    */
   private buildLayers() {
-    return cardList('layers', 'Layers', 'Add a layer, on top: roofs, details, water…', () => this.nameLayer(null))
+    return cardList('layers', 'Layers', "Make, rename and order the game's layers, in Settings", () => goTo('settings'), { icon: 'goto', label: "Edit the game's layers, in Settings" })
   }
 
   private renderLayers() {
     const ed = this.editor
-    const sprite = ed.sprite
-    const tileset = !!sprite && isTileset(sprite.name)
-    const shown = tileset || ed.placeable
-    $('image-card-layers').hidden = !shown
-    if (!shown) return
+    const tileset = !!ed.sprite && isTileset(ed.sprite.name)
+    $('image-card-layers').hidden = !tileset
+    if (!tileset) return
     const list = $('image-card-layer-list')
-    const chosen = tileset ? (ed.tool === 'layer' ? ed.layer : null) : ed.spriteLayer
-    const key = JSON.stringify([ed.active, tileset, ed.layers, ed.defaultLayer, chosen])
-    if (key === this.layersKey || isTyping(list)) return
+    const chosen = ed.tool === 'layer' ? ed.layer : null
+    const key = JSON.stringify([ed.active, ed.layers, ed.defaultLayer, chosen])
+    if (key === this.layersKey) return
     this.layersKey = key
     list.replaceChildren(...[...ed.layers].reverse().map((name) => {
       const isDefault = name === ed.defaultLayer
-      const place = ed.layers.indexOf(name)
       return cardRow({
         id: name,
         marker: isDefault ? 'default' : 'layer',
         name,
         value: isDefault ? 'default' : undefined,
         on: name === chosen,
-        title: name === chosen
-          ? 'Double-click to rename the layer, in the whole game'
-          : tileset ? `Put tiles on ${name}: click a tile, or drag over tiles (U)` : `Put ${shownName(sprite!.name)} on ${name}, on the maps`,
+        title: `Put tiles on ${name}: click a tile, or drag over tiles (U)`,
         choose: () => ed.chooseLayer(name),
-        rename: () => this.nameLayer(name),
-        actions: [
-          ...(place < ed.layers.length - 1 ? [{ icon: 'up', title: `Move ${name} up: over ${ed.layers[place + 1]}`, run: () => ed.moveLayer(name, true) }] : []),
-          ...(place > 0 ? [{ icon: 'down', title: `Move ${name} down: under ${ed.layers[place - 1]}`, run: () => ed.moveLayer(name, false) }] : []),
-          ...(isDefault ? [] : [{ icon: 'actor', title: `Make ${name} the default layer: of the actors, and of what has no layer of its own`, run: () => ed.makeDefaultLayer(name) }]),
-        ],
-        deleteTitle: `Delete the layer ${name}`,
-        remove: isDefault ? undefined : () => {
-          const why = ed.deleteLayer(name)
-          if (why) toast(why)
-        },
       })
     }))
   }
 
-  /** A field in the list to name a new layer (`from` null) or rename one. */
-  private nameLayer(from: string | null) {
-    nameField({
-      list: $('image-card-layer-list'),
-      id: from,
-      marker: 'layer',
-      value: from ?? '',
-      placeholder: 'roofs, details, water…',
-      label: from === null ? 'New layer' : `Rename ${from}`,
-      done: (name) => {
-        this.layersKey = ''
-        const why = name ? (from === null ? this.editor.addLayer(name) : this.editor.renameLayer(from, name)) : null
-        if (why) toast(why)
-        this.render()
-      },
-    })
+  /** A sprite placed on maps: the one layer it is on, picked from the game's, top first. */
+  private renderSpriteLayer() {
+    const ed = this.editor
+    const sprite = ed.sprite
+    const shown = !!sprite && !isTileset(sprite.name) && ed.placeable
+    $('image-card-layer-row').hidden = !shown
+    if (!shown) return
+    const select = $<HTMLSelectElement>('image-card-layer-select')
+    const key = JSON.stringify([ed.layers, ed.defaultLayer])
+    if (select.dataset.key !== key) {
+      select.dataset.key = key
+      select.replaceChildren(...[...ed.layers].reverse().map((name) => h('option', { value: name }, name)))
+    }
+    if (document.activeElement !== select) select.value = ed.spriteLayer
   }
 
   /**
@@ -1082,9 +1103,9 @@ export class App {
     const format = sprite.meta.format
     $('image-card-size').textContent = format ? `${format === 'dual' ? 'Dual grid' : 'Lines'} · ${w / ts} × ${hgt / ts} tiles` : tileset ? `${w} × ${hgt} · ${w / ts} × ${hgt / ts} tiles` : `${w} × ${hgt}`
     const frames = sprite.meta.frames.length
-    const toggle = $('anim-toggle')
     // An autotile has frames, played in step; a plain tileset is one image (its animations are its own).
-    toggle.hidden = tileset && !format
+    $('image-card-frames-row').hidden = tileset && !format
+    const toggle = $('anim-toggle')
     toggle.classList.toggle('active', this.frames.opened)
     toggle.setAttribute('aria-pressed', String(this.frames.opened))
     $('anim-toggle-count').textContent = `${frames} frame${frames > 1 ? 's' : ''}`
@@ -1092,25 +1113,15 @@ export class App {
     card.querySelector<HTMLInputElement>('#image-card-place-row input')!.checked = ed.placeable
     $('image-card-points').hidden = tileset
     if (!tileset) this.renderPoints()
-    // A sprite's own one thing, before its lists: its origin (the pixel it is anchored by, not
-    // a point the game attaches to).
-    const one = $('image-card-tool')
-    one.hidden = tileset
+    // A sprite's origin: always one, its top left until it is moved.
+    $('image-card-origin-row').hidden = tileset
     const origin = ed.origin
-    const oneKey = JSON.stringify([tileset, ed.tool, origin])
-    if (!tileset && one.dataset.key !== oneKey) {
-      one.dataset.key = oneKey
-      one.replaceChildren(cardRow({
-          id: 'origin',
-          marker: 'origin',
-          name: 'Origin',
-          plain: true,
-          value: origin ? `${origin.x}, ${origin.y}` : 'none',
-          on: ed.tool === 'origin',
-          title: 'The pixel it is anchored by in the game: click it on the sprite, again to clear it (O)',
-          choose: () => ed.setTool('origin'),
-        }))
-    }
+    const picking = ed.tool === 'origin'
+    const pick = $('origin-pick')
+    pick.classList.toggle('active', picking)
+    pick.setAttribute('aria-pressed', String(picking))
+    if (origin) for (const axis of ['x', 'y'] as const) $(`image-card-origin-${axis}`).textContent = String(origin[axis])
+    this.renderSpriteLayer()
     this.renderLayers()
     this.renderAnimations()
     this.renderBoxes()

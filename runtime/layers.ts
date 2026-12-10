@@ -1,5 +1,5 @@
-// Layers: how deep everything is drawn. The game makes its own (named on the Pixels page, in a
-// tileset's card), and game.json lists them from the bottom up:
+// Layers: how deep everything is drawn. The game makes its own (on the editor's Settings
+// page), and game.json lists them from the bottom up:
 //
 //   game.json   { …, "layers": ["water", "main", "roofs"], "defaultLayer": "main" }
 //
@@ -21,7 +21,7 @@
 // a misspelled one is a type error, and the engine checks them again as the game runs.
 
 /**
- * A layer's name, as the tileset's card names it. In a game folder, lucarne.d.ts lists the
+ * A layer's name, as the Settings page names it. In a game folder, lucarne.d.ts lists the
  * game's own (see server/gametypes.mjs): `'water' | 'main' | 'roofs'`.
  */
 export type Layer = string
@@ -85,7 +85,7 @@ export function layerIndex(name: unknown, where: string): number {
   const i = typeof name === 'string' ? byName.get(name) : undefined
   if (i === undefined) {
     const known = names.map((n) => JSON.stringify(n)).join(', ')
-    throw new Error(`${where}: there is no layer ${JSON.stringify(name)} (the layers: ${known}). Layers are named in a tileset's card, on the Pixels page.`)
+    throw new Error(`${where}: there is no layer ${JSON.stringify(name)} (the layers: ${known}). Layers are made on the Settings page.`)
   }
   return i
 }
