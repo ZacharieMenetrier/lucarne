@@ -1,4 +1,4 @@
-// The example game (tests/example-game, the brief's appendix): built and type-checked as
+// The example game (tests/example-game), a small game using most of the API: built and type-checked as
 // `lucarne dev` does, then played through update by update, as an AI plays a game with
 // `window.lucarne`: the title, a new game, the chest, the guard's save, then a new Play that
 // continues where it was saved.
@@ -15,7 +15,7 @@ import { FONT_COLUMNS, FONT_ROWS } from '../runtime/fonts.ts'
 import { MemoryStore, allSaves, openSaves } from '../runtime/saves.ts'
 import { Runner } from '../runtime/runner.ts'
 import { writtenText } from '../runtime/screen.ts'
-import { describeActors, describeServices } from '../editor/src/handle.ts'
+import { describeActors, describeServices } from '../editor/src/play/handle.ts'
 import { parseMap } from '../editor/src/map.ts'
 import { gameBuilder } from '../server/build.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { makeTypes } from '../scripts/dts.mjs'
-import { ENGINE_TYPES, typeCheck, writeGameTypes } from '../server/gametypes.mjs'
+import { ENGINE_GUIDE, ENGINE_TYPES, typeCheck, writeGameGuide, writeGameTypes } from '../server/gametypes.mjs'
 
 let dir = ''
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -34,7 +34,7 @@ describe('lucarne.d.ts', () => {
     expect(await typeCheck(dir)).toEqual([])
   }, 60000)
 
-  it('types every declaration, and refuses what the brief says it refuses', async () => {
+  it('types every declaration, and refuses what a header may not declare', async () => {
     // Each @ts-expect-error must meet an error: tsc reports one that does not.
     const d = await folder({
       'actors/door.ts': "import { Actor } from 'lucarne'\nexport default class Door extends Actor {}\n",
@@ -104,7 +104,7 @@ export default class Slime extends Actor.with({ box: { x: 0, y: 0, width: 4, hei
 }
 `,
     })
-    expect(fs.readFileSync(path.join(d, 'lucarne.d.ts'), 'utf8')).toContain("type Tag = 'solid' | 'hurt';")
+    expect(fs.readFileSync(path.join(d, 'lucarne', 'lucarne.d.ts'), 'utf8')).toContain("type Tag = 'solid' | 'hurt';")
     expect((await typeCheck(d)).map((e) => [e.line, e.message.split('\n')[0]])).toEqual([[5, expect.stringContaining(`'"hrut"' is not assignable to parameter of type 'Tag'`)]])
   }, 60000)
 
@@ -112,4 +112,30 @@ export default class Slime extends Actor.with({ box: { x: 0, y: 0, width: 4, hei
     const d = await folder({ 'code/a.ts': 'export const w = document.title\n' })
     expect((await typeCheck(d)).map((e) => e.message)).toEqual([expect.stringContaining("Cannot find name 'document'")])
   }, 60000)
+})
+
+describe('what lucarne dev writes into a game folder', () => {
+  it('puts the types in lucarne/, and takes away the engine\'s old copy at the root', async () => {
+    const d = await folder({ 'lucarne.d.ts': "// The types of Lucarne's runtime, as a game imports it ('lucarne'). Old.\n" })
+    expect(fs.existsSync(path.join(d, 'lucarne.d.ts'))).toBe(false)
+    expect(fs.existsSync(path.join(d, 'lucarne', 'lucarne.d.ts'))).toBe(true)
+    expect(JSON.parse(fs.readFileSync(path.join(d, 'tsconfig.json'), 'utf8')).compilerOptions.paths.lucarne).toEqual(['./lucarne/lucarne.d.ts'])
+    // A file of the game's own with that name stays.
+    fs.writeFileSync(path.join(d, 'lucarne.d.ts'), 'declare const mine: number\n')
+    await writeGameTypes(d)
+    expect(fs.readFileSync(path.join(d, 'lucarne.d.ts'), 'utf8')).toBe('declare const mine: number\n')
+  })
+
+  it('copies the guide, and gives Claude Code its index with links into lucarne/docs/', async () => {
+    const d = await folder({ 'lucarne/docs/gone.md': 'a page the engine no longer has\n' })
+    await writeGameGuide(d)
+    const pages = fs.readdirSync(ENGINE_GUIDE).filter((n) => n.endsWith('.md')).sort()
+    expect(fs.readdirSync(path.join(d, 'lucarne', 'docs')).sort()).toEqual(pages)
+    for (const n of pages) expect(fs.readFileSync(path.join(d, 'lucarne', 'docs', n), 'utf8')).toBe(fs.readFileSync(path.join(ENGINE_GUIDE, n), 'utf8'))
+    const rules = fs.readFileSync(path.join(d, '.claude', 'rules', 'lucarne.md'), 'utf8')
+    expect(rules).toContain('[actors.md](lucarne/docs/actors.md)')
+    for (const [, link] of rules.matchAll(/\]\(([^)#]+)/g)) {
+      if (!/^https?:/.test(link)) expect(fs.existsSync(path.join(d, link)), link).toBe(true)
+    }
+  })
 })

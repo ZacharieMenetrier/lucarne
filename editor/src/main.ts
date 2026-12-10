@@ -1,16 +1,19 @@
-import { App } from './app'
+// The editor's entry: opens the game folder (the local server, or the browser's storage), builds
+// every page and the menu between them, and opens straight into the game with ?play.
+
+import { App } from './pixels/app'
 import { keepIOSEdge } from './iosedge'
-import { MusicPage } from './musicpage'
+import { MusicPage } from './music/musicpage'
 import { Project } from './project'
 import { Session } from './session'
 import { isTileset } from './sprite'
 import { buildSettingsPage } from './settings'
-import { SoundsPage } from './sfxpage'
+import { SoundsPage } from './sounds/sfxpage'
 import { openStorage } from './storage'
-import { WorldPage } from './worldpage'
-import { CodePage } from './codepage'
+import { WorldPage } from './world/worldpage'
+import { CodePage } from './code/codepage'
 import { enableMacPages } from './menu'
-import { buildBuildPage } from './buildpage'
+import { buildBuildPage } from './play/buildpage'
 
 async function main() {
   keepIOSEdge()

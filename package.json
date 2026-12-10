@@ -32,7 +32,9 @@
     "bin",
     "server",
     "editor",
-    "runtime"
+    "runtime",
+    "docs",
+    "!**/CLAUDE.md"
   ],
   "scripts": {
     "dev": "node bin/lucarne.mjs dev",

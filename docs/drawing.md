@@ -1,0 +1,164 @@
+# Drawing
+
+## Sprites
+
+A sprite, in the code, is a **picture**: one frame of a sprite's art, at a place, maybe
+mirrored. It never plays by itself and never changes: `at()` gives the same frame elsewhere.
+Drawing it is one call, its origin pixel where it is placed, around the actor drawing it.
+
+```ts
+screen.sprite(sprite('chest'))                       // frame 0, its origin on the actor's feet
+screen.sprite(sprite('chest', 1))                    // frame 1 (from 0; one it has)
+screen.sprite(sprite('hero').at(0, -4, true))        // 4 pixels higher, mirrored (facing west)
+screen.sprite(this.body.sprite)                      // what an animation shows now, where it is
+screen.panel(sprite('panel'), 8, 8, 120, 40)         // a box of any size
+```
+
+- `sprite(name, frame?)` is that frame (0 if left out), at (0, 0), not mirrored: the same
+  value each time. `s.at(x, y, flipX?)` is the same frame with its origin on (x, y), mirrored
+  around its origin pixel when `flipX` (not if left out). `s.frame`, `s.x`, `s.y`, `s.flipX`
+  say which and where; `s.name`, `s.width`, `s.height`, `s.origin`, `s.frames` and
+  `s.durations` are its art's.
+- What plays over time is an animation (see [Animation](#animation)): a coin that spins keeps one in a
+  field. A sprite drawn by itself shows its frame, always.
+- `s.box(tag)` and `s.point(name)` read what is drawn on its frame, placed and mirrored as
+  the picture is (see [Boxes and tags](boxes.md#boxes-and-tags), [Points](#points)).
+
+`screen.panel` draws a sprite's frame at any size by stretching its middle row and middle
+column: a window frame drawn once fits any text.
+
+Positions are in game pixels and may have decimals. Actors are drawn on the display's own
+pixels: a whole number puts them on the game's pixel grid, a fraction places them between
+its pixels, so a hero running at 1.5 pixels per update moves smoothly instead of stepping
+2, 1, 2, 1. The art is never resampled: a sprite's pixels stay whole squares.
+
+Before the game's code runs, the editor saves what is not saved yet and loads every sprite
+and font of the game folder, so `sprite()` and `font()` work anywhere, even at the top of
+a file (and in an actor's header).
+
+## Animation
+
+What plays over time is an **animation**: a clock, what it plays, and where. Actors have no
+built-in animation: an actor that plays keeps one in a field.
+
+```ts
+export default class Hero extends Actor.with({ box: sprite('hero-idle').box('solid') }) {
+  body = animation(sprite('hero-idle'))
+
+  *attack(): Script {
+    yield this.body.play(sprite('hero-attack'))          // until it has played once
+    this.body.play(sprite('hero-idle'))                  // switch: no wait
+  }
+
+  *walk(): Script {
+    for (;;) {
+      if (input.x) this.body.flipX = input.x < 0         // where it is: x, y, flipX
+      yield this.body.shows(1, sprite('hero-walk'))     // a foot lands: frame 1 begins
+      footstep.play()
+    }
+  }
+
+  draw() {
+    screen.sprite(this.body.sprite)                       // the frame it shows, where it is
+    screen.sprite(sprite('hat', this.body.frame).at(0, -6))   // a layer that follows it
+  }
+}
+```
+
+- `animation(s, { speed })` plays `s` in a loop, on the clock of whoever makes it (a field,
+  `create()`, a script): an actor's holds still while that actor is frozen; a service's always
+  plays. At the top of a file it throws: make it in a field or a method.
+- `anim.sprite` is the frame it shows now, where it is: a sprite like any other, drawn with
+  `screen.sprite(anim.sprite)`, its boxes and points those of that frame. `anim.frame` is that
+  frame (from 0), computed from how long it has played and the durations drawn in the
+  editor: never advanced by an update, so `draw()` reads it without changing anything.
+- `anim.x`, `anim.y` and `anim.flipX` are where it is, around its owner (an actor's feet): (0,
+  0), not mirrored, at first. Set them in scripts, like everything that changes.
+- `anim.play(s)` plays another sprite from its first frame; with the sprite playing already
+  it does nothing (calling it every update is fine). Yielded, it waits until `s` has played
+  once (with the sprite playing already: until the end of the pass under way), or until
+  another `play()` replaces it (then the next update). The animation keeps looping after.
+- `anim.shows(n, s?)` waits until frame `n` (of `s`, when given) begins. Frame starts are
+  found from how far it played, so a frame shorter than an update is never missed.
+- `anim.speed`: 1 normal, 2 twice as fast, 0 holds the frame. Changing it never makes the
+  animation jump, and waits scale with it.
+
+## Points
+
+A sprite can hold others: a sword in a hand, a hat on a head. A **point** is a named pixel
+of a sprite, placed on each frame, where the game attaches another sprite: its origin goes
+on the point. A hat is then drawn once, and sits on every frame of every body that has a
+`hat` point, however it is animated.
+
+```ts
+draw() {
+  screen.sprite(this.body.sprite)
+  const head = this.body.sprite.point('hat')            // at the frame the body shows, where it is
+  screen.sprite(this.hat.at(head.x, head.y))            // the hat's origin on it
+}
+```
+
+- Points are placed in the sprite's card, on the Pixels page: **+** names one (`hand`, a
+  word, as the code writes it), and its first click on the sprite places it on every frame.
+  Choosing its row then places it on the frame shown: where it was on the frame before shows
+  faintly, to move it along as the frames are drawn. The chosen row's trash deletes it from
+  every frame; a double click on its name renames it.
+- Every frame has every point: a frame added takes them where they were.
+- `s.point(name)` gives `{ x, y }` on the sprite's frame, around what draws it, as
+  everything drawn around an actor is: relative to the origin, moved by where the sprite is
+  placed, at `-x` when it is mirrored. A name the sprite has no point for throws, naming the
+  ones it has.
+- The engine only says where a point is. What is drawn there, in front or behind, mirrored or
+  not, is the game's code: a chain (a body, its head, the head's hat) is each sprite drawn
+  on the point of the one before.
+- In `sprites/<name>.json`, each frame lists its points in the frame's pixels:
+  `{ "duration": 100, "points": { "hand": { "x": 12, "y": 9 } } }`.
+
+## Shadows
+
+A shadow is drawn with the **shade** ink: the half dark swatch next to the palette, or S.
+It is saved as black at half opacity, so other tools show a shadow too (any pixel neither
+opaque nor empty is shade, as the game reads it). Sprites and tiles both cast them; nothing
+to write in the code.
+
+The game does not draw shade half black: what lies under it takes its color's **shadow**, a
+color of the palette picked for each color, so the screen keeps to the palette's colors and
+each hue darkens along its own ramp. Every swatch shows its shadow as a band along its
+bottom; a color's dialog (the pencil above the palette, then the color) picks it, among the
+palette's colors, the color itself to leave it as it is. A new color starts with a guess, kept
+until another is picked: of the palette's colors darker than it, the closest to it (in a
+ramp, the one just below). A color not in the palette (`screen.clear` with any hex color)
+gets that guess too. The shadows are saved in `palette.json`, by color; a plain list of
+colors, as other tools write it, has them all guessed. On the board, shade shows the board
+color's shadow.
+
+Shadows fall on the **ground**: what the game service's `draw` and the maps draw, the tiles of
+the shadow's own layer and the layers under it (see [Layers](maps.md#layers)). They never darken an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
+pixels on the tree's sprite, around its foot: the hero walks through it without being
+darkened. The ground is drawn again, darker, from the same pictures: `screen.clear` and
+`screen.rect` with a hex color are darkened too, any other CSS color stays as it is. In the
+game service's `ui`, and on the World page's pictures of actors, shade shows as saved, half black.
+(How it is drawn, on a 2D canvas, and what it costs: the engine's `runtime/shade.ts`.)
+
+## Camera
+
+`camera.x` and `camera.y` are the world position at the top left of the screen: (0, 0)
+until the game moves the camera. Each player has their own (`player.camera`, see [Players](players.md#players));
+`camera` is player 1's. `camera.follow(actor)` keeps an actor in the middle of the
+screen; the camera moves at the end of each update, so it shows where the actor ended up.
+Positions are rounded to display pixels once, relative to the camera, so a followed actor
+stays perfectly still while the world scrolls behind it.
+
+`camera.map` is the name of the map the camera is in (the followed actor's map: the room the
+player is in), and `camera.moved` a signal emitted when it changes (not when a game starts).
+With `actor.map`, they are how an actor decides to rest:
+
+```ts
+*patrol(): Script {
+  for (;;) {
+    yield until(() => this.map === camera.map)   // asleep until the player enters this room
+    yield* walkTo(this, this.post)
+    yield wait(120)
+  }
+}
+```

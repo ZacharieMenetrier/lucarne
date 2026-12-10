@@ -14,17 +14,17 @@
 
 import { TICK_RATE } from './game'
 import { drawGame, emptyWorld, updateGame } from './engine'
-import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net'
+import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net/net'
 import { paintPicture } from './pictures'
 import { placeSprites } from './world'
 import { checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
-import { renewAudio } from './audio'
+import { renewAudio } from './sound/audio'
 import { attachScreen } from './screen'
 import { restartWanted } from './scripts'
-import { makeSounds, quietSounds, stopSounds } from './sounds'
-import { hearLocal } from './hearing'
-import { muteMusic, stopMusic } from './music'
+import { makeSounds, quietSounds, stopSounds } from './sound/sounds'
+import { hearLocal } from './sound/hearing'
+import { muteMusic, stopMusic } from './sound/music'
 import { playerNumbered } from './players'
 
 const STEP = 1000 / TICK_RATE

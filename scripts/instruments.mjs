@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prepares the built-in instruments (runtime/instruments/) from their source recordings,
+// Prepares the built-in instruments (runtime/sound/instruments/) from their source recordings,
 // the way the editor imports a recording: from the start of the note, cut where it should
 // end, 16 kHz, 16-bit, its note detected.
 //
@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { RATE, decodeWav, detectPitch, encodeWav, frequency, noteName, noteNumber, prepareRecording, serializeInstrumentFile, tuneRecording } from '../runtime/sound.ts'
+import { RATE, decodeWav, detectPitch, encodeWav, frequency, noteName, noteNumber, prepareRecording, serializeInstrumentFile, tuneRecording } from '../runtime/sound/sound.ts'
 
 const IOWA = 'University of Iowa Electronic Music Studios, Musical Instrument Samples (theremin.music.uiowa.edu/MIS.html): "freely available … may be downloaded and used for any projects, without restrictions."'
 const VSCO = 'Versilian Studios, VSCO 2 Community Edition (github.com/sgossner/VSCO-2-CE), CC0 1.0.'
@@ -52,7 +52,7 @@ const INSTRUMENTS = [
 ]
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const out = path.resolve(here, '../runtime/instruments')
+const out = path.resolve(here, '../runtime/sound/instruments')
 const sources = process.argv[2]
 if (!sources) {
   console.error('Usage: node scripts/instruments.mjs <folder of sources>')

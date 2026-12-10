@@ -499,7 +499,7 @@ export function setOrigin(x: number, y: number) {
 
 /**
  * Runs `draw` and returns the frames of the sprites it drew, where (0, 0) is: the editor
- * snaps an actor to the grid by the frame of its sprite (see editor/src/actortypes.ts).
+ * snaps an actor to the grid by the frame of its sprite (see editor/src/world/actortypes.ts).
  */
 export function spriteFramesOf(draw: () => void): SpriteFrame[] {
   frames = []

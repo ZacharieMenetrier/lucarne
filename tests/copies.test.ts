@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Bitmap } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
-import { MIN_LINK_PIXELS, findCopies, whyNotLinkable } from '../editor/src/copies'
-import { Editor } from '../editor/src/editor'
+import { MIN_LINK_PIXELS, findCopies, whyNotLinkable } from '../editor/src/pixels/copies'
+import { Editor } from '../editor/src/pixels/editor'
 import { newSprite } from '../editor/src/sprite'
 
 const RED = hexToColor('#ff0000')

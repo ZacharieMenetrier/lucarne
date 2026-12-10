@@ -1,3 +1,5 @@
+// PNG files to and from bitmaps, through the browser's own decoder and encoder.
+
 import { Bitmap } from './bitmap'
 import { normalize } from './color'
 

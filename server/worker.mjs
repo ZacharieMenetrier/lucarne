@@ -1,5 +1,6 @@
 // The meeting point online: the same `Meeting` as in `lucarne dev` (meet.mjs), as a
-// Cloudflare Worker, for friends on other networks. Not used until it is deployed.
+// Cloudflare Worker, for friends on other networks. Deployed at the address every game meets
+// at (`MEETING_POINT` in runtime/net/webrtc.ts), which never changes.
 //
 // Every room lives in one Durable Object (`Rooms`): a host and its guests must reach the same
 // memory, and a meeting point holds only a few small messages per room. A deploy (or a restart
@@ -13,11 +14,9 @@
 // price is that two players behind strict networks (some mobile carriers, company networks)
 // cannot play together: their join fails with a message that says so.
 //
-// To deploy (once a Cloudflare account exists, on the Workers Free plan, and `npx wrangler
-// login` was done):
-//
-//   1. `npx wrangler deploy` (wrangler.toml, at the root of the engine).
-//   2. Point the editor at the address it prints (`WebNetwork` in editor/src/play.ts).
+// To deploy a change (the user's call, from their Cloudflare account, on the Workers Free plan,
+// once `npx wrangler login` was done): `npx wrangler deploy` (wrangler.toml, at the root of
+// the engine). Try it first with `lucarne dev --local-meet`.
 
 import { BODY_LIMIT, Meeting } from './meet.mjs'
 

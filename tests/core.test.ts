@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Bitmap, constrainLine, floodFill, flipH, linePoints, resized, rotateCW } from '../editor/src/bitmap'
 import { SHADE, colorToHex, hexToColor } from '../editor/src/color'
-import { Editor } from '../editor/src/editor'
+import { Editor } from '../editor/src/pixels/editor'
 import { History, UNDO_BYTES } from '../editor/src/history'
 import { BOARD_GAP, parseBoard, serializeBoard, shelfLayout } from '../editor/src/board'
 import { boundsOf, findFreeSpot, overlaps, resolveOverlaps } from '../editor/src/layout'
 import { Project, parsePalette, parsePaletteFile, widenTileset } from '../editor/src/project'
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
-import { lospecSlug } from '../editor/src/lospec'
+import { lospecSlug } from '../editor/src/pixels/lospec'
 import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet, tileLayerName } from '../editor/src/sprite'
 
 const RED = hexToColor('#ff0000')

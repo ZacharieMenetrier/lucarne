@@ -20,8 +20,8 @@ import { parseSettings, serializeSettings, type GameSettings } from '../../runti
 import { shadowsOf } from '../../runtime/shade'
 import { AUTOTILE_SIZE } from '../../runtime/autotiles'
 import { parseMap, serializeMap, type GameMap } from './map'
-import { decodeWav, encodeWav, parseInstrumentFile, parseSong, serializeInstrumentFile, serializeSong, type InstrumentFile, type Song } from '../../runtime/sound'
-import { parseSound, serializeSound, type Sound } from '../../runtime/sfx'
+import { decodeWav, encodeWav, parseInstrumentFile, parseSong, serializeInstrumentFile, serializeSong, type InstrumentFile, type Song } from '../../runtime/sound/sound'
+import { parseSound, serializeSound, type Sound } from '../../runtime/sound/sfx'
 import { decodePng, encodePng } from './png'
 import {
   FONT_PREFIX,

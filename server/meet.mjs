@@ -212,7 +212,7 @@ function failure(status, message) {
 /**
  * A meeting point inside `lucarne dev --local-meet`: a Vite plugin serving /__lucarne/meet/,
  * for working on the meeting point itself (games otherwise meet through the one online, see
- * MEETING_POINT in runtime/webrtc.ts). The page says it is there, and the editor meets here.
+ * MEETING_POINT in runtime/net/webrtc.ts). The page says it is there, and the editor meets here.
  */
 export function lucarneMeet() {
   const meeting = new Meeting()

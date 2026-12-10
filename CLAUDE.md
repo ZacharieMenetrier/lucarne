@@ -1,7 +1,22 @@
 # Lucarne
 
-A pixel art game engine: an editor to draw, compose, code and play, and the runtime games
-import (`runtime/`). The README documents the API, the file formats and the code layout.
+A pixel art game engine: an editor to draw, compose, code and play (`editor/`, served by
+`lucarne dev`: `bin/`, `server/`), and the runtime games import (`runtime/`). Games live in
+their own folders and repos, never in this one.
+
+- `docs/`: the guide, for whoever makes a game. `lucarne dev` copies it into every game folder,
+  so it describes the engine as it is now. Its index is imported at the end of this file (its
+  links are files of `docs/`).
+- `decisions/`: why the engine is the way it is, and what was rejected. Read the area's file
+  before proposing a change to how something works.
+- `runtime/`, `editor/`, `server/`, `tests/`: each has a CLAUDE.md, loaded when you work there.
+
+```bash
+npm test            # ~5 s, every test; run it and the type check after every change
+npm run typecheck   # ~1 s
+npm run dts         # after changing what runtime/index.ts exports (a test fails until then)
+npm run bench       # what the engine and the editor cost at the size of a large game
+```
 
 ## Convention over configuration
 
@@ -14,8 +29,8 @@ never configures them. This is a requirement for every change.
   ask the user rather than letting each game choose.
 - When a setting really belongs to the game (its resolution), it gets one obvious default,
   so that leaving it out is the usual case.
-- Files and folders have fixed names and places. The engine finds them; nothing points to
-  them.
+- Files and folders have fixed names and places (`server/layout.mjs`). The engine finds them;
+  nothing points to them.
 - When you notice an existing option that a convention could replace, propose removing it.
 
 ## The engine gives building blocks, the game writes itself
@@ -30,82 +45,45 @@ the loop, time, input, drawing, the store, waiting.
   If it could, and two games would want it differently, it is not the engine's.
 - Engine code or game code, nothing in between: no defaults meant to be overridden, no
   templates copied into games.
+- Simple means minimal: the fewest controls, marks and settings, in the editor as in the API;
+  never guides or safeguards that a beginner did not ask for.
 
 ## The code declares, the editor sets
 
-An actor is `actors/<name>.ts` alone: its class, named after its file in PascalCase. Its
-header, `Actor.with({ … })`, declares what the editor can set (`number`, `text`, `flag`,
-`lines`, `place`, `oneOf`, `link`, a sprite) and its box; its plain fields are its own state,
-never shown. A map holds where each placed actor starts, its id and its own values. A value is
-the header's default, then the map, then `spawn`'s values: the last set wins
-(`runtime/values.ts`). What is drawn belongs to the art: a sprite's boxes are drawn on its
-frames, each with a tag (`sprites/<name>.json`, tags named in game.json), and an actor has a
-physics box only when its header takes one (`box: sprite('hero').box('solid')`), never by its
-name. Other boxes (a blade, where it is hurt) are areas its scripts `occupy` every update.
+The guide's index below says how a game is written. On the engine's side:
 
 - Anything the editor sets is data, never written into the code; anything the code declares
-  gets its default in the header, never in a file. Nothing becomes editable unless declared.
-  A new engine-level fact about actors becomes a field on `Actor` (like `box`, `id`, `map`),
-  not a new file or setting.
-- A default in the header may not be what the game uses: check the maps, or
-  `lucarne.actors()`, before reasoning from it.
-- Nothing runs because of its name except `create()`, `draw()` and the game service's `ui()`.
-  There is no `update()`: scripts (`function*`, started with `start()`) are the only way to
-  run over time. An actor without `draw()` draws nothing.
-- Services (`services/<name>.ts`, reached with `use()`) are the only singletons: no module
-  state, no invisible "director" actors. Only `services/game.ts` draws (its `draw()` the
-  ground, its `ui()` the UI).
-- Reuse goes through inheritance (`extends` another actor, `Guard.with({ … })`) and plain
-  functions in `code/`. There are no components.
-- What only stands there (a table, a tree) is no actor: the map places its sprite, drawn by
-  `y` among the actors and solid by its drawn box (README: "Placing sprites on maps"). Write
-  an actor only for something with behavior.
+  gets its default in the header, never in a file. Nothing becomes editable unless declared
+  (`runtime/values.ts`). A new engine-level fact about actors becomes a field on `Actor` (like
+  `box`, `id`, `map`), not a new file or setting.
+- What is drawn belongs to the art: a sprite's boxes are drawn on its frames, each with a tag
+  (tags named in game.json); an actor has a physics box only when its header takes one, never
+  because of its name.
 - Misuse fails loudly: at build time when possible (`server/rules.mjs`, then `tsc`), otherwise
   at the line that did it, naming the actor or service and what to do instead
-  (`runtime/phase.ts`). Game code has no `async`, no `Math.random`, no timers, no DOM.
+  (`runtime/phase.ts`).
 
-## Working with AI
+## Working here
 
-Lucarne is developed AI first: an AI must be able to run, play and check everything itself.
+- The user keeps `lucarne dev` running on port 5173 for their game, as a web app installed
+  from Safari. Never start a server on 5173 and never stop theirs; if it is not running, ask.
+- Editors don't sync with each other: an editor open next to the user's would overwrite their
+  sprites and board with an older copy. Never edit a real game's sprites, palette or board in
+  the browser (ask first if one must change).
+- To check a game, play it as `docs/testing.md` says. To test the editor itself, see
+  `editor/CLAUDE.md`; a web build, `server/CLAUDE.md`; online play between two pages, the
+  `online-test` skill.
+- The Browser pane follows `.claude/launch.json` of the session's folder only: from a game's
+  folder, start the test editor with Bash, in the background.
+- Deploying the meeting point (`npx wrangler deploy`) and publishing to npm are the user's.
+- Everything in English: code, comments, docs, UI text, tests, commits.
 
-- The user keeps `lucarne dev` running on port 5173 for their game, and uses it as a web app
-  installed from Safari. Never start a server on 5173 and never stop theirs. If it is not
-  running, ask the user.
-- Editors don't sync with each other: an editor that is open next to the user's would
-  overwrite their sprites and board with an older copy. So never edit a real game's sprites,
-  palette or board in the browser (ask the user first if one must change).
-- To test the editor itself (tools, interface), run a separate server on a throwaway game
-  folder, which `lucarne dev` creates: the `test-editor` preview config, i.e.
-  `npm run dev -- "$TMPDIR/lucarne-test-game" --port 5174`. That is why `--port` exists.
-- To check a web build (the Build page, `server/export.mjs`), unzip it into
-  `$TMPDIR/lucarne-test-build` and start the `web-build` preview config (port 5175).
-- Test editor logic with vitest first (`editor.ts` has no DOM). Use the browser only for what
-  the interface shows.
-- To check a game, play it at `localhost:5173/?play` (`?play&seed=42` with a fixed seed;
-  the game's own CLAUDE.md says how). Playing reads the game folder and writes nothing but
-  saves, which live in the browser. In play mode, `window.lucarne` drives the game without
-  the keyboard or screenshots (README: "Driving a game from a script"):
-  `await lucarne.step(n, buttons)` runs n updates with those buttons held (exact, works with
-  the page hidden), `lucarne.actors()` lists the actors and their state, `lucarne.boxes()`
-  their boxes and the areas they occupied (hits checked without a picture), `lucarne.services()`
-  the services', `lucarne.ui()` the text on screen, `lucarne.scripts()` what each script waits
-  on, `lucarne.saves()` the saves,
-  `lucarne.typeErrors()` what blocks Play, `await lucarne.play({ seed })` a fresh start, and
-  `await lucarne.picture()` the frame at game resolution. `lucarne.join()` adds a player, and
-  `step(n, { 2: ['right'] })` holds their buttons: coop is tested without a network.
-  `step(1, { pointers: [{ x, y }] })` is a finger on the screen (game pixels), and `device`
-  sets `input.device`: touch controls are tested without a touch screen.
-- To test playing online between two pages, the Browser pane cannot (its WebRTC never
-  connects): drive two headless Chrome processes, one page each (a hidden page gets no
-  frames), with `--allow-loopback-in-peer-connection` and
-  `--disable-features=WebRtcHideLocalIpsWithMdns` (otherwise macOS asks for local network
-  access), through the DevTools protocol. Pages meet through the real meeting point online
-  (`https://lucarne-meet.lucarne.workers.dev`, shared with every player: open a few rooms,
-  never many). To try a change to `server/meet.mjs` or `server/worker.mjs` before it is
-  deployed, start the test editor with `--local-meet`. Deploying (`npx wrangler deploy`) is
-  the user's call.
-- A game folder type-checks on its own: `lucarne dev` writes `tsconfig.json` and
-  `lucarne.d.ts` there. After changing what `runtime/index.ts` exports, run `npm run dts`
-  (a test fails while `runtime/lucarne.d.ts` is out of date).
-- The browser pane only follows `.claude/launch.json` of the session's working folder: from
-  a game's folder, start the test editor with Bash, in the background.
+## Docs stay true
+
+A change that changes what a game or a person sees updates its page of `docs/` (and the
+documentation comment in `runtime/`, which becomes `lucarne.d.ts`) in the same change; a new
+decision goes to `decisions/`. Explain a part of the engine once, where it lives: the guide
+says what a game sees, a file's header comment how it works inside, a folder's CLAUDE.md
+only what neither can. `tests/docs.test.mjs` checks every link and every path the docs name.
+
+@docs/README.md

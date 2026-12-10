@@ -1,7 +1,7 @@
 // What the AI handle (window.lucarne) says of a running game: its actors and services as JSON.
 
 import { describe, expect, it } from 'vitest'
-import { describeActors, describeBoxes, describeServices, plain } from '../editor/src/handle'
+import { describeActors, describeBoxes, describeServices, plain } from '../editor/src/play/handle'
 import { animation } from '../runtime/animation'
 import { loadGame, startGame, updateGame } from '../runtime/engine'
 import { parseSettings } from '../runtime/game'

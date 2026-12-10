@@ -13,7 +13,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["editor/src", "runtime", "tests", "bench"],
+  "include": ["editor/src", "runtime", "tests"],
   // A game of its own, checked against lucarne.d.ts with a game's tsconfig (tests/types.test.mjs).
   "exclude": ["tests/example-game"]
 }

@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { HOP, listen, transcribe } from '../editor/src/sing.ts'
+import { HOP, listen, transcribe } from '../editor/src/music/sing.ts'
 
 /** The samples of a 16-bit WAV file, its first channel. */
 function wav(path) {

@@ -1,8 +1,18 @@
-// The two files `lucarne dev` writes into a game folder, so that its code type-checks against
-// the engine it runs on: tsconfig.json and lucarne.d.ts. They are written again each time the
-// server starts (always matching the engine) and before each type check, never edited, and
-// committed with the game, so an AI or an editor in a fresh clone type-checks without running
-// anything.
+// What `lucarne dev` writes into a game folder, so that the game is checked against, and
+// documented by, the engine it runs on:
+//
+//   tsconfig.json             how the code is type-checked
+//   lucarne/lucarne.d.ts      the types of what a game imports, each documented
+//   lucarne/docs/             the guide (the engine's docs/)
+//   .claude/rules/lucarne.md  the guide's index, which Claude Code loads at the start of every
+//                             session in the game folder
+//
+// They are written again each time the server starts (always matching the engine), the types
+// also before each type check; never edited, and committed with the game, so an AI or an
+// editor in a fresh clone type-checks, and reads the guide, without running anything. Copying
+// the guide into the game rather than pointing to it: an AI reads the guide of the very engine
+// the game runs on, and the engine installed by npx lives in a cache no game should point to.
+// The game's own notes for an AI go in its own CLAUDE.md, which the engine never writes.
 //
 // lucarne.d.ts is the engine's, with two things of the game's own: its tags and its layers
 // (game.json, named in the image card's Boxes and Layers), so that `box('hrut')` or
@@ -17,11 +27,13 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SETTINGS_FILE, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { AGENT_RULES_FILE, GUIDE_DIR, OLD_TYPES_FILE, SETTINGS_FILE, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** The game-facing API's types, made from runtime/index.ts (see scripts/dts.mjs). */
 export const ENGINE_TYPES = path.resolve(here, '../runtime/lucarne.d.ts')
+/** The guide, for whoever makes a game: copied into every game folder. */
+export const ENGINE_GUIDE = path.resolve(here, '../docs')
 
 /**
  * The game's compiler settings. No DOM (`lib` ES2023 alone): setTimeout, fetch, document and
@@ -40,9 +52,9 @@ export const TSCONFIG = {
     isolatedModules: true,
     useDefineForClassFields: true,
     skipLibCheck: false,
-    paths: { lucarne: ['./lucarne.d.ts'] },
+    paths: { lucarne: ['./lucarne/lucarne.d.ts'] },
   },
-  include: ['actors', 'services', 'code', 'lucarne.d.ts'],
+  include: ['actors', 'services', 'code', 'lucarne/lucarne.d.ts'],
 }
 
 /** The lines of the engine's lucarne.d.ts that the game's tags and layers replace. */
@@ -84,17 +96,53 @@ export async function gameTypes(gameDir) {
   return engine.replace(TAG_TYPE, `type Tag = ${union(tags)};`).replace(LAYER_TYPE, `type Layer = ${union(layers)};`)
 }
 
-/** Writes tsconfig.json and lucarne.d.ts into the game folder, when they differ from what they should be. */
+/** Writes tsconfig.json and lucarne/lucarne.d.ts into the game folder, when they differ from what they should be. */
 export async function writeGameTypes(gameDir) {
-  const files = [
+  await writeFiles(gameDir, [
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
     [TYPES_FILE, await gameTypes(gameDir)],
-  ]
+  ])
+  // Games made before the types moved into lucarne/ have them at the root: the engine's own
+  // copy goes (its first line says so), so that no game is checked against two.
+  const old = path.join(gameDir, OLD_TYPES_FILE)
+  const text = await fsp.readFile(old, 'utf8').catch(() => null)
+  if (text?.startsWith("// The types of Lucarne's runtime")) await fsp.rm(old)
+}
+
+/**
+ * The guide's index for Claude Code in a game folder: the engine's docs/README.md, its links
+ * leading into lucarne/docs/.
+ */
+export function agentRules(index) {
+  const linked = index.replace(/\]\(([a-z-]+\.md)(#[^)]*)?\)/g, `](${GUIDE_DIR}/$1$2)`)
+  return `<!-- Written by \`lucarne dev\` at every start, from the engine's docs/README.md. -->
+This game is made with Lucarne. \`lucarne/\` and this file are the engine's, written again at
+every start of \`lucarne dev\`: never edit them. The game's own notes belong in its CLAUDE.md.
+
+${linked}`
+}
+
+/** Writes the guide into the game folder (lucarne/docs/, and its index for Claude Code). */
+export async function writeGameGuide(gameDir) {
+  const names = (await fsp.readdir(ENGINE_GUIDE)).filter((n) => n.endsWith('.md')).sort()
+  const files = await Promise.all(names.map(async (n) => [`${GUIDE_DIR}/${n}`, await fsp.readFile(path.join(ENGINE_GUIDE, n), 'utf8')]))
+  const index = files.find(([name]) => name.endsWith('/README.md'))
+  if (!index) throw new Error('docs/README.md is missing from the engine.')
+  await writeFiles(gameDir, [...files, [AGENT_RULES_FILE, agentRules(index[1])]])
+  // A page the engine no longer has leaves the game's copy too.
+  for (const n of await fsp.readdir(path.join(gameDir, GUIDE_DIR))) {
+    if (!names.includes(n)) await fsp.rm(path.join(gameDir, GUIDE_DIR, n), { recursive: true })
+  }
+}
+
+/** Writes each [path, text] into the game folder when it differs, whole (a temporary file renamed). */
+async function writeFiles(gameDir, files) {
   for (const [name, text] of files) {
     const file = path.join(gameDir, name)
     const before = await fsp.readFile(file, 'utf8').catch(() => null)
     if (before === text) continue
-    const tmp = path.join(gameDir, `.${name}.${process.pid}.tmp`)
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    const tmp = path.join(path.dirname(file), `.${path.basename(name)}.${process.pid}.tmp`)
     await fsp.writeFile(tmp, text)
     await fsp.rename(tmp, file)
   }

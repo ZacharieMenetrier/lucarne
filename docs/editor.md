@@ -1,0 +1,183 @@
+# The editor
+
+## Running the editor
+
+Install [Node.js](https://nodejs.org) (22 or later), then, in a terminal:
+
+```bash
+npx lucarne2d dev my-game
+```
+
+and open `http://localhost:5173`. That makes the folder `my-game` (if missing) and opens
+the editor on it; `npx lucarne2d dev` alone opens the current folder. npx keeps the version
+it downloaded first: `npx lucarne2d@latest dev my-game` takes the newest. Stop the editor
+with Ctrl+C in the terminal.
+
+To try the drawing, map, music and sound editors without installing anything, open
+[the editor online](https://zachariemenetrier.github.io/lucarne/): it saves in the browser,
+and cannot build a game's code.
+
+A game is its own folder (and its own repo), never inside the engine's. The editor is reachable from this computer only: the iPad has its own storage, synced
+through GitHub (see [Syncing with GitHub](sharing.md#syncing-with-github-ipad)).
+
+On macOS, Safari > File > Add to Dock on `localhost:5173` installs the editor as an app:
+start `lucarne dev`, then open that app. The port stays 5173 (it never drifts to
+another one), so the app always finds the server.
+
+Other apps can change the game folder while the editor is open: an AI, git, the editor in
+another window. The editor shows their changes as they come, and never writes over a change
+it has not seen. When one comes in while you edit that same file, the file on disk wins: the
+editor shows it, says so, and Undo (⌘Z) brings your change back.
+
+Without the local server (iPad, installed version), the editor saves to the browser's
+private file system (OPFS). On Mac, add `?storage=opfs` to the URL to force that mode.
+OPFS requires HTTPS or localhost: on iPad, use [the editor online](https://zachariemenetrier.github.io/lucarne/).
+
+## The pages
+
+The switch at the left of the top bar goes between the editors, in the order a game is
+made: **Pixels** (sprites, tilesets and fonts on one board: [Drawing](drawing.md), the
+controls below), **World** (every map at its place: [The World page](world.md)), **Music**
+([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)) and, on the Mac, **Code**
+([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
+holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, on the Mac,
+**Build** ([Building and syncing](sharing.md)).
+
+## Controls
+
+| Action | Keyboard / mouse | iPad |
+| --- | --- | --- |
+| Pencil, eraser, fill, eyedropper | B, E, G, I | toolbar |
+| Brush size of the pencil and of the eraser (1 to 4, each its own) | [ and ] | tool options |
+| Symmetry, for the pencil and the eraser | Y | tool options |
+| The pencil puts down the color, or shades darker or lighter | D: shading or the color again; ⌥ while drawing: shading the other way | tool options |
+| Line, rectangle, ellipse | L, R, C; ⇧R, ⇧C filled (⇧ while dragging: snap angle, square, circle) | toolbar; outline or filled in the tool options |
+| Onion skin, while the animation panel is open | N (opens the panel) | animation panel |
+| Origin, on a sprite (its top left until moved): click a pixel | O | its card |
+| A box, chosen in its card's Boxes: on a sprite, drag to draw it on the frame shown; on a tileset, click a tile to cover it, drag to draw part of it; click in a box to take it off | | its card |
+| A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile's tiles all go together) | U | its card |
+| An animation, chosen in a tileset's card: click a tile to add it as the next frame | | its card |
+| Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
+| Move a sprite on the board | V, or drag its name with any tool | same |
+| Zoom in on a sprite | double-click its name (or the sprite, with V) | double tap |
+| Palette colors 1 to 9, shade (shadows) | 1 … 9, S | |
+| Undo / redo | ⌘Z / ⇧⌘Z | two- / three-finger tap |
+| Copy, cut, paste, select all | ⌘C, ⌘X, ⌘V, ⌘A | selection bar |
+| Flip, rotate 90° clockwise | ⇧H, ⇧V, ⇧T (selection or whole image; a turned selection keeps its center, and floats until Done if it sticks out) | selection bar |
+| Link the copies of the selection (below); Done ends it | F; Esc | Copies, in the selection bar |
+| Zoom | trackpad pinch, ⌥ + wheel, + / − | two-finger pinch |
+| Pan | wheel, space + drag, middle button | two-finger drag |
+| Show every sprite, grid, checkerboard, see-through shade | 0, # | buttons at the bottom left of the canvas |
+| Board color, saved with the game | swatch at the bottom left of the canvas | same |
+
+With a pen, only the pen draws: fingers and the palm leave no marks.
+
+**Tool options**, beside the tools at the top left of the canvas, show only what the tool in
+hand can be set to, so most tools show none:
+- The pencil and the eraser have a size each, 1 to 4 pixels across: one button shows it,
+  drawn as the pixels it covers, and opens the four sizes. A size is a disc, so thick
+  strokes are as thick on a diagonal. The pencil stays thin while
+  the eraser is wide. A larger area is selected and cleared (Delete).
+- **Symmetry** draws mirrored, left and right, across the middle of a sprite's frame, of
+  each tile of a tileset and of each character of a font; a dashed line marks the middle.
+- The pencil at 1 pixel is always **pixel-perfect**: where a stroke turns a corner, the
+  corner pixel is taken back, so freehand lines stay one pixel thin. A click puts down any
+  pixel.
+- The pencil puts down the **Color** (its dropdown, beside symmetry, says which), or shades: **Darker** changes each color it goes over
+  into its shadow (the palette's, as the shade ink uses), **Lighter** into the color it is
+  the shadow of (the closest, when several share it). A pixel changes once a stroke, however
+  often it is gone over; empty pixels and shade stay as they are. Shading is drawn as the
+  pencil draws, at its size and mirrored with symmetry, so a broad shadow is one stroke.
+  Picking a color puts the color down again.
+- The rectangle and the **ellipse** draw their outline or filled. While dragging, their
+  size shows above the pointer: an exact circle without ⇧, on an iPad.
+
+**Onion skin**, beside the speed in the animation panel, shows the frame before (the last
+one, under the first), faint, under the frame drawn, while the panel is open: closed, the
+image is drawn as it is.
+
+The brush sizes and onion skin are kept by the browser; symmetry is off when the editor opens.
+
+**Linked copies**: the same pixels, wherever they are on the board, drawn in once. Select a
+hat in one frame and the selection bar says how many copies of it there are (**Copies 12**):
+in every frame of every sprite, tileset and font, each pixel the same as in the selection,
+empty ones included (nothing is behind a sprite on the board). F (or Copies) links them: the
+board dims but for the copies, each sprite shows a frame that has one, and in the frames
+strip a dot marks the frames with one, the others dimmed (the hat is not the same there:
+fix them by hand). Every drawing tool then draws in a copy, any one on the board, and
+nowhere else; each copy changes with each pixel, and one undo takes back a stroke in all of
+them. With Select, a click on a copy leaves it out (dashed) or brings it back; a click
+elsewhere starts a new selection. Delete clears every copy. Esc, Done or F lets them go:
+nothing about the link is saved. A selection links at least 16 pixels of more than one
+color, as fewer, or one color, are found everywhere by chance. Changing the frames of a
+linked sprite (adding, deleting, moving one) or its size ends the link; flipping, turning,
+cutting and pasting wait for Done.
+
+**The list**, on the right under the palette, has three tabs: **Sprites**, **Tilesets**
+and **Fonts**, one kind of image at a time; **+** makes one of the kind shown. It follows
+the image being drawn: picking a tileset on the board shows the Tilesets tab, its row lit.
+
+**Tilesets** have their own tab in the list. They sit on the board and are drawn like
+sprites, with their tile grid shown; a plain one is 8 tiles wide, adds or removes rows from
+a bottom corner (the maps point to its tiles by row), and has no frames (its animations are
+its own, see [Animated tiles](maps.md#animated-tiles)); an autotile is 4 × 4 tiles, its template shown faintly over
+it, never resized, and may have frames (see [Autotiles](maps.md#autotiles)). While a box is chosen, the tiles'
+boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for
+the one being drawn, outlined for the others; with the Layer tool, the tiles on a layer of
+their own are marked with its place from the bottom, those on the layer chosen tinted in
+blue; with the Animation tool, the tiles of the animation chosen are marked with their
+frames' numbers.
+
+**The image's card**, small, over the canvas at the bottom right, shows the image being
+drawn as a sheet: its name and size, then its settings, a row each: **Animation**, a toggle
+button that shows or hides the panel of its frames and their speed under the canvas (A),
+saying how many frames there are; a sprite's **Origin**, where it is (X and Y) and a button that
+takes the Origin tool to click it on the sprite (O); its **Place on maps** switch, and once
+placed on maps its **Layer**, picked from the game's. Then
+what is placed on it, a section each, marked as the board marks it: a sprite's **Points**, a
+tileset's **Layers** (U, made on the Settings page) and **Animations**, and
+every image's **Boxes** (see [Points](drawing.md#points), [Layers](maps.md#layers), [Animated tiles](maps.md#animated-tiles), [Boxes and tags](boxes.md#boxes-and-tags)). A row
+chooses what it places and the tool with it. A font has no card. Opening another kind of image while one of these tools is
+in use gives the pencil back.
+
+The **world editor** (World, in the switch at the left of the top bar) shows every map at
+its place (see [The world page](world.md#the-world-page)). Zoom, pan and undo work as on the board.
+
+| Action | Keyboard / mouse |
+| --- | --- |
+| Palette tab: Tiles (painting), Objects | 1, 2 |
+| Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds: on the Tiles tab, the layer chosen in its bar) | V, B, E |
+| The eraser's layer, down and up its bar (All layers above the top one) | [, ] |
+| Fill: what the pencil holds, over the cells joined that hold the same on its layer | G |
+| Eyedropper (painting: the top tile, the one under it when taken again on the same cell; otherwise the actor, sprite or tile in front) | I |
+| Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar over the maps), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |
+| Map tool: move a map (drag it), resize the map selected from any corner | M |
+| Copy, cut, paste, duplicate, select all, delete | ⌘C, ⌘X, ⌘V, ⌘D, ⌘A, Delete |
+| Show every map | 0 |
+| Select nothing; then back to the board | Esc |
+
+## The Code page
+
+On the Mac, **Code** (last in the switch) writes the game's code inside the editor, with
+TypeScript 7's own language server: the compiler that blocks Play, so the page and the build
+never disagree.
+
+- On the right, the files: **Services**, **Actors**, **Code** (with its folders), each with
+  **+**. A new actor or service holds only its class, named after the file
+  (`export default class BigSlime extends Actor {}`); a new file of `code/` is empty.
+- In the middle, the open file: completion (the engine and the game's own classes), types on
+  hover, signature help, errors underlined as you type, go to definition (⌘-click, F12; into
+  `lucarne/lucarne.d.ts` too, read only), find references (⇧F12), rename a symbol everywhere (F2),
+  comment (⌘/), format (⇧⌥F: 2 spaces, no semicolons, never automatic). Each file keeps its
+  own undo while the editor is open.
+- Over it, the build: Building…, Ready, or how many errors; under it, every error (the
+  rules', the build's, tsc's), each a link to its place.
+- Saved like everything else, about 0.4 s after the last keystroke; ⌘S only saves now, ⌘↵
+  plays. A file changed by another app (an AI, git) reloads in place, cursor kept; one changed
+  while typed in is as on disk, and ⌘Z brings back what was typed.
+- **Rename** (⋮ on a row) renames the file and its class together, every import and every
+  use, and an actor in every map that places it. **Delete** asks first (an actor still placed
+  says how many times; those places show red). Both are undone with ⌘Z in the list.
+- **⌘P** opens any file by name, from any page. An error of the running game links to its
+  place in the game's files (the build keeps `game.js`'s source map in memory), and so does
+  an actor's picture that fails on the World page; there, **Code** opens the actors selected.

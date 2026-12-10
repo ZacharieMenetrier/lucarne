@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { accompany, chordName, findChords, findKey } from '../editor/src/accompany'
-import { MusicEditor } from '../editor/src/music'
-import { noteName, noteNumber, type Note, type Song } from '../runtime/sound'
+import { accompany, chordName, findChords, findKey } from '../editor/src/music/accompany'
+import { MusicEditor } from '../editor/src/music/music'
+import { noteName, noteNumber, type Note, type Song } from '../runtime/sound/sound'
 
 const isDrum = (i: string) => i === 'snare'
 const notes = (list: [number, string, number][]): Note[] => list.map(([step, name, length]) => ({ step, pitch: noteNumber(name), length }))

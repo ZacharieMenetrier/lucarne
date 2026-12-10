@@ -1,0 +1,19 @@
+# Decisions
+
+Why the engine is the way it is: what was decided, why, what was rejected, and what is still
+open. Read the one about the area you change before proposing something it rejected; write
+down a new decision here, in the file of its area, when it is made.
+
+| File | Area |
+| --- | --- |
+| [platforms.md](platforms.md) | Pure 2D, the Mac and the iPad, npm, Electron |
+| [ui.md](ui.md) | What the engine gives a game's UI, no engine pause |
+| [input.md](input.md) | A SNES pad named by position, pointers, touch controls |
+| [online.md](online.md) | Online coop by streaming, the meeting point, never billed |
+| [music.md](music.md) | Recorded instruments, the Music page |
+| [sound-effects.md](sound-effects.md) | Drawn, synthesized sound effects, the Sounds page |
+| [tiles.md](tiles.md) | Tilesets, animated tiles, autotiles, layers, the eraser |
+
+A decision is short: the rule, then **Why**, then what was **Rejected** and what is **Open**,
+each only when there is something to say. When a decision changes, rewrite it; git keeps the
+old one.

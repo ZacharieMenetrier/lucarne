@@ -1,3 +1,6 @@
+// Pixels: a Bitmap (an image's colors, one 32-bit integer each, see color.ts), and what is
+// drawn on one: lines, rectangles, ellipses, fills, flips and turns. No DOM.
+
 import { TRANSPARENT, type Color } from './color'
 
 export interface Rect {

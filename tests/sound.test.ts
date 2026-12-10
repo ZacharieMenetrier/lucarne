@@ -22,7 +22,7 @@ import {
   songSteps,
   stepSeconds,
   type Song,
-} from '../runtime/sound'
+} from '../runtime/sound/sound'
 
 const OUT = 48000
 
@@ -190,7 +190,7 @@ describe('instruments', () => {
 
 describe('loudness', () => {
   // The built-in recordings, as data URLs.
-  const builtIn = Object.values(import.meta.glob('../runtime/instruments/*.wav', { query: '?inline', import: 'default', eager: true }) as Record<string, string>)
+  const builtIn = Object.values(import.meta.glob('../runtime/sound/instruments/*.wav', { query: '?inline', import: 'default', eager: true }) as Record<string, string>)
   const bytes = (url: string) => Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0))
 
   it('plays every built-in instrument as loud as the others', () => {

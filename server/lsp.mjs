@@ -1,4 +1,4 @@
-// The Code page's language server (see editor/src/codepage.ts): TypeScript 7's own, `tsc --lsp
+// The Code page's language server (see editor/src/code/codepage.ts): TypeScript 7's own, `tsc --lsp
 // --stdio`, run in the game folder, so that what the page underlines and what blocks Play are
 // the same compiler's answers.
 //

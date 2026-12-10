@@ -1,7 +1,8 @@
 // The game folder: every file the engine and the editor know, at its fixed name and place,
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
-//   game.json  palette.json  board.json  game.js  tsconfig.json  lucarne.d.ts
+//   game.json  palette.json  board.json  game.js  tsconfig.json
+//   lucarne/ (lucarne.d.ts, docs/)  .claude/rules/lucarne.md: the engine's, written by `lucarne dev`
 //   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)
 //   sprites/  tiles/  fonts/  maps/  instruments/  songs/  sounds/
 
@@ -12,8 +13,20 @@ export const BOARD_FILE = 'board.json'
 export const GAME_CODE_FILE = 'game.js'
 /** Written by `lucarne dev`, never edited: how the game's code is type-checked (see gametypes.mjs). */
 export const TSCONFIG_FILE = 'tsconfig.json'
-/** Written by `lucarne dev`, never edited: the types of what a game imports from 'lucarne'. */
-export const TYPES_FILE = 'lucarne.d.ts'
+/**
+ * Written by `lucarne dev`, never edited: what the engine gives a game folder, in one place, so
+ * that a person or an AI knows what is the engine's at a glance. Always matching the engine the
+ * game runs on (see gametypes.mjs).
+ */
+export const ENGINE_DIR = 'lucarne'
+/** The types of what a game imports from 'lucarne', each documented. */
+export const TYPES_FILE = 'lucarne/lucarne.d.ts'
+/** The guide (the engine's docs/). */
+export const GUIDE_DIR = 'lucarne/docs'
+/** The guide's index, where Claude Code loads it at the start of every session in the folder. */
+export const AGENT_RULES_FILE = '.claude/rules/lucarne.md'
+/** Where the types were before they moved into lucarne/: taken away when it is the engine's. */
+export const OLD_TYPES_FILE = 'lucarne.d.ts'
 
 export const ACTORS_DIR = 'actors'
 export const SERVICES_DIR = 'services'

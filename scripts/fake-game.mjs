@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A game made up at the size the engine must hold: many maps, actors, sprites, sounds.
-// What the benchmarks (bench/) measure on, and what to open in the editor to feel it:
+// What the benchmarks (tests/bench/) measure on, and what to open in the editor to feel it:
 //
 //   node scripts/fake-game.mjs "$TMPDIR/lucarne-big-game"             # 150 maps, 15,000 actors
 //   node scripts/fake-game.mjs "$TMPDIR/lucarne-big-game" --maps 1000 --actors 20000 --sprites 3000

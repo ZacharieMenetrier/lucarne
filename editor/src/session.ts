@@ -6,7 +6,7 @@ import { Autosave } from './autosave'
 import { h, openDialog, toast } from './dialog'
 import { describeGroup, isConfigured, loadSettings, syncWithGitHub, type Conflict, type Side } from './github'
 import { icon } from './icons'
-import { Player } from './play'
+import { Player } from './play/play'
 import type { Project } from './project'
 
 /** A message left by a sync that reloaded the page, shown once it is back. */

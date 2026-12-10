@@ -1,0 +1,33 @@
+# Online
+
+Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09.
+
+- **The host streams.** The host runs the only copy of the game; guests send their buttons and
+  receive their picture (the `screen` calls of each update, only what changed), the sounds with
+  where they play, and the music. Guests draw with their own copy of the assets, and joining
+  checks both copies match. Anyone joins at any time, a bad connection only hurts its owner,
+  and the session ends when the host leaves.
+- **One player per machine, at most 8.** No couch coop, no split screen. `players`, `joined()`,
+  `left()`, `player.number` (the smallest free, 1 the machine running the game), `player.id`
+  (random per machine, kept), `player.input`, `player.camera`, `player.music`,
+  `player.play(sound)`; `input` and `camera` are player 1's. `screen.viewer` is readable only
+  in `draw()` and `ui()`. `game.restart()` keeps the players, who join again.
+- **The connection is the game's UI**, on building blocks: `net.host()` gives a 5-letter code,
+  `net.join(code)`, `net.close()`, `net.leave(player)`, `net.ended`. No engine invite screen.
+- **Saves are the running machine's.** Nothing is sent on join; a guest's things are kept in
+  the host's saves under their `player.id`.
+- **One meeting point, online**, at a fixed address in the engine (`MEETING_POINT`,
+  `runtime/net/webrtc.ts`): the editor on the Mac and the iPad and every web build meet there.
+  Never a game's setting. `lucarne dev --local-meet` serves one on the Mac, for engine work only.
+  It is a Cloudflare Worker on the user's account; deploying it is the user's call.
+- **STUN only, never billed** (2026-12-09): the Workers Free plan, no TURN relay. Abuse may
+  lock the feature until the next day; it can never cost money. Two players whose networks
+  refuse a direct connection cannot play together, and the join says so.
+
+**Why:** elegance and low friction over the best possible feel; Lucarne is not for fighting
+games. A guaranteed zero bill matters more than reaching every network.
+
+**Rejected:** lockstep (needs determinism, desyncs, joining only at a restart); rollback
+(generator scripts cannot be copied); per-gigabyte relays such as Cloudflare TURN. If a relay
+ever returns, it must have a hard bandwidth cap (a self-hosted coturn under a fixed-price
+server's traffic).

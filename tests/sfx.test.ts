@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { RATE } from '../runtime/sound'
-import { COLUMNS, LOUDEST, SPEED_SECONDS, TEXTURES, drawnSeconds, emptySound, lastColumn, parseSound, renderDry, renderLoop, renderSound, rowFrequency, serializeSound, synthesize, volumeGain } from '../runtime/sfx'
-import { SoundEditor } from '../editor/src/sfx'
+import { RATE } from '../runtime/sound/sound'
+import { COLUMNS, LOUDEST, SPEED_SECONDS, TEXTURES, drawnSeconds, emptySound, lastColumn, parseSound, renderDry, renderLoop, renderSound, rowFrequency, serializeSound, synthesize, volumeGain } from '../runtime/sound/sfx'
+import { SoundEditor } from '../editor/src/sounds/sfx'
 
 const FILES = Object.fromEntries(
   Object.entries(import.meta.glob('../editor/sounds/*.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>).map(([p, t]) => [p.replace(/^.*\//, '').replace(/\.json$/, ''), t]),

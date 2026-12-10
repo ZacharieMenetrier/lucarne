@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Bitmap, brushOffsets, drawEllipse } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
-import { Editor } from '../editor/src/editor'
+import { Editor } from '../editor/src/pixels/editor'
 import { TILESET_COLUMNS, newSprite } from '../editor/src/sprite'
 import { shadowsOf } from '../runtime/shade'
 

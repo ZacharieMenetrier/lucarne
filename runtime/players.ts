@@ -22,8 +22,8 @@
 import { Input, input, setSource, type Button, type Held, type Pointer } from './input'
 import { checkChange } from './phase'
 import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
-import { Song } from './music'
-import type { Sound } from './sounds'
+import { Song } from './sound/music'
+import type { Sound } from './sound/sounds'
 import { Camera, addCamera, camera, dropCamera } from './world'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
@@ -165,7 +165,7 @@ let seats: Seat[] = [{ number: 1, id: 'local', source: null }]
 const joinQueue: Player[] = []
 const leftQueue: Player[] = []
 
-/** @internal This machine's player id (the editor keeps one, see editor/src/play.ts). */
+/** @internal This machine's player id (the editor keeps one, see editor/src/play/play.ts). */
 export function setLocalId(id: string) {
   seats[0] = { number: 1, id, source: null }
 }

@@ -454,7 +454,7 @@ class WaitUntil extends Waiting {
   }
   ready() {
     // Never in the update it was yielded in, even if already true: the wake phase only looks at
-    // the scripts that waited before it began (see "No same-update reactions" in the README).
+    // the scripts that waited before it began (docs/scripts.md, "No same-update reactions").
     return inPhase('condition', this.condition) === true
   }
   label() {

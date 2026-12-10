@@ -714,7 +714,7 @@ function defaultsOf(schema: Schema): Record<string, unknown> {
 }
 
 /**
- * Builds an actor (steps 1 to 3 of "Construction order" in the README): the `Actor`
+ * Builds an actor (steps 1 to 3 of "Construction order", docs/actors.md): the `Actor`
  * constructor sets its position and declared values, then its class's fields run, seeing them.
  * Not in the world yet.
  */

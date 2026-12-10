@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { HOP, PitchTracker, transcribe, type TakeFrame } from '../editor/src/sing'
-import { frequency } from '../runtime/sound'
+import { HOP, PitchTracker, transcribe, type TakeFrame } from '../editor/src/music/sing'
+import { frequency } from '../runtime/sound/sound'
 
 const RATE = 48000
 /** Seconds per step at 120 quarter notes per minute. */

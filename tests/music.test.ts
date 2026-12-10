@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MusicEditor } from '../editor/src/music'
-import { emptySong, serializeSong, songSteps, type Song } from '../runtime/sound'
+import { MusicEditor } from '../editor/src/music/music'
+import { emptySong, serializeSong, songSteps, type Song } from '../runtime/sound/sound'
 
 function editor(song: Song = { tempo: 120, time: '4/4', instruments: [{ instrument: 'flute', notes: [] }, { instrument: 'snare', notes: [] }] }) {
   const ed = new MusicEditor()

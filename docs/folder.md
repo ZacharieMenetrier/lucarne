@@ -1,0 +1,70 @@
+# The game folder
+
+## Game files
+
+```
+my-game/
+  game.json          { "columns": 20, "rows": 11, "tileSize": 16,    // every one optional
+                       "tags": ["solid", "water"], "collide": [[0, 0], [0, 1]] }   // boxes.md
+  palette.json       { "colors": ["#1a1c2c", …], "shadows": { "#ffd4a3": "#ffaa5e", … } }
+  board.json         where each sprite sits on the editor's board, and its color
+  sprites/hero.png   sheet: the animation frames side by side, left to right
+  sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
+                       "frames": [{ "duration": 100 }],  // each may list its points and its boxes
+                       "origin": { "x": 8, "y": 15 },    // a pixel; its top left if left out
+                       "place": true }   // optional: placed on maps by itself (world.md)
+  tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
+  tiles/outdoor.json its format and frames (an autotile), the boxes of its tiles, its tiles on
+                     a layer of their own and its animations, only when it has some (maps.md)
+  maps/town.json     a map: its place in the world, its tiles, and the actors and sprites placed
+                     on it (maps.md, world.md)
+  fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (services.md)
+  fonts/name.license.txt   the font's license, when it has one
+  instruments/lute.wav   an instrument of the game's own: one note, as it plays (16 kHz, 16-bit)
+  instruments/lute.json  { "note": "C4", "volume": 4 }: the note it was recorded at (none: a
+                         drum) and its volume in dB, each only when it has one
+  instruments/snare.json { "volume": 6 } alone, with no .wav: the engine's snare's volume in this game
+  songs/town.json    a song: its tempo, its time and its instruments' notes (music.md)
+  sounds/jump.json   a sound effect: how it is drawn and its settings (sounds.md)
+  actors/hero.ts     an actor: default export extends Actor; the name is the file's (actors.md)
+  services/menus.ts  a service: default export extends Service; the name is the file's (services.md)
+  services/game.ts   the game service (optional): its draw() is the ground, its ui() the one UI render
+  code/**/*.ts       plain helpers (functions, scripts, constants): nothing here is special
+  game.js            built from actors/, services/ and code/ by `lucarne dev`: commit it, never edit it
+  tsconfig.json      written by `lucarne dev`, never edited: how the code is type-checked
+  lucarne/           written by `lucarne dev`, never edited: what the engine gives the game
+    lucarne.d.ts       the types of what the game imports, each documented
+    docs/              this guide, for the engine the game runs on
+  .claude/rules/lucarne.md   written by `lucarne dev`: the guide's index, which Claude Code reads
+                             at the start of every session in the game folder
+```
+In actors/ and services/, the class is named after its file in PascalCase (`hero.ts` gives
+`Hero`, `big-slime.ts` gives `BigSlime`), and a file name starts with a letter: the build
+refuses anything else (see [Checking the code](#checking-the-code)). `tsconfig.json`, `lucarne/` and
+`.claude/rules/lucarne.md` are written again each time `lucarne dev` starts, so they always
+match the engine; commit them too, so an AI or an editor in a fresh clone type-checks, and
+reads the guide, without running anything. Write the game's own notes for AIs in its own
+`CLAUDE.md`, never in these.
+
+Every change is saved automatically, about 0.4 s after the last stroke.
+
+## Checking the code
+
+`lucarne dev` builds `game.js` whenever a file of `actors/`, `services/` or `code/` changes,
+and again just before playing, then checks it, in three layers that each block:
+
+1. **The rules** (the engine's `server/rules.mjs`), with `file:line:col`: no `async`, `await` or
+   `for await`; no `Math.random`, `Date`, `performance`, `setTimeout`, `setInterval`,
+   `requestAnimationFrame`, `queueMicrotask`, `Promise`, `fetch`, `XMLHttpRequest`,
+   `WebSocket`, `window`, `document`, `globalThis`, `localStorage`, `sessionStorage` or
+   `indexedDB` (unless the file declares its own); no endless loop (`for (;;)`, `while
+   (true)`) whose body never yields, breaks out, returns or throws; services in
+   `services/`, actors in `actors/`, each its default export; classes named after their files.
+2. **The build** itself (imports that resolve, syntax).
+3. **`tsc`**, TypeScript 7, against `lucarne/lucarne.d.ts` and the game's `tsconfig.json` (no DOM: a
+   game cannot reach the browser). A type error builds, but blocks Play: ▶ and ⌘↵ show the
+   errors instead, and so do `?play`, `lucarne.play()` and `lucarne.step()`.
+
+Errors show in the editor (the Code page's panel, the play screen) and in the terminal. The
+iPad plays the committed `game.js` and checks nothing: a game with type errors never plays on
+the Mac, so it is never committed that way.

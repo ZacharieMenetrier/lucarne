@@ -3,7 +3,7 @@
 // static host. Made on the Mac by the Build page (POST /__lucarne/export), each build
 // replacing the one before.
 //
-//   index.html        the player (editor/player.html and editor/src/player.ts), with the
+//   index.html        the player (editor/player.html and editor/src/play/player.ts), with the
 //   assets/…          engine and the engine's instruments, bundled by Vite
 //   game/files.json   the game's name, and its files by folder
 //   game/…            the game's files as they are in the game folder: game.json,
