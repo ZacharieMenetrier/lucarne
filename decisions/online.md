@@ -17,8 +17,8 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09.
 - **Saves are the running machine's.** Nothing is sent on join; a guest's things are kept in
   the host's saves under their `player.id`.
 - **One meeting point, online**, at a fixed address in the engine (`MEETING_POINT`,
-  `runtime/net/webrtc.ts`): the editor on the Mac and the iPad and every web build meet there.
-  Never a game's setting. `lucarne dev --local-meet` serves one on the Mac, for engine work only.
+  `runtime/net/webrtc.ts`): the editor, with or without the server, and every web build meet there.
+  Never a game's setting. `lucarne dev --local-meet` serves one locally, for engine work only.
   It is a Cloudflare Worker on the user's account; deploying it is the user's call.
 - **STUN only, never billed** (2026-12-09): the Workers Free plan, no TURN relay. Abuse may
   lock the feature until the next day; it can never cost money. Two players whose networks

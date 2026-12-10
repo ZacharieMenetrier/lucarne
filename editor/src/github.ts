@@ -1,6 +1,6 @@
 // Syncing the game's editor files with a GitHub repository, through the
-// GitHub API (no git on the device). Used on iPad, where the editor works
-// from the browser's private storage.
+// GitHub API (no git on the device). Used without the local server, where the
+// editor works from the browser's private storage.
 //
 // Sync is a three-way comparison per file: this device, GitHub, and the last
 // synced version (its git blob hash, remembered on the device). A file changed

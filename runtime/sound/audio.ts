@@ -1,4 +1,4 @@
-// The page's one audio context, shared by the editor's pages and the game: an iPad wants one.
+// The page's one audio context, shared by the editor's pages and the game: Safari on a touch screen wants one.
 //
 // Why each start of playing gets a new one, at a rate no earlier one had:
 //

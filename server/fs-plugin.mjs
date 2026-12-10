@@ -13,7 +13,7 @@
 //   GET    /__lucarne/export            → { path, size, time } of the last web build, or null
 //   POST   /__lucarne/export            → builds the game and writes its web build (see export.mjs)
 //                                         → { ok, path?, size?, time?, error?, typeErrors? }
-//   POST   /__lucarne/export/reveal     → { shown }: the last web build, selected in the Finder
+//   POST   /__lucarne/export/reveal     → { shown }: the last web build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.

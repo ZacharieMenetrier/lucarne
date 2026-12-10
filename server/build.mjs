@@ -1,9 +1,9 @@
 // Builds the game's code: actors/*.ts, services/*.ts and code/ (TypeScript) → game.js
 // (JavaScript), in the game folder, then type-checks it.
 //
-// The browser cannot run TypeScript. On Mac, `lucarne dev` rebuilds game.js whenever a
-// TypeScript file in actors/, services/ or code/ changes; game.js is committed with the game,
-// and the iPad, which has no server, plays that file.
+// The browser cannot run TypeScript. `lucarne dev` rebuilds game.js whenever a TypeScript
+// file in actors/, services/ or code/ changes; game.js is committed with the game, and the
+// editor without the server plays that file.
 //
 // A build has three layers of checks, each blocking:
 //   1. the rules of rules.mjs (no async, no Math.random, no endless loop without a yield…),

@@ -44,7 +44,7 @@ lucarne.scripts()             // what each script waits on: [{ by: 'service dial
 lucarne.saves()               // { slot1: { … } }: lucarne.saves.set(key, value), .remove(key), .clear()
 lucarne.seed()                // the seed of this Play
 await lucarne.play({ seed })  // the game again from scratch, with that seed (a fresh one without)
-lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check ([] on iPad)
+lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check ([] without the server)
 lucarne.camera()              // { x: 96, y: 0, map: 'town' }
 await lucarne.picture()       // the frame at game resolution, as a PNG data URL ({ player: 2 }: theirs)
 lucarne.timings()             // milliseconds per update, per drawing, per frame
@@ -53,12 +53,12 @@ lucarne.timings()             // milliseconds per update, per drawing, per frame
 An actor shows its declared values, then its plain fields that have a JSON form (an actor as
 `{ actor, id }`, an animation as `{ sprite, frame, speed }` and where it is when it moved, a
 box as `{ x, y, width, height, tag }`, a signal as `"signal"`); `wait` in `scripts()` says the
-updates left. In play mode, the **Boxes** button draws the boxes over the game: physics boxes
+updates left. In play mode, the **Boxes** toggle (the cube, next to Info) draws the boxes over the game: physics boxes
 outlined, areas filled, in their tag's color.
 
 If the game has no file in `actors/`, `services/` or `code/` yet, ▶ says so, and
 where to write the first actor.
 
-The iPad has no server: it plays the `game.js` it gets from GitHub, with the sprites as they
-are on the iPad. Code is written on the Mac (the Code page, or any other editor); sprites can
-be changed on either.
+Without the local server, the editor plays the `game.js` it gets from GitHub, with the sprites
+as they are in the browser's storage. Code is written with `lucarne dev` (the Code page, or any
+other editor); sprites can be changed in either.

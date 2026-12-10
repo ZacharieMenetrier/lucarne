@@ -6,7 +6,7 @@ down a new decision here, in the file of its area, when it is made.
 
 | File | Area |
 | --- | --- |
-| [platforms.md](platforms.md) | Pure 2D, the Mac and the iPad, npm, Electron |
+| [platforms.md](platforms.md) | Pure 2D, with and without the server, npm, Electron |
 | [ui.md](ui.md) | What the engine gives a game's UI, no engine pause |
 | [input.md](input.md) | A SNES pad named by position, pointers, touch controls |
 | [online.md](online.md) | Online coop by streaming, the meeting point, never billed |

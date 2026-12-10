@@ -1,7 +1,7 @@
 // The game's working copy, seen as a small file system.
 //
-// - On Mac: the local server (`lucarne dev`) reads and writes the real folder.
-// - On iPad (or without a server): the browser's private file system (OPFS).
+// - With the local server (`lucarne dev`): it reads and writes the real folder.
+// - Without one: the browser's private file system (OPFS).
 //
 // Paths are relative to the game root, separated by "/": "sprites/hero.png".
 //

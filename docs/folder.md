@@ -65,6 +65,6 @@ and again just before playing, then checks it, in three layers that each block:
    game cannot reach the browser). A type error builds, but blocks Play: ▶ and ⌘↵ show the
    errors instead, and so do `?play`, `lucarne.play()` and `lucarne.step()`.
 
-Errors show in the editor (the Code page's panel, the play screen) and in the terminal. The
-iPad plays the committed `game.js` and checks nothing: a game with type errors never plays on
-the Mac, so it is never committed that way.
+Errors show in the editor (the Code page's panel, the play screen) and in the terminal. Without
+the local server, the editor plays the committed `game.js` and checks nothing: a game with type
+errors never plays with `lucarne dev`, so it is never committed that way.

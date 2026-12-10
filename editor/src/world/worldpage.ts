@@ -109,7 +109,7 @@ export class WorldPage {
   private readonly autosave: Autosave
   /**
    * The bar over the maps with the pencil: what it puts down, as it will land, and the
-   * buttons that mirror and turn it. Buttons, not only keys: on an iPad there is no
+   * buttons that mirror and turn it. Buttons, not only keys: on a touch screen there is no
    * keyboard, and no pointer hovering the map to show the block before it lands.
    */
   private readonly stampBar: HTMLElement

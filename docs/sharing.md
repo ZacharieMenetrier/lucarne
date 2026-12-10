@@ -2,9 +2,9 @@
 
 ## Building for the web
 
-In the menu, on the Mac, **Build** makes the game's web build: `build/<folder>.zip` in the game
+In the menu, with `lucarne dev`, **Build** makes the game's web build: `build/<folder>.zip` in the game
 folder (`build/my-game.zip`), a page that plays the game and nothing else. Each build replaces
-the one before (after asking), and **Show in Finder** selects it. `build/` keeps itself out of git (its own
+the one before (after asking), and **Show the file** shows it in its folder. `build/` keeps itself out of git (its own
 `.gitignore`). A build reads the game folder as Play
 does, after saving what the editor has not saved yet, and is refused while the code does not
 build or has type errors.
@@ -23,7 +23,7 @@ browser wants), each launch has a fresh seed, saves are kept in that browser, an
 build plays with other copies of it, and with the editor holding the same game. It is served over HTTP (itch.io, any static host): opened from the
 disk (`file://`), the browser refuses to read its files.
 
-## Syncing with GitHub (iPad)
+## Syncing with GitHub
 
 In the menu (top left), **Settings** takes a GitHub token, the game's repository
 (`owner/name`), a branch and, if the game is not at the root, its folder in the repository.
@@ -35,7 +35,7 @@ It compares `game.json`, `palette.json`, `board.json`, `sprites/*`, `tiles/*`, `
 `fonts/*`, `instruments/*`, `songs/*` and `sounds/*` on the device, on GitHub, and
 as they were at the last sync: changes on one side follow that side, changes sent to
 GitHub go out as one commit. A file (or sprite) changed on both sides is a conflict: the
-editor asks which version to keep. On Mac with `lucarne dev`, use git in the game folder.
+editor asks which version to keep. With `lucarne dev`, use git in the game folder.
 
 A sync costs few of the requests GitHub allows in an hour: the text files come by the
 hundred, and what is sent is one request. Images and recordings come one request each,

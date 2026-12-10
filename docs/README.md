@@ -60,4 +60,4 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [sounds.md](sounds.md) | The Sounds page, sound effects, volume |
 | [testing.md](testing.md) | Playing and checking a game from a script (`window.lucarne`) |
 | [editor.md](editor.md) | Running the editor, its pages, controls, the Code page |
-| [sharing.md](sharing.md) | The web build (itch.io), syncing with GitHub for the iPad |
+| [sharing.md](sharing.md) | The web build (itch.io), syncing with GitHub |

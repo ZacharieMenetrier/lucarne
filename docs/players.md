@@ -122,6 +122,6 @@ the guests and the bytes sent per update; on a guest, how far behind it paints.
 The **meeting point** is where a host gets its code and a guest finds the host
 (`server/meet.mjs`): only the first messages go through it. There is one, online
 (`MEETING_POINT` in the engine's `runtime/net/webrtc.ts`), and every game meets there: in the
-editor, on the Mac or the iPad, and in web builds, which play with the editor when they hold the
+editor, with or without the local server, and in web builds, which play with the editor when they hold the
 same game. A game never chooses another. Playing online needs the internet, even for two windows
-on one Mac.
+on one computer.

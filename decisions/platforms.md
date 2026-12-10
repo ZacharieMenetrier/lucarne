@@ -4,9 +4,10 @@
   back or refer to it.
   **Why:** 2.5D was complex and unconvincing; pure 2D is much simpler.
 - **The engine and each game are separate repos.** A game folder never lives inside the engine.
-- **The Mac builds, the iPad plays.** The iPad never compiles game code: it plays the
-  `game.js` committed from the Mac, and still reads sprites and maps live, so they can be drawn
-  and tried on the iPad. It works from the browser's storage, synced through GitHub.
+- **The local server builds, the browser plays.** Without `lucarne dev`, the editor never
+  compiles game code: it plays the committed `game.js`, and still reads sprites and maps live,
+  so they can be drawn and tried there. It works from the browser's storage, synced through
+  GitHub.
 - **Shared on npm as `lucarne2d`** (2026-12-09): `npx lucarne2d dev my-game`; the command
   stays `lucarne`. `lucarne` on npm is an unrelated tool. The user publishes from their own
   npm account (`prepublishOnly` runs `npm run dts`). Never write `npx lucarne` in docs; keep

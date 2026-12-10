@@ -276,7 +276,7 @@ export class SongGrid {
     }, { passive: false })
 
     // Safari (macOS) reports a trackpad pinch as GestureEvents with a cumulative `scale`,
-    // not as ctrl + wheel. On iPad the fingers are touch pointers already: ignored here.
+    // not as ctrl + wheel. On a touch screen the fingers are touch pointers already: ignored here.
     type SafariGesture = Event & { scale: number; clientX: number; clientY: number }
     let pinch: { width: number; x: number } | null = null
     c.addEventListener('gesturestart', (e) => {

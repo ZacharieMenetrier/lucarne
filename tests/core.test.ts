@@ -1158,7 +1158,7 @@ describe('autotile tilesets', () => {
     expect(parseTilesetTiles('{ "format": "blob" }', 16).format).toBeUndefined()
   })
 
-  it('are not resized, and the Layer tool puts all their tiles on the layer', () => {
+  it('are not resized, and are on one layer, all of their tiles, chosen in their card', () => {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
     ed.layers = ['ground', 'main']
@@ -1172,10 +1172,16 @@ describe('autotile tilesets', () => {
     expect(messages).toEqual(['An autotile tileset is 4 × 4 tiles, as its template: it is not resized'])
     ed.activate('tiles/grass')
     ed.chooseLayer('ground')
-    ed.down({ x: 5, y: 5, shift: false, alt: false })
-    ed.up({ x: 5, y: 5, shift: false, alt: false })
-    expect(ed.tileLayers.length).toBe(16)
+    // No tool: the choice is the change, one undo step.
+    expect([ed.tool, ed.spriteLayer, ed.tileLayers.length]).toEqual(['pencil', 'ground', 16])
     expect(tileLayerName(ed.sprite!.meta, 3, 3, ed.layers, ed.defaultLayer)).toBe('ground')
+    ed.setTool('layer')
+    expect(ed.toolApplies('layer')).toBe(false)
+    ed.undo()
+    expect([ed.spriteLayer, ed.tileLayers.length]).toEqual(['main', 0])
+    ed.redo()
+    ed.chooseLayer('main')
+    expect([ed.spriteLayer, ed.sprite!.meta.layers]).toEqual(['main', undefined])
   })
 })
 

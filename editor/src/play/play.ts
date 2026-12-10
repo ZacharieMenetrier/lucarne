@@ -1,12 +1,15 @@
 // Play mode: the game takes over the window, under a bar of the same height as the editor's.
-// Its Stop button sits where Play was, in the same shape: the click that starts the game stops
-// it. On the left, the game's state, an info toggle (its card: the seed, the time an update and
-// a drawing take) and the screen's rate; on the right, its saves, Restart, Step (one update,
-// paused) and Pause, then Stop.
+// Its Stop button sits where Play was, in the same shape, its round light turned square (dark,
+// not Play's light chip, so as not to pull the eye from the game): the click that starts the
+// game stops it. On the left, the game's state, two toggles over the game (Boxes: the world's
+// boxes; Info: a card with the seed and the time an update and a drawing take, next to the
+// screen's rate, which it is about). On the right, by weight: the Saves menu, quiet; the
+// controls of its time on one strip, in a player's order (Restart, Pause, Step: one update,
+// paused); then Stop, the bar's one main action.
 //
-// The game's code is game.js, in the game folder. On Mac, the local server rebuilds it from
-// actors/, services/ and code/ and type-checks it just before playing (a type error blocks
-// Play, as a build error does); on iPad, it is the file synced from GitHub. It gets the engine
+// The game's code is game.js, in the game folder. The local server rebuilds it from actors/,
+// services/ and code/ and type-checks it just before playing (a type error blocks Play, as a
+// build error does); without the server, it is the file synced from GitHub. It gets the engine
 // through globalThis.__lucarne (see server/build.mjs).
 //
 // A Play starts the engine from scratch (runtime/engine.ts): its saves loaded from IndexedDB
@@ -97,8 +100,6 @@ export class Player {
   private readonly savesButton: HTMLButtonElement
   private readonly savesMenu: HTMLElement
   private readonly closeSaves: () => void
-  /** Over the dimmed game while it is paused: a click on it resumes. */
-  private readonly pausedNote: HTMLButtonElement
   private timingsTimer = 0
   /** The game showed another's (as a guest) at the last look: the bar changes when it stops. */
   private wasWatching = false
@@ -142,21 +143,14 @@ export class Player {
       type: 'button',
       className: 'play-stop',
       title: 'Stop and go back to the editor',
-      html: `${icon('stop')}<span>Stop</span>`,
+      html: '<span>Stop</span>',
       onclick: () => this.stop(),
     })
     this.canvas = h('canvas', { className: 'play-canvas' })
     this.boxesCanvas = h('canvas', { className: 'play-boxes', hidden: true })
     this.message = h('div', { className: 'play-message', hidden: true })
-    this.pausedNote = h('button', {
-      type: 'button',
-      className: 'play-paused',
-      title: 'Resume (Esc)',
-      html: `${icon('play')}<span>Paused</span><kbd>Esc</kbd>`,
-      onclick: () => this.togglePause(),
-    })
     this.stage = h('div', { className: 'play-stage' },
-      h('div', { className: 'play-canvas-wrap' }, this.canvas, this.boxesCanvas), this.message, this.pausedNote)
+      h('div', { className: 'play-canvas-wrap' }, this.canvas, this.boxesCanvas), this.message)
     this.status = h('span', { className: 'play-status', role: 'status' })
     this.hz = h('span', { className: 'play-hz', title: 'How often the screen shows a frame' })
     this.online = h('span', { className: 'play-hz', title: 'Online: the code to join, the guests, and the bytes sent each update', hidden: true })
@@ -173,7 +167,7 @@ export class Player {
     this.stage.append(this.infoCard)
     this.infoButton = h('button', {
       type: 'button',
-      className: 'icon play-info',
+      className: 'icon play-toggle',
       title: 'Info: the seed and the timings',
       'aria-label': 'Info',
       'aria-pressed': 'false',
@@ -182,31 +176,36 @@ export class Player {
     })
     this.errorsLabel = h('span', { className: 'play-errors', hidden: true })
     this.savesMenu = h('div', { className: 'menu-list play-saves-menu', role: 'menu', hidden: true })
+    // A menu: its chevron says so.
     this.savesButton = h('button', {
       type: 'button',
-      className: 'play-saves',
+      className: 'play-tool',
       title: "The game's saves, kept in this browser",
       'aria-haspopup': 'menu',
       'aria-expanded': 'false',
-    }, 'Saves')
-    const saves = h('div', { className: 'menu' }, this.savesButton, this.savesMenu)
+      html: `<span>Saves</span>${icon('expand')}`,
+    })
+    const saves = h('div', { className: 'menu play-saves' }, this.savesButton, this.savesMenu)
+    // Like Info, next to it: both show over the game what it does not show itself.
     this.boxesButton = h('button', {
       type: 'button',
-      className: 'play-saves',
+      className: 'icon play-toggle',
       title: "Boxes: each actor's physics box (outlined) and the areas it occupied in the last update (filled), in their tag's color",
       'aria-pressed': 'false',
+      'aria-label': 'Boxes',
+      html: icon('boxes'),
       onclick: () => this.toggleBoxes(),
-    }, 'Boxes')
+    })
     this.closeSaves = dropdown(saves, this.savesButton, this.savesMenu, () => this.renderSaves())
     this.root = h('div', { id: 'play-mode', hidden: true },
       h('header', { className: 'page-bar play-bar' },
         this.status,
-        this.infoButton,
+        this.boxesButton, this.infoButton,
         this.hz, this.online, this.errorsLabel,
         h('span', { className: 'spacer' }),
-        this.boxesButton,
         saves,
-        this.restartButton, this.stepButton, this.pauseButton,
+        h('div', { className: 'play-transport', role: 'group', 'aria-label': 'Time' },
+          this.restartButton, this.pauseButton, this.stepButton),
         stop),
       this.stage)
     document.body.append(this.root)
@@ -435,8 +434,8 @@ export class Player {
 
   /**
    * Under an error, where it happened in the game's own files (game.js's frames mapped through
-   * its source map, which the server keeps): links that open the Code page there. On iPad
-   * (no server, no source), the frames of game.js as they are.
+   * its source map, which the server keeps): links that open the Code page there. Without
+   * the server (no source), the frames of game.js as they are.
    */
   private async showPlaces(err: unknown) {
     const stack = err instanceof Error ? (err.stack ?? '') : ''
@@ -528,8 +527,6 @@ export class Player {
     this.pauseButton.innerHTML = icon(paused ? 'play' : 'pause')
     this.pauseButton.title = paused ? 'Resume (Esc)' : 'Pause (Esc)'
     this.pauseButton.setAttribute('aria-label', paused ? 'Resume' : 'Pause')
-    this.root.classList.toggle('paused', paused)
-    this.pausedNote.hidden = !paused
     const state = this.loading ? 'loading' : !r ? 'stopped' : paused ? 'paused' : 'playing'
     this.status.dataset.state = state
     this.status.textContent = { loading: 'Loading', stopped: 'Stopped', paused: 'Paused', playing: 'Playing' }[state]
@@ -590,8 +587,8 @@ function stackOf(err: unknown): string {
 }
 
 /**
- * game.js, rebuilt from actors/, services/ and code/ first on Mac, with the type errors `tsc`
- * found (on iPad, the file synced from GitHub, and none), or why there is none: no code yet
+ * game.js, rebuilt from actors/, services/ and code/ first by the server, with the type errors
+ * `tsc` found (without it, the file synced from GitHub, and none), or why there is none: no code yet
  * (`built` when the build said it was fine and the file is still missing), or the error that
  * stops it from building.
  */

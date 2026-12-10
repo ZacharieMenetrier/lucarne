@@ -45,8 +45,8 @@ export class Session {
     void this.player.play(options)
   }
 
-  /** The end of a page's bar: Sync (on iPad, once set up) and Play. Every page has them, so
-   * the iPad never has to switch to another page to sync. */
+  /** The end of a page's bar: Sync (without the server, once set up) and Play. Every page has
+   * them, so syncing never needs another page. */
   barEnd(): HTMLElement[] {
     const sync = h('button', { type: 'button', className: 'icon sync', title: 'Sync with GitHub', 'aria-label': 'Sync with GitHub', html: icon('sync'), onclick: () => void this.sync() })
     this.syncButtons.push(sync)
@@ -55,7 +55,7 @@ export class Session {
     return [sync, play]
   }
 
-  /** The sync buttons show when sync is set up and the editor saves to the browser (iPad). */
+  /** The sync buttons show when sync is set up and the editor saves to the browser (without the server). */
   refreshSync() {
     const hidden = this.project.storage.kind !== 'opfs' || !isConfigured(loadSettings())
     for (const button of this.syncButtons) button.hidden = hidden

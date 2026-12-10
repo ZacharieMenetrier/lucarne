@@ -17,18 +17,18 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'world', label: 'World', title: 'World editor: maps and actors' },
   { page: 'music', label: 'Music', title: 'Music: songs, played by instruments' },
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
-  { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game (on the Mac)' },
+  { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
 ]
 
 /**
- * The Code and Build pages exist on the Mac only, with the local server: the iPad has no
- * source files, and a build is written to the game folder.
+ * The Code and Build pages exist with the local server only: without it there are no source
+ * files, and a build is written to the game folder.
  */
-let macPages = false
+let serverPages = false
 
 /** Called before the pages are built: whether the Code and Build pages are there. */
-export function enableMacPages(on: boolean) {
-  macPages = on
+export function enableServerPages(on: boolean) {
+  serverPages = on
   // The page shown was read before this was known: #code showed the pixels.
   document.body.dataset.page = currentPage()
 }
@@ -38,8 +38,8 @@ export function currentPage(): Page {
   if (location.hash === PAGES.world) return 'world'
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
-  if (location.hash === PAGES.code && macPages) return 'code'
-  if (location.hash === PAGES.build && macPages) return 'build'
+  if (location.hash === PAGES.code && serverPages) return 'code'
+  if (location.hash === PAGES.build && serverPages) return 'build'
   return 'editor'
 }
 
@@ -107,7 +107,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
     ),
     ...(actions.length ? [h('hr')] : []),
     // Only in this menu: building is done once in a while, never next to the editors.
-    ...(macPages ? [item('build', 'Build')] : []),
+    ...(serverPages ? [item('build', 'Build')] : []),
     item('settings', 'Settings'),
   )
 
@@ -128,7 +128,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
  * is lit, and either one goes back.
  */
 export function createEditorSwitch(): HTMLElement {
-  const buttons = EDITORS.filter((e) => e.page !== 'code' || macPages).map((e) =>
+  const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>
     h('button', {
       type: 'button',
       role: 'radio',

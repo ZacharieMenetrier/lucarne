@@ -505,7 +505,8 @@ export class Editor extends Model {
     if (tool === 'origin') return name !== null && !isStill(name)
     if (tool === 'point') return name !== null && !isStill(name) && this.point !== null
     if (tool === 'box') return name !== null && !isFont(name) && this.tag !== null
-    if (tool === 'layer') return name !== null && isTileset(name) && this.layer !== null
+    // An autotile's tiles are on one layer together, chosen in its card, never tile by tile.
+    if (tool === 'layer') return name !== null && isTileset(name) && !this.sprites.get(name)?.sprite.meta.format && this.layer !== null
     if (tool === 'animation') return name !== null && isTileset(name) && this.animation !== null
     return true
   }
@@ -515,7 +516,10 @@ export class Editor extends Model {
     if (tool === 'origin') return 'The origin is for sprites: a tileset or a font has none'
     if (tool === 'point') return this.point ? 'Points are for sprites: a tileset or a font has none' : "Pick a point in the sprite's card, or add one"
     if (tool === 'animation') return this.active !== null && isTileset(this.active) ? "Pick an animation in the tileset's card, or add one" : "Animations are a tileset's: its tiles, played in turn. Pick a tileset"
-    if (tool === 'layer') return this.active !== null && isTileset(this.active) ? "Pick a layer in the tileset's card" : "The Layer tool puts a tileset's tiles on a layer. Pick a tileset"
+    if (tool === 'layer') {
+      if (this.sprite?.meta.format) return "An autotile is on one layer, all of its tiles: pick it in its card's Layer"
+      return this.active !== null && isTileset(this.active) ? "Pick a layer in the tileset's card" : "The Layer tool puts a tileset's tiles on a layer. Pick a tileset"
+    }
     return this.tag !== null ? "Boxes are a sprite's or a tileset's: a font has none" : "Pick a box in the image's card, or add one"
   }
 
@@ -1369,14 +1373,6 @@ export class Editor extends Model {
     const list = this.tileLayers
     const now = list.find((c) => c.column === column && c.row === row)?.layer ?? this.defaultLayer
     if (now === layer) return
-    // An autotile is on one layer, all of its tiles: one click moves them all.
-    if (sprite.meta.format) {
-      const every: TileLayer[] = []
-      if (layer !== this.defaultLayer) for (let r = 0; r < AUTOTILE_SIZE; r++) for (let c = 0; c < AUTOTILE_SIZE; c++) every.push({ column: c, row: r, layer })
-      if (every.length) sprite.meta.layers = every
-      else delete sprite.meta.layers
-      return
-    }
     const rest = list.filter((c) => c.column !== column || c.row !== row)
     const all = layer === this.defaultLayer ? rest : sortTileBoxes([...rest, { column, row, layer }])
     if (all.length) sprite.meta.layers = all
@@ -1676,21 +1672,35 @@ export class Editor extends Model {
   // -------------------------------------------------------------------------
   // Layers (see runtime/layers.ts): the game's, made, named and ordered on the Settings page
   // and saved in game.json. A tileset's tiles are put on them with the Layer tool, chosen in
-  // its card's list; a sprite placed on maps on one with its card's Layer; what has no layer
-  // of its own is on the default one.
+  // its card's list; a sprite placed on maps, or an autotile (all of its tiles), on one with
+  // its card's Layer; what has no layer of its own is on the default one.
 
-  /** The layer the active sprite is on when placed on maps: its own, else the default one. */
+  /** The layer the active image is on as a whole: a sprite placed on maps (its own), or an
+   * autotile (its tiles'); else the default one. */
   get spriteLayer(): string {
-    const own = this.sprite?.meta.layer
+    const meta = this.sprite?.meta
+    const own = meta?.format ? meta.layers?.[0]?.layer : meta?.layer
     return own && this.layers.includes(own) ? own : this.defaultLayer
   }
 
   /** Chooses a layer in the image's card: on a tileset, the Layer tool puts tiles on it; a
-   * sprite placed on maps goes on it, as one undo step. */
+   * sprite placed on maps, or an autotile with all of its tiles, goes on it, as one undo step. */
   chooseLayer(layer: string) {
     const name = this.active
     const sprite = this.sprite
     if (!name || !sprite || !this.layers.includes(layer)) return
+    if (sprite.meta.format) {
+      if (layer === this.spriteLayer) return
+      const before = this.tileLayers
+      const every: TileLayer[] = []
+      if (layer !== this.defaultLayer) for (let r = 0; r < AUTOTILE_SIZE; r++) for (let c = 0; c < AUTOTILE_SIZE; c++) every.push({ column: c, row: r, layer })
+      if (every.length) sprite.meta.layers = every
+      else delete sprite.meta.layers
+      this.history.push({ kind: 'tileLayers', name, before, after: every.map((c) => ({ ...c })) })
+      this.onEdit(name)
+      this.emit()
+      return
+    }
     if (isTileset(name)) {
       this.layer = layer
       this.setTool('layer')

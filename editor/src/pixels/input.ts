@@ -321,7 +321,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
 
   type SafariGesture = Event & { scale: number; clientX: number; clientY: number }
   canvas.addEventListener('gesturestart', (e) => {
-    // On iPad, fingers are already tracked as touch pointers: ignore the duplicate.
+    // On a touch screen, fingers are already tracked as touch pointers: ignore the duplicate.
     if (touches.size > 0) return
     const g = e as SafariGesture
     safariPinch = { zoom0: view.zoomRaw, ...view.toDevice(g.clientX, g.clientY) }

@@ -362,7 +362,7 @@ export class View extends Viewport {
     }
 
     // The size of a rectangle or an ellipse being dragged, above the pointer, clear of a hand
-    // holding a pen: what makes an exact circle on an iPad, where there is no ⇧.
+    // holding a pen: what makes an exact circle on a touch screen, where there is no ⇧.
     const size = editor.shapeSize
     if (size && hv) this.drawLabel(`${size.w} × ${size.h}`, this.ox + (hv.x + 1) * z, this.oy + hv.y * z)
 

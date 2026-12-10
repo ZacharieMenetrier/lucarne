@@ -573,7 +573,7 @@ export class App {
   /**
    * The tool options, floating at the top of the canvas, beside the tools: only what the tool
    * in hand can be set to, so most tools show nothing. Each says what it does by its picture or
-   * its word, as a pen on an iPad has no hover to show a title:
+   * its word, as a pen or a finger has no hover to show a title:
    * - the pencil and the eraser: their size (each its own), drawn as the pixels it covers,
    *   and symmetry;
    * - the pencil: what it puts down, the color (until another is chosen) or shading;
@@ -823,8 +823,8 @@ export class App {
       html: icon('origin'),
       onclick: () => ed.setTool(ed.tool === 'origin' ? 'pencil' : 'origin'),
     })
-    // One layer, of the game's: a choice among them, as a select. Only for a sprite placed on
-    // maps: an actor's layer is its header's.
+    // One layer, of the game's: a choice among them, as a select. For a sprite placed on maps
+    // (an actor's layer is its header's), and an autotile, whose tiles are all on one.
     const layer = h('select', {
       id: 'image-card-layer-select',
       className: 'card-select',
@@ -933,7 +933,8 @@ export class App {
 
   private renderLayers() {
     const ed = this.editor
-    const tileset = !!ed.sprite && isTileset(ed.sprite.name)
+    // An autotile is on one layer, all of its tiles: its card's Layer, not this list.
+    const tileset = !!ed.sprite && isTileset(ed.sprite.name) && !ed.sprite.meta.format
     $('image-card-layers').hidden = !tileset
     if (!tileset) return
     const list = $('image-card-layer-list')
@@ -955,11 +956,11 @@ export class App {
     }))
   }
 
-  /** A sprite placed on maps: the one layer it is on, picked from the game's, top first. */
+  /** A sprite placed on maps, or an autotile: the one layer it is on, picked from the game's, top first. */
   private renderSpriteLayer() {
     const ed = this.editor
     const sprite = ed.sprite
-    const shown = !!sprite && !isTileset(sprite.name) && ed.placeable
+    const shown = !!sprite && (isTileset(sprite.name) ? !!sprite.meta.format : ed.placeable)
     $('image-card-layer-row').hidden = !shown
     if (!shown) return
     const select = $<HTMLSelectElement>('image-card-layer-select')

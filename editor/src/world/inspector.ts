@@ -4,7 +4,7 @@
 // Each row shows the value the game will see. A value set here has its name in bold, and ↺
 // next to it to clear it (the code's default comes back): nothing else marks it.
 //
-// A row is selected by clicking it (its name too: no keyboard comes up on the iPad) or a
+// A row is selected by clicking it (its name too: no keyboard comes up on a touch screen) or a
 // field of it: the row being worked on, lit softly across the panel (fainter on hover).
 // Escape leaves it. Nothing is selected at first.
 //
@@ -168,7 +168,7 @@ export class Inspector {
         id,
         'aria-labelledby': label.id,
         // A number is typed as text: a number field follows the system's language (a comma
-        // in French) and empties itself on a dot. The iPad still shows a number pad.
+        // in French) and empties itself on a dot. A touch screen still shows a number pad.
         type: kind === 'flag' ? 'checkbox' : 'text',
         className: kind === 'flag' ? 'switch' : undefined,
         inputMode: kind === 'number' ? 'decimal' : undefined,

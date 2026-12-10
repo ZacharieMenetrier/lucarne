@@ -40,11 +40,19 @@ export async function lastBuild(gameDir) {
   return stat ? { path: rel, size: stat.size, time: stat.mtimeMs } : null
 }
 
-/** Shows the last build in the Finder, selected: what goes on itch.io. False when there is none. */
+/**
+ * Shows the last build in the system's file manager, selected where it can be: what goes on
+ * itch.io. False when there is none.
+ */
 export async function revealBuild(gameDir) {
   const abs = path.join(gameDir, buildPath(gameDir))
   if (!(await isFile(abs))) return false
-  await new Promise((resolve, reject) => execFile('open', ['-R', abs], (err) => (err ? reject(err) : resolve())))
+  const [cmd, args] =
+    process.platform === 'darwin' ? ['open', ['-R', abs]]
+    : process.platform === 'win32' ? ['explorer', [`/select,${abs}`]]
+    : ['xdg-open', [path.dirname(abs)]]
+  // explorer exits with 1 even when it opened the folder: its exit code says nothing.
+  await new Promise((resolve, reject) => execFile(cmd, args, (err) => (err && process.platform !== 'win32' ? reject(err) : resolve())))
   return true
 }
 

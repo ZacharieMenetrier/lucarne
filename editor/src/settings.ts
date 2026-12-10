@@ -1,5 +1,7 @@
 // The settings page (#settings): the game's own settings (game.json), its layers, its
-// collision matrix, and GitHub sync.
+// collision matrix, and GitHub sync. Each is a section, its title over a card of rows (what a
+// row sets on the left, its field on the right); an index on the left goes to each and shows
+// which one is in view.
 
 import { h } from './dialog'
 import {
@@ -59,7 +61,7 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
   const branch = field({ name: 'branch', placeholder: 'main' })
   const folder = field({ name: 'folder', placeholder: 'Repository root' })
   const status = h('p', { className: 'settings-status', role: 'status' })
-  const last = h('p', { className: 'muted settings-last' })
+  const last = h('p', { className: 'settings-after' })
   const save = h('button', { type: 'submit', className: 'primary' }, 'Save')
   const test = h('button', { type: 'button' }, 'Test connection')
   const remove = h('button', { type: 'button', className: 'danger' }, 'Remove token')
@@ -90,29 +92,28 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
     return null
   }
 
-  const form = h('form', { className: 'settings-form', autocomplete: 'off' },
-    h('h2', {}, 'GitHub sync'),
-    h('p', { className: 'muted' },
-      'Keeps the game’s palette, board and sprites in sync with a GitHub repository, so you can work on iPad and on your computer. ',
-      'Sync runs when you press the sync button in the top bar.'),
-    storage.kind === 'server'
-      ? h('p', { className: 'settings-note' },
-        'This editor is working directly on the game folder of this computer (lucarne dev). Use git there: ',
-        'the sync button only shows when the editor saves to the browser’s storage, as on iPad.')
-      : null,
-    h('label', {}, 'Token', token,
-      h('small', {},
-        'A fine-grained personal access token, limited to the game’s repository, with the permission Contents: Read and write. ',
-        h('a', { href: TOKEN_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Create one on GitHub'),
-        '. It stays in this browser, on this device only.')),
-    h('label', {}, 'Repository', repo),
-    h('div', { className: 'settings-row' },
-      h('label', {}, 'Branch', branch),
-      h('label', {}, 'Game folder in the repository', folder)),
-    h('div', { className: 'settings-actions' }, save, test, h('span', { className: 'spacer' }), remove),
-    status,
-    last,
+  const form = h('form', { className: 'settings-rows', autocomplete: 'off' },
+    row('Token', [
+      'A fine-grained personal access token, limited to the game’s repository, with the permission Contents: Read and write. ',
+      h('a', { href: TOKEN_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Create one on GitHub'),
+      '. It stays in this browser, on this device only.',
+    ], token),
+    row('Repository', ['Its owner and name.'], repo),
+    row('Branch', ['The one to sync with.'], branch),
+    row('Game folder', ['Where the game is in the repository.'], folder),
+    h('div', { className: 'settings-foot' }, status, remove, test, save),
   )
+  const github = section('github', 'GitHub sync', [
+    'Keeps the game’s palette, board and sprites in sync with a GitHub repository, for an editor that works without lucarne dev, from the browser’s storage. ',
+    'Sync runs when you press the sync button in the top bar.',
+  ],
+  storage.kind === 'server'
+    ? h('p', { className: 'settings-note' },
+      'This editor is working directly on the game folder of this computer (lucarne dev). Use git there: ',
+      'the sync button only shows when the editor saves to the browser’s storage.')
+    : null,
+  form,
+  last)
 
   form.addEventListener('submit', (e) => {
     e.preventDefault()
@@ -149,11 +150,16 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
     onSaved()
   })
 
+  const sections = [gameForm.el, layers.el, matrix.el, github]
+  const index = buildIndex(sections)
+  const body = h('div', { className: 'page-body' },
+    h('div', { className: 'settings-layout' }, index.el, h('div', { className: 'settings-sections' }, ...sections)))
   const page = h('div', { id: 'settings-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Settings')),
-    h('div', { className: 'page-body' }, gameForm.el, layers.el, matrix.el, form),
+    body,
   )
   document.body.append(page)
+  body.addEventListener('scroll', index.follow, { passive: true })
 
   onPage((p) => {
     if (p !== 'settings') return
@@ -162,7 +168,69 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
     matrix.fill()
     fill()
     setStatus('')
+    index.follow()
   })
+}
+
+/**
+ * The index on the left: a button per section, which scrolls to it. The one lit is the last
+ * whose title has gone past the top of the page, or the last section once the page is at its
+ * end (it may be too short to reach the top). After a click, the one clicked stays lit until
+ * the page is scrolled again, even if it could not scroll up to it.
+ */
+function buildIndex(sections: HTMLElement[]) {
+  let clicked: HTMLElement | null = null
+  let quiet = 0
+  const buttons = sections.map((s) => h('button', {
+    type: 'button',
+    onclick: () => {
+      clicked = s
+      light(s)
+      release()
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+      s.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+    },
+  }, s.querySelector('h2')?.textContent ?? ''))
+  const light = (on: HTMLElement) => buttons.forEach((b, i) => {
+    if (sections[i] === on) b.setAttribute('aria-current', 'true')
+    else b.removeAttribute('aria-current')
+  })
+  /** The clicked section stops being kept lit once nothing has scrolled for a moment. */
+  const release = () => {
+    clearTimeout(quiet)
+    quiet = window.setTimeout(() => (clicked = null), 150)
+  }
+  const follow = () => {
+    const scroller = sections[0].closest('.page-body')
+    if (!scroller) return
+    if (clicked) return release()
+    const top = scroller.getBoundingClientRect().top + 80
+    const end = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+    light(end ? sections[sections.length - 1] : sections.filter((s) => s.getBoundingClientRect().top <= top).pop() ?? sections[0])
+  }
+  const el = h('nav', { className: 'settings-index', 'aria-label': 'Sections' }, ...buttons)
+  return { el, follow }
+}
+
+/** A section of the page: its title, what it is, then its card and what goes with it. */
+function section(id: string, title: string, about: (Node | string)[], ...content: (Node | null)[]) {
+  return h('section', { id: `settings-${id}`, className: 'settings-section', 'aria-labelledby': `settings-${id}-title` },
+    h('header', {},
+      h('h2', { id: `settings-${id}-title` }, title),
+      about.length ? h('p', {}, ...about) : null),
+    ...content)
+}
+
+/**
+ * A row of a card: what it sets and how, then its field. A label, so that a click anywhere on
+ * it goes to the field; a row of several fields is a plain row, each field named on its own.
+ */
+function row(title: string, about: (Node | string)[], field: HTMLElement, label = true) {
+  return h(label ? 'label' : 'div', { className: 'settings-field' },
+    h('span', { className: 'settings-field-text' },
+      h('span', { className: 'settings-field-title' }, title),
+      about.length ? h('small', {}, ...about) : null),
+    field)
 }
 
 /**
@@ -171,19 +239,19 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
  * cannot change once a map exists, since every map would be cut differently.
  */
 function buildGameForm(game: GameSettingsAccess) {
-  const number = (name: keyof typeof SETTING_LIMITS) => {
+  const number = (name: keyof typeof SETTING_LIMITS, label: string) => {
     const { min, max } = SETTING_LIMITS[name]
-    return h('input', { type: 'number', name, min, max, inputMode: 'numeric' })
+    return h('input', { type: 'number', name, min, max, inputMode: 'numeric', 'aria-label': label })
   }
-  const columns = number('columns')
-  const rows = number('rows')
-  const tileSize = number('tileSize')
-  const tileNote = h('small', {})
-  const pixels = h('small', {})
-  /** The screen in pixels, under the fields, as they are typed. */
+  const columns = number('columns', 'Columns')
+  const rows = number('rows', 'Rows')
+  const tileSize = number('tileSize', 'Tile size')
+  const tileNote = h('span', {})
+  const pixels = h('span', {})
+  /** The screen in pixels, under its title, as the fields are typed. */
   const showPixels = () => {
     const s = read()
-    pixels.textContent = settingsError(s) ? '' : `${screenSize(s).width} × ${screenSize(s).height} game pixels.`
+    pixels.textContent = settingsError(s) ? '' : `: ${screenSize(s).width} × ${screenSize(s).height} game pixels`
   }
   const status = h('p', { className: 'settings-status', role: 'status' })
   const save = h('button', { type: 'submit', className: 'primary' }, 'Save')
@@ -219,17 +287,13 @@ function buildGameForm(game: GameSettingsAccess) {
     }
     return null
   }
-  const form = h('form', { className: 'settings-form', autocomplete: 'off' },
-    h('h2', {}, 'Game'),
-    h('p', { className: 'muted' }, 'What the game is, saved in game.json in the game folder.'),
-    h('div', { className: 'settings-row' },
-      h('label', {}, 'Columns', columns, h('small', {}, 'Of the screen, in tiles.')),
-      h('label', {}, 'Rows', rows, h('small', {}, 'Every display shows exactly this much, scaled up.'))),
-    pixels,
-    h('label', {}, 'Tile size', tileSize, tileNote),
-    h('div', { className: 'settings-actions' }, save),
-    status,
+  const form = h('form', { className: 'settings-rows', autocomplete: 'off' },
+    row('Screen', ['Columns × rows, in tiles. Every display shows exactly this much, scaled up', pixels, '.'],
+      h('span', { className: 'settings-pair' }, columns, h('span', { 'aria-hidden': 'true' }, '×'), rows), false),
+    row('Tile size', [tileNote], tileSize),
+    h('div', { className: 'settings-foot' }, status, save),
   )
+  const el = section('game', 'Game', ['What the game is, saved in ', h('code', {}, 'game.json'), ' in the game folder.'], form)
   form.addEventListener('input', showPixels)
   form.addEventListener('submit', (e) => {
     e.preventDefault()
@@ -242,7 +306,7 @@ function buildGameForm(game: GameSettingsAccess) {
       (err: Error) => setStatus(`Could not save: ${err.message}`, 'error'),
     ).finally(() => (save.disabled = false))
   })
-  return { el: form, fill }
+  return { el, fill }
 }
 
 /**
@@ -253,7 +317,7 @@ function buildGameForm(game: GameSettingsAccess) {
  */
 function buildLayers(game: GameSettingsAccess) {
   const list = h('div', { className: 'layer-list', role: 'list' })
-  const status = h('p', { className: 'settings-status', role: 'status' })
+  const status = h('p', { className: 'settings-after', role: 'status' })
   const say = (why: string | null) => {
     status.textContent = why ?? ''
     status.dataset.kind = why ? 'error' : ''
@@ -307,7 +371,7 @@ function buildLayers(game: GameSettingsAccess) {
         }, isDefault))
     }))
   }
-  const name = h('input', { type: 'text', placeholder: 'roofs, water, sky…', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': 'New layer' })
+  const name = h('input', { type: 'text', placeholder: 'New layer: roofs, water, sky…', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': 'New layer' })
   const add = h('form', { className: 'layer-add', autocomplete: 'off' }, name, h('button', { type: 'submit' }, 'Add'))
   add.addEventListener('submit', (e) => {
     e.preventDefault()
@@ -318,13 +382,10 @@ function buildLayers(game: GameSettingsAccess) {
     if (!why) name.value = ''
     fill()
   })
-  const el = h('section', { className: 'settings-form' },
-    h('h2', {}, 'Layers'),
-    h('p', { className: 'muted' }, 'The top layer is drawn over the others.'),
-    list,
-    add,
-    status,
-  )
+  const el = section('layers', 'Layers',
+    ['The top layer is drawn over the others. What has no layer of its own is on the default one: the actors, most tiles.'],
+    h('div', { className: 'settings-rows layer-rows' }, list, add),
+    status)
   return { el, fill }
 }
 
@@ -334,8 +395,8 @@ function buildLayers(game: GameSettingsAccess) {
  * each change is saved at once. Tags are named in the image card's Boxes, on the Pixels page.
  */
 function buildCollisionMatrix(game: GameSettingsAccess) {
-  const grid = h('div', { className: 'collide-grid' })
-  const status = h('p', { className: 'settings-status', role: 'status' })
+  const grid = h('div', { className: 'settings-rows collide-grid' })
+  const status = h('p', { className: 'settings-after', role: 'status' })
   const fill = () => {
     const s = game.settings()
     const named = s.tags.map((name, slot) => ({ name, slot })).filter((t) => t.name)
@@ -373,14 +434,11 @@ function buildCollisionMatrix(game: GameSettingsAccess) {
       }
       table.append(tr)
     }
-    grid.replaceChildren(table)
+    grid.replaceChildren(named.length
+      ? table
+      : h('p', { className: 'collide-none' }, 'No tag is named yet: name them in the image card’s Boxes, on the Pixels page.'))
     status.textContent = ''
   }
-  const el = h('section', { className: 'settings-form' },
-    h('h2', {}, 'Collisions'),
-    h('p', { className: 'muted' }, 'Which tags block each other when actors move.'),
-    grid,
-    status,
-  )
+  const el = section('collisions', 'Collisions', ['Which tags block each other when actors move.'], grid, status)
   return { el, fill }
 }

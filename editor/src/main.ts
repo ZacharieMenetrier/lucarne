@@ -12,7 +12,7 @@ import { SoundsPage } from './sounds/sfxpage'
 import { openStorage } from './storage'
 import { WorldPage } from './world/worldpage'
 import { CodePage } from './code/codepage'
-import { enableMacPages } from './menu'
+import { enableServerPages } from './menu'
 import { buildBuildPage } from './play/buildpage'
 
 async function main() {
@@ -20,8 +20,8 @@ async function main() {
   const storage = await openStorage()
   const project = new Project(storage)
   await project.load()
-  // The Code and Build pages are the Mac's: on iPad there are no source files, only game.js.
-  enableMacPages(storage.kind === 'server')
+  // The Code and Build pages need the server: without it there are no source files, only game.js.
+  enableServerPages(storage.kind === 'server')
   const session = new Session(project)
   const app = new App(project, session)
   await app.start()
@@ -67,7 +67,7 @@ main().catch((err: Error) => {
   console.error(err)
 })
 
-// Installed version (iPad): works offline thanks to the service worker.
+// Installed version (without the server): works offline thanks to the service worker.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {})
 }

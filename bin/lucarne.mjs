@@ -62,8 +62,8 @@ const server = await createServer({
   // A local meeting point first: its routes are under /__lucarne too.
   plugins: [...(localMeet ? [lucarneMeet()] : []), lucarneFs(gameDir)],
   // The installed web app is tied to this exact origin, so never drift to another port.
-  // Only this computer reaches it: the server reads and writes the game folder, and the iPad
-  // has its own storage, synced through GitHub.
+  // Only this computer reaches it: the server reads and writes the game folder; an editor
+  // elsewhere has its own storage, synced through GitHub.
   server: { port, host: 'localhost', strictPort: true },
 })
 try {

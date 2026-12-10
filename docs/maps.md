@@ -56,7 +56,8 @@ the actors'. A game that made none has one, `main`, and everything is on it.
 - **Nothing paints on a layer by choice.** A tile is on the layer its tileset gives it, the
   same in every map, set with the **Layer tool** (U): choose a layer in the tileset's card,
   then click a tile, or drag over tiles. Painting a tile then puts it on its layer. An
-  animation is on its first frame's, an autotile's tiles all on one (a click moves them all).
+  animation is on its first frame's. An autotile is on one, all of its tiles, picked in its
+  card's **Layer**, as a sprite's.
 - **One layer is the default** (marked with a figure in a tileset's card): what has no layer
   of its own is on it, the actors and most tiles.
 - **The layers are made on the Settings page**, the one place for them, top first: add one

@@ -1,5 +1,5 @@
-// The Build page (#build, on the Mac only): makes the game's web build, build/<folder>.zip in
-// the game folder (see server/export.mjs), shows it in the Finder, and gives the settings it
+// The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
+// the game folder (see server/export.mjs), shows it in its folder, and gives the settings it
 // takes on itch.io. A build is made from the files on disk: what the editor has not saved yet
 // is saved first, as Play does.
 
@@ -28,7 +28,7 @@ const ITCH_MAX = { width: 960, height: 720 }
 export function buildBuildPage(project: Project, session: Session) {
   const button = h('button', { type: 'button', className: 'primary' }, 'Build')
   const file = h('span', { className: 'build-file' })
-  const reveal = h('button', { type: 'button', className: 'small', hidden: true }, 'Show in Finder')
+  const reveal = h('button', { type: 'button', className: 'small', hidden: true }, 'Show the file')
   const status = h('p', { className: 'build-status', role: 'status', hidden: true })
   const errors = h('pre', { className: 'build-errors', hidden: true })
   const zipName = h('strong', {})

@@ -17,11 +17,11 @@ To try the drawing, map, music and sound editors without installing anything, op
 [the editor online](https://zachariemenetrier.github.io/lucarne/): it saves in the browser,
 and cannot build a game's code.
 
-A game is its own folder (and its own repo), never inside the engine's. The editor is reachable from this computer only: the iPad has its own storage, synced
-through GitHub (see [Syncing with GitHub](sharing.md#syncing-with-github-ipad)).
+A game is its own folder (and its own repo), never inside the engine's. The editor is reachable from this computer only: an editor elsewhere has its own storage, synced
+through GitHub (see [Syncing with GitHub](sharing.md#syncing-with-github)).
 
-On macOS, Safari > File > Add to Dock on `localhost:5173` installs the editor as an app:
-start `lucarne dev`, then open that app. The port stays 5173 (it never drifts to
+A browser that installs web apps can install the editor from `localhost:5173`: start
+`lucarne dev`, then open that app. The port stays 5173 (it never drifts to
 another one), so the app always finds the server.
 
 Other apps can change the game folder while the editor is open: an AI, git, the editor in
@@ -29,23 +29,23 @@ another window. The editor shows their changes as they come, and never writes ov
 it has not seen. When one comes in while you edit that same file, the file on disk wins: the
 editor shows it, says so, and Undo (⌘Z) brings your change back.
 
-Without the local server (iPad, installed version), the editor saves to the browser's
-private file system (OPFS). On Mac, add `?storage=opfs` to the URL to force that mode.
-OPFS requires HTTPS or localhost: on iPad, use [the editor online](https://zachariemenetrier.github.io/lucarne/).
+Without the local server, the editor saves to the browser's private file system (OPFS).
+With it, add `?storage=opfs` to the URL to force that mode. OPFS requires HTTPS or
+localhost: elsewhere, use [the editor online](https://zachariemenetrier.github.io/lucarne/).
 
 ## The pages
 
 The switch at the left of the top bar goes between the editors, in the order a game is
 made: **Pixels** (sprites, tilesets and fonts on one board: [Drawing](drawing.md), the
 controls below), **World** (every map at its place: [The World page](world.md)), **Music**
-([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)) and, on the Mac, **Code**
+([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)) and, with `lucarne dev`, **Code**
 ([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
-holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, on the Mac,
-**Build** ([Building and syncing](sharing.md)).
+holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, with
+`lucarne dev`, **Build** ([Building and syncing](sharing.md)).
 
 ## Controls
 
-| Action | Keyboard / mouse | iPad |
+| Action | Keyboard / mouse | Touch |
 | --- | --- | --- |
 | Pencil, eraser, fill, eyedropper | B, E, G, I | toolbar |
 | Brush size of the pencil and of the eraser (1 to 4, each its own) | [ and ] | tool options |
@@ -55,7 +55,7 @@ holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, 
 | Onion skin, while the animation panel is open | N (opens the panel) | animation panel |
 | Origin, on a sprite (its top left until moved): click a pixel | O | its card |
 | A box, chosen in its card's Boxes: on a sprite, drag to draw it on the frame shown; on a tileset, click a tile to cover it, drag to draw part of it; click in a box to take it off | | its card |
-| A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile's tiles all go together) | U | its card |
+| A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile is on one, all of its tiles: its card's Layer) | U | its card |
 | An animation, chosen in a tileset's card: click a tile to add it as the next frame | | its card |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Move a sprite on the board | V, or drag its name with any tool | same |
@@ -90,7 +90,7 @@ hand can be set to, so most tools show none:
   pencil draws, at its size and mirrored with symmetry, so a broad shadow is one stroke.
   Picking a color puts the color down again.
 - The rectangle and the **ellipse** draw their outline or filled. While dragging, their
-  size shows above the pointer: an exact circle without ⇧, on an iPad.
+  size shows above the pointer: an exact circle without ⇧, on a touch screen.
 
 **Onion skin**, beside the speed in the animation panel, shows the frame before (the last
 one, under the first), faint, under the frame drawn, while the panel is open: closed, the

@@ -1,4 +1,4 @@
-// Used by `npm run build` (static version that can be installed on iPad).
+// Used by `npm run build` (the static editor, online or installed, without the server).
 // Dev mode goes through `bin/lucarne.mjs`, which wires up the game folder.
 import { defineConfig } from 'vite'
 
