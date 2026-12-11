@@ -2,13 +2,19 @@
 <!-- The landing page, at the root of GitHub Pages (scripts/site.mjs copies site/ next to the
      editor online, which is built into editor/). The download links name the newest release's
      files, which keep the same names (app/electron-builder.config.cjs): this page never
-     changes for a release. -->
+     changes for a release.
+     The pictures are drawn by this page's script on canvases, at a whole-number scale, from
+     the tiles of art/ (Tiny Town and Tiny Dungeon by Kenney, CC0: their .license.txt there):
+     each page of the editor has a small drawing, and its Play button plays a little town
+     (the arrows walk). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lucarne — a pixel art game engine</title>
 <meta name="description" content="Draw, compose, code and play your pixel art game in one place. Free and open source, for Mac, Windows, Linux and the browser.">
+<meta name="theme-color" content="#0b1530">
+<link rel="preload" href="fonts/BoldPixels.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="editor/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="editor/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="editor/apple-touch-icon.png">
@@ -19,6 +25,12 @@
     font-weight: 100 900;
     font-display: swap;
   }
+  /* The title's font: BoldPixels by Yūki (CC BY-SA 4.0), credited in the footer. */
+  @font-face {
+    font-family: 'BoldPixels';
+    src: url('fonts/BoldPixels.ttf') format('truetype');
+    font-display: block;   /* the title waits for it (preloaded above) rather than flashing another font */
+  }
   :root {
     --cream: #f4efe4;
     --cream-2: #eae3d3;
@@ -27,172 +39,477 @@
     --night: #0b1530;
     --night-2: #22396b;
     --flame: #e8505e;
-    --gold: #ffd23f;
+    --panel: #1e1e1e;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     font-size: 17px;
     line-height: 1.5;
     color: var(--ink);
     background: var(--cream);
+    -webkit-font-smoothing: antialiased;
   }
   * { box-sizing: border-box; }
+  /* Lines of even length, broken between phrases rather than wherever the box ends. */
+  h1, h2, h3, .sub { text-wrap: balance; }
+  p { text-wrap: pretty; }
   body { margin: 0; }
   a { color: inherit; }
-  .wrap { width: min(1080px, 100% - 48px); margin: 0 auto; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .wrap { width: min(1160px, 100% - 48px); margin: 0 auto; }
 
-  /* The night, through the window: a gradient and a few pixel stars. */
-  .hero { position: relative; overflow: hidden; color: #fff;
-    background: linear-gradient(180deg, var(--night), var(--night-2)); padding-bottom: 96px; }
-  .stars { position: absolute; inset: 0; pointer-events: none; }
-  .stars i { position: absolute; width: 4px; height: 4px; background: #fff; opacity: .8; }
-  .stars i.gold { background: #ffe9a8; width: 6px; height: 6px; }
-  nav { position: relative; display: flex; align-items: center; gap: 24px; padding: 24px 0; }
-  nav .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; text-decoration: none; margin-right: auto; }
-  nav .brand img { width: 40px; height: 40px; border-radius: 10px; }
-  nav a:not(.brand) { text-decoration: none; opacity: .8; }
+  /* --- The top: the night ---------------------------------------------------------------- */
+  .hero { position: relative; color: #fff; background: linear-gradient(180deg, var(--night), var(--night-2));
+    padding-bottom: 104px; overflow: hidden; }
+  /* Stars: small round dots, many at the top of the night, none by the middle. */
+  .sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: auto; }
+  /* A shooting star now and then: a bright head and a tail that fades behind it. */
+  .meteor { position: absolute; left: 0; top: 0; width: 150px; height: 1.5px; border-radius: 1px;
+    pointer-events: none; transform-origin: 100% 50%; opacity: 0;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 244, 214, .85)); }
+  .meteor::after { content: ''; position: absolute; right: -1px; top: 50%; width: 3px; height: 3px;
+    margin-top: -1.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px 2px rgba(255, 233, 168, .55); }
+  .hero > .wrap { position: relative; }
+  nav { display: flex; align-items: center; gap: 28px; padding: 22px 0; }
+  nav .brand { display: flex; align-items: center; gap: 12px; font-weight: 750; font-size: 21px;
+    text-decoration: none; margin-right: auto; letter-spacing: -0.01em; }
+  nav .brand img { width: 38px; height: 38px; border-radius: 10px; }
+  nav a:not(.brand) { text-decoration: none; opacity: .75; font-weight: 550; }
   nav a:not(.brand):hover { opacity: 1; }
+  /* Discord stands out: where the people who make games with Lucarne meet. */
+  nav a.discord { display: inline-flex; align-items: center; gap: 8px; opacity: 1; padding: 8px 14px;
+    border-radius: 10px; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+  nav a.discord:hover { background: rgba(255, 255, 255, .14); }
+  nav a.discord svg { width: 18px; height: 18px; fill: currentColor; }
 
-  .lead { position: relative; padding-top: 72px; max-width: 760px; }
-  h1 { font-size: clamp(40px, 6vw, 68px); line-height: 1.05; letter-spacing: -0.025em; margin: 0 0 24px; font-weight: 800; }
-  h1 em { font-style: normal; color: var(--gold); }
-  .lead p { font-size: 20px; opacity: .85; margin: 0 0 40px; max-width: 620px; }
+  .top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px;
+    align-items: center; padding-top: 56px; }
+  /* The logo's flame (scripts/icons.mjs draws it), burning like a candle: it sways from its
+     base, and its glow breathes. */
+  .flame { width: 13px; height: 15px; flex: none; overflow: visible; transform-origin: 50% 100%;
+    animation: flicker 2.6s ease-in-out infinite; filter: drop-shadow(0 0 4px rgba(255, 170, 70, .55)); }
+  @keyframes flicker {
+    0%, 100% { transform: scale(1, 1) skewX(0deg); filter: drop-shadow(0 0 4px rgba(255, 170, 70, .55)); }
+    18% { transform: scale(.97, 1.04) skewX(-2deg); filter: drop-shadow(0 0 5px rgba(255, 170, 70, .7)); }
+    33% { transform: scale(1.02, .97) skewX(1.5deg); filter: drop-shadow(0 0 3px rgba(255, 170, 70, .45)); }
+    52% { transform: scale(.98, 1.06) skewX(-1deg); filter: drop-shadow(0 0 6px rgba(255, 170, 70, .75)); }
+    71% { transform: scale(1.01, .98) skewX(2deg); filter: drop-shadow(0 0 4px rgba(255, 170, 70, .5)); }
+    86% { transform: scale(.99, 1.03) skewX(-1.5deg); filter: drop-shadow(0 0 5px rgba(255, 170, 70, .65)); }
+  }
+  @media (prefers-reduced-motion: reduce) { .flame { animation: none; } }
+  .kicker { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; color: rgba(244, 239, 228, .7); margin-bottom: 20px; }
+  /* A font pixel is a sixteenth of the size: sizes that are multiples of 16 keep it whole. */
+  h1 { font-family: 'BoldPixels', 'Hanken Grotesk', sans-serif; font-size: 96px; line-height: 1;
+    font-weight: 400; margin: 0 0 28px; -webkit-font-smoothing: none; font-smooth: never; }
+  h1 em { font-style: normal; color: var(--flame); }
+  /* The logo's flame, burning after the title, as tall as its small letters. */
+  h1 .nowrap { white-space: nowrap; }
+  h1 .flame { width: .38em; height: .44em; margin-left: .1em; vertical-align: baseline; }
+  .top p.lead { font-size: 20px; line-height: 1.55; color: rgba(255, 255, 255, .8); margin: 0 0 36px; max-width: 540px;
+    text-align: left; text-wrap: wrap; }
+  .top p.lead b { color: #fff; }
+  .top p.lead:has(+ .footnote) { margin-bottom: 10px; }
+  .footnote { margin: 0 0 80px; font-size: 14px; color: rgba(255, 255, 255, .45); font-style: italic; }
 
   .get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .button { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 28px; border-radius: 999px;
-    text-decoration: none; font-weight: 700; font-size: 18px; background: var(--flame); color: #fff;
-    box-shadow: 0 8px 24px rgba(232, 80, 94, .35); transition: transform .15s; }
-  .button:hover { transform: translateY(-1px); }
-  .button.quiet { background: rgba(255, 255, 255, .1); box-shadow: none; border: 1px solid rgba(255, 255, 255, .25); }
-  .button svg { width: 22px; height: 22px; fill: currentColor; }
-  .note { margin-top: 16px; font-size: 15px; opacity: .7; max-width: 620px; }
-  .others { margin-top: 8px; font-size: 15px; opacity: .7; }
-  .others a { margin-right: 14px; }
+  .button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px;
+    padding: 0 28px; border-radius: 14px; text-decoration: none; font-weight: 700; font-size: 18px;
+    background: var(--flame); color: #fff; border: 0; cursor: pointer; font-family: inherit;
+    box-shadow: 0 4px 0 #a8303d, 0 12px 28px rgba(232, 80, 94, .35); transition: transform .12s, box-shadow .12s; }
+  .button:hover { transform: translateY(-2px); box-shadow: 0 6px 0 #a8303d, 0 16px 32px rgba(232, 80, 94, .4); }
+  .button:active { transform: translateY(3px); box-shadow: 0 1px 0 #a8303d, 0 6px 16px rgba(232, 80, 94, .3); }
+  .button.quiet { background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+  .button.quiet:hover { background: rgba(255, 255, 255, .14); }
+  .button svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+  .note { margin-top: 18px; font-size: 14.5px; color: rgba(255, 255, 255, .6); max-width: 520px; }
+  .note:empty { display: none; }
+  .others { margin-top: 18px; font-size: 14.5px; color: rgba(255, 255, 255, .6); }
+  .others a { margin-left: 4px; margin-right: 10px; color: rgba(255, 255, 255, .85); }
 
-  section { padding: 88px 0; }
-  h2 { font-size: 36px; letter-spacing: -0.02em; margin: 0 0 12px; line-height: 1.15; }
-  .sub { color: var(--muted); font-size: 19px; margin: 0 0 48px; max-width: 640px; }
+  kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: 5px; background: #fff;
+    border: 1px solid var(--cream-2); border-bottom-width: 2px; color: var(--ink); }
 
-  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
-  .feature { background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 1px 0 var(--cream-2); }
-  .feature h3 { margin: 0 0 8px; font-size: 20px; display: flex; align-items: center; gap: 10px; }
-  .feature h3 b { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-  .feature p { margin: 0; color: var(--muted); }
+  /* --- Sections --------------------------------------------------------------------------- */
+  section { padding: 104px 0; }
+  h2 { font-size: clamp(32px, 4vw, 46px); letter-spacing: -0.025em; margin: 0 0 16px; line-height: 1.08; font-weight: 800; }
+  .sub { color: var(--muted); font-size: 19.5px; margin: 0 0 48px; max-width: 660px; }
 
-  .ways { background: var(--cream-2); }
-  .way { display: grid; grid-template-columns: 220px 1fr auto; gap: 24px; align-items: center; padding: 28px 0;
-    border-top: 1px solid rgba(0, 0, 0, .1); }
-  .way:last-child { border-bottom: 1px solid rgba(0, 0, 0, .1); }
-  .way h3 { margin: 0; font-size: 22px; }
-  .way p { margin: 0; color: var(--muted); }
-  .way .button { height: 46px; font-size: 16px; padding: 0 22px; box-shadow: none; }
-  .way .button.dark { background: var(--ink); }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: #fff;
-    padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+  /* Under the hood: each claim, why, and the few lines of a game that show it. */
+  .why .claim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center;
+    padding: 44px 0; border-top: 1px solid rgba(0, 0, 0, .1); }
+  .why .claim:first-child { border-top: 0; padding-top: 0; }
+  .why .claim:last-child { padding-bottom: 0; }
+  .why h3 { font-size: clamp(28px, 3.2vw, 38px); letter-spacing: -0.025em; line-height: 1.08; margin: 0 0 10px; font-weight: 800; }
+  .why .what { font-size: 20px; font-weight: 650; }
+  .why .claim p { margin: 0; color: var(--muted); }
+  .why .claim p.what { color: var(--ink); margin-bottom: 14px; }
+  .why .claim p + p:not(.what) { margin-top: 12px; }
+  .why em { font-style: italic; }
+  .why code { font-family: var(--mono); font-size: .88em; background: #fff; padding: 2px 7px; border-radius: 6px; color: var(--ink); }
+  .why pre { margin: 0; background: #161616; border-radius: 16px; padding: 24px 26px; font-size: 14.5px;
+    box-shadow: 0 24px 48px -24px rgba(22, 22, 22, .5); }
 
-  footer { padding: 40px 0 56px; color: var(--muted); font-size: 15px; display: flex; flex-wrap: wrap; gap: 20px; }
-  footer a { color: var(--ink); }
+  /* Plain files: what a game is made of on disk, beside what that allows. */
+  .files-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+  .facts { display: grid; gap: 22px; }
+  .facts h3 { margin: 0 0 4px; font-size: 19px; letter-spacing: -0.01em; }
+  .facts p { margin: 0; color: var(--muted); }
+  .tree { margin: 0; background: #161616; color: #d8d8d8; border-radius: 16px; padding: 26px 28px; font-size: 14.5px;
+    line-height: 1.75; overflow-x: auto; box-shadow: 0 24px 48px -24px rgba(22, 22, 22, .5); }
+  .stack { display: grid; gap: 16px; }
+  .tree b { color: #fff; }
+  .tree i { font-style: normal; color: #707070; }
 
-  @media (max-width: 720px) {
-    .way { grid-template-columns: 1fr; gap: 10px; }
-    nav a:not(.brand) { display: none; }
-    .lead { padding-top: 32px; }
+  .alt { background: var(--cream-2); }
+  /* The editor: its top bar's pages, each with a drawing of what it does. */
+  .editor { background: #161616; border-radius: 24px; color: #ededed; overflow: hidden;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, .04), 0 30px 60px -20px rgba(22, 22, 22, .45); }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid rgba(255, 255, 255, .09); }
+  /* The pages: buttons that ask to be pressed. */
+  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { font: inherit; font-size: 15.5px; font-weight: 650; color: #d0d0d0; background: #232323; border: 1px solid #2f2f2f;
+    padding: 8px 16px; border-radius: 10px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, transform .15s; }
+  .tabs button:hover { background: #2e2e2e; color: #fff; transform: translateY(-1px); }
+  .tabs button[aria-selected='true'] { background: #ededed; border-color: #ededed; color: #161616; transform: none; }
+  .bar .play { margin-left: auto; display: flex; align-items: center; gap: 8px; background: #ededed; color: #161616; border: 0;
+    font: inherit; font-weight: 700; font-size: 15px; padding: 8px 16px; border-radius: 10px; cursor: pointer; }
+  .bar .play:hover { background: #fff; }
+  .bar .play i { width: 9px; height: 9px; border-radius: 50%; background: var(--flame); }
+  .bar .play.on i { border-radius: 1px; background: #161616; }
+  .page { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); min-height: 440px; }
+  .game { display: none; grid-column: 1 / -1; background: #000; place-items: center; outline: none; padding: 24px; }
+  .page.playing .stage, .page.playing .about { display: none; }
+  .page.playing .game { display: grid; }
+  /* A page of the editor, simplified: its tools on the left, its panel on the right. */
+  .mock { display: flex; align-items: center; gap: 18px; width: 100%; }
+  .mock .board { flex: 1; min-width: 0; display: grid; place-items: center; }
+  .tools { display: grid; gap: 4px; padding: 5px; background: #1e1e1e; border-radius: 12px; flex: none; }
+  .tools span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: #8f8f8f; }
+  .tools span.on { background: #2e2e2e; color: #fff; }
+  .tools svg { width: 18px; height: 18px; fill: currentColor; }
+  /* The Pixels page's board, under everything: the sprites, the tools, the palette. Its squares
+     are the canvas's 4 pixels at its scale of 3. */
+  .stage.checks { background: repeating-conic-gradient(#5d5d5d 0 25%, #686868 0 50%) 0 0 / 24px 24px; }
+  .swatches { display: grid; grid-template-columns: repeat(2, 18px); gap: 5px; flex: none; padding: 8px;
+    background: #1e1e1e; border-radius: 12px; }
+  .swatches i { width: 18px; height: 18px; border-radius: 4px; }
+  .swatches i.on { box-shadow: 0 0 0 2px #161616, 0 0 0 3.5px #fff; }
+  .textures { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; flex: none; align-content: center; }
+  .textures small { grid-column: 1 / -1; color: #8f8f8f; font-size: 13px; margin-bottom: 4px; }
+  .textures button { font: inherit; font-size: 13.5px; color: #a8a8a8; background: #1e1e1e; border: 0; border-radius: 8px;
+    padding: 6px 12px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
+  .textures button i { width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+  .textures button:hover { color: #fff; }
+  .textures button.on { background: #2e2e2e; color: #fff; }
+  .stage { background: #1a1a1a; display: grid; place-items: center; padding: 28px; border-right: 1px solid rgba(255, 255, 255, .09); }
+  .stage pre { margin: 0; width: 100%; }
+  .about { padding: 40px; display: flex; flex-direction: column; justify-content: center; }
+  .about h3 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 14px; line-height: 1.15; }
+  .about p { color: #a8a8a8; margin: 0 0 14px; font-size: 17.5px; }
+  .about ul { margin: 6px 0 0; padding: 0; list-style: none; color: #cfcfcf; font-size: 16px; }
+  .about li { padding: 9px 0 9px 22px; border-top: 1px solid rgba(255, 255, 255, .07); position: relative; }
+  .about li::before { content: ''; position: absolute; left: 2px; top: 18px; width: 6px; height: 6px; background: var(--flame); }
+
+  pre, code { font-family: var(--mono); }
+  pre { font-size: 14px; line-height: 1.65; color: #d8d8d8; overflow-x: auto; }
+  .k { color: #ff8a95; } .f { color: #ffd23f; } .s { color: #a7f070; } .n { color: #73b4ff; } .c { color: #707070; } .t { color: #73eff7; }
+
+  /* Open source: the repository on the left, a terminal with every way in on the right. */
+  .source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: start; }
+  .source .sub { margin-bottom: 32px; }
+  .discord-join { margin: -16px 0 40px; }
+  .repo { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(0, 0, 0, .1); }
+  .repo li { border-bottom: 1px solid rgba(0, 0, 0, .1); }
+  .repo a { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 14px 0; text-decoration: none; }
+  .repo span { font-family: var(--mono); font-size: 15px; font-weight: 600; }
+  .repo small { color: var(--muted); font-size: 15px; text-align: right; }
+  .repo a:hover span { color: var(--flame); }
+  .ways .label { margin: 0 0 14px; font-weight: 650; font-size: 17px; }
+  .ways .small { margin: 12px 0 0; color: var(--muted); font-size: 14.5px; }
+  .ways .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+  .ways .buttons + .label, .ways .small + .label { margin-top: 32px; }
+  .ways .label + .term { margin-top: 0; }
+  .ways .button { height: 52px; font-size: 17px; padding: 0 24px; }
+  .button.light { background: #fff; color: var(--ink); box-shadow: 0 4px 0 #d9d0bc, 0 10px 24px rgba(22, 22, 22, .06); }
+  .button.light:hover { box-shadow: 0 6px 0 #d9d0bc, 0 14px 28px rgba(22, 22, 22, .1); }
+  .button.light:active { box-shadow: 0 1px 0 #d9d0bc; }
+  .term { margin-top: 40px; background: #161616; color: #d8d8d8; border-radius: 16px; overflow: hidden; font-family: var(--mono); font-size: 14.5px;
+    box-shadow: 0 30px 60px -24px rgba(22, 22, 22, .5); }
+  .term header { display: flex; align-items: center; gap: 8px; padding: 14px 18px; color: #8f8f8f; font-size: 13.5px;
+    border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  .term header i { width: 10px; height: 10px; border-radius: 50%; background: #2e2e2e; }
+  .term header span { margin-left: 8px; }
+  .term .lines { padding: 22px 24px 26px; }
+  .term p { margin: 0; line-height: 1.7; }
+  .term p.c { color: #707070; margin-top: 18px; }
+  .term p.c:first-child { margin-top: 0; }
+  .term a { color: #ededed; text-decoration: none; }
+  .term a:hover { color: var(--flame); text-decoration: underline; }
+  .term .cmd { display: flex; align-items: baseline; gap: 10px; }
+  .term .cmd b { color: var(--flame); font-weight: 700; flex: none; }
+  .term .cmd span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #ededed; }
+  /* A fresh prompt, the logo's flame for a cursor. */
+  .term .prompt { margin-top: 18px; }
+  .term .cursor { display: flex; align-items: center; height: 1.7em; }
+  .term .cursor .flame { width: 11px; height: 13px; }
+  .term button { font: inherit; font-size: 12.5px; color: #8f8f8f; background: none; border: 1px solid #2e2e2e; border-radius: 6px;
+    padding: 1px 8px; cursor: pointer; flex: none; }
+  .term button:hover { color: #fff; border-color: #555; }
+
+  footer { background: var(--ink); color: #a8a8a8; padding: 48px 0 56px; font-size: 15px; }
+  footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+  footer .brand { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; text-decoration: none; margin-right: auto; }
+  footer .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  footer a:not(.brand) { color: #ededed; text-decoration: none; }
+  footer a:not(.brand):hover { text-decoration: underline; }
+  footer .credit { flex-basis: 100%; font-size: 13.5px; color: #707070; }
+  footer .credit a { color: #a8a8a8; }
+
+  @media (max-width: 960px) {
+    h1 { font-size: 80px; }
+    .top { padding-top: 24px; }
+    .page { grid-template-columns: minmax(0, 1fr); }
+    .stage { border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, .09); }
+    .why .claim { grid-template-columns: 1fr; gap: 24px; padding: 36px 0; }
+    .files-grid { grid-template-columns: 1fr; gap: 40px; }
+    .source { grid-template-columns: 1fr; gap: 40px; }
   }
+  @media (max-width: 640px) {
+    nav { gap: 18px; }
+    nav a.discord { padding: 8px 10px; }
+    nav a.discord span { display: none; }   /* the logo alone, so the header fits */
+    h1 { font-size: 48px; }
+    .hero { padding-bottom: 72px; }
+    section { padding: 72px 0; }
+    .about { padding: 28px 24px; }
+    .stage { padding: 20px 12px; }
+    .tools { display: none; }
+    .mock { flex-direction: column; gap: 14px; }
+    .mock .board { width: 100%; }
+    .swatches { grid-template-columns: repeat(6, 18px); }
+    .textures { grid-template-columns: repeat(3, auto); }
+    .button { height: 52px; font-size: 17px; }
+    .term { font-size: 13px; }
+    .why pre, .tree { font-size: 12.5px; padding: 18px; }
+    .term .lines { padding: 18px 16px 22px; }
+    .repo small { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
 </style>
 </head>
 <body>
 <header class="hero">
-  <div class="stars" id="stars"></div>
+  <canvas class="sky" id="sky" aria-hidden="true"></canvas>
   <div class="wrap">
     <nav>
       <a class="brand" href="./"><img src="editor/icon-192.png" alt="">Lucarne</a>
       <a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/README.md">Guide</a>
       <a href="https://github.com/ZacharieMenetrier/lucarne">GitHub</a>
+      <a class="discord" href="https://discord.gg/8MjD9HTkRh" aria-label="Discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg><span>Discord</span></a>
     </nav>
-    <div class="lead">
-      <h1>Draw, compose, code and <em>play</em>, in one place.</h1>
-      <p>Lucarne is a pixel art game engine: an editor for the sprites, the maps, the music, the
-        sounds and the code of your game, which plays it the moment you change it.</p>
-      <div class="get">
-        <a class="button" id="download" href="#get">Get Lucarne</a>
-        <a class="button quiet" id="online" href="editor/">Open the editor online</a>
+    <div class="top">
+      <div>
+        <div class="kicker">Free and open source</div>
+        <h1>A pixel art game engine with <em>big <span class="nowrap">opinions<svg class="flame" viewBox="52 2 42 47" aria-hidden="true"><path transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z" fill="#E8505E"/><g clip-path="url(#flame-shape)"><circle cx="73" cy="36.5" r="13" fill="#FFE45C" filter="url(#flame-core)"/></g><circle cx="73" cy="36.5" r="5.5" fill="#FFD23F"/></svg></span></em></h1>
+        <p class="lead"><b>Zero friction*.</b> One app for the pixels, the maps, the music, the sounds
+          and the code. Change a pixel and the game already has it: no exporting, no importing.</p>
+        <p class="footnote">*according to me</p>
+        <div class="get">
+          <a class="button" id="download" href="#get">Get Lucarne</a>
+          <a class="button quiet" id="online" href="editor/">Open the editor online</a>
+        </div>
+        <div class="note" id="note"></div>
+        <div class="others" id="others"></div>
       </div>
-      <div class="note" id="note"></div>
-      <div class="others" id="others"></div>
     </div>
   </div>
 </header>
 
 <main>
-  <section>
+  <section id="editor">
     <div class="wrap">
-      <h2>Everything a pixel art game is made of</h2>
-      <p class="sub">One editor, one look, one game folder. What you draw is what the game uses,
-        with nothing to export in between.</p>
-      <div class="features">
-        <div class="feature"><h3><b style="background:#e8505e"></b>Pixels</h3>
-          <p>Every sprite, tileset and font of the game on one board, at the same scale: draw on
-            any of them and see at once that they belong together.</p></div>
-        <div class="feature"><h3><b style="background:#22396b"></b>World</h3>
-          <p>Every map of the game in one world, each at its place. Paint tiles, place actors,
-            and walk from one map to the next.</p></div>
-        <div class="feature"><h3><b style="background:#ffd23f"></b>Music</h3>
-          <p>Songs are notes played by recorded instruments, written on a piano roll and heard
-            as you write them.</p></div>
-        <div class="feature"><h3><b style="background:#5bb974"></b>Sounds</h3>
-          <p>Sound effects are drawn, not recorded: shape a jump, a coin or a hit and hear it
-            right away.</p></div>
-        <div class="feature"><h3><b style="background:#6b8cff"></b>Code</h3>
-          <p>Your game's code is TypeScript, checked as you type. Actors and scripts read like
-            the game they describe.</p></div>
-        <div class="feature"><h3><b style="background:#c45be0"></b>Play</h3>
-          <p>Press Play and the game runs. Play together online, and build it for the web, ready
-            for itch.io.</p></div>
+      <h2>Draw, compose, code and play, in one place.</h2>
+      <p class="sub">Iterate without friction. What you draw is what the game uses.</p>
+      <div class="editor">
+        <div class="bar">
+          <div class="tabs" role="tablist" id="tabs"></div>
+          <button type="button" class="play" id="play"><i></i><span>Play</span></button>
+        </div>
+        <div class="page" id="page">
+          <div class="stage" id="stage"></div>
+          <div class="about" id="about"></div>
+          <div class="game" id="game" tabindex="0" aria-label="The little town: walk with the arrows"><canvas id="game-canvas"></canvas></div>
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="ways" id="get">
+  <section class="files alt" id="files">
+    <div class="wrap files-grid">
+      <div>
+        <h2>Plain files all the way down.</h2>
+        <p class="sub">A game is a folder you can read: maps, songs, sounds and code are text,
+          the art is PNG. Work on it in the editor, in your own tools, or with an agent.</p>
+        <div class="facts">
+          <div><h3>Playable without a bridge.</h3>
+            <p>The game runs on a web page, so an agent drives it with the browser it already has:
+              step it, read every actor, take the frame. No plugin, no MCP server, nothing to
+              install, fewer tokens.</p></div>
+          <div><h3>Readable.</h3>
+            <p>Diff a map, review a song, merge a sound effect. Every change is a change you can
+              see in git.</p></div>
+          <div><h3>Shared.</h3>
+            <p>Your text editor, git, an agent, a second window: the editor shows their changes
+              as they land, and never writes over one it has not seen.</p></div>
+        </div>
+      </div>
+<div class="stack">
+<pre class="tree"><b>my-game/</b>
+  actors/hero.ts
+  services/game.ts
+  maps/town.json
+  songs/theme.json
+  sounds/coin.json
+  sprites/hero.png
+  palette.json
+  lucarne/
+    docs/          <i># the guide</i>
+    lucarne.d.ts   <i># every call, documented</i></pre>
+<pre class="tree" data-ts>// an agent, in the game's page
+await lucarne.step(60, ['right'])  // 1 s
+lucarne.actors()                   // all
+await lucarne.picture()            // a PNG</pre>
+</div>
+    </div>
+  </section>
+
+  <section class="why" id="why">
     <div class="wrap">
-      <h2>Three ways in</h2>
-      <p class="sub">The same editor every time. Free and open source.</p>
-      <div class="way">
-        <h3>The app</h3>
-        <p>For Mac (Apple Silicon), Windows and Linux. Everything in it, nothing else to install;
-          it updates itself.</p>
-        <a class="button" id="download-2" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest">Download</a>
+      <div class="claim">
+        <div>
+          <h3>No delta time.</h3>
+          <p class="what">Fix your timestep!</p>
+          <p>The game updates exactly 60 times a second, on every machine. Two pixels per update
+            is two pixels, always: no jump that goes higher on a fast computer, no bug that only
+            shows at 144 Hz. The engine draws between updates, so fast screens stay smooth, and
+            the same seed plays the same game, frame for frame.</p>
+        </div>
+<pre data-ts>// 2 pixels an update, at 60, 120 or 144 Hz
+this.move(input.x * 2, 0)</pre>
       </div>
-      <div class="way">
-        <h3>The editor online</h3>
-        <p>In the browser, on a computer or a tablet: add it to the home screen and it works
-          offline. Draw, make maps, music and sounds, and sync them with GitHub.</p>
-        <a class="button dark" href="editor/">Open</a>
+
+      <div class="claim">
+        <div>
+          <h3>No network code.</h3>
+          <p class="what">No RPCs, no synced variables, no rollback to write.</p>
+          <p>The host runs the only copy of the game. Other players send their buttons and
+            receive the picture. A player who joins is simply there. Free peer to peer without
+            needing to deploy your own discovery server.</p>
+        </div>
+<pre data-ts>const player = yield* joined()
+const hero = spawn(Hero, { x: 40, y: 96 })
+hero.player = player   // that's all</pre>
       </div>
-      <div class="way">
-        <h3>With Node.js</h3>
-        <p>For people who code: <code>npx lucarne2d dev my-game</code> opens the editor on a game
-          folder, next to your own tools.</p>
-        <a class="button dark" href="https://www.npmjs.com/package/lucarne2d">npm</a>
+
+      <div class="claim">
+        <div>
+          <h3>No components.</h3>
+          <p class="what">A merchant who talks and fights? Inheritance, and functions.</p>
+          <p>Most of the time a thing <em>is</em> a kind of another, and <code>extends</code> says
+            it directly. When behaviors cross, they are plain functions and scripts, called from
+            the class: no lookups, no update order between components, and everything a
+            merchant does in one file you read top to bottom.</p>
+        </div>
+<pre data-ts>export default class Merchant extends Villager {
+  *talk(): Script {
+    yield* haggle(this)                  // code/haggle.ts
+    if (this.angry) yield* fight(this)   // code/fight.ts
+  }
+}</pre>
+      </div>
+
+      <div class="claim">
+        <div>
+          <h3>Coroutines, done right.</h3>
+          <p class="what">A cutscene reads like a script.</p>
+          <p>Everything that takes time is a script that waits: for a frame, a button, a
+            condition. Waiting for the next frame allocates nothing, and 5,000 waiting scripts cost
+            1.5 ms an update. A script stops with its actor, its <code>finally</code> runs, and
+            there is no <code>update()</code> full of flags.</p>
+        </div>
+<pre data-ts>*talk(): Script {
+  this.line = 'Want a sword?'
+  yield press('south')   // until the button is pressed
+  this.line = ''
+  yield wait(30)         // half a second
+}</pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="get" class="alt">
+    <div class="wrap source">
+      <div>
+        <h2>MIT license.</h2>
+        <p class="sub">Lucarne is made in the open, and help is welcome. Make a game with it, show
+          it on Discord, say what breaks or what is missing, or send a change.</p>
+        <a class="button discord-join" href="https://discord.gg/8MjD9HTkRh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>Join our Discord</a>
+        <ul class="repo">
+          <li><a href="https://github.com/ZacharieMenetrier/lucarne/issues"><span>Issues</span><small>Report a bug, ask for a feature</small></a></li>
+          <li><a href="https://github.com/ZacharieMenetrier/lucarne/pulls"><span>Pull requests</span><small>Send a change</small></a></li>
+          <li><a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/CLAUDE.md"><span>CLAUDE.md</span><small>Where to start, for a person or an AI</small></a></li>
+          <li><a href="https://github.com/ZacharieMenetrier/lucarne/tree/main/decisions"><span>decisions/</span><small>Why the engine is the way it is</small></a></li>
+        </ul>
+      </div>
+      <div class="ways">
+        <p class="label">Download the app: all the features and regular updates</p>
+        <div class="buttons">
+          <a class="button light" data-system="mac" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/Lucarne-mac.dmg">Mac</a>
+          <a class="button light" data-system="windows" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/Lucarne-windows.exe">Windows</a>
+          <a class="button light" data-system="linux" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/Lucarne-linux.AppImage">Linux</a>
+        </div>
+        <p class="small">Mac: Apple Silicon. Linux: an AppImage.</p>
+        <p class="label">Or draw in the browser, on a computer or a tablet.</p>
+        <div class="buttons"><a class="button light" id="online-2" href="editor/">Open the editor online</a></div>
+        <p class="label">Or code from a terminal, next to your own tools.</p>
+        <div class="term">
+          <header><i></i><i></i><i></i><span>For the terminal</span></header>
+          <div class="lines">
+            <p class="c"># The editor on a game folder, with Node.js</p>
+            <p class="cmd"><b>$</b><span>npx lucarne2d dev my-game</span><button type="button" data-copy="npx lucarne2d dev my-game">copy</button></p>
+            <p class="c"># Or from the source</p>
+            <p class="cmd"><b>$</b><span>git clone https://github.com/ZacharieMenetrier/lucarne</span><button type="button" data-copy="git clone https://github.com/ZacharieMenetrier/lucarne">copy</button></p>
+            <p class="cmd prompt"><b>$</b><span class="cursor"><svg class="flame" viewBox="52 2 42 47" aria-hidden="true"><defs><filter id="flame-core" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5.5"/></filter><clipPath id="flame-shape"><path transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z"/></clipPath></defs><path transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z" fill="#E8505E"/><g clip-path="url(#flame-shape)"><circle cx="73" cy="36.5" r="13" fill="#FFE45C" filter="url(#flame-core)"/></g><circle cx="73" cy="36.5" r="5.5" fill="#FFD23F"/></svg></span></p>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 </main>
 
-<footer class="wrap">
-  <span>Lucarne is free and open source (MIT).</span>
-  <a href="https://github.com/ZacharieMenetrier/lucarne">GitHub</a>
-  <a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/README.md">The guide</a>
-  <a href="https://github.com/ZacharieMenetrier/lucarne/releases">Every version</a>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="editor/icon-192.png" alt="">Lucarne</a>
+    <a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/README.md">The guide</a>
+    <a href="https://github.com/ZacharieMenetrier/lucarne">GitHub</a>
+    <a href="https://discord.gg/8MjD9HTkRh">Discord</a>
+    <a href="https://github.com/ZacharieMenetrier/lucarne/releases">Every version</a>
+    <a href="https://www.npmjs.com/package/lucarne2d">npm</a>
+    <span class="credit">Art: <a href="https://kenney.nl/assets/tiny-town">Tiny Town</a> and <a href="https://kenney.nl/assets/tiny-dungeon">Tiny Dungeon</a> by Kenney (CC0). <a href="https://yukipixels.itch.io/boldpixels">BoldPixels</a> font by <a href="https://linktr.ee/yukipixels">Yūki</a> (CC BY-SA 4.0).</span>
+  </div>
 </footer>
 
 <script>
-  // The big button is this system's: the app on a computer, the editor online on a tablet.
+  // A reload starts at the top, where the page begins, not where it was left (a link to
+  // #get still lands there).
+  history.scrollRestoration = 'manual'
+
+  // --- The big button is this system's: the app on a computer, the editor online on a tablet.
   const LATEST = 'https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/'
   const APPS = {
-    mac: { name: 'Mac', file: 'Lucarne-mac.dmg',
-      note: 'For Apple Silicon. The first time, macOS says it cannot check the app: open System Settings › Privacy & Security, then Open Anyway.' },
-    windows: { name: 'Windows', file: 'Lucarne-windows.exe',
-      note: 'Windows may warn about an unknown app: More info, then Run anyway.' },
-    linux: { name: 'Linux', file: 'Lucarne-linux.AppImage',
-      note: 'An AppImage: make it executable, then run it.' },
+    mac: { name: 'Mac', file: 'Lucarne-mac.dmg' },
+    windows: { name: 'Windows', file: 'Lucarne-windows.exe' },
+    linux: { name: 'Linux', file: 'Lucarne-linux.AppImage' },
   }
   const ua = navigator.userAgent
   const touch = navigator.maxTouchPoints > 1
@@ -203,31 +520,553 @@
     : /Linux|X11/.test(ua) ? 'linux'
     : 'tablet'
   const $ = (id) => document.getElementById(id)
+  const DOWN = '<svg viewBox="0 0 24 24"><path d="M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6zM5 19h14v2H5z"/></svg>'
   if (system === 'tablet') {
     $('download').textContent = 'Open the editor'
     $('download').href = 'editor/'
     $('online').remove()
     $('note').textContent = 'Then Share › Add to Home Screen: it opens like an app, and works offline.'
+    $('online-2').classList.remove('light')
   } else {
+    // Further down, this system's button is the red one.
+    document.querySelector(`[data-system="${system}"]`).classList.remove('light')
     const app = APPS[system]
-    $('download').textContent = `Download for ${app.name}`
+    $('download').innerHTML = `${DOWN}Download for ${app.name}`
     $('download').href = LATEST + app.file
-    $('download-2').href = LATEST + app.file
-    $('note').textContent = app.note
-    $('others').innerHTML = 'Also for ' + Object.entries(APPS).filter(([k]) => k !== system)
+    $('others').innerHTML = 'Also for' + Object.entries(APPS).filter(([k]) => k !== system)
       .map(([, a]) => `<a href="${LATEST + a.file}">${a.name}</a>`).join('')
   }
-
-  // A few stars, where they fall.
-  const stars = $('stars')
-  for (let i = 0; i < 40; i++) {
-    const s = document.createElement('i')
-    if (i % 5 === 0) s.className = 'gold'
-    s.style.left = `${Math.random() * 100}%`
-    s.style.top = `${Math.random() * 100}%`
-    s.style.opacity = String(0.3 + Math.random() * 0.6)
-    stars.append(s)
+  for (const b of document.querySelectorAll('[data-system]')) b.insertAdjacentHTML('afterbegin', DOWN)
+  for (const b of document.querySelectorAll('[data-copy]')) {
+    b.onclick = () => {
+      navigator.clipboard?.writeText(b.dataset.copy)
+      b.textContent = 'copied'
+      setTimeout(() => { b.textContent = 'copy' }, 1500)
+    }
   }
+
+  // --- The stars at the top of the night: round, smaller and fewer as they go down. -------
+  const sky = $('sky')
+  function drawSky() {
+    const r = window.devicePixelRatio || 1, w = sky.clientWidth, h = sky.clientHeight
+    sky.width = Math.round(w * r); sky.height = Math.round(h * r)
+    const g = sky.getContext('2d'), rand = seeded(5)
+    g.scale(r, r)
+    const count = Math.round(w * h / 4500)
+    for (let i = 0; i < count; i++) {
+      const x = rand() * w, y = rand() ** 1.6 * h * 0.75     // more toward the top
+      const fade = 1 - y / (h * 0.55)                          // gone past the middle
+      if (fade <= 0) continue
+      const big = rand() < 0.06
+      g.globalAlpha = fade * (0.25 + rand() * 0.6)
+      g.fillStyle = big ? '#ffe9a8' : '#ffffff'
+      g.beginPath(); g.arc(x, y, big ? 1.1 : 0.45 + rand() * 0.45, 0, Math.PI * 2); g.fill()
+    }
+  }
+  new ResizeObserver(drawSky).observe(sky)
+  // Now and then, a shooting star crosses the top of the night, where the stars are, down to the left or the right.
+  // Not seeded: the page is no game, and the sky need not be the same at every visit.
+  function shootingStar() {
+    const hero = sky.parentElement, w = hero.clientWidth, h = hero.clientHeight
+    if (!document.hidden && hero.getBoundingClientRect().bottom > 0) {
+      const right = Math.random() < 0.5, slope = 18 + Math.random() * 22
+      const angle = right ? slope : 180 - slope, rad = angle * Math.PI / 180
+      const far = 200 + Math.random() * 140, x = w * (0.1 + Math.random() * 0.8) - 150, y = h * Math.random() * 0.25
+      const dx = Math.cos(rad) * far, dy = Math.sin(rad) * far
+      const star = document.createElement('div')
+      star.className = 'meteor'
+      sky.after(star)
+      star.animate([
+        { transform: `translate(${x}px, ${y}px) rotate(${angle}deg) scaleX(0.2)`, opacity: 0 },
+        { opacity: 1, offset: 0.15 },
+        { opacity: 0.9, offset: 0.7 },
+        { transform: `translate(${x + dx}px, ${y + dy}px) rotate(${angle}deg) scaleX(1)`, opacity: 0 },
+      ], { duration: 450 + Math.random() * 300, easing: 'ease-out' }).onfinish = () => star.remove()
+    }
+    setTimeout(shootingStar, 6000 + Math.random() * 10000)
+  }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(shootingStar, 2500 + Math.random() * 3000)
+
+  // --- Pixel art ------------------------------------------------------------------------
+  // The tiles: Tiny Town by Kenney, and its characters from Tiny Dungeon (both CC0, their
+  // licenses in art/), 16 × 16, twelve a row.
+  const SHEET = new Image(), PEOPLE = new Image()
+  let sheetReady = false, loaded = 0
+  const ready = () => {
+    if (++loaded < 2) return
+    sheetReady = true; palette = sheetPalette(); drawBack(); drawScene(); show(page)
+  }
+  SHEET.onload = PEOPLE.onload = ready
+  SHEET.src = 'art/tiny-town.png'
+  PEOPLE.src = 'art/tiny-dungeon.png'
+  function tile(g, n, x, y, from = SHEET) {
+    g.drawImage(from, (n % 12) * 16, Math.floor(n / 12) * 16, 16, 16, x, y, 16, 16)
+  }
+  // A character: one frame, turned to where it walks, a pixel up every other step.
+  const HERO = 85, VILLAGER = 99
+  function person(g, n, x, y, left = false, step = 0) {
+    const lift = step && Math.floor(step / 8) % 2 ? 1 : 0
+    if (!left) return tile(g, n, x, y - lift, PEOPLE)
+    g.save(); g.scale(-1, 1); tile(g, n, -x - 16, y - lift, PEOPLE); g.restore()
+  }
+  // The tiles' twelve most used colors, for the Pixels page's palette.
+  let palette = []
+  function sheetPalette() {
+    const c = document.createElement('canvas')
+    c.width = SHEET.width; c.height = SHEET.height
+    const g = c.getContext('2d'); g.drawImage(SHEET, 0, 0)
+    const data = g.getImageData(0, 0, c.width, c.height).data, count = new Map()
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 255) continue
+      const k = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2]
+      count.set(k, (count.get(k) ?? 0) + 1)
+    }
+    return [...count].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => `#${k.toString(16).padStart(6, '0')}`)
+  }
+
+  function seeded(seed) {
+    let s = seed >>> 0
+    return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32
+  }
+  // A canvas at the largest whole scale that fits its box (as the engine scales a game).
+  function fit(canvas, box, max = Infinity) {
+    const resize = () => {
+      const w = box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) * 2
+      const scale = Math.max(1, Math.min(max, Math.floor(w / canvas.width)))
+      canvas.style.width = `${canvas.width * scale}px`
+      canvas.style.height = `${canvas.height * scale}px`
+    }
+    const watch = new ResizeObserver(resize)
+    watch.observe(box)
+    resize()
+    return watch
+  }
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  // --- The little town that Play plays: the hero walks on its own until you take it. -----
+  // One map, laid out by hand: 17 × 10 tiles, drawn here and copied onto Play's canvas.
+  const scene = document.createElement('canvas'), sg = scene.getContext('2d')
+  const COLS = 17, ROWS = 10, W = COLS * 16, H = ROWS * 16
+  scene.width = W; scene.height = H
+  const rnd = seeded(11)   // its first coins fall spread over the square
+
+  // The town: a forest along the top, two houses and the well, stone paths from the doors to
+  // the square, a fence along the bottom with a way out. What blocks is a whole tile.
+  function buildTown() {
+    const ground = [], things = [], solid = []
+    for (let r = 0; r < ROWS; r++) {
+      ground.push([]); solid.push([])
+      for (let c = 0; c < COLS; c++) {
+        const v = (c * 7 + r * 13 + c * r) % 23
+        ground[r].push(v === 0 || v === 11 ? 2 : v < 5 ? 1 : 0); solid[r].push(false)
+      }
+    }
+    // The square, its grass edges drawn by the tiles themselves.
+    for (let r = 5; r <= 8; r++) for (let c = 5; c <= 11; c++) {
+      ground[r][c] = (r === 5 ? 12 : r === 8 ? 36 : 24) + (c === 5 ? 0 : c === 11 ? 2 : 1)
+    }
+    for (const [c, r] of [[2, 5], [2, 6], [3, 6], [4, 6], [14, 5], [14, 6], [13, 6], [12, 6], [8, 9]]) ground[r][c] = 43
+    const put = (n, c, r, blocks = true) => { things.push({ n, c, r }); if (blocks) solid[r][c] = true }
+    // The forest: tall pines and autumn trees, a bush now and then.
+    'POPBPOPPOBPOPPOBP'.split('').forEach((k, c) => {
+      if (k === 'B') { put(28, c, 0); put(5, c, 1) } else { const n = k === 'P' ? 4 : 3; put(n, c, 0); put(n + 12, c, 1) }
+    })
+    ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => put(n, 1 + i, 2 + r)))
+    ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => put(n, 13 + i, 2 + r)))
+    put(92, 8, 3); put(104, 8, 4)
+    put(27, 0, 3); put(28, 16, 3); put(29, 6, 3, false); put(94, 10, 3); put(107, 12, 4); put(83, 4, 5)
+    put(27, 0, 6); put(29, 3, 8, false); put(5, 16, 6); put(95, 16, 8); put(29, 12, 2, false)
+    for (let c = 0; c < COLS; c++) if (c < 7 || c > 9) put(c === 0 || c === 10 ? 80 : c === 6 || c === 16 ? 82 : 81, c, 9)
+    // Two people who live here, standing where they stand.
+    const people = [{ n: VILLAGER, c: 1, r: 7 }, { n: 96, c: 14, r: 8 }]
+    for (const p of people) solid[p.r][p.c] = true
+    return { ground, things, solid, people, square: { x0: 84, x1: 174, y0: 80, y1: 124 } }
+  }
+  let town = null
+
+  const hero = { x: 90, y: 60, face: 1, step: 0 }
+  const coins = []
+  const sparks = []
+  let found = 0
+  // Two butterflies, wandering over the grass.
+  const flutter = [{ x: 40, y: 70, p: 0 }, { x: 220, y: 90, p: 2 }]
+  const keys = new Set()
+  let playing = false, idle = 0, tick = 0
+
+  function newCoin(c) {
+    const q = town.square
+    c.x = q.x0 + Math.floor(rnd() * (q.x1 - q.x0)); c.y = q.y0 + Math.floor(rnd() * (q.y1 - q.y0)); c.t = 0
+  }
+  // The hero's feet: what touches the tiles that block.
+  const blocked = (x, y) => {
+    for (const [fx, fy] of [[x + 4, y + 12], [x + 11, y + 12], [x + 4, y + 15], [x + 11, y + 15]]) {
+      if (fx < 0 || fy < 0 || fx >= W || fy >= H) return true
+      const row = town.solid[Math.floor(fy / 16)]
+      if (row?.[Math.floor(fx / 16)]) return true
+    }
+    return false
+  }
+
+  const keyOf = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' }
+  const game = $('game')
+  { const el = game
+    el.addEventListener('keydown', (e) => {
+      if (!keyOf[e.code]) return
+      e.preventDefault(); keys.add(keyOf[e.code]); playing = true; idle = 0
+    })
+    el.addEventListener('keyup', (e) => keys.delete(keyOf[e.code]))
+    el.addEventListener('blur', () => keys.clear())
+    // Touch: hold a side to walk that way.
+    el.addEventListener('pointerdown', (e) => {
+      playing = true; idle = 0
+      if (e.pointerType === 'mouse') return
+      const r = el.getBoundingClientRect(), ax = (e.clientX - r.left) / r.width - 0.5, ay = (e.clientY - r.top) / r.height - 0.5
+      keys.add(Math.abs(ax) > Math.abs(ay) ? (ax < 0 ? 'left' : 'right') : (ay < 0 ? 'up' : 'down'))
+    })
+  }
+  addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') keys.clear() })
+
+  function update() {
+    tick++
+    if (!town) return
+    let dx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0)
+    let dy = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0)
+    if (keys.size) idle = 0
+    if (playing && ++idle > 600) playing = false
+    // Without a player, the hero walks to the nearest coin: the square is open, so straight there.
+    if (!playing) {
+      const goal = coins.filter((c) => c.t === 0).sort((a, b) =>
+        Math.hypot(a.x - hero.x, a.y - hero.y) - Math.hypot(b.x - hero.x, b.y - hero.y))[0]
+      const gx = goal ? goal.x - hero.x : 0, gy = goal ? goal.y - 4 - hero.y : 0
+      dx = Math.abs(gx) > 1 ? Math.sign(gx) : 0
+      dy = Math.abs(gy) > 1 ? Math.sign(gy) : 0
+    }
+    const speed = dx && dy ? 0.7 : 0.9
+    if (dx && !blocked(hero.x + dx * speed, hero.y)) hero.x += dx * speed
+    if (dy && !blocked(hero.x, hero.y + dy * speed)) hero.y += dy * speed
+    if (dx) hero.face = dx
+    hero.step = dx || dy ? hero.step + 1 : 0
+    for (const c of coins) {
+      if (c.t > 0) { if (--c.t === 0) newCoin(c); continue }
+      if (Math.abs(c.x - hero.x) < 9 && Math.abs(c.y + 10 - (hero.y + 13)) < 9) {
+        c.t = 120; found++
+        for (let i = 0; i < 10; i++) sparks.push({ x: c.x + 8, y: c.y + 8, vx: (rnd() - 0.5) * 2, vy: -rnd() * 2, life: 24 })
+      }
+    }
+    for (const s of sparks) { s.x += s.vx; s.y += s.vy; s.vy += 0.1; s.life-- }
+    for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].life <= 0) sparks.splice(i, 1)
+  }
+
+  // What does not move is drawn once: the ground and everything on it.
+  const back = document.createElement('canvas')
+  function drawBack() {
+    if (!sheetReady) return
+    if (!town) {
+      town = buildTown()
+      hero.x = 128; hero.y = 98
+      for (let i = 0; i < 3; i++) { const c = {}; newCoin(c); coins.push(c) }
+    }
+    back.width = W; back.height = H
+    const g = back.getContext('2d')
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) tile(g, town.ground[r][c], c * 16, r * 16)
+    for (const t of town.things) tile(g, t.n, t.c * 16, t.r * 16)
+  }
+
+  function drawScene() {
+    if (!sheetReady || !town) return
+    const g = sg
+    g.drawImage(back, 0, 0)
+    for (const c of coins) if (c.t === 0) tile(g, 93, c.x, c.y + (Math.floor((tick + c.x) / 20) % 2))
+    // The people of the town, shifting from foot to foot, then the hero; each with a shadow.
+    const x = Math.round(hero.x), y = Math.round(hero.y)
+    g.fillStyle = 'rgba(0,0,0,.2)'
+    for (const p of town.people) g.fillRect(p.c * 16 + 4, p.r * 16 + 15, 8, 1)
+    g.fillRect(x + 4, y + 15, 8, 1)
+    town.people.forEach((p, i) => person(g, p.n, p.c * 16, p.r * 16, i === 1, Math.floor((tick + i * 40) / 6)))
+    person(g, HERO, x, y, hero.face < 0, hero.step)
+    for (const s of sparks) { g.fillStyle = s.life > 12 ? '#ffd23f' : '#f4f4f4'; g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1) }
+    // The butterflies: two wings that open and close.
+    for (const b of flutter) {
+      const bx = Math.round(b.x + Math.sin(tick / 90 + b.p) * 30), by = Math.round(b.y + Math.sin(tick / 37 + b.p * 3) * 8)
+      g.fillStyle = b.p ? '#f4f4f4' : '#ffd23f'
+      if (Math.floor(tick / 8) % 2) { g.fillRect(bx - 1, by, 1, 1); g.fillRect(bx + 1, by, 1, 1) } else g.fillRect(bx - 1, by, 3, 1)
+      g.fillStyle = '#3a2a2a'; g.fillRect(bx, by, 1, 1)
+    }
+    // How many coins were found, at the top left, as a game would show it.
+    g.fillStyle = 'rgba(20,16,24,.7)'; g.fillRect(3, 3, 25, 11)
+    g.fillStyle = '#ffd23f'; g.fillRect(6, 6, 4, 5); g.fillRect(5, 7, 6, 3)
+    g.fillStyle = '#b8860b'; g.fillRect(7, 7, 2, 3)
+    g.fillStyle = '#f4f4f4'; tiny(g, String(found % 1000), 14, 6)
+  }
+
+  // --- The editor's pages: what each does, and a drawing of it. ---------------------------
+  const PAGES = [
+    { name: 'Pixels', title: 'Every sprite in one canvas',
+      text: 'Sprites, tilesets and fonts sit side by side, at the same scale so you can keep a true visual coherency when drawing.',
+      list: ['Native support for dual-grid autotiling', 'Copy paste between different assets', 'Draw hitboxes directly on the sprites'],
+      draw: drawPixels, size: [130, 96], max: 3, board: true,
+      mock: { tools: ['pencil', 'eraser', 'fill', 'picker', 'select'],
+        panel: () => `<div class="swatches">${palette.map((c, i) => `<i class="${i === 9 ? 'on' : ''}" style="background:${c}"></i>`).join('')}</div>` } },
+    { name: 'World', title: 'Every map in one world',
+      text: 'Each map at its place, next to the others. Paint tiles, place actors and set their values, then walk from one map into the next.',
+      list: ['Actors placed and set on the map', 'Layers, shadows and animated tiles', 'Ids and links between actors'],
+      draw: drawWorld, size: [264, 172], max: 2 },
+    { name: 'Music', title: 'Songs, heard as you write them',
+      text: 'Notes on a piano roll, played by recorded instruments. The song loops while you paint it, and every note sounds as it is placed.',
+      list: ['Sing a melody: it becomes notes', 'Every instrument of the song on one grid', 'Bars copied, moved and repeated as sections'],
+      draw: drawMusic, size: [176, 112] },
+    { name: 'Sounds', title: 'Sound effects, drawn',
+      text: 'A jump, a coin, a hit: draw its pitch over time, pixel by pixel, and pick what it is made of. Nothing to record.',
+      list: ['Twenty textures: wood, water, bird, fire, glass, wind…', 'Starts from one of 39 presets: coin, jump, laser…', 'One line to play it, at an actor or for everyone'],
+      draw: drawSounds, size: [119, 119], max: 3,
+      mock: { tools: ['pencil', 'volume', 'eraser'],
+        panel: () => `<div class="textures"><small>Texture</small>${SOUNDS.map((x, i) =>
+          `<button type="button" style="--c:${x.color}" data-sound="${i}">${'<i></i>' + x.name}</button>`).join('')}</div>`,
+        wire: () => {
+          for (const b of stage.querySelectorAll('[data-sound]')) b.onclick = () => { soundPicked = +b.dataset.sound }
+        } } },
+    { name: 'Code', title: 'TypeScript, checked as you type',
+      text: 'The game’s actors and services, next to the art they use. A type error is shown where it is, and Play shows the game the moment it is saved.',
+      list: ['Completion, types on hover, go to definition', 'Errors that say what to do instead', 'Build for the web, ready for itch.io'],
+      code: true },
+  ]
+  let page = 0, pageCanvas = null, fitting = null
+  const tabs = $('tabs'), stage = $('stage'), about = $('about')
+  PAGES.forEach((p, i) => {
+    const b = document.createElement('button')
+    b.type = 'button'; b.role = 'tab'
+    b.textContent = p.name
+    b.onclick = () => { openGame(false); show(i) }
+    tabs.append(b)
+  })
+
+  // Play: the little town, on the editor's page, until Stop (or Esc).
+  const playButton = $('play'), pageBox = $('page'), gameCanvas = $('game-canvas'), gg = gameCanvas.getContext('2d')
+  let gameOpen = false
+  function sizeGame() {
+    gameCanvas.width = W; gameCanvas.height = H
+    const scale = Math.max(1, Math.min(Math.floor((game.clientWidth - 48) / W), Math.floor(440 / H)))
+    gameCanvas.style.width = `${W * scale}px`; gameCanvas.style.height = `${H * scale}px`
+  }
+  function openGame(open) {
+    if (open === gameOpen) return
+    gameOpen = open
+    pageBox.classList.toggle('playing', open)
+    playButton.classList.toggle('on', open)
+    playButton.querySelector('span').textContent = open ? 'Stop' : 'Play'
+    if (open) { sizeGame(); game.focus({ preventScroll: true }); playing = true; idle = 0 } else keys.clear()
+  }
+  playButton.onclick = () => openGame(!gameOpen)
+  game.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openGame(false); playButton.focus() } })
+  new ResizeObserver(() => { if (gameOpen) sizeGame() }).observe(game)
+
+  // The editor's icons (Material Symbols, as in the editor itself).
+  const ICON = {
+    pencil: 'M180-180h44l472-471-44-44-472 471v44Zm-60 60v-128l575-574q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L248-120H120Zm659-617-41-41 41 41Zm-105 64-22-22 44 44-22-22Z',
+    eraser: 'M678-220h203v60H618l60-60Zm-499 60-81-84q-18-17-17.5-41.5T97-327l458-498q16-17 40.57-17 24.56 0 41.43 17l205 215q17 17 18 42t-16 42L503-160H179Zm301-60 324-352-207-217-455 503 64 66h274Zm0-260Z',
+    fill: 'm255-917 43-43 347.69 347.69Q669-589 669-555.37q0 33.62-23 56.37L468-321q-23 23-54 23t-54-23L182-499q-23-22.77-23-56.44 0-33.66 23-56.44L371-801 255-917Zm159 159L215-559h398L414-758Zm287 455.85Q680-323.3 680-353q0-17.35 8-37.17Q696-410 710-431q8-13 19.5-28t22.5-28q11 13 22.5 28t19.5 28q14 21 22 40.83 8 19.82 8 37.17 0 29.7-21.21 50.85-21.21 21.15-51 21.15T701-302.15ZM80 1v-121h800V1H80Z',
+    picker: 'M120-120v-168l377-377-72-72 41-41 92 92 142-142q5-5 11-8t12-3q6 0 12 3t12 8l81 81q5 6 8 12t3 12q0 6-3 12t-8 11L686-558l92 92-41 41-72-72-377 377H120Zm60-60h87l355-355-87-87-355 355v87Zm463-420 124-124-43-43-124 124 43 43Zm0 0-43-43 43 43Z',
+    select: 'M180-180v60q-24.75 0-42.37-17.63Q120-155.25 120-180h60Zm-60-105v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60h60v60h-60Zm60-165h-60q0-24.75 17.63-42.38Q155.25-840 180-840v60Zm105 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 600h60q0 24.75-17.62 42.37Q804.75-120 780-120v-60Zm0-105v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60q24.75 0 42.38 17.62Q840-804.75 840-780h-60Z',
+    volume: 'M160-160v-240h120v240H160Zm260 0v-440h120v440H420Zm260 0v-640h120v640H680Z',
+  }
+  const tools = (names) => `<div class="tools">${names.map((n, i) =>
+    `<span class="${i ? '' : 'on'}"><svg viewBox="0 -960 960 960"><path d="${ICON[n]}"/></svg></span>`).join('')}</div>`
+  function show(i) {
+    page = i
+    const p = PAGES[i]
+    ;[...tabs.children].forEach((b, j) => b.setAttribute('aria-selected', String(i === j)))
+    about.innerHTML = `<h3>${p.title}.</h3><p>${p.text}</p><ul>${p.list.map((l) => `<li>${l}</li>`).join('')}</ul>`
+    fitting?.disconnect(); fitting = null
+    stage.classList.toggle('checks', !!p.board)
+    stage.innerHTML = ''
+    pageCanvas = null
+    if (p.code) {
+      stage.innerHTML = `<pre><span class="c">// actors/coin.ts: a coin has no script,</span>
+<span class="c">// the hero calls collect() when it touches one</span>
+<span class="k">export default class</span> <span class="t">Coin</span> <span class="k">extends</span> <span class="t">Actor</span>.<span class="f">with</span>({
+  box: <span class="f">sprite</span>(<span class="s">'coin'</span>).<span class="f">box</span>(<span class="s">'solid'</span>),
+  value: <span class="f">number</span>(<span class="n">1</span>),
+}) {
+  <span class="f">collect</span>() {
+    <span class="f">use</span>(<span class="t">Purse</span>).<span class="f">add</span>(<span class="k">this</span>.value)
+    <span class="f">sound</span>(<span class="s">'coin'</span>).<span class="f">play</span>(<span class="k">this</span>)
+    <span class="k">this</span>.<span class="f">remove</span>()
+  }
+
+  <span class="f">draw</span>() { screen.<span class="f">sprite</span>(<span class="f">sprite</span>(<span class="s">'coin'</span>)) }
+}</pre>`
+      return
+    }
+    pageCanvas = document.createElement('canvas')
+    pageCanvas.width = p.size[0]; pageCanvas.height = p.size[1]
+    let box = stage
+    // Pixels and Sounds show their tools on the left and their panel on the right.
+    if (p.mock) {
+      stage.innerHTML = `<div class="mock">${tools(p.mock.tools)}<div class="board"></div>${p.mock.panel()}</div>`
+      box = stage.querySelector('.board')
+      p.mock.wire?.()
+    }
+    box.append(pageCanvas)
+    fitting = fit(pageCanvas, box, p.max ?? 4)
+    p.draw(pageCanvas.getContext('2d'), tick)
+  }
+
+  // The board: the game's sprites side by side, at the same scale, on the transparent board.
+  function drawPixels(g) {
+    g.imageSmoothingEnabled = false
+    g.clearRect(0, 0, 130, 96)
+    if (!sheetReady) return
+    // Five pixels between sprites, as one would leave them on a board.
+    ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => tile(g, n, 4 + i * 16, 4 + r * 16)))
+    ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => tile(g, n, 57 + i * 16, 4 + r * 16)))
+    tile(g, 4, 110, 4); tile(g, 16, 110, 20); tile(g, 5, 110, 41)
+    tile(g, 3, 4, 59); tile(g, 15, 4, 75)
+    tile(g, 92, 25, 59); tile(g, 104, 25, 75)
+    person(g, HERO, 46, 59); person(g, VILLAGER, 67, 59); tile(g, 29, 88, 59); tile(g, 27, 110, 59)
+    tile(g, 93, 46, 79); tile(g, 94, 67, 79); tile(g, 83, 88, 79); tile(g, 107, 110, 79)
+  }
+
+  // The World page: maps apart, each at its place, and how the game goes from one to another.
+  function grass(g, x, y, cols, rows) {
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const v = (c * 7 + r * 11 + x) % 17
+      tile(g, v === 0 ? 2 : v < 4 ? 1 : 0, x + c * 16, y + r * 16)
+    }
+  }
+  function drawWorld(g, t) {
+    g.imageSmoothingEnabled = false
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 264, 172)
+    if (!sheetReady) return
+    const at = (mx, my) => (n, c, r, from) => tile(g, n, mx + c * 16, my + r * 16, from)
+    // The town: two houses and the well, a path along the bottom.
+    let put = at(10, 18)
+    grass(g, 10, 18, 7, 4)
+    ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => put(n, i, r)))
+    ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => put(n, 4 + i, r)))
+    put(28, 3, 0); put(92, 3, 1); put(104, 3, 2)
+    for (let c = 0; c < 7; c++) put(43, c, 3)
+    // The forest, the path going in.
+    put = at(142, 18)
+    grass(g, 142, 18, 7, 4)
+    for (let c = 0; c < 3; c++) put(43, c, 3)
+    for (const [c, r, n] of [[1, 0, 4], [3, 0, 3], [5, 0, 4], [6, 1, 3], [4, 2, 4]]) { put(n, c, r); put(n + 12, c, r + 1) }
+    put(28, 0, 1); put(27, 2, 2); put(29, 3, 3); put(5, 6, 3)
+    // The field: crops behind a fence.
+    put = at(10, 100)
+    grass(g, 10, 100, 6, 4)
+    put(43, 1, 0)
+    for (let c = 2; c < 5; c++) for (let r = 1; r < 3; r++) { put(40, c, r); put(17, c, r) }
+    put(94, 5, 1); put(95, 0, 2)
+    for (let c = 0; c < 6; c++) put(c === 0 ? 80 : c === 5 ? 82 : 81, c, 3)
+    // The dungeon, under the red house.
+    put = at(142, 100)
+    for (let r = 1; r < 4; r++) for (let c = 0; c < 6; c++) put([48, 48, 49, 48, 51, 48][(c + r * 2) % 6], c, r, PEOPLE)
+    for (let c = 0; c < 6; c++) put(c === 2 ? 45 : 40, c, 0, PEOPLE)
+    put(89, 4, 2, PEOPLE); put(108, 1, 2, PEOPLE); put(120, 3, 1, PEOPLE)
+    // The hero, selected in the town.
+    person(g, HERO, 26, 66)
+    g.strokeStyle = '#fff'; g.setLineDash([2, 2]); g.lineDashOffset = -Math.floor(t / 8)
+    g.strokeRect(25.5, 65.5, 18, 18)
+    // How they connect: the path walks on into the next map, a door leads under the town.
+    const end = (x, y) => g.fillRect(x - 1, y - 1, 3, 3)
+    g.lineWidth = 1; g.lineDashOffset = -Math.floor(t / 6)
+    g.strokeStyle = '#ededed'; g.fillStyle = '#ededed'
+    g.beginPath(); g.moveTo(122, 74.5); g.lineTo(142, 74.5); g.stroke(); end(122, 74); end(142, 74)
+    g.beginPath(); g.moveTo(34.5, 82); g.lineTo(34.5, 100); g.stroke(); end(34, 82); end(34, 100)
+    g.strokeStyle = '#e8505e'; g.fillStyle = '#e8505e'
+    g.beginPath(); g.moveTo(98.5, 58); g.lineTo(98.5, 89.5); g.lineTo(182.5, 89.5); g.lineTo(182.5, 106); g.stroke()
+    end(98, 58); end(182, 106)
+    g.setLineDash([]); g.lineDashOffset = 0
+    // Each map's name.
+    g.fillStyle = '#8f8f8f'
+    tiny(g, 'TOWN', 10, 10); tiny(g, 'FOREST', 142, 10); tiny(g, 'FIELD', 10, 92); tiny(g, 'DUNGEON', 142, 92)
+  }
+  // Letters of three by five pixels, for the drawings' labels.
+  const FONT = { T: '111010010010010', O: '111101101101111', W: '101101111111101', N: '101111111111101', L: '100100100100111', A: '111101111101101', K: '101101110101101', E: '111100110100111', F: '111100110100100', R: '110101110101101', S: '111100111001111', I: '111010010010111', 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111', D: '110101101101110', U: '101101101101111', G: '111100101101111' }
+  function tiny(g, text, x, y) {
+    for (const ch of text) {
+      const f = FONT[ch]
+      for (let i = 0; i < 15; i++) if (f[i] === '1') g.fillRect(x + (i % 3), y + Math.floor(i / 3), 1, 1)
+      x += 4
+    }
+  }
+  const SONG = [[0, 7, 4], [4, 9, 4], [8, 11, 2], [10, 12, 6], [16, 7, 4], [20, 9, 4], [24, 14, 4], [28, 12, 4],
+                [32, 11, 4], [36, 9, 4], [40, 7, 8]]
+  const BASS = [[0, 19, 8], [8, 17, 8], [16, 19, 8], [24, 15, 8], [32, 17, 8], [40, 19, 8]]
+  function drawMusic(g, t) {
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 176, 112)
+    const R = 5, ox = 18, oy = 4
+    for (let r = 0; r < 21; r++) {
+      const black = [1, 3, 6, 8, 10].includes(r % 12)
+      g.fillStyle = black ? '#1e1e1e' : '#222'; g.fillRect(ox, oy + r * R, 156, R)
+      g.fillStyle = black ? '#161616' : '#d8d8d8'; g.fillRect(4, oy + r * R, 12, R - 1)
+    }
+    g.fillStyle = 'rgba(255,255,255,.06)'
+    for (let b = 0; b <= 48; b += 4) g.fillRect(ox + b * 3, oy, 1, 21 * R)
+    g.fillStyle = 'rgba(255,255,255,.14)'
+    for (let b = 0; b <= 48; b += 16) g.fillRect(ox + b * 3, oy, 1, 21 * R)
+    const head = Math.floor(t / 3) % 52
+    const note = (list, c, d) => list.forEach(([at, row, len]) => {
+      const lit = head >= at && head < at + len
+      g.fillStyle = lit ? '#fff' : c; g.fillRect(ox + at * 3 + 1, oy + row * R, len * 3 - 1, R - 1)
+      g.fillStyle = d; g.fillRect(ox + at * 3 + 1, oy + row * R + R - 2, len * 3 - 1, 1)
+    })
+    note(BASS, '#3b5dc9', '#29366f'); note(SONG, '#ffd23f', '#ef7d57')
+    g.fillStyle = '#e8505e'; g.fillRect(ox + head * 3, oy, 1, 21 * R)
+  }
+  // A sound as the editor draws it: a pixel per column at most, on 24 rows of pitch. These
+  // are presets of the editor (editor/sounds/), each texture in the editor's own color.
+  const SOUNDS = [
+    { name: 'Bird', color: '#ff8de0', pitch: [18, null, 20, 19, null, null, 21, null, 22, 21, 20, null, null, 18, 18, 18], volume: [20, 23, 23, 21, 23, 23, 23, 23, 22, 20, 18, 23, 23, 16, 14, 12] },
+    { name: 'Fire', color: '#ff6a1f', pitch: Array(24).fill(5), volume: [16, 18, 17, 19, 18, 20, 19, 18, 17, 19, 20, 18, 17, 18, 19, 17, 16, 18, 17, 15, 13, 10, 7, 4] },
+    { name: 'Water', color: '#22c3d6', pitch: [10, null, 13, 12, null, null, 16, null, 14], volume: [17, 23, 20, 14, 23, 23, 18, 23, 12] },
+    { name: 'Wood', color: '#c98a52', pitch: [12, null, null, 12], volume: [22, 23, 23, 17] },
+    { name: 'Retro', color: '#ffd23f', pitch: [19, 19, 21, 21, 21, 21, 21, 21, 21], volume: [23, 23, 23, 22, 20, 17, 13, 9, 5] },
+    { name: 'Sparkle', color: '#b77dff', pitch: [12, 13, 14, 15, 16, 17, 18, 19, 20, 20, 20, 20], volume: [14, 18, 21, 23, 23, 23, 22, 20, 17, 13, 9, 5] },
+  ]
+  let soundPicked = null, soundShown = -1
+  function drawSounds(g, t) {
+    // Until one is picked, the textures take turns.
+    const i = soundPicked ?? Math.floor(t / 240) % SOUNDS.length
+    if (i !== soundShown) {
+      soundShown = i
+      for (const b of stage.querySelectorAll('[data-sound]')) b.classList.toggle('on', +b.dataset.sound === i)
+    }
+    const snd = SOUNDS[i], n = snd.pitch.length, head = Math.floor(t / 5) % (n + 10)
+    g.clearRect(0, 0, 119, 119)
+    for (let c = 0; c < 24; c++) for (let row = 0; row < 24; row++) {
+      const pitch = 23 - row, here = c === head
+      g.fillStyle = pitch % 5 === 0 ? (here ? '#3a3f55' : '#2b2f40') : (here ? '#333' : '#262626')
+      g.fillRect(c * 5, row * 5, 4, 4)
+    }
+    for (let c = 0; c < n; c++) {
+      const p = snd.pitch[c]
+      if (p === null) continue
+      g.globalAlpha = 0.35 + 0.65 * snd.volume[c] / 23
+      g.fillStyle = c === head ? '#ffffff' : snd.color
+      g.fillRect(c * 5, (23 - p) * 5, 4, 4)
+    }
+    g.globalAlpha = 1
+  }
+  // One loop for every canvas: the game at 60 updates a second, drawn when seen.
+  let last = performance.now(), acc = 0, editorSeen = false
+  new IntersectionObserver(([e]) => { editorSeen = e.isIntersecting }).observe(stage)
+  function frame(now) {
+    acc = Math.min(acc + now - last, 100); last = now
+    while (acc >= 1000 / 60) { update(); acc -= 1000 / 60 }
+    if (gameOpen) { drawScene(); if (gameCanvas.width !== W) sizeGame(); gg.drawImage(scene, 0, 0) }
+    else if (editorSeen && pageCanvas) PAGES[page].draw(pageCanvas.getContext('2d'), tick)
+    if (!still) requestAnimationFrame(frame)
+  }
+  // The claims' code, colored like the rest: keywords, strings, comments, calls, classes.
+  for (const pre of document.querySelectorAll('pre[data-ts]')) {
+    const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    pre.innerHTML = esc(pre.textContent).replace(
+      /(\/\/.*)|('[^']*')|\b(export|default|class|extends|const|if|yield|this|for|of|await)\b|\b([A-Z]\w*)\b|\b(\w+)(?=\()|\b(\d+)\b/g,
+      (m, c, str, k, t, f, n) => `<span class="${c ? 'c' : str ? 's' : k ? 'k' : t ? 't' : f ? 'f' : 'n'}">${m}</span>`)
+  }
+  show(0)
+  if (still) { for (let i = 0; i < 90; i++) update(); drawScene() } else requestAnimationFrame(frame)
 </script>
 </body>
 </html>
