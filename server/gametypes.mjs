@@ -144,10 +144,16 @@ async function writeFiles(gameDir, files) {
   }
 }
 
-/** The tsc of the engine's TypeScript: its JavaScript launcher, run with node. */
+/**
+ * The tsc of the engine's TypeScript, run as it is: TypeScript 7 is a native program, in the
+ * package of this platform (`@typescript/typescript-darwin-arm64`…), which the `tsc` command
+ * of the `typescript` package only finds and starts. Starting it directly spares a Node process, and works inside
+ * the app, where `process.execPath` is Electron, not Node.
+ */
 export function tscPath() {
-  const require = createRequire(import.meta.url)
-  return path.join(path.dirname(require.resolve('typescript/package.json')), 'bin', 'tsc')
+  const fromTypescript = createRequire(createRequire(import.meta.url).resolve('typescript/package.json'))
+  const pkg = fromTypescript.resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`)
+  return path.join(path.dirname(pkg), 'lib', process.platform === 'win32' ? 'tsc.exe' : 'tsc')
 }
 
 /**
@@ -160,7 +166,7 @@ export function typeCheck(gameDir) {
       reject(new Error(`${TSCONFIG_FILE} is missing from the game folder: \`lucarne dev\` writes it.`))
       return
     }
-    execFile(process.execPath, [tscPath(), '-p', '.', '--pretty', 'false'], { cwd: gameDir, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(tscPath(), ['-p', '.', '--pretty', 'false'], { cwd: gameDir, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       const errors = parseTscOutput(String(stdout))
       // tsc exits with 1 or 2 when it found errors: those are the answer. Anything else failed.
       if (err && !errors.length) {

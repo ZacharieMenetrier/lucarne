@@ -1,5 +1,5 @@
-// Makes every picture of the Lucarne logo in editor/public: the app icons, the favicon and
-// their PNG and ICO copies. The logo is drawn here once; the files are its outputs.
+// Makes every picture of the Lucarne logo: in editor/public the web app's icons, the favicon
+// and their PNG and ICO copies; app/icon.png, the desktop app's. The logo is drawn here once; the files are its outputs.
 //
 //   npm run icons
 //
@@ -80,6 +80,16 @@ const app = () =>
   `<rect width="1024" height="1024" fill="url(#cream)"/>` +
   `<g transform="translate(64.5 64.5) scale(8.95)">${mark()}</g></svg>\n`
 
+// The desktop app's icon (app/icon.png, made into each system's format by electron-builder)
+// is shown as it is: macOS rounds a web app's icon, never a native app's. So it is the
+// rounded tile with its margin, as a native macOS icon is drawn: an 824 px tile on the 1024 px
+// square (Apple's grid), with the mark at the design's 7.2, and a soft shadow under the tile.
+const desktop = () =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><title>Lucarne</title><defs>${CREAM}` +
+  `<filter id="tile" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity=".3"/></filter></defs>` +
+  `<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cream)" filter="url(#tile)"/>` +
+  `<g transform="translate(152 152) scale(7.2)">${mark()}</g></svg>\n`
+
 // The favicon is shown as it is, never masked, on light and dark tabs: it carries its own
 // cream tile, rounded, filling the whole box so the mark is as big as it can be.
 const favicon = () =>
@@ -123,9 +133,9 @@ function ico(images) {
   return Buffer.concat([head, ...images.map(([, data]) => data)])
 }
 
-const write = (name, data) => {
-  fs.writeFileSync(path.join(PUBLIC, name), data)
-  console.log(`wrote editor/public/${name}`)
+const write = (name, data, dir = PUBLIC) => {
+  fs.writeFileSync(path.join(dir, name), data)
+  console.log(`wrote ${path.relative(path.join(PUBLIC, '..', '..'), path.join(dir, name))}`)
 }
 
 write('icon.svg', app())
@@ -133,5 +143,6 @@ write('favicon.svg', favicon())
 write('icon-192.png', png(app(), 192))
 write('icon-512.png', png(app(), 512))
 write('apple-touch-icon.png', png(app(), 180))
+write('icon.png', png(desktop(), 1024), path.join(PUBLIC, '..', '..', 'app'))
 write('favicon.ico', ico([16, 32, 48].map((size) => [size, png(favicon(), size)])))
 fs.rmSync(tmp, { recursive: true, force: true })

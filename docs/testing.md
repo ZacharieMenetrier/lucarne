@@ -3,8 +3,9 @@
 An AI checks a game the way a player would, without the keyboard or screenshots:
 
 - Play it at `http://localhost:5173/?play` (`?play&seed=42` for a fixed seed), served by the
-  `lucarne dev` the person keeps running. Never start another server on 5173, never stop
-  theirs; if it is not running, ask.
+  `lucarne dev` the person keeps running, or at `http://localhost:5172/?play` when the game is
+  open in the app. Never start another server on those ports, never stop theirs; if neither
+  is running, ask.
 - Only play there. Editors don't sync with each other: an editor opened next to the person's
   would write an older copy of the sprites, maps and board over theirs. Change the art, maps
   and `palette.json` in the person's editor, or by hand only when asked.

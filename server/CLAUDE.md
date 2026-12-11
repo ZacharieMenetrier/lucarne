@@ -1,8 +1,10 @@
 # server/ (and bin/)
 
-`bin/lucarne.mjs` is `lucarne dev`: it writes the engine's files into the game folder
-(`gametypes.mjs`), then serves the editor with Vite and the game folder through
-`fs-plugin.mjs`, whose header lists every route. Every file starts with a comment saying what
+`bin/lucarne.mjs` is `lucarne dev`, and `app/main.mjs` the desktop app: both call `start.mjs`,
+which writes the engine's files into the game folder (`gametypes.mjs`), then serves the
+editor with Vite and the game folder through `fs-plugin.mjs`, whose header lists every route.
+Inside the app, `process.execPath` is Electron, not Node: start programs directly (as
+`tscPath()` does), never through it. Every file starts with a comment saying what
 it is. A `.d.mts` next to a `.mjs` gives its types to the TypeScript that imports it (the
 editor, the tests): change both together.
 

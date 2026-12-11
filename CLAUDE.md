@@ -2,7 +2,9 @@
 
 A pixel art game engine: an editor to draw, compose, code and play (`editor/`, served by
 `lucarne dev`: `bin/`, `server/`), and the runtime games import (`runtime/`). Games live in
-their own folders and repos, never in this one.
+their own folders and repos, never in this one. `app/` is the desktop app (Electron around
+this engine), `site/` the landing page; both are released by one workflow
+(`decisions/platforms.md`).
 
 - `docs/`: the guide, for whoever makes a game. `lucarne dev` copies it into every game folder,
   so it describes the engine as it is now. Its index is imported at the end of this file (its
@@ -17,6 +19,8 @@ npm run typecheck   # ~1 s
 npm run dts         # after changing what runtime/index.ts exports (a test fails until then)
 npm run bench       # what the engine and the editor cost at the size of a large game
 npm run icons       # after changing the logo: scripts/icons.mjs draws every icon and favicon
+npm run app         # the desktop app from this checkout (installs Electron in app/ only)
+npm run release     # bumps the version and pushes: .github/workflows/release.yml does the rest
 ```
 
 ## Convention over configuration
@@ -68,6 +72,7 @@ The guide's index below says how a game is written. On the engine's side:
 
 - The user keeps `lucarne dev` running on port 5173 for their game, as a web app installed
   from Safari. Never start a server on 5173 and never stop theirs; if it is not running, ask.
+  The desktop app uses 5172: never start it while the user has it open.
 - Editors don't sync with each other: an editor open next to the user's would overwrite their
   sprites and board with an older copy. Never edit a real game's sprites, palette or board in
   the browser (ask first if one must change).
@@ -76,7 +81,8 @@ The guide's index below says how a game is written. On the engine's side:
   `online-test` skill.
 - The Browser pane follows `.claude/launch.json` of the session's folder only: from a game's
   folder, start the test editor with Bash, in the background.
-- Deploying the meeting point (`npx wrangler deploy`) and publishing to npm are the user's.
+- Deploying the meeting point (`npx wrangler deploy`) and releasing (`npm run release`, which
+  publishes to npm) are the user's; never bump the version otherwise.
 - Everything in English: code, comments, docs, UI text, tests, commits.
 
 ## Docs stay true

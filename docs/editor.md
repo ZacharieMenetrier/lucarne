@@ -2,7 +2,19 @@
 
 ## Running the editor
 
-Install [Node.js](https://nodejs.org) (22 or later), then, in a terminal:
+**The app.** [Lucarne's website](https://zachariemenetrier.github.io/lucarne/) has it for
+Mac (Apple Silicon), Windows and Linux: everything in it, nothing else to install. It is not
+signed by Apple or Microsoft, so the system warns the first time: on a Mac, open System
+Settings › Privacy & Security, then Open Anyway; on Windows, More info, then Run anyway.
+
+The app opens on its games: those of the `Lucarne Games` folder in Documents, where **New
+game** makes one, and those opened from elsewhere (**Open folder…**). Clicking one opens the
+editor on it; File › Games (⇧⌘H) comes back, File › Open Game… (⌘O) opens another. One game
+is open at a time, at `http://localhost:5172`. When a new version is out, the games page says
+so: **Update** downloads it and restarts (on a Mac, the old app goes to the Trash; run the
+app from Applications, or it cannot replace itself).
+
+**With Node.js.** Install [Node.js](https://nodejs.org) (22 or later), then, in a terminal:
 
 ```bash
 npx lucarne2d dev my-game
@@ -13,8 +25,9 @@ the editor on it; `npx lucarne2d dev` alone opens the current folder. npx keeps 
 it downloaded first: `npx lucarne2d@latest dev my-game` takes the newest. Stop the editor
 with Ctrl+C in the terminal.
 
-A game is its own folder (and its own repo), never inside the engine's. `lucarne dev` is
-reachable from this computer only.
+A game is its own folder (and its own repo), never inside the engine's. `lucarne dev`, like
+the app, is reachable from this computer only. The app and `lucarne dev` run side by side:
+the app's port is 5172, `lucarne dev`'s 5173.
 
 A browser that installs web apps can install the editor from `localhost:5173`: start
 `lucarne dev`, then open that app. The port stays 5173 (it never drifts to
@@ -27,7 +40,7 @@ editor shows it, says so, and Undo (⌘Z) brings your change back.
 
 ## The editor online
 
-[The editor online](https://zachariemenetrier.github.io/lucarne/) is the same editor
+[The editor online](https://zachariemenetrier.github.io/lucarne/editor/) is the same editor
 without the local server: Pixels, World, Music and Sounds. Installed as an app (the
 browser's Install or Add to Home Screen), it works offline, on a tablet as on a computer.
 With the game's repository in **Settings**, it syncs with GitHub

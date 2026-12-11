@@ -31,7 +31,7 @@ export function lspBridge(server, gameDir, logger = server.config.logger) {
 
   const start = (client) => {
     stop(client)
-    const proc = spawn(process.execPath, [tscPath(), '--lsp', '--stdio'], { cwd: gameDir, stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawn(tscPath(), ['--lsp', '--stdio'], { cwd: gameDir, stdio: ['pipe', 'pipe', 'pipe'] })
     const s = { proc, stopping: false }
     servers.set(client, s)
     const read = framer((message) => client.send(EVENT, { type: 'message', message }))

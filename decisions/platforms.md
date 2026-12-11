@@ -9,13 +9,34 @@
   so they can be drawn and tried there. It works from the browser's storage, synced through
   GitHub.
 - **Shared on npm as `lucarne2d`** (2026-12-09): `npx lucarne2d dev my-game`; the command
-  stays `lucarne`. `lucarne` on npm is an unrelated tool. The user publishes from their own
-  npm account (`prepublishOnly` runs `npm run dts`). Never write `npx lucarne` in docs; keep
+  stays `lucarne`. `lucarne` on npm is an unrelated tool. The release workflow publishes it
+  (below; `prepublishOnly` runs `npm run dts`). Never write `npx lucarne` in docs; keep
   `files` and `engines` in package.json right for publishing.
-  **Why:** early users code; an app needs Apple signing ($99 a year) and a release process.
-- **Open: an Electron app**, once people who don't code drop off at the install. What an
-  earlier study found: one shared start function, spawn TypeScript 7's native `tsc` directly
-  (not `process.execPath`), Vite's `cacheDir` in `userData`, no asar, one fixed port (saves are
-  per origin).
+  **Why:** people who code get the engine with nothing more than Node.
+- **An app for everyone else** (2026-12-11): `app/` is an Electron shell around this very
+  engine, built for Mac (Apple Silicon), Windows and Linux. It opens on a hub (the games of
+  `~/Documents/Lucarne Games`, and those opened elsewhere), then the editor of one game at a
+  time, on the fixed port 5172 (saves are per origin; not 5173, so it runs next to `lucarne
+  dev`). Not `~/Documents/Lucarne`: a Mac's disk does not tell it from a clone of this repo
+  at `~/Documents/lucarne`.
+  `server/start.mjs` is the one start function of both. The app and the engine are one
+  release: updating swaps the whole app (the old one goes to the Trash).
+  **Why:** the simplest that works. The engine is small next to Electron, so shipping both
+  every release costs downloads, not complexity.
+  **Rejected:** a shell that downloads engines on its own (engine packs per platform, a
+  contract between shell and engine, a hub inside the engine, a fallback): a whole layer for
+  smaller downloads. Apple signing: unsigned apps are fine for this audience; the Mac app is
+  signed ad hoc only (without any signature, Apple Silicon calls it damaged), so macOS asks
+  once to open it anyway (Privacy & Security).
+  **Open:** several engines side by side, as Unity Hub does, if games start breaking across
+  versions: a game would remember the engine that last saved it (in `game.json`), upgrade
+  only when asked, and never open in an older engine.
+- **One release, from a version bump** (2026-12-11): `npm run release` bumps the version and
+  pushes; `.github/workflows/release.yml` sees a version with no GitHub Release yet, tests,
+  builds the three apps under fixed names (so the landing page's `releases/latest/download/…`
+  links never change), makes the release, publishes to npm (trusted publishing, no token) and
+  deploys the site. The online editor is therefore always the released one.
+- **The site is a landing page** (2026-12-11): `site/` at the root of GitHub Pages, the editor
+  online under `/editor/`.
 - **Everything in English**: code, comments, docs, UI text, tests, commits.
   **Why:** the engine is open source, for everyone.

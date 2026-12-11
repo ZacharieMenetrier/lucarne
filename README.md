@@ -9,7 +9,9 @@ drawn, and the code is TypeScript, checked as you type and played at once.
 
 ## Start
 
-Install [Node.js](https://nodejs.org) (22 or later), then, in a terminal:
+[Download the app](https://zachariemenetrier.github.io/lucarne/) for Mac, Windows or Linux:
+everything in it, nothing else to install. Or, with [Node.js](https://nodejs.org) (22 or
+later), in a terminal:
 
 ```bash
 npx lucarne2d dev my-game
@@ -20,7 +22,7 @@ editor on it. `npx lucarne2d@latest dev my-game` takes the newest version.
 
 ## The editor online
 
-[The editor online](https://zachariemenetrier.github.io/lucarne/) draws, makes maps, music
+[The editor online](https://zachariemenetrier.github.io/lucarne/editor/) draws, makes maps, music
 and sounds with nothing to install, and installs as an app that works offline. With a game's
 GitHub repository set in its settings, it syncs the game's art, maps, songs and sounds with
 that repository: draw on a tablet, sync, and the work is a commit, which `git pull` brings to
@@ -40,6 +42,8 @@ of the very engine it runs on.
 npm install
 npm run dev -- ../my-game   # the editor on a game folder, outside this repo
 npm test                    # and npm run typecheck
+npm run app                 # the desktop app, from this checkout
+npm run release             # a new version: CI tests, builds the apps, publishes everything
 ```
 
 [CLAUDE.md](CLAUDE.md) is where to start, for a person or an AI: how the engine is built, its

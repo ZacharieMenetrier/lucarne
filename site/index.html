@@ -1,0 +1,233 @@
+<!doctype html>
+<!-- The landing page, at the root of GitHub Pages (scripts/site.mjs copies site/ next to the
+     editor online, which is built into editor/). The download links name the newest release's
+     files, which keep the same names (app/electron-builder.config.cjs): this page never
+     changes for a release. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucarne — a pixel art game engine</title>
+<meta name="description" content="Draw, compose, code and play your pixel art game in one place. Free and open source, for Mac, Windows, Linux and the browser.">
+<link rel="icon" href="editor/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="editor/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="editor/apple-touch-icon.png">
+<style>
+  @font-face {
+    font-family: 'Hanken Grotesk';
+    src: url('fonts/HankenGrotesk-Variable.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  :root {
+    --cream: #f4efe4;
+    --cream-2: #eae3d3;
+    --ink: #161616;
+    --muted: #6b665d;
+    --night: #0b1530;
+    --night-2: #22396b;
+    --flame: #e8505e;
+    --gold: #ffd23f;
+    font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    font-size: 17px;
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--cream);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  a { color: inherit; }
+  .wrap { width: min(1080px, 100% - 48px); margin: 0 auto; }
+
+  /* The night, through the window: a gradient and a few pixel stars. */
+  .hero { position: relative; overflow: hidden; color: #fff;
+    background: linear-gradient(180deg, var(--night), var(--night-2)); padding-bottom: 96px; }
+  .stars { position: absolute; inset: 0; pointer-events: none; }
+  .stars i { position: absolute; width: 4px; height: 4px; background: #fff; opacity: .8; }
+  .stars i.gold { background: #ffe9a8; width: 6px; height: 6px; }
+  nav { position: relative; display: flex; align-items: center; gap: 24px; padding: 24px 0; }
+  nav .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; text-decoration: none; margin-right: auto; }
+  nav .brand img { width: 40px; height: 40px; border-radius: 10px; }
+  nav a:not(.brand) { text-decoration: none; opacity: .8; }
+  nav a:not(.brand):hover { opacity: 1; }
+
+  .lead { position: relative; padding-top: 72px; max-width: 760px; }
+  h1 { font-size: clamp(40px, 6vw, 68px); line-height: 1.05; letter-spacing: -0.025em; margin: 0 0 24px; font-weight: 800; }
+  h1 em { font-style: normal; color: var(--gold); }
+  .lead p { font-size: 20px; opacity: .85; margin: 0 0 40px; max-width: 620px; }
+
+  .get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .button { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 28px; border-radius: 999px;
+    text-decoration: none; font-weight: 700; font-size: 18px; background: var(--flame); color: #fff;
+    box-shadow: 0 8px 24px rgba(232, 80, 94, .35); transition: transform .15s; }
+  .button:hover { transform: translateY(-1px); }
+  .button.quiet { background: rgba(255, 255, 255, .1); box-shadow: none; border: 1px solid rgba(255, 255, 255, .25); }
+  .button svg { width: 22px; height: 22px; fill: currentColor; }
+  .note { margin-top: 16px; font-size: 15px; opacity: .7; max-width: 620px; }
+  .others { margin-top: 8px; font-size: 15px; opacity: .7; }
+  .others a { margin-right: 14px; }
+
+  section { padding: 88px 0; }
+  h2 { font-size: 36px; letter-spacing: -0.02em; margin: 0 0 12px; line-height: 1.15; }
+  .sub { color: var(--muted); font-size: 19px; margin: 0 0 48px; max-width: 640px; }
+
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .feature { background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 1px 0 var(--cream-2); }
+  .feature h3 { margin: 0 0 8px; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+  .feature h3 b { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .feature p { margin: 0; color: var(--muted); }
+
+  .ways { background: var(--cream-2); }
+  .way { display: grid; grid-template-columns: 220px 1fr auto; gap: 24px; align-items: center; padding: 28px 0;
+    border-top: 1px solid rgba(0, 0, 0, .1); }
+  .way:last-child { border-bottom: 1px solid rgba(0, 0, 0, .1); }
+  .way h3 { margin: 0; font-size: 22px; }
+  .way p { margin: 0; color: var(--muted); }
+  .way .button { height: 46px; font-size: 16px; padding: 0 22px; box-shadow: none; }
+  .way .button.dark { background: var(--ink); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: #fff;
+    padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+
+  footer { padding: 40px 0 56px; color: var(--muted); font-size: 15px; display: flex; flex-wrap: wrap; gap: 20px; }
+  footer a { color: var(--ink); }
+
+  @media (max-width: 720px) {
+    .way { grid-template-columns: 1fr; gap: 10px; }
+    nav a:not(.brand) { display: none; }
+    .lead { padding-top: 32px; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="stars" id="stars"></div>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="./"><img src="editor/icon-192.png" alt="">Lucarne</a>
+      <a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/README.md">Guide</a>
+      <a href="https://github.com/ZacharieMenetrier/lucarne">GitHub</a>
+    </nav>
+    <div class="lead">
+      <h1>Draw, compose, code and <em>play</em>, in one place.</h1>
+      <p>Lucarne is a pixel art game engine: an editor for the sprites, the maps, the music, the
+        sounds and the code of your game, which plays it the moment you change it.</p>
+      <div class="get">
+        <a class="button" id="download" href="#get">Get Lucarne</a>
+        <a class="button quiet" id="online" href="editor/">Open the editor online</a>
+      </div>
+      <div class="note" id="note"></div>
+      <div class="others" id="others"></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="wrap">
+      <h2>Everything a pixel art game is made of</h2>
+      <p class="sub">One editor, one look, one game folder. What you draw is what the game uses,
+        with nothing to export in between.</p>
+      <div class="features">
+        <div class="feature"><h3><b style="background:#e8505e"></b>Pixels</h3>
+          <p>Every sprite, tileset and font of the game on one board, at the same scale: draw on
+            any of them and see at once that they belong together.</p></div>
+        <div class="feature"><h3><b style="background:#22396b"></b>World</h3>
+          <p>Every map of the game in one world, each at its place. Paint tiles, place actors,
+            and walk from one map to the next.</p></div>
+        <div class="feature"><h3><b style="background:#ffd23f"></b>Music</h3>
+          <p>Songs are notes played by recorded instruments, written on a piano roll and heard
+            as you write them.</p></div>
+        <div class="feature"><h3><b style="background:#5bb974"></b>Sounds</h3>
+          <p>Sound effects are drawn, not recorded: shape a jump, a coin or a hit and hear it
+            right away.</p></div>
+        <div class="feature"><h3><b style="background:#6b8cff"></b>Code</h3>
+          <p>Your game's code is TypeScript, checked as you type. Actors and scripts read like
+            the game they describe.</p></div>
+        <div class="feature"><h3><b style="background:#c45be0"></b>Play</h3>
+          <p>Press Play and the game runs. Play together online, and build it for the web, ready
+            for itch.io.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ways" id="get">
+    <div class="wrap">
+      <h2>Three ways in</h2>
+      <p class="sub">The same editor every time. Free and open source.</p>
+      <div class="way">
+        <h3>The app</h3>
+        <p>For Mac (Apple Silicon), Windows and Linux. Everything in it, nothing else to install;
+          it updates itself.</p>
+        <a class="button" id="download-2" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest">Download</a>
+      </div>
+      <div class="way">
+        <h3>The editor online</h3>
+        <p>In the browser, on a computer or a tablet: add it to the home screen and it works
+          offline. Draw, make maps, music and sounds, and sync them with GitHub.</p>
+        <a class="button dark" href="editor/">Open</a>
+      </div>
+      <div class="way">
+        <h3>With Node.js</h3>
+        <p>For people who code: <code>npx lucarne2d dev my-game</code> opens the editor on a game
+          folder, next to your own tools.</p>
+        <a class="button dark" href="https://www.npmjs.com/package/lucarne2d">npm</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>Lucarne is free and open source (MIT).</span>
+  <a href="https://github.com/ZacharieMenetrier/lucarne">GitHub</a>
+  <a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/README.md">The guide</a>
+  <a href="https://github.com/ZacharieMenetrier/lucarne/releases">Every version</a>
+</footer>
+
+<script>
+  // The big button is this system's: the app on a computer, the editor online on a tablet.
+  const LATEST = 'https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/'
+  const APPS = {
+    mac: { name: 'Mac', file: 'Lucarne-mac.dmg',
+      note: 'For Apple Silicon. The first time, macOS says it cannot check the app: open System Settings › Privacy & Security, then Open Anyway.' },
+    windows: { name: 'Windows', file: 'Lucarne-windows.exe',
+      note: 'Windows may warn about an unknown app: More info, then Run anyway.' },
+    linux: { name: 'Linux', file: 'Lucarne-linux.AppImage',
+      note: 'An AppImage: make it executable, then run it.' },
+  }
+  const ua = navigator.userAgent
+  const touch = navigator.maxTouchPoints > 1
+  const system =
+    /iPhone|iPad|Android/.test(ua) || (/Macintosh/.test(ua) && touch) ? 'tablet'
+    : /Mac/.test(ua) ? 'mac'
+    : /Win/.test(ua) ? 'windows'
+    : /Linux|X11/.test(ua) ? 'linux'
+    : 'tablet'
+  const $ = (id) => document.getElementById(id)
+  if (system === 'tablet') {
+    $('download').textContent = 'Open the editor'
+    $('download').href = 'editor/'
+    $('online').remove()
+    $('note').textContent = 'Then Share › Add to Home Screen: it opens like an app, and works offline.'
+  } else {
+    const app = APPS[system]
+    $('download').textContent = `Download for ${app.name}`
+    $('download').href = LATEST + app.file
+    $('download-2').href = LATEST + app.file
+    $('note').textContent = app.note
+    $('others').innerHTML = 'Also for ' + Object.entries(APPS).filter(([k]) => k !== system)
+      .map(([, a]) => `<a href="${LATEST + a.file}">${a.name}</a>`).join('')
+  }
+
+  // A few stars, where they fall.
+  const stars = $('stars')
+  for (let i = 0; i < 40; i++) {
+    const s = document.createElement('i')
+    if (i % 5 === 0) s.className = 'gold'
+    s.style.left = `${Math.random() * 100}%`
+    s.style.top = `${Math.random() * 100}%`
+    s.style.opacity = String(0.3 + Math.random() * 0.6)
+    stars.append(s)
+  }
+</script>
+</body>
+</html>

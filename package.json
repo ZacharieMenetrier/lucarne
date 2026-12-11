@@ -38,13 +38,15 @@
   ],
   "scripts": {
     "dev": "node bin/lucarne.mjs dev",
-    "build": "node scripts/dts.mjs && vite build",
+    "app": "npm --prefix app install --no-audit --no-fund --silent && npm --prefix app start",
+    "build": "node scripts/dts.mjs && vite build && node scripts/site.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.mjs",
     "bench": "LUCARNE_BENCH=1 vitest run --config vitest.config.mjs",
     "dts": "node scripts/dts.mjs",
     "icons": "node scripts/icons.mjs",
-    "prepublishOnly": "npm run dts"
+    "prepublishOnly": "npm run dts",
+    "release": "npm version patch -m 'Release %s' && git push --follow-tags"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

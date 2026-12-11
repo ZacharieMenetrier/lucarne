@@ -1,0 +1,223 @@
+<!doctype html>
+<!-- The hub: what the app shows first. Its games (made in ~/Documents/Lucarne Games, or opened from
+     elsewhere), a new one, another folder, and the update when there is one. It asks the app
+     for everything through window.hub (preload.cjs); the look is the editor's
+     (editor/src/style.css). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src file:; font-src file:">
+<title>Lucarne</title>
+<style>
+  @font-face {
+    font-family: 'Hanken Grotesk';
+    src: url('../editor/src/fonts/HankenGrotesk-Variable.woff2') format('woff2');
+    font-weight: 100 900;
+  }
+  :root {
+    --bg: #161616;
+    --panel: #1e1e1e;
+    --panel-2: #2e2e2e;
+    --line: rgba(255, 255, 255, 0.09);
+    --line-strong: rgba(255, 255, 255, 0.18);
+    --text: #ededed;
+    --muted: #8f8f8f;
+    --brand: #e8505e;
+    --danger: #e0566b;
+    --radius: 12px;
+    color-scheme: dark;
+    font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+  body { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
+  main { width: min(960px, 100% - 64px); margin: 0 auto; padding: 48px 0 64px; flex: 1; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 40px; }
+  header img { width: 52px; height: 52px; }
+  header h1 { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+  header .version { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .update { margin-left: auto; display: none; align-items: center; gap: 12px; padding: 6px 6px 6px 14px;
+    border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); }
+  .update.shown { display: flex; }
+  .update .bar { width: 120px; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; display: none; }
+  .update .bar i { display: block; height: 100%; width: 0; background: var(--text); }
+  .update.busy .bar { display: block; }
+  .update.busy button { display: none; }
+
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .row h2 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px;
+    border: 1px solid var(--line-strong); background: var(--panel); }
+  .btn:hover { background: var(--panel-2); }
+  .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+  .btn.primary:hover { background: #fff; }
+  .btn svg { width: 18px; height: 18px; fill: currentColor; }
+
+  form { display: none; gap: 8px; align-items: center; margin-bottom: 16px; padding: 12px; border-radius: var(--radius);
+    background: var(--panel); border: 1px solid var(--line); }
+  form.shown { display: flex; flex-wrap: wrap; }
+  form input { flex: 1; min-width: 200px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong);
+    background: var(--bg); outline: none; user-select: text; -webkit-user-select: text; }
+  form input:focus { border-color: var(--text); }
+  form .error { flex-basis: 100%; color: var(--danger); min-height: 0; }
+  form .error:empty { display: none; }
+
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .game { position: relative; text-align: left; padding: 16px 16px 14px; border-radius: var(--radius); border: 1px solid var(--line);
+    background: var(--panel); display: flex; flex-direction: column; gap: 6px; min-height: 92px; }
+  .game:hover { border-color: var(--line-strong); background: #232323; }
+  .game .name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 32px; }
+  .game .where { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .game .when { color: var(--muted); margin-top: auto; }
+  .game .reveal { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 8px; border: 0;
+    background: transparent; color: var(--muted); display: grid; place-items: center; opacity: 0; }
+  .game:hover .reveal { opacity: 1; }
+  .game .reveal:hover { background: var(--panel-2); color: var(--text); }
+  .game .reveal svg { width: 18px; height: 18px; fill: currentColor; }
+
+  .empty { padding: 56px 24px; text-align: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius); }
+  .empty strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+
+  .opening { position: fixed; inset: 0; background: var(--bg); display: none; place-items: center; color: var(--muted); font-size: 15px; }
+  .opening.shown { display: grid; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="">
+    <div>
+      <h1>Lucarne</h1>
+      <div class="version" id="version"></div>
+    </div>
+    <div class="update" id="update">
+      <span id="update-text"></span>
+      <span class="bar"><i id="update-bar"></i></span>
+      <button class="btn primary" id="update-button">Update</button>
+    </div>
+  </header>
+
+  <div class="row">
+    <h2>Games</h2>
+    <button class="btn" id="choose">Open folder…</button>
+    <button class="btn primary" id="new"><svg viewBox="0 -960 960 960"><path d="M450-450H200v-60h250v-250h60v250h250v60H510v250h-60v-250Z"/></svg>New game</button>
+  </div>
+  <form id="create" autocomplete="off">
+    <input id="name" placeholder="my-game" spellcheck="false">
+    <button class="btn primary" type="submit">Create</button>
+    <button class="btn" type="button" id="cancel">Cancel</button>
+    <div class="error" id="error"></div>
+  </form>
+  <div class="games" id="games"></div>
+</main>
+<div class="opening" id="opening"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id)
+  const FOLDER = '<svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Zm1.5 0v11h15v-9h-9l-2-2h-4Z"/></svg>'
+
+  /** "Today", "Yesterday", "3 days ago", or the date. */
+  function when(time) {
+    const days = Math.floor((startOfDay(Date.now()) - startOfDay(time)) / 864e5)
+    if (days <= 0) return 'Today'
+    if (days === 1) return 'Yesterday'
+    if (days < 7) return `${days} days ago`
+    return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+  }
+  function startOfDay(time) {
+    const d = new Date(time)
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  }
+
+  function open(game) {
+    $('opening').textContent = `Opening ${game.name}…`
+    $('opening').classList.add('shown')
+    window.hub.open(game.path)
+  }
+
+  async function show() {
+    const { version, folder, games } = await window.hub.state()
+    $('version').textContent = `Version ${version}`
+    const list = $('games')
+    list.replaceChildren()
+    if (!games.length) {
+      list.innerHTML = '<div class="empty" style="grid-column: 1 / -1"><strong>No games yet</strong>Make your first one with New game: it goes in Documents, in the Lucarne Games folder.</div>'
+      return
+    }
+    for (const game of games) {
+      const card = document.createElement('div')
+      card.className = 'game'
+      card.tabIndex = 0
+      card.title = game.path
+      const name = document.createElement('div')
+      name.className = 'name'
+      name.textContent = game.name
+      const where = document.createElement('div')
+      where.className = 'where'
+      // Left to right inside a right-to-left box: a long path loses its start, not its end.
+      where.textContent = `‎${game.inGames ? 'Documents › Lucarne Games' : game.path}‎`
+      const time = document.createElement('div')
+      time.className = 'when'
+      time.textContent = when(game.time)
+      const reveal = document.createElement('button')
+      reveal.className = 'reveal'
+      reveal.title = 'Show the folder'
+      reveal.innerHTML = FOLDER
+      reveal.addEventListener('click', (e) => {
+        e.stopPropagation()
+        window.hub.reveal(game.path)
+      })
+      card.append(name, where, time, reveal)
+      card.addEventListener('click', () => open(game))
+      card.addEventListener('keydown', (e) => e.key === 'Enter' && open(game))
+      list.append(card)
+    }
+  }
+
+  $('choose').addEventListener('click', () => window.hub.choose())
+  $('new').addEventListener('click', () => {
+    $('create').classList.add('shown')
+    $('name').focus()
+  })
+  $('cancel').addEventListener('click', () => {
+    $('create').classList.remove('shown')
+    $('error').textContent = ''
+  })
+  $('name').addEventListener('input', () => ($('error').textContent = ''))
+  $('create').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const name = $('name').value.trim()
+    $('opening').textContent = `Opening ${name}…`
+    $('opening').classList.add('shown')
+    const error = await window.hub.create(name)
+    if (error) {
+      $('opening').classList.remove('shown')
+      $('error').textContent = error
+    }
+  })
+
+  window.hub.updateCheck().then((update) => {
+    if (!update) return
+    $('update-text').textContent = `Lucarne ${update.version} is out`
+    $('update').classList.add('shown')
+  })
+  window.hub.onProgress((done) => ($('update-bar').style.width = `${Math.round(done * 100)}%`))
+  $('update-button').addEventListener('click', async () => {
+    $('update').classList.add('busy')
+    $('update-text').textContent = 'Downloading…'
+    const error = await window.hub.update()
+    if (error) {
+      $('update').classList.remove('busy')
+      $('update-text').textContent = error
+    }
+  })
+
+  show()
+</script>
+</body>
+</html>
