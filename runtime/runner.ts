@@ -83,6 +83,11 @@ export class Runner implements Watcher {
   readonly timings = { update: 0, draw: 0, frame: 0 }
   /** This machine shows another's game (see net.ts), or null. */
   private guesting: Guesting | null = null
+  /**
+   * The page goes away (closed, reloaded): guests and the host hear a goodbye now. A browser
+   * drops its connections without a word, and the other side would wait out a silence.
+   */
+  private readonly leaving = () => shutdownNet()
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -137,6 +142,7 @@ export class Runner implements Watcher {
     // Before the game's first update: a `net.join()` in a `create()` joins through this runner.
     // A start that fails or is stopped lets it go (`stop`).
     setWatcher(this)
+    window.addEventListener('pagehide', this.leaving)
     try {
       await this.boot(this._seed)
     } catch (err) {
@@ -230,6 +236,7 @@ export class Runner implements Watcher {
     cancelAnimationFrame(this.frame)
     // Guests go back to their own game; a visit here ends.
     shutdownNet()
+    window.removeEventListener('pagehide', this.leaving)
     this.guesting = null
     setWatcher(null)
     listenInput(null)

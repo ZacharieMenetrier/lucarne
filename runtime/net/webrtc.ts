@@ -26,6 +26,8 @@ const NO_DIRECT_ROUTE = 'The two networks do not let these machines connect dire
 /** How long a last word (a goodbye) has to arrive before the connection closes anyway. */
 const LAST_WORD_MS = 2000
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 interface Signal {
   sdp?: RTCSessionDescriptionInit
   ice?: RTCIceCandidateInit
@@ -79,7 +81,8 @@ class Signals {
 class Link implements Peer {
   onControl: (text: string) => void = () => {}
   onPlay: (text: string) => void = () => {}
-  onClose: (lost: boolean) => void = () => {}
+  onClose: () => void = () => {}
+  /** Closed by this side, or heard closed: `onClose` is called at most once, never for this side's own `close()`. */
   private closed = false
 
   constructor(
@@ -92,14 +95,17 @@ class Link implements Peer {
     ctl.onmessage = (e) => this.onControl(String(e.data))
     play.onmessage = (e) => this.onPlay(String(e.data))
     // Closed by the other side without a last word, or the connection failed: lost. (A last
-    // word reached this side first, and the game already ended the visit with it.)
+    // word reached this side first, and the game already closed this side with it.)
     const lost = () => {
-      this.finish(true)
+      if (!this.closed) {
+        this.closed = true
+        this.onClose()
+      }
       release()
     }
     ctl.onclose = lost
     pc.addEventListener('connectionstatechange', () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') lost()
+      if (pc.connectionState === 'failed') lost()
     })
   }
 
@@ -117,27 +123,17 @@ class Link implements Peer {
   }
 
   close(lastWord?: string) {
-    this.finish(false)
-    const end = () => this.release()
-    if (lastWord === undefined || this.ctl.readyState !== 'open') return end()
+    this.closed = true
+    if (lastWord === undefined || this.ctl.readyState !== 'open') return this.release()
     try {
       this.ctl.send(lastWord)
     } catch {
-      return end()
+      return this.release()
     }
     // Closing now could lose the last word (still on its way, or resent after a loss): the
-    // other side closes once it has it, or the connection goes after a while all the same.
-    const timer = setTimeout(end, LAST_WORD_MS)
-    this.ctl.addEventListener('close', () => {
-      clearTimeout(timer)
-      end()
-    })
-  }
-
-  private finish(lost: boolean) {
-    if (this.closed) return
-    this.closed = true
-    this.onClose(lost)
+    // other side closes once it has it (`ctl.onclose` releases it then), or the connection
+    // goes after a while all the same.
+    setTimeout(this.release, LAST_WORD_MS)
   }
 }
 
@@ -178,8 +174,6 @@ export class WebNetwork implements Network {
   constructor(private readonly base: string) {}
 
   async host(version: string, onPeer: (peer: Peer) => void, onLost: () => void): Promise<string> {
-    if (this.room) return this.room.code
-    if (this.shut) throw new Error('Playing online stopped.')
     let answer: { code: string; key: string; ice: RTCIceServer[] }
     try {
       answer = await ask(this.base, 'host', { version })
@@ -219,12 +213,12 @@ export class WebNetwork implements Network {
             } catch {
               // Not reached: asked again in a moment.
             }
-            if (again?.code === room.code) continue
-            if (again) void ask(this.base, 'end', { code: again.code, key: again.key }).catch(() => {})
             if (!again) {
-              await new Promise((r) => setTimeout(r, 1000))
+              await sleep(1000)
               continue
             }
+            if (again.code === room.code) continue
+            void ask(this.base, 'end', { code: again.code, key: again.key }).catch(() => {})
           }
           room.live = false
           this.rooms.delete(room)
@@ -234,7 +228,7 @@ export class WebNetwork implements Network {
           }
           return
         }
-        await new Promise((r) => setTimeout(r, 1000))
+        await sleep(1000)
         continue
       }
       for (const { from, data } of messages) {
@@ -308,20 +302,12 @@ export class WebNetwork implements Network {
     const [pc, release] = this.connect(joined.ice)
     const ctl = pc.createDataChannel('ctl', { ordered: true })
     const play = pc.createDataChannel('play', { ordered: false, maxRetransmits: 0 })
-    // The offer and this side's addresses, in the order they are made.
+    // The offer and this side's addresses, in the order they are made (an address that
+    // overtakes the offer waits for it on the host's side, see `Signals`).
     const send = inOrder((data) => ask(this.base, 'send', { code, from: joined.guest, to: 'host', data }))
-    const early: RTCIceCandidateInit[] = []
-    let offered = false
-    pc.onicecandidate = (e) => {
-      if (!e.candidate) return
-      // An address found before the offer was sent waits for it.
-      if (offered) send({ ice: e.candidate.toJSON() })
-      else early.push(e.candidate.toJSON())
-    }
+    pc.onicecandidate = (e) => e.candidate && send({ ice: e.candidate.toJSON() })
     await pc.setLocalDescription(await pc.createOffer())
     send({ sdp: pc.localDescription!.toJSON() })
-    offered = true
-    for (const ice of early) send({ ice })
     const signals = new Signals(pc)
     let waiting = true
     // The host's answer and addresses, until both channels are open.
@@ -333,7 +319,7 @@ export class WebNetwork implements Network {
         } catch (err) {
           // No room any more: the join fails at its timeout. Otherwise, asked again.
           if ((err as { status?: number }).status === 404) return
-          await new Promise((r) => setTimeout(r, 500))
+          await sleep(500)
           continue
         }
         for (const { data } of messages) {

@@ -76,25 +76,19 @@ async function readLimited(request, limit) {
   if (Number(request.headers.get('Content-Length') ?? 0) > limit) return null
   if (!request.body) return ''
   const reader = request.body.getReader()
-  const parts = []
+  const decoder = new TextDecoder()
+  let text = ''
   let size = 0
   for (;;) {
     const { done, value } = await reader.read()
-    if (done) break
+    if (done) return text + decoder.decode()
     size += value.byteLength
     if (size > limit) {
       await reader.cancel()
       return null
     }
-    parts.push(value)
+    text += decoder.decode(value, { stream: true })
   }
-  const all = new Uint8Array(size)
-  let at = 0
-  for (const p of parts) {
-    all.set(p, at)
-    at += p.byteLength
-  }
-  return new TextDecoder().decode(all)
 }
 
 function json(value, status = 200) {

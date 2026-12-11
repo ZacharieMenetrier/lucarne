@@ -80,7 +80,7 @@ export class Playout {
     // The first picture at or after the time played: picture u shows update u - 1 to u.
     let next: number | null = null
     for (const u of this.pictures.keys()) if (u >= playing && (next === null || u < next)) next = u
-    for (const u of [...this.pictures.keys()]) if (u < Math.min(next ?? this.latest, Math.floor(playing))) this.pictures.delete(u)
+    for (const u of this.pictures.keys()) if (u < Math.min(next ?? this.latest, Math.floor(playing))) this.pictures.delete(u)
     // None yet (later than ever): the last one, as it is.
     if (next === null) return { picture: this.pictures.get(this.latest)!, alpha: 1 }
     return { picture: this.pictures.get(next)!, alpha: Math.max(0, Math.min(1, playing - (next - 1))) }

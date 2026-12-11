@@ -224,14 +224,14 @@ describe('pictures on the wire', () => {
 })
 
 /** Two ends of a connection, in memory: what one sends, the other receives. */
-function pair(): [Peer & { played: string[]; controls: string[] }, Peer & { played: string[]; controls: string[] }] {
+function pair(): [Peer & { played: string[]; controls: string[]; closed: boolean }, Peer & { played: string[]; controls: string[]; closed: boolean }] {
   const make = () => ({
     played: [] as string[],
     controls: [] as string[],
     onControl: (_: string) => {},
     onPlay: (_: string) => {},
-    onClose: (_: boolean) => {},
-    other: null as unknown as { onControl: (t: string) => void; onPlay: (t: string) => void; onClose: (l: boolean) => void; controls: string[]; played: string[] },
+    onClose: () => {},
+    other: null as unknown as { onControl: (t: string) => void; onPlay: (t: string) => void; onClose: () => void; controls: string[]; played: string[]; closed: boolean },
     sendControl(text: string) {
       this.other.controls.push(text)
       this.other.onControl(text)
@@ -240,7 +240,10 @@ function pair(): [Peer & { played: string[]; controls: string[] }, Peer & { play
       this.other.played.push(text)
     },
     closed: false,
-    /** As a real connection: the last word arrives, then the other side hears the end (lost without one). */
+    /**
+     * As a real connection: the last word arrives, then the other side hears the end, unless it
+     * closed already (on the last word). A side never hears its own close.
+     */
     close(lastWord?: string) {
       if (this.closed) return
       this.closed = true
@@ -248,7 +251,9 @@ function pair(): [Peer & { played: string[]; controls: string[] }, Peer & { play
         this.other.controls.push(lastWord)
         this.other.onControl(lastWord)
       }
-      this.other.onClose(lastWord === undefined)
+      if (this.other.closed) return
+      this.other.closed = true
+      this.other.onClose()
     },
   })
   const a = make()
@@ -505,7 +510,6 @@ describe('opening a room', () => {
       let lost = 0
       const web = new WebNetwork('/meet')
       const first = await web.host('v1', () => {}, () => lost++)
-      expect(await web.host('v1', () => {}, () => lost++)).toBe(first)
       web.closeRoom()
       await vi.advanceTimersByTimeAsync(0)
       await expect(meeting.handle('join', { code: first, version: 'v1' })).rejects.toMatchObject({ status: 404 })
@@ -739,8 +743,8 @@ describe('a guest', () => {
       vi.advanceTimersByTime(500)
     }
     expect(why).toBe(null)
-    let hostHeard: boolean | null = null
-    hostEnd.onClose = (lost) => (hostHeard = lost)
+    let hostHeard = false
+    hostEnd.onClose = () => (hostHeard = true)
     now += 5500
     vi.advanceTimersByTime(1000)
     expect(why).toBe('lost')
@@ -753,11 +757,9 @@ describe('a guest', () => {
     const view = new Guesting(guestEnd, 2)
     let why: string | null = null
     view.onEnd = (w) => (why = w)
-    let closed = false
-    hostEnd.onClose = () => (closed = true)
     hostEnd.close('{"t":"bye"}')
     expect(why).toBe('closed')
-    expect(closed).toBe(true)
+    expect(guestEnd.closed).toBe(true)
   })
 })
 
@@ -814,12 +816,10 @@ describe('keeping in touch with guests', () => {
     const [hostEnd, guestEnd] = pair()
     onPeer!(hostEnd)
     guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend' }))
-    let lost: boolean | null = null
-    guestEnd.onClose = (l) => (lost = l)
     guestEnd.close('{"t":"bye"}')
     expect(players.map((p) => p.number)).toEqual([1])
     // The host closed in turn: the guest's side ends at once, not after a wait.
-    expect(lost).toBe(true)
+    expect(hostEnd.closed).toBe(true)
   })
 })
 

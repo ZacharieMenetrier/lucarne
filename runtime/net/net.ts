@@ -47,8 +47,11 @@ export interface Peer {
   sendPlay(text: string): void
   onControl: (text: string) => void
   onPlay: (text: string) => void
-  /** The connection ended (`lost`: the other side closed it without a last word, or it failed). */
-  onClose: (lost: boolean) => void
+  /**
+   * The other side closed the connection without a last word, or it failed: lost. Never called
+   * for this side's own `close()`.
+   */
+  onClose: () => void
   /**
    * Ends the connection. A `lastWord` (a goodbye) is sent first on the reliable channel, and
    * the connection stays until the other side closed it (or a while), so that it arrives: the
@@ -71,7 +74,7 @@ export interface Network {
   /**
    * Opens a room for this version of the game: its code. Each guest comes through `onPeer`.
    * `onLost`: the meeting point forgot the room (the host did not ask it for a long while), so
-   * the code stopped working. While a room is open, hosting again gives its code.
+   * the code stopped working.
    */
   host(version: string, onPeer: (peer: Peer) => void, onLost: () => void): Promise<string>
   /** No more guests: the code stops working, and hosting again opens a new room. */
@@ -494,7 +497,6 @@ async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
     peer.close(BYE)
     throw new Error('net.join(): the join was cancelled.')
   }
-  const early: string[] = []
   const number = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => {
       peer.close(BYE)
@@ -502,8 +504,6 @@ async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
     }, 10000)
     peer.onControl = (text) => {
       const msg = JSON.parse(text) as { t: string; number?: number; why?: string }
-      // A whole picture may come right after the welcome: the visit reads it.
-      if (msg.t === 'pic') return early.push(text)
       clearTimeout(timer)
       if (msg.t === 'welcome') resolve(msg.number!)
       else {
@@ -525,7 +525,6 @@ async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
   }
   ended = null
   const view = new Guesting(peer, number)
-  for (const text of early) view.hear(text)
   watching = view
   runner.watch(view)
 }
@@ -563,7 +562,7 @@ export class Guesting {
   ) {
     peer.onPlay = (text) => this.hear(text)
     peer.onControl = (text) => this.hear(text)
-    peer.onClose = (lost) => this.end(lost ? 'lost' : 'closed')
+    peer.onClose = () => this.end('lost')
     // Also while this page is hidden (no frames then, but timers, slowed): the host hears this
     // machine is still there, and this machine notices a host gone quiet.
     this.beat = setInterval(() => {
@@ -591,13 +590,10 @@ export class Guesting {
     // Late: not shown. A whole picture is kept all the same: the next ones are made from it.
     if (msg.u <= this.latest && msg.b !== -1) return
     const base = msg.b === -1 ? null : this.have.get(msg.b)
-    if (msg.b !== -1 && !base) return
-    const w = apply(base ?? null, msg.d)
-    if (msg.u <= this.latest) {
-      this.have.set(msg.u, w)
-      return
-    }
+    if (base === undefined) return
+    const w = apply(base, msg.d)
     this.have.set(msg.u, w)
+    if (msg.u <= this.latest) return
     for (const k of this.have.keys()) if (k < msg.u - 120) this.have.delete(k)
     this.latest = msg.u
     if (this.known.size > 4000) this.known.clear()
