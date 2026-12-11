@@ -1,0 +1,61 @@
+# The landing page, between releases: a push to main that changes site/ deploys it to GitHub
+# Pages within minutes, without a release (decisions/platforms.md). The editor online next to
+# it stays the released one: it is built from the latest GitHub Release's tag, and only the
+# page comes from main. A release deploys both from its own commit (release.yml, pages).
+# It can also be run from the Actions tab ("Run workflow").
+
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: [site/**, scripts/site.mjs, .github/workflows/site.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time, this one or a release's: the last one started wins.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.released.outputs.tag }}
+          path: released
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: released/package-lock.json
+      # The released editor, built as its release built it.
+      - run: npm ci && npm run build
+        working-directory: released
+      # The page from main around it (scripts/site.mjs keeps dist/editor/).
+      - run: |
+          mkdir dist
+          mv released/dist/editor dist/editor
+          node scripts/site.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

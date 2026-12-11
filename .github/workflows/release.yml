@@ -8,6 +8,7 @@
 #   publish  npm (trusted publishing: no token, npmjs.com trusts this workflow), then the
 #            GitHub Release with the apps. The release comes last: it is what says "done".
 #   pages    the landing page (site/) and the editor online (editor/) on GitHub Pages.
+#            Between releases, site.yml deploys the page alone.
 #
 # A failed job can be run again from the Actions tab ("Re-run failed jobs"): a step done
 # already is skipped (npm) or comes last (the release).
@@ -127,6 +128,10 @@ jobs:
   pages:
     needs: publish
     runs-on: ubuntu-latest
+    # One deployment at a time, this one or site.yml's (the page between releases).
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

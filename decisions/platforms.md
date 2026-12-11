@@ -37,6 +37,10 @@
   links never change), makes the release, publishes to npm (trusted publishing, no token) and
   deploys the site. The online editor is therefore always the released one.
 - **The site is a landing page** (2026-12-11): `site/` at the root of GitHub Pages, the editor
-  online under `/editor/`.
+  online under `/editor/`. Between releases, a push to main that changes `site/` deploys the
+  page alone (`.github/workflows/site.yml`), around the editor built from the latest release's
+  tag: the page is not engine code, and a release only for a page would publish an identical
+  npm package. **Rejected:** deploying main's editor with it, which would put unreleased
+  engine changes online.
 - **Everything in English**: code, comments, docs, UI text, tests, commits.
   **Why:** the engine is open source, for everyone.

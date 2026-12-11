@@ -4,7 +4,7 @@ A pixel art game engine: an editor to draw, compose, code and play (`editor/`, s
 `lucarne dev`: `bin/`, `server/`), and the runtime games import (`runtime/`). Games live in
 their own folders and repos, never in this one. `app/` is the desktop app (Electron around
 this engine), `site/` the landing page; both are released by one workflow
-(`decisions/platforms.md`).
+(`decisions/platforms.md`), and the page alone between releases.
 
 - `docs/`: the guide, for whoever makes a game. `lucarne dev` copies it into every game folder,
   so it describes the engine as it is now. Its index is imported at the end of this file (its
