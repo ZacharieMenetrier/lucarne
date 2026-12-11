@@ -18,14 +18,14 @@
 import type { Session } from '../session'
 import { renderOnChange } from '../model'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
-import { confirmDialog, fillSlider, h, openDialog, toast } from '../dialog'
+import { askName, confirmDialog, fillSlider, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { isPlaying } from '../play/play'
 import type { Project } from '../project'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
-import { nameError } from '../../../server/names.mjs'
+import { nameError, uniqueName } from '../../../server/names.mjs'
 import { RATE } from '../../../runtime/sound/sound'
 import { audioContext, bufferOf, renewAudio } from '../../../runtime/sound/audio'
 import {
@@ -326,22 +326,13 @@ export class SoundsPage {
   }
 
   private unique(base: string) {
-    if (!this.has(base)) return base
-    for (let i = 2; ; i++) if (!this.has(`${base}${i}`)) return `${base}${i}`
+    return uniqueName(base, (n) => this.has(n))
   }
 
   private nameError(name: string, current?: string) {
     return nameError(name, 'sound', 'jump', (n) => this.own.has(n), current)
   }
 
-  private async askName(title: string, value: string, action: string, current?: string) {
-    const input = h('input', { type: 'text', value, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    const res = await openDialog(title, h('div', { className: 'fields' }, h('label', {}, 'Name', input)), [
-      { label: 'Cancel', value: 'cancel' },
-      { label: action, value: 'ok', kind: 'primary' },
-    ], () => this.nameError(input.value.trim(), current))
-    return res === 'ok' ? input.value.trim() : null
-  }
 
   private async add(name: string, sound: Sound) {
     try {
@@ -361,7 +352,7 @@ export class SoundsPage {
   private async newSound() {
     let chosen: string | null = null
     let auto = this.unique('sound')
-    const input = h('input', { type: 'text', value: auto, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const input = textField({ value: auto })
     const items: HTMLButtonElement[] = []
     const item = (preset: string | null) => {
       const b = h('button', {
@@ -410,7 +401,7 @@ export class SoundsPage {
   }
 
   private async rename(from: string) {
-    const to = await this.askName('Rename sound', from, 'Rename', from)
+    const to = await askName('Rename sound', from, 'Rename', (n) => this.nameError(n, from))
     if (!to || to === from) return
     await this.flush()
     const sound = this.own.get(from)!

@@ -4,7 +4,7 @@
 import { AUTOTILE_SIZE, type AutotileFormat } from '../../../runtime/autotiles'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { BOARD_GAP } from '../board'
-import { confirmDialog, h, openDialog, toast } from '../dialog'
+import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import type { Editor } from './editor'
 import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, type PresetFont } from '../font'
 import { icon } from '../icons'
@@ -173,7 +173,7 @@ export class SpriteList {
    * of its template, 4 × 4 tiles, which the board shows faintly to draw on.
    */
   async newTileset() {
-    const nameInput = h('input', { type: 'text', value: shownName(this.uniqueName(tilesetKey('tileset'))), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const nameInput = textField({ value: shownName(this.uniqueName(tilesetKey('tileset'))) })
     const size = this.tileFields(8)
     const t = this.host.editor.tileSize
     const formats: { id: AutotileFormat | null; name: string; about: string }[] = [
@@ -217,7 +217,7 @@ export class SpriteList {
     const unique = (base: string) => shownName(this.uniqueName(fontKey(base)))
     let auto = unique('font')
     let chosen: PresetFont | null = null
-    const nameInput = h('input', { type: 'text', value: auto, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const nameInput = textField({ value: auto })
     const items: HTMLButtonElement[] = []
     const item = (preset: PresetFont | null) => {
       const b = h('button', {
@@ -277,7 +277,7 @@ export class SpriteList {
   }
 
   async newSprite() {
-    const nameInput = h('input', { type: 'text', value: this.uniqueName('sprite'), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const nameInput = textField({ value: this.uniqueName('sprite') })
     const size = this.sizeFields(16, 16)
     const body = h('div', { className: 'fields' }, h('label', {}, 'Name', nameInput), size.el)
     const res = await openDialog('New sprite', body, [
@@ -308,15 +308,8 @@ export class SpriteList {
   private async askRename(from: string) {
     const shown = shownName(from)
     const prefix = from.slice(0, from.length - shown.length)
-    const nameInput = h('input', { type: 'text', value: shown, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    const body = h('div', { className: 'fields' }, h('label', {}, 'Name', nameInput))
-    queueMicrotask(() => nameInput.select())
-    const res = await openDialog(isTileset(from) ? 'Rename tileset' : isFont(from) ? 'Rename font' : 'Rename sprite', body, [
-      { label: 'Cancel', value: 'cancel' },
-      { label: 'Rename', value: 'ok', kind: 'primary' },
-    ], () => this.nameError(nameInput.value.trim(), shown, prefix))
-    const name = nameInput.value.trim()
-    if (res !== 'ok' || name === shown || !this.host.editor.sprites.has(from)) return
+    const name = await askName(isTileset(from) ? 'Rename tileset' : isFont(from) ? 'Rename font' : 'Rename sprite', shown, 'Rename', (n) => this.nameError(n, shown, prefix))
+    if (!name || name === shown || !this.host.editor.sprites.has(from)) return
     await this.renameSprite(from, prefix + name)
   }
 

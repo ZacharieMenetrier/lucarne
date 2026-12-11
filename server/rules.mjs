@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseAst } from 'rolldown/parseAst'
 import { ACTORS_DIR, CODE_DIR, SERVICES_DIR } from './layout.mjs'
+import { className } from './names.mjs'
 
 /** Names a game's code may not reach (unless the file declares its own): what each is instead. */
 const FOREIGN = new Map([
@@ -42,15 +43,6 @@ const TYPE_KEYS = new Set(['typeAnnotation', 'returnType', 'typeParameters', 'ty
 const TYPE_ONLY = new Set(['TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction', 'TSModuleDeclaration', 'TSImportEqualsDeclaration'])
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
 const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement'])
-
-/** The class a file in actors/ or services/ must export: its name in PascalCase (big-slime.ts → BigSlime). */
-export function className(file) {
-  return file
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((p) => p[0].toUpperCase() + p.slice(1))
-    .join('')
-}
 
 /** The .ts files of a folder of the game, and of its subfolders, relative to the game ("code/a/b.ts"). */
 function tsFiles(gameDir, dir) {

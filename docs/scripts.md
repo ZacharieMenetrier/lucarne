@@ -80,7 +80,7 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `remove`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `spawn`, `copyMap`, `remove`, `setTile`, `clearTile`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
 | `screen.viewer` | in `draw()` and `ui()` | throws |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |

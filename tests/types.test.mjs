@@ -108,6 +108,24 @@ export default class Slime extends Actor.with({ box: { x: 0, y: 0, width: 4, hei
     expect((await typeCheck(d)).map((e) => [e.line, e.message.split('\n')[0]])).toEqual([[5, expect.stringContaining(`'"hrut"' is not assignable to parameter of type 'Tag'`)]])
   }, 60000)
 
+  it("names the game's tilesets: a tileset it has not is a type error", async () => {
+    const d = await folder({
+      'tiles/farm.png': '',
+      'tiles/water.png': '',
+      'tiles/water.json': '{}',
+      'services/field.ts': `import { Service, setTile } from 'lucarne'
+export default class Field extends Service {
+  create() {
+    setTile(0, 0, { tileset: 'farm', col: 3, row: 0 })
+    setTile(0, 0, { tileset: 'frm', col: 3, row: 0 })
+  }
+}
+`,
+    })
+    expect(fs.readFileSync(path.join(d, 'lucarne', 'lucarne.d.ts'), 'utf8')).toContain("type Tileset = 'farm' | 'water';")
+    expect((await typeCheck(d)).map((e) => e.line)).toEqual([5])
+  }, 60000)
+
   it('has no DOM: a game cannot reach the browser', async () => {
     const d = await folder({ 'code/a.ts': 'export const w = document.title\n' })
     expect((await typeCheck(d)).map((e) => e.message)).toEqual([expect.stringContaining("Cannot find name 'document'")])
@@ -115,15 +133,10 @@ export default class Slime extends Actor.with({ box: { x: 0, y: 0, width: 4, hei
 })
 
 describe('what lucarne dev writes into a game folder', () => {
-  it('puts the types in lucarne/, and takes away the engine\'s old copy at the root', async () => {
-    const d = await folder({ 'lucarne.d.ts': "// The types of Lucarne's runtime, as a game imports it ('lucarne'). Old.\n" })
-    expect(fs.existsSync(path.join(d, 'lucarne.d.ts'))).toBe(false)
+  it('puts the types in lucarne/, where tsconfig.json reads them', async () => {
+    const d = await folder({})
     expect(fs.existsSync(path.join(d, 'lucarne', 'lucarne.d.ts'))).toBe(true)
     expect(JSON.parse(fs.readFileSync(path.join(d, 'tsconfig.json'), 'utf8')).compilerOptions.paths.lucarne).toEqual(['./lucarne/lucarne.d.ts'])
-    // A file of the game's own with that name stays.
-    fs.writeFileSync(path.join(d, 'lucarne.d.ts'), 'declare const mine: number\n')
-    await writeGameTypes(d)
-    expect(fs.readFileSync(path.join(d, 'lucarne.d.ts'), 'utf8')).toBe('declare const mine: number\n')
   })
 
   it('copies the guide, and gives Claude Code its index with links into lucarne/docs/', async () => {

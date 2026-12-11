@@ -13,7 +13,7 @@
 
 import { Model } from '../model'
 import { accompany, type Voice } from './accompany'
-import { History, textBytes } from '../history'
+import { TextHistories, type TextChange } from '../history'
 import { barSteps, HIGHEST, LOWEST, noteEnd, parseSong, songSteps, serializeSong, untangle, type Note, type Song, type Time } from '../../../runtime/sound/sound'
 
 export type MusicTool = 'pencil' | 'eraser' | 'select'
@@ -58,7 +58,7 @@ export class MusicEditor extends Model {
   /** The song changed: to save it. */
   onEdit: (name: string) => void = () => {}
   /** Each song's own undo: an undo never changes a song that is not shown. */
-  private readonly histories = new Map<string, History<{ before: string; after: string }>>()
+  private readonly histories = new TextHistories()
   /** The song before the gesture in progress (a drag is one change). */
   private before: string | null = null
 
@@ -116,8 +116,7 @@ export class MusicEditor extends Model {
     for (const n of [...this.selection]) if (!this.current?.notes.includes(n)) this.selection.delete(n)
     const after = serializeSong(this.song)
     if (after !== before) {
-      if (!this.histories.has(this.name)) this.histories.set(this.name, new History(textBytes))
-      this.histories.get(this.name)!.push({ before, after })
+      this.histories.push(this.name, before, after)
       this.onEdit(this.name)
     }
     this.emit()
@@ -134,14 +133,14 @@ export class MusicEditor extends Model {
   }
 
   undo() {
-    if (this.name) this.travel(this.histories.get(this.name)?.undo() ?? null, 'before')
+    if (this.name) this.travel(this.histories.undo(this.name), 'before')
   }
 
   redo() {
-    if (this.name) this.travel(this.histories.get(this.name)?.redo() ?? null, 'after')
+    if (this.name) this.travel(this.histories.redo(this.name), 'after')
   }
 
-  private travel(change: { before: string; after: string } | null, side: 'before' | 'after') {
+  private travel(change: TextChange | null, side: 'before' | 'after') {
     if (!change || !this.song || !this.name) return
     this.become(this.song, parseSong(change[side]))
     this.onEdit(this.name)
@@ -169,21 +168,18 @@ export class MusicEditor extends Model {
     const before = serializeSong(song)
     const after = serializeSong(next)
     if (before === after) return
-    if (!this.histories.has(name)) this.histories.set(name, new History(textBytes))
-    this.histories.get(name)!.push({ before, after })
+    this.histories.push(name, before, after)
     this.become(song, next)
     this.emit()
   }
 
   /** Forgets the undo of a deleted song. */
   forget(name: string) {
-    this.histories.delete(name)
+    this.histories.forget(name)
   }
 
   renamed(from: string, to: string) {
-    const h = this.histories.get(from)
-    this.histories.delete(from)
-    if (h) this.histories.set(to, h)
+    this.histories.renamed(from, to)
     if (this.name === from) this.name = to
   }
 

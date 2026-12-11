@@ -3,6 +3,8 @@
 // tag keeps the red walls always had; the others go around the color wheel by the golden
 // angle, so neighbouring slots never look alike.
 
+import { withAlpha } from './color'
+
 /** A tag's color, "#rrggbb". */
 export function tagColor(slot: number): string {
   if (slot === 0) return '#e0566b'
@@ -12,9 +14,7 @@ export function tagColor(slot: number): string {
 
 /** A tag's color with an alpha, for fills: "rgba(…)". */
 export function tagFill(slot: number, alpha: number): string {
-  const c = tagColor(slot)
-  const n = parseInt(c.slice(1), 16)
-  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+  return withAlpha(tagColor(slot), alpha)
 }
 
 function hslToHex(h: number, s: number, l: number): string {

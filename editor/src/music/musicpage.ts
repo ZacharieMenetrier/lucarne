@@ -18,7 +18,7 @@
 import type { Session } from '../session'
 import { renderOnChange } from '../model'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
-import { confirmDialog, h, openDialog, toast } from '../dialog'
+import { askName, confirmDialog, h, openDialog, toast } from '../dialog'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { Instruments } from './instruments'
@@ -269,17 +269,8 @@ export class MusicPage {
     return nameError(name, 'song', 'town', (n) => this.songs.has(n), current)
   }
 
-  private async askName(title: string, value: string, action: string, current?: string) {
-    const input = h('input', { type: 'text', value, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    const res = await openDialog(title, h('div', { className: 'fields' }, h('label', {}, 'Name', input)), [
-      { label: 'Cancel', value: 'cancel' },
-      { label: action, value: 'ok', kind: 'primary' },
-    ], () => this.songNameError(input.value.trim(), current))
-    return res === 'ok' ? input.value.trim() : null
-  }
-
   async newSong() {
-    const name = await this.askName('New song', this.uniqueSong('song'), 'Create')
+    const name = await askName('New song', this.uniqueSong('song'), 'Create', (n) => this.songNameError(n))
     if (!name) return
     // A first instrument, to paint notes right away.
     const song: Song = { tempo: 120, time: DEFAULT_TIME, instruments: [{ instrument: 'flute', notes: [] }] }
@@ -293,7 +284,7 @@ export class MusicPage {
   }
 
   private async renameSong(from: string) {
-    const to = await this.askName('Rename song', from, 'Rename', from)
+    const to = await askName('Rename song', from, 'Rename', (n) => this.songNameError(n, from))
     if (!to || to === from) return
     await this.flush()
     const song = this.songs.get(from)!

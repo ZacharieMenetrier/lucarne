@@ -1,9 +1,10 @@
 // Draws the board in the canvas: every sprite at the same scale, with its
 // outline and name, plus zoom, panning, grid and selection.
 // Zoom is a whole number of screen pixels per sprite pixel, so every pixel
-// stays crisp. There is no checkerboard: transparent pixels show the board.
+// stays crisp. Transparent pixels and shade show the faint checkerboard, always: a
+// see-through pixel never passes for one painted in the color it shows.
 
-import { SHADE, TRANSPARENT, colorToCss, hexToColor, isHex, isShade, type Color } from '../color'
+import { TRANSPARENT, colorToCss, hexToColor, isHex, isShade, type Color } from '../color'
 import { Bitmap, blit, type Point } from '../bitmap'
 import type { Editor } from './editor'
 import { toImageData } from '../png'
@@ -35,13 +36,6 @@ const ONION_ALPHA = 0.3
 
 export class View extends Viewport {
   showGrid = false
-  showChecker = false
-  /**
-   * Shade drawn as it is saved, black at half opacity, so the board (and the checkerboard)
-   * shows through it: what is a shadow stands apart from what is painted in the same color.
-   * Off, shade shows the color the game gives it.
-   */
-  seeShade = false
   /** Onion skin: the frame before shows, faint, under the frame being drawn. */
   onion = false
   private checkerPattern: { tint: string; size: number; pattern: CanvasPattern } | null = null
@@ -53,6 +47,8 @@ export class View extends Viewport {
   private live = new Map<string, HTMLCanvasElement>()
   /** Pixels of sprites that are not being edited, ready to draw, with the shade color they show. */
   private cache = new WeakMap<Bitmap, { shade: Color; canvas: HTMLCanvasElement }>()
+  /** Where each sprite not being edited has shade, in its pixels (null: none). */
+  private shadeAreas = new WeakMap<Bitmap, Path2D | null>()
   /** The color shade shows, for a board color and the palette's shadows. */
   private shade = { board: '', shadows: {} as Readonly<Record<string, string>>, palette: [] as readonly string[], color: 0 as Color }
   /** A font's image in the board's ink color, by its image (and that color). */
@@ -68,6 +64,7 @@ export class View extends Viewport {
   /** Forgets cached sprite images (after changing pixels in place). */
   invalidate() {
     this.cache = new WeakMap()
+    this.shadeAreas = new WeakMap()
     this.fontInk = new WeakMap()
     this.requestRender()
   }
@@ -106,7 +103,7 @@ export class View extends Viewport {
     const ink = isLight(bg) ? ON_LIGHT : ON_DARK
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    if (this.showChecker) this.fillChecker(0, 0, canvas.width, canvas.height, ink.check)
+    this.fillChecker(0, 0, canvas.width, canvas.height, ink.check)
 
     const z = this.zoom
     const tool = editor.tool
@@ -146,7 +143,7 @@ export class View extends Viewport {
       // color goes under them so transparent pixels hide names underneath.
       ctx.fillStyle = bg
       ctx.fillRect(x, y, w, h)
-      if (this.showChecker) this.fillChecker(x, y, w, h, ink.check)
+      this.fillChecker(x, y, w, h, ink.check)
       // Onion skin: the frame before, faint, under the one being drawn (the last frame under
       // the first: animations loop). Under it, not over: where the frame is drawn, it is seen
       // as it is; where it is empty, what moved shows.
@@ -169,7 +166,11 @@ export class View extends Viewport {
       // pixels are drawn (see drawBitmap).
       if (isFont(name)) img = this.inked(img, ink.font, isActive || img !== bmp)
       this.drawBitmap(img, x, y, z, isActive || img !== bmp ? name : null)
-      if (isActive) this.cache.delete(bmp)
+      this.checkerShade(img, x, y, z, isActive || img !== bmp, ink.check)
+      if (isActive) {
+        this.cache.delete(bmp)
+        this.shadeAreas.delete(bmp)
+      }
 
       // Grid
       if (this.showGrid && z >= 6 * dpr) {
@@ -645,12 +646,31 @@ export class View extends Viewport {
   }
 
   /**
+   * The checkerboard over a sprite's shade, always: shade is see-through, so it never passes
+   * for pixels painted in the color the game gives it.
+   */
+  private checkerShade(bmp: Bitmap, x: number, y: number, z: number, live: boolean, tint: string) {
+    let area = live ? undefined : this.shadeAreas.get(bmp)
+    if (area === undefined) {
+      area = shadeArea(bmp)
+      if (!live) this.shadeAreas.set(bmp, area)
+    }
+    if (!area) return
+    const { ctx } = this
+    ctx.save()
+    ctx.setTransform(z, 0, 0, z, x, y)
+    ctx.clip(area)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    this.fillChecker(x, y, bmp.width * z, bmp.height * z, tint)
+    ctx.restore()
+  }
+
+  /**
    * What shade shows on the board: the board color's shadow (the palette's choice when it is
    * one of its colors). A sprite is drawn on the board color, so this is what is under its
    * shade, as the game will darken it.
    */
   private shadeColor(): Color {
-    if (this.seeShade) return SHADE
     const board = this.boardColor
     const { palette, shadows } = this.editor
     if (this.shade.board !== board || this.shade.palette !== palette || this.shade.shadows !== shadows) {
@@ -674,6 +694,25 @@ function shownPixels(bmp: Bitmap, shade: Color): ImageData {
   const px = new Uint32Array(image.data.buffer)
   for (let i = 0; i < px.length; i++) if (isShade(px[i])) px[i] = shade
   return image
+}
+
+/** A sprite's shade pixels, one rectangle per run along a row, in its pixels; null when it has none. */
+function shadeArea(bmp: Bitmap): Path2D | null {
+  const { width, height, data } = bmp
+  let path: Path2D | null = null
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; ) {
+      if (!isShade(data[y * width + x])) {
+        x++
+        continue
+      }
+      const start = x
+      while (x < width && isShade(data[y * width + x])) x++
+      path ??= new Path2D()
+      path.rect(start, y, x - start, 1)
+    }
+  }
+  return path
 }
 
 /** `a` moved `t` of the way to `b` (0xRRGGBB). */

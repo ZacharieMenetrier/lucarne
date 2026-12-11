@@ -8,7 +8,7 @@
 // dialog picks it.
 
 import { SHADE, colorToHex, hexToColor, isHex } from '../color'
-import { confirmDialog, h, openDialog, toast } from '../dialog'
+import { confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import type { Editor } from './editor'
 import { icon } from '../icons'
 import { fetchLospecPalette, lospecSlug, type LospecPalette } from './lospec'
@@ -66,11 +66,7 @@ export class PalettePanel {
       if (lost > 0) {
         if (!(await confirmDialog('Remove the last row?', `Its ${lost} color${lost > 1 ? 's' : ''} will be removed from the palette.`, 'Remove', true))) return
         this.setPalette(this.project.palette.slice(0, kept))
-        try {
-          await this.project.savePalette()
-        } catch (err) {
-          toast(`Palette not saved: ${(err as Error).message}`)
-        }
+        await this.savePalette()
       }
       setRows(rows - 1)
     })
@@ -95,7 +91,7 @@ export class PalettePanel {
 
   /** Replaces the palette with a bundled popular one, or any palette fetched from Lospec, after showing what it is. */
   private async importLospec() {
-    const input = h('input', { type: 'text', placeholder: 'https://lospec.com/palette-list/sweetie-16', autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const input = textField({ placeholder: 'https://lospec.com/palette-list/sweetie-16' })
     const list = h('div', { className: 'palette-library' })
     let picked: string | null = null
     for (const p of BUNDLED_PALETTES) {
@@ -157,11 +153,7 @@ export class PalettePanel {
     this.setPalette(found.colors, {})
     this.editor.paletteRows = null
     this.onRows()
-    try {
-      await this.project.savePalette()
-    } catch (err) {
-      toast(`Palette not saved: ${(err as Error).message}`)
-    }
+    await this.savePalette()
     this.render()
     toast(`Palette "${found.name}" imported`)
   }
@@ -175,7 +167,7 @@ export class PalettePanel {
     const old = index === null ? null : this.project.palette[index]
     const initial = old ?? colorToHex(this.editor.color).slice(0, 7)
     const picker = h('input', { type: 'color', value: initial })
-    const hex = h('input', { type: 'text', value: initial, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const hex = textField({ value: initial })
 
     // The shadow picked: another color of the palette, or `ITSELF`, whatever the color is
     // typed as. None picked yet (a new color): the guess for the color typed, which follows
@@ -269,12 +261,17 @@ export class PalettePanel {
       shadows[value] = s
     }
     this.setPalette(palette, shadows)
+    await this.savePalette()
+    this.render()
+  }
+
+  /** Saves palette.json; a failure is said, and the palette stays as it is here. */
+  private async savePalette() {
     try {
       await this.project.savePalette()
     } catch (err) {
       toast(`Palette not saved: ${(err as Error).message}`)
     }
-    this.render()
   }
 
   /** Sets the palette, its colors and their shadows, for the project and the board. */

@@ -69,6 +69,41 @@ export class History<T> {
   }
 }
 
-/** What a change kept as text takes (a song, a sound, before and after): two bytes a
- * character, as JavaScript strings. */
-export const textBytes = (c: { before: string; after: string }) => (c.before.length + c.after.length) * 2
+/** A change of a file kept as text (a song, a sound): its text before and after. */
+export interface TextChange {
+  before: string
+  after: string
+}
+
+/** What a text change takes: two bytes a character, as JavaScript strings. */
+const textBytes = (c: TextChange) => (c.before.length + c.after.length) * 2
+
+/** A History for each file of a page whose files are text (each song, each sound), by name. */
+export class TextHistories {
+  private readonly byName = new Map<string, History<TextChange>>()
+
+  push(name: string, before: string, after: string) {
+    let h = this.byName.get(name)
+    if (!h) this.byName.set(name, (h = new History(textBytes)))
+    h.push({ before, after })
+  }
+
+  undo(name: string): TextChange | null {
+    return this.byName.get(name)?.undo() ?? null
+  }
+
+  redo(name: string): TextChange | null {
+    return this.byName.get(name)?.redo() ?? null
+  }
+
+  /** Forgets the undo of a deleted file. */
+  forget(name: string) {
+    this.byName.delete(name)
+  }
+
+  renamed(from: string, to: string) {
+    const h = this.byName.get(from)
+    this.byName.delete(from)
+    if (h) this.byName.set(to, h)
+  }
+}

@@ -3,7 +3,7 @@
 // row sets on the left, its field on the right); an index on the left goes to each and shows
 // which one is in view.
 
-import { h } from './dialog'
+import { h, textField as field } from './dialog'
 import {
   REPO_RE,
   isConfigured,
@@ -53,8 +53,6 @@ export function buildSettingsPage(storage: Storage, onSaved: () => void, game: G
   const gameForm = buildGameForm(game)
   const layers = buildLayers(game)
   const matrix = buildCollisionMatrix(game)
-  const field = (props: Record<string, unknown>) =>
-    h('input', { type: 'text', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, ...props })
 
   const token = field({ type: 'password', name: 'token', placeholder: 'github_pat_…' })
   const repo = field({ name: 'repo', placeholder: 'owner/my-game' })
@@ -371,7 +369,7 @@ function buildLayers(game: GameSettingsAccess) {
         }, isDefault))
     }))
   }
-  const name = h('input', { type: 'text', placeholder: 'New layer: roofs, water, sky…', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': 'New layer' })
+  const name = field({ placeholder: 'New layer: roofs, water, sky…', 'aria-label': 'New layer' })
   const add = h('form', { className: 'layer-add', autocomplete: 'off' }, name, h('button', { type: 'submit' }, 'Add'))
   add.addEventListener('submit', (e) => {
     e.preventDefault()

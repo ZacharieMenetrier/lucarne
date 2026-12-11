@@ -18,9 +18,13 @@ npx lucarne2d dev my-game
 and open `http://localhost:5173`. That makes the folder `my-game` (if missing) and opens the
 editor on it. `npx lucarne2d@latest dev my-game` takes the newest version.
 
-To try the drawing, map, music and sound editors without installing anything, open
-[the editor online](https://zachariemenetrier.github.io/lucarne/): it saves in the browser,
-and cannot build a game's code.
+## The editor online
+
+[The editor online](https://zachariemenetrier.github.io/lucarne/) draws, makes maps, music
+and sounds with nothing to install, and installs as an app that works offline. With a game's
+GitHub repository set in its settings, it syncs the game's art, maps, songs and sounds with
+that repository: draw on a tablet, sync, and the work is a commit, which `git pull` brings to
+the computer that writes the code. The code itself is written and built with `lucarne dev`.
 
 ## The guide
 

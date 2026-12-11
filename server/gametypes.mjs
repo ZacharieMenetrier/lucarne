@@ -14,9 +14,10 @@
 // the game runs on, and the engine installed by npx lives in a cache no game should point to.
 // The game's own notes for an AI go in its own CLAUDE.md, which the engine never writes.
 //
-// lucarne.d.ts is the engine's, with two things of the game's own: its tags and its layers
-// (game.json, named in the image card's Boxes and Layers), so that `box('hrut')` or
-// `layer: 'roof'` is a type error naming the ones there are.
+// lucarne.d.ts is the engine's, with three things of the game's own: its tags and its layers
+// (game.json, named in the image card's Boxes and Layers) and its tilesets (tiles/), so that
+// `box('hrut')`, `layer: 'roof'` or `setTile(x, y, { tileset: 'frm', … })` is a type error
+// naming the ones there are.
 //
 // Then, after each build, `tsc` checks the game (TypeScript 7, the engine's own dependency): a
 // game with a type error never plays (see build.mjs).
@@ -27,7 +28,7 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_RULES_FILE, GUIDE_DIR, OLD_TYPES_FILE, SETTINGS_FILE, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { AGENT_RULES_FILE, GUIDE_DIR, SETTINGS_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** The game-facing API's types, made from runtime/index.ts (see scripts/dts.mjs). */
@@ -57,43 +58,43 @@ export const TSCONFIG = {
   include: ['actors', 'services', 'code', 'lucarne/lucarne.d.ts'],
 }
 
-/** The lines of the engine's lucarne.d.ts that the game's tags and layers replace. */
+/** The lines of the engine's lucarne.d.ts that the game's tags, layers and tilesets replace. */
 const TAG_TYPE = 'type Tag = string;'
 const LAYER_TYPE = 'type Layer = string;'
+const TILESET_TYPE = 'type Tileset = string;'
 
-/** The names of the game's tags, from game.json (as runtime/tags.ts reads it: "solid" when none). */
-export async function gameTags(gameDir) {
-  let raw = {}
-  try {
-    raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
-  } catch {
-    // No game.json, or a broken one: the engine's defaults.
-  }
+/**
+ * The names of a list of game.json (its tags, its layers) as runtime/tags.ts and layers.ts read
+ * it: words, each once, `max` slots at most, `fallback` when none.
+ */
+function namesOf(raw, key, max, fallback) {
   const word = /^[A-Za-z_][A-Za-z0-9_-]*$/
-  const names = Array.isArray(raw.tags) ? raw.tags.slice(0, 32).filter((n) => typeof n === 'string' && word.test(n)) : []
-  return names.length ? [...new Set(names)] : ['solid']
+  const names = Array.isArray(raw[key]) ? raw[key].slice(0, max).filter((n) => typeof n === 'string' && word.test(n)) : []
+  return names.length ? [...new Set(names)] : [fallback]
 }
 
-/** The names of the game's layers, from game.json (as runtime/layers.ts reads it: "main" when none). */
-export async function gameLayers(gameDir) {
-  let raw = {}
-  try {
-    raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
-  } catch {
-    // No game.json, or a broken one: the engine's defaults.
-  }
-  const word = /^[A-Za-z_][A-Za-z0-9_-]*$/
-  const names = Array.isArray(raw.layers) ? raw.layers.filter((n) => typeof n === 'string' && word.test(n)).slice(0, 16) : []
-  return names.length ? [...new Set(names)] : ['main']
+/** The game's tilesets, sorted: tiles/<name>.png. */
+async function tilesetsOf(gameDir) {
+  const names = await fsp.readdir(path.join(gameDir, TILES_DIR)).catch(() => [])
+  return names.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)).filter((n) => !n.includes("'")).sort()
 }
 
-/** lucarne.d.ts for a game: the engine's, its `Tag` and `Layer` the game's names. */
+/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer` and `Tileset` the game's names. */
 export async function gameTypes(gameDir) {
   const engine = await fsp.readFile(ENGINE_TYPES, 'utf8')
-  for (const line of [TAG_TYPE, LAYER_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
-  const union = (names) => names.map((t) => JSON.stringify(t).replace(/"/g, "'")).join(' | ')
-  const [tags, layers] = await Promise.all([gameTags(gameDir), gameLayers(gameDir)])
-  return engine.replace(TAG_TYPE, `type Tag = ${union(tags)};`).replace(LAYER_TYPE, `type Layer = ${union(layers)};`)
+  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
+  let raw = {}
+  try {
+    raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
+  } catch {
+    // No game.json, or a broken one: the engine's defaults.
+  }
+  const union = (names) => names.map((t) => `'${t}'`).join(' | ')
+  return engine
+    .replace(TAG_TYPE, `type Tag = ${union(namesOf(raw, 'tags', 32, 'solid'))};`)
+    .replace(LAYER_TYPE, `type Layer = ${union(namesOf(raw, 'layers', 16, 'main'))};`)
+    // A game with no tileset has no tile to set.
+    .replace(TILESET_TYPE, `type Tileset = ${union(await tilesetsOf(gameDir)) || 'never'};`)
 }
 
 /** Writes tsconfig.json and lucarne/lucarne.d.ts into the game folder, when they differ from what they should be. */
@@ -102,11 +103,6 @@ export async function writeGameTypes(gameDir) {
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
     [TYPES_FILE, await gameTypes(gameDir)],
   ])
-  // Games made before the types moved into lucarne/ have them at the root: the engine's own
-  // copy goes (its first line says so), so that no game is checked against two.
-  const old = path.join(gameDir, OLD_TYPES_FILE)
-  const text = await fsp.readFile(old, 'utf8').catch(() => null)
-  if (text?.startsWith("// The types of Lucarne's runtime")) await fsp.rm(old)
 }
 
 /**

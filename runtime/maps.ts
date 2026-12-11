@@ -30,6 +30,18 @@
 // tiles of one layer, both drawn, until one is painted over.
 //
 // The editor loads every tileset and map before the game's code runs.
+//
+// The game may change tiles while it plays (tiles.ts; see "Changing cells" below), copy a map
+// (`copyMap` in world.ts) and remove any map. A copy is the map as it is now, its changed
+// cells too, in another place, named after its map of the files and its number (`dungeon#2`,
+// the second copy made from maps/dungeon.json since the game started, whatever it was copied
+// from), so it is a map of its own to `mapAt`, `actor.map` and `camera.map`. It sits on a row
+// right of every map of the files, one cell apart, at the first free place along it: a copy
+// removed leaves its place to the next. Changes, copies and removals live in the running game
+// only: a restart (`setMaps`) has none, and the files never see them.
+//
+// A guest online runs no game code: it draws the maps from its own files, told by each picture
+// which maps there are (`worldText`) and the changed cells its camera sees (`editedCells`).
 
 import type { Rect, Rects } from './collision'
 import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type AutotileFormat } from './autotiles'
@@ -254,18 +266,86 @@ export interface TilesetData {
 
 export type { Rect }
 
-/** A map's place in the world, in game pixels. */
-export interface MapRect {
+/**
+ * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `copyMap()` give it,
+ * and how to take it out of the world.
+ */
+export class MapRect {
+  /** Its name: its file's (`dungeon`), or a copy's (`dungeon#2`, see `copyMap`). */
   readonly name: string
   readonly x: number
   readonly y: number
   readonly width: number
   readonly height: number
+
+  /** @internal */
+  constructor(name: string, x: number, y: number, width: number, height: number) {
+    this.name = name
+    this.x = x
+    this.y = y
+    this.width = width
+    this.height = height
+  }
+
+  /** Was it taken out of the world? */
+  get removed(): boolean {
+    return !byName.has(this.name)
+  }
+
+  /**
+   * Takes the map out of the world, now, with every actor standing in it (by its feet): the
+   * hero too, if it is still there. A map of the files as well as a copy: a bridge that falls,
+   * a level left behind. It comes back only when the game starts again. Again: nothing happens.
+   */
+  remove(): void {
+    if (!this.removed) removeHook(this)
+  }
 }
 
-/** A map as the engine keeps it: with its tiles' pictures and boxes by tileset. */
+/** What `remove()` does, which world.ts sets: it takes out the actors too. */
+let removeHook: (r: MapRect) => void = () => {}
+
+/** @internal Called once by world.ts. */
+export function onRemoveMap(fn: (r: MapRect) => void) {
+  removeHook = fn
+}
+
+/** A tileset as maps take tiles from it: its picture, and its tiles' boxes and layers. */
+interface LoadedTileset {
+  sheet: CanvasImageSource
+  /** By tile (`codeIndex`): its boxes, if it has some. */
+  solids: (TileBox[] | undefined)[]
+  /** By tile (`codeIndex`): its layer, when not the default one. */
+  layers: number[]
+  animations: TileAnimation[]
+  format: AutotileFormat | null
+  /** An autotile's frames' durations, when it has more than one. */
+  durations: number[] | undefined
+  /** How many rows of tiles it has (its height), or null when its sheet does not say. */
+  rows: number | null
+}
+
+/**
+ * A map as the engine keeps it: with its tiles' pictures and boxes by tileset.
+ *
+ * A map of the world shares its planes with its file, and a copy with the map it was copied
+ * from, until its first change (`own`): then it takes its own. So the game never changes what
+ * the editor handed it, and a copy is the map as it was when copied, whatever happens to that
+ * map after. Its lists by tileset are made again when a change adds a tileset or an animation
+ * (`derive`), never changed in place: a map that shares them never sees it.
+ */
 interface LoadedMap {
   data: MapData
+  /** The map of the files it is, or is a copy of (`dungeon` for `dungeon#3`). */
+  file: string
+  /** Does it own its planes, `tilesets` and `animations`? Not until its first change. */
+  own: boolean
+  /**
+   * The cells changed while the game plays, by their place in the planes: the text of what
+   * each holds (see `cellText`). A copy starts with its map's. What a guest online is sent of
+   * the maps, besides which there are (see `editedCells`).
+   */
+  edited: Map<number, string>
   /** By the place of each tileset in the map's `tilesets`. */
   sheets: (CanvasImageSource | undefined)[]
   /** By tileset, then by tile (`codeIndex`): its boxes, if it has some. */
@@ -290,61 +370,414 @@ interface LoadedMap {
 const CHUNK = 32
 
 let size = 16
+let tilesets = new Map<string, LoadedTileset>()
+/** The maps of the files, as the editor handed them: what copies and a guest's maps start from. */
+let files = new Map<string, LoadedMap>()
 let maps: LoadedMap[] = []
+/** The maps of the files taken out of the world, in the order they were. */
+let removedFiles: string[] = []
+/** The copies made of each map of the files (or of its copies) since the game started: the next one's number. */
+let copiesMade = new Map<string, number>()
+/** Where copies go, in cells: right of every map of the files, one cell apart, along its top. */
+let shelfX = 0
+let shelfY = 0
+/** Which maps are in the world, as text (`worldText`): null until asked again after a change. */
+let worldWritten: string | null = null
+/** Has a cell of any map changed since the game started? Pictures read none until then. */
+let anyEdits = false
 let byName = new Map<string, LoadedMap>()
 let chunks = new Map<number, LoadedMap[]>()
 /** The map found last: the next lookup is usually in it (an actor moves a little). */
 let last: LoadedMap | null = null
+
+/** On a guest online: the world's maps and changed cells last shown (see `setWorld`, `showCells`). */
+let worldShown: string | null = null
+let cellsShown = new Map<string, string>()
+let cellsSeen: ReadonlyMap<string, string> | null = null
 
 function chunkKey(cx: number, cy: number) {
   return (cx + 0x100000) * 0x200000 + (cy + 0x100000)
 }
 
 /** Called by `loadGame`, before the game's code runs. */
-export function setMaps(tileSize: number, tilesets: TilesetData[], list: MapData[]) {
+export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[]) {
   size = tileSize
-  const sheets = new Map(tilesets.map((t) => [t.name, t.sheet]))
-  const solids = new Map(
-    tilesets.map((t) => {
-      const byTile: (TileBox[] | undefined)[] = []
-      for (const b of t.boxes ?? []) (byTile[b.row * TILESET_COLUMNS + b.column] ??= []).push(b)
-      return [t.name, byTile]
+  tilesets = new Map(
+    list.map((t) => {
+      const solids: (TileBox[] | undefined)[] = []
+      for (const b of t.boxes ?? []) (solids[b.row * TILESET_COLUMNS + b.column] ??= []).push(b)
+      const layers: number[] = []
+      for (const c of t.layers ?? []) layers[c.row * TILESET_COLUMNS + c.column] = artLayer(c.layer)
+      const height = (t.sheet as { height?: unknown }).height
+      return [t.name, {
+        sheet: t.sheet,
+        solids,
+        layers,
+        animations: t.animations ?? [],
+        format: t.format ?? null,
+        durations: t.durations && t.durations.length > 1 ? t.durations : undefined,
+        rows: typeof height === 'number' && height > 0 ? Math.floor(height / size) : null,
+      }]
     }),
   )
-  const layered = new Map(
-    tilesets.map((t) => {
-      const byTile: number[] = []
-      for (const c of t.layers ?? []) byTile[c.row * TILESET_COLUMNS + c.column] = artLayer(c.layer)
-      return [t.name, byTile]
+  files = new Map(
+    mapList.map((data) => {
+      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], animations: [], formats: [], durations: [], onLayers: 0 })
+      for (const plane of data.planes) for (const code of plane) if (code) m.onLayers |= 1 << layerOfCode(m, code)
+      return [data.name, m]
     }),
   )
-  const animated = new Map(tilesets.map((t) => [t.name, t.animations ?? []]))
-  const tilesetNamed = new Map(tilesets.map((t) => [t.name, t]))
-  maps = list.map((data) => {
-    const animations = (data.animations ?? []).map((name) =>
-      data.tilesets.map((t) => {
-        const a = animated.get(t)?.find((x) => x.name === name)
-        return a && a.frames.length && a.fps > 0 ? { frames: a.frames.map((c) => c.row * TILESET_COLUMNS + c.column), ms: 1000 / a.fps } : undefined
-      }),
-    )
-    const m: LoadedMap = { data, sheets: data.tilesets.map((t) => sheets.get(t)), solids: data.tilesets.map((t) => solids.get(t)), layers: data.tilesets.map((t) => layered.get(t)), animations, formats: data.tilesets.map((t) => tilesetNamed.get(t)?.format ?? null), durations: data.tilesets.map((t) => { const d = tilesetNamed.get(t)?.durations; return d && d.length > 1 ? d : undefined }), onLayers: 0 }
-    for (const plane of data.planes) for (const code of plane) if (code) m.onLayers |= 1 << layerOfCode(m, code)
-    return m
-  })
+  copiesMade = new Map()
+  shelfX = mapList.reduce((x, m) => Math.max(x, m.x + m.width + 1), 0)
+  shelfY = mapList.length ? Math.min(...mapList.map((m) => m.y)) : 0
+  resetMaps()
+}
+
+/**
+ * The world's maps as the files have them, none removed, no copy, no cell changed: when the
+ * game starts, and on a guest online, before it shows the host's.
+ */
+export function resetMaps() {
+  maps = [...files.values()].map(inWorld)
+  removedFiles = []
   byName = new Map(maps.map((m) => [m.data.name, m]))
   chunks = new Map()
   last = null
+  for (const m of maps) listInChunks(m)
+  worldWritten = null
+  anyEdits = false
+  worldShown = null
+  cellsShown = new Map()
+  cellsSeen = null
+}
+
+/** A map of the files, put in the world: its own, sharing the file's planes until it changes one. */
+function inWorld(f: LoadedMap): LoadedMap {
+  return { ...f, own: false, edited: new Map() }
+}
+
+/** Makes a map's lists by tileset from its `tilesets` and `animations` (new lists: another map may share the old ones). */
+function derive(m: LoadedMap): LoadedMap {
+  const d = m.data
+  const ts = d.tilesets.map((name) => tilesets.get(name))
+  m.sheets = ts.map((t) => t?.sheet)
+  m.solids = ts.map((t) => t?.solids)
+  m.layers = ts.map((t) => t?.layers)
+  m.formats = ts.map((t) => t?.format ?? null)
+  m.durations = ts.map((t) => t?.durations)
+  m.animations = (d.animations ?? []).map((name) =>
+    ts.map((t) => {
+      const a = t?.animations.find((x) => x.name === name)
+      return a && a.frames.length && a.fps > 0 ? { frames: a.frames.map((c) => c.row * TILESET_COLUMNS + c.column), ms: 1000 / a.fps } : undefined
+    }),
+  )
+  return m
+}
+
+/** Lists a map in the chunks it overlaps (or takes it out of them). */
+function listInChunks(m: LoadedMap, out = false) {
+  const d = m.data
+  for (let cy = Math.floor(d.y / CHUNK); cy <= Math.floor((d.y + d.height - 1) / CHUNK); cy++) {
+    for (let cx = Math.floor(d.x / CHUNK); cx <= Math.floor((d.x + d.width - 1) / CHUNK); cx++) {
+      const k = chunkKey(cx, cy)
+      const at = chunks.get(k)
+      if (out) {
+        if (at?.length === 1) chunks.delete(k)
+        else at?.splice(at.indexOf(m), 1)
+      } else if (at) at.push(m)
+      else chunks.set(k, [m])
+    }
+  }
+}
+
+/** Is this a copy's name (`dungeon#2`)? Files never have a `#` in their names. */
+export function isCopyName(name: string): boolean {
+  return name.includes('#')
+}
+
+/** The map of the files a map is, or is a copy of: `dungeon` for `dungeon#3`. */
+export function fileOf(name: string): string {
+  const i = name.indexOf('#')
+  return i < 0 ? name : name.slice(0, i)
+}
+
+/**
+ * Adds a copy of a map of the world, as it is now (its changed cells too), at the first free
+ * place on the row of copies. Returns its data, its name being `<map of the files>#<number>`:
+ * a copy of `dungeon#1` is `dungeon#3`, the third copy made from maps/dungeon.json. Throws if
+ * the world has no such map.
+ */
+export function addCopy(name: string): MapData {
+  const source = byName.get(name)
+  const file = fileOf(name)
+  if (!source) {
+    if (!files.has(file)) throw new Error(`copyMap("${name}"): there is no maps/${file}.json.`)
+    throw new Error(`copyMap("${name}"): "${name}" is not in the world: it was removed${isCopyName(name) ? ', or never made' : ''}.`)
+  }
+  const d = source.data
+  let x = shelfX
+  // The first place along the row where it fits, one cell from the copies on either side.
+  const row = maps.filter((m) => isCopyName(m.data.name)).sort((a, b) => a.data.x - b.data.x)
+  for (const m of row) {
+    if (x + d.width + 1 <= m.data.x) break
+    x = Math.max(x, m.data.x + m.data.width + 1)
+  }
+  const number = (copiesMade.get(file) ?? 0) + 1
+  copiesMade.set(file, number)
+  // Both share the source's planes now: the first of them to change a cell takes its own.
+  source.own = false
+  return place({ ...source, data: { ...d, name: `${file}#${number}`, x, y: shelfY }, edited: new Map(source.edited) })
+}
+
+/** Puts a map in the world. */
+function place(m: LoadedMap): MapData {
+  maps.push(m)
+  byName.set(m.data.name, m)
+  listInChunks(m)
+  worldWritten = null
+  return m.data
+}
+
+/** Takes a map out of the world, a copy or a map of the files. False if it is not there (removed already). */
+export function dropMap(name: string): boolean {
+  const m = byName.get(name)
+  if (!m) return false
+  maps.splice(maps.indexOf(m), 1)
+  byName.delete(name)
+  listInChunks(m, true)
+  if (!isCopyName(name)) removedFiles.push(name)
+  last = null
+  worldWritten = null
+  return true
+}
+
+/**
+ * Which maps are in the world, as text: the copies (`[name, x, y]`, in cells, in the order
+ * they were made) and the maps of the files removed. What a guest online needs, with the
+ * changed cells it sees (`editedCells`), to paint the maps as the host has them.
+ */
+export function worldText(): string {
+  return (worldWritten ??= JSON.stringify({ copies: maps.filter((m) => isCopyName(m.data.name)).map((m) => [m.data.name, m.data.x, m.data.y]), removed: removedFiles }))
+}
+
+/**
+ * Makes the maps in the world those of `worldText`, from the files: a guest online paints the
+ * host's (their changed cells come with `showCells`). A copy already there stays, with the
+ * cells shown in it. False when they were.
+ */
+export function setWorld(text: string): boolean {
+  if (text === worldShown) return false
+  worldShown = text
+  const { copies, removed } = JSON.parse(text) as { copies: [string, number, number][]; removed: string[] }
+  const want = new Map(copies.map(([name, x, y]) => [name, [x, y]]))
+  const gone = new Set(removed)
+  for (const m of [...maps]) {
+    const name = m.data.name
+    const at = want.get(name)
+    if (isCopyName(name) ? !at || at[0] !== m.data.x || at[1] !== m.data.y : gone.has(name)) forget(name)
+  }
+  for (const f of files.values()) if (!gone.has(f.data.name) && !byName.has(f.data.name)) place(inWorld(f))
+  for (const [name, x, y] of copies) {
+    const f = files.get(fileOf(name))
+    if (f && !byName.has(name)) place({ ...inWorld(f), data: { ...f.data, name, x, y } })
+  }
+  removedFiles = removed
+  worldWritten = null
+  return true
+}
+
+/** On a guest: takes a map out, and forgets the cells shown in it. */
+function forget(name: string) {
+  dropMap(name)
+  for (const k of cellsShown.keys()) if (k.slice(0, k.lastIndexOf(' ')) === name) cellsShown.delete(k)
+  cellsSeen = null
+}
+
+// --- Changing cells ------------------------------------------------------------------
+//
+// The game changes tiles as it plays (`setTile` in tiles.ts): hoed soil, an opened door, a
+// wall blown up. A changed cell is like any other: drawn from the planes, its walls read from
+// them (`solidsIn`), an autotile's pieces worked out from its neighbours as it is drawn. A map
+// keeps which of its cells changed (`edited`), as text: a guest online is sent those it sees.
+
+/**
+ * A tile of a cell as text and online: `[tileset, index, turn]` (its place in its tileset, row
+ * by row), `[tileset, animation, turn]`, or `[tileset]` for its autotile. By name, so that it
+ * means the same in every map.
+ */
+export type CellTile = [string, number | string, number] | [string]
+
+/** The world cell under a point (game pixels): its map and its place in the planes, or null outside every map. */
+export function cellAt(x: number, y: number): { m: LoadedMap; i: number } | null {
+  const cx = Math.floor(x / size)
+  const cy = Math.floor(y / size)
+  const m = mapOfCell(cx, cy)
+  return m ? { m, i: (cy - m.data.y) * m.data.width + (cx - m.data.x) } : null
+}
+
+/** A tileset of the game, as maps take tiles from it, or undefined. */
+export function tilesetNamed(name: string): { rows: number | null; animations: readonly string[]; autotile: boolean } | undefined {
+  const t = tilesets.get(name)
+  return t && { rows: t.rows, animations: t.animations.map((a) => a.name), autotile: !!t.format }
+}
+
+/** The names of the game's tilesets, sorted. */
+export function tilesetNames(): string[] {
+  return [...tilesets.keys()].sort()
+}
+
+/** The codes a cell holds, plane by plane. */
+function codesAt(m: LoadedMap, i: number): number[] {
+  const out: number[] = []
+  for (const plane of m.data.planes) if (plane[i]) out.push(plane[i])
+  return out
+}
+
+/** A cell's tile as text (see `CellTile`). */
+function cellTile(m: LoadedMap, code: number): CellTile {
+  const tileset = m.data.tilesets[codeTileset(code)]
+  if (codeIndex(code) === AUTO) return [tileset]
+  const k = codeAnimation(code)
+  return [tileset, k >= 0 ? m.data.animations![k] : codeIndex(code), codeTurn(code)]
+}
+
+/** The tiles a cell holds, by name (see `CellTile`), each with its layer. */
+export function tilesIn(m: LoadedMap, i: number): { tile: CellTile; layer: number }[] {
+  return codesAt(m, i).map((code) => ({ tile: cellTile(m, code), layer: layerOfCode(m, code) }))
+}
+
+/** Makes a map's planes, `tilesets` and `animations` its own (see `LoadedMap`). */
+function own(m: LoadedMap) {
+  if (m.own) return
+  m.data = { ...m.data, planes: m.data.planes.map((p) => p.slice()), tilesets: [...m.data.tilesets], animations: [...(m.data.animations ?? [])] }
+  m.own = true
+}
+
+/** A tile's code in a map, adding its tileset and its animation to the map's when they are not there yet. */
+function codeIn(m: LoadedMap, tile: CellTile): number {
+  let t = m.data.tilesets.indexOf(tile[0])
+  if (t < 0) {
+    own(m)
+    t = m.data.tilesets.push(tile[0]) - 1
+    derive(m)
+  }
+  if (tile.length === 1) return autoCode(t)
+  const [, which, turn] = tile
+  if (typeof which === 'number') return tileCode(t, which % TILESET_COLUMNS, Math.floor(which / TILESET_COLUMNS), turn)
+  let k = (m.data.animations ?? []).indexOf(which)
+  if (k < 0) {
+    own(m)
+    k = m.data.animations!.push(which) - 1
+    derive(m)
+  }
+  return animationCode(t, k, turn)
+}
+
+/** Sets a cell's codes, one per plane, adding a plane when it needs one more. */
+function writeCell(m: LoadedMap, i: number, codes: number[]) {
+  own(m)
+  const d = m.data
+  for (const plane of d.planes) plane[i] = 0
+  codes.forEach((code, p) => {
+    if (p === d.planes.length) d.planes.push(new Uint32Array(d.width * d.height))
+    d.planes[p][i] = code
+    m.onLayers |= 1 << layerOfCode(m, code)
+  })
+}
+
+/** The layer a tile is drawn on: its tileset's word, as in any map. */
+export function layerOfTile(m: LoadedMap, tile: CellTile): number {
+  return layerOfCode(m, codeIn(m, tile))
+}
+
+/**
+ * Puts a tile in a cell, on its layer: it replaces what that layer had there and leaves the
+ * others, as the editor's pencil does (`paintCell`). Null with `layer`: empties that layer.
+ */
+export function changeCell(m: LoadedMap, i: number, tile: CellTile | null, layer: number) {
+  const code = tile ? codeIn(m, tile) : 0
+  const kept = codesAt(m, i).filter((c) => layerOfCode(m, c) !== layer)
+  writeCell(m, i, code ? [...kept, code] : kept)
+  m.edited.set(i, cellText(m, i))
+  anyEdits = true
+}
+
+/** What a cell holds, as text (`[]` when empty): its tiles by name (see `CellTile`). */
+function cellText(m: LoadedMap, i: number): string {
+  return JSON.stringify(codesAt(m, i).map((code) => cellTile(m, code)))
+}
+
+/**
+ * Pushes into `out` the changed cells of the maps that a rectangle of the world (game pixels)
+ * touches, and one cell around it (an autotile's piece is worked out from its neighbours):
+ * `"<map> <place>"` and the text of what each holds. What a guest online is sent of a picture's
+ * maps, besides which there are (`worldText`): a game that changes none sends nothing.
+ */
+export function editedCells(left: number, top: number, right: number, bottom: number, out: Map<string, string>) {
+  if (!anyEdits) return
+  const x0 = Math.floor(left / size) - 1
+  const y0 = Math.floor(top / size) - 1
+  const x1 = Math.floor(right / size) + 1
+  const y1 = Math.floor(bottom / size) + 1
   for (const m of maps) {
+    if (!m.edited.size) continue
     const d = m.data
-    for (let cy = Math.floor(d.y / CHUNK); cy <= Math.floor((d.y + d.height - 1) / CHUNK); cy++) {
-      for (let cx = Math.floor(d.x / CHUNK); cx <= Math.floor((d.x + d.width - 1) / CHUNK); cx++) {
-        const k = chunkKey(cx, cy)
-        const list = chunks.get(k)
-        if (list) list.push(m)
-        else chunks.set(k, [m])
+    const l = Math.max(x0, d.x) - d.x
+    const t = Math.max(y0, d.y) - d.y
+    const r = Math.min(x1, d.x + d.width - 1) - d.x
+    const b = Math.min(y1, d.y + d.height - 1) - d.y
+    if (l > r || t > b) continue
+    // Whichever is fewer: the cells seen, or the cells changed.
+    if ((r - l + 1) * (b - t + 1) <= m.edited.size) {
+      for (let y = t; y <= b; y++) {
+        for (let x = l; x <= r; x++) {
+          const text = m.edited.get(y * d.width + x)
+          if (text !== undefined) out.set(`${d.name} ${y * d.width + x}`, text)
+        }
+      }
+    } else {
+      for (const [i, text] of m.edited) {
+        const x = i % d.width
+        const y = (i - x) / d.width
+        if (x >= l && x <= r && y >= t && y <= b) out.set(`${d.name} ${i}`, text)
       }
     }
   }
+}
+
+/**
+ * Makes the changed cells a guest online sees those the host sent (see `editedCells`), the
+ * world's maps being the host's already (`setWorld`): a cell no longer sent is as its file has
+ * it again. A changed cell the guest does not see is never sent, nor drawn.
+ */
+export function showCells(cells: ReadonlyMap<string, string>) {
+  if (cells === cellsSeen) return
+  cellsSeen = cells
+  for (const k of [...cellsShown.keys()]) if (!cells.has(k)) showCell(k, null)
+  for (const [k, text] of cells) if (cellsShown.get(k) !== text) showCell(k, text)
+}
+
+/** Shows one cell as the host sent it, or as its file has it (null). */
+function showCell(k: string, text: string | null) {
+  const cut = k.lastIndexOf(' ')
+  const m = byName.get(k.slice(0, cut))
+  const i = Number(k.slice(cut + 1))
+  if (!m || !(i >= 0 && i < m.data.width * m.data.height)) return
+  if (text === null) {
+    // A map's tilesets and animations only grow: the file's codes mean the same in it.
+    writeCell(m, i, codesAt(files.get(m.file)!, i))
+    cellsShown.delete(k)
+  } else {
+    writeCell(m, i, (JSON.parse(text) as CellTile[]).filter((t) => tilesets.has(t[0])).map((t) => codeIn(m, t)))
+    cellsShown.set(k, text)
+  }
+}
+
+/** The actors placed on a map (a copy has its map's), in the world (game pixels), in its order. */
+export function placementsIn(name: string): (Placement & { localX: number; localY: number })[] {
+  const d = byName.get(name)?.data
+  if (!d) return []
+  return d.actors.map((t) => ({ ...t, localX: t.x, localY: t.y, x: d.x * size + t.x, y: d.y * size + t.y }))
 }
 
 function holds(d: MapData, cx: number, cy: number) {
@@ -422,25 +855,27 @@ export function maybeMap(name: string): MapRect | null {
 }
 
 /**
- * Every actor placed on the maps, in the world (game pixels): map by map, by name, then in
+ * Every actor placed on the maps of the files, in the world (game pixels): map by map, by name, then in
  * each map's order. The same order every time, so updates run in the same order too.
  */
 export function placements(): (Placement & { map: string; localX: number; localY: number })[] {
-  return mapsByName().flatMap((m) => m.actors.map((t) => ({ ...t, map: m.name, localX: t.x, localY: t.y, x: m.x * size + t.x, y: m.y * size + t.y })))
+  return mapsByName()
+    .filter((m) => !isCopyName(m.name))
+    .flatMap((m) => placementsIn(m.name).map((t) => ({ ...t, map: m.name })))
 }
 
-/** Every sprite placed on the maps, in the world (game pixels), map by map, by name. */
+/** Every sprite placed on the maps, copies too, in the world (game pixels), map by map, by name. */
 export function placedSprites(): (SpritePlacement & { map: string; turn: Turn })[] {
   return mapsByName().flatMap((m) => m.sprites.map((s) => ({ sprite: s.sprite, map: m.name, x: m.x * size + s.x, y: m.y * size + s.y, turn: s.turn ?? 0 })))
 }
 
-/** The maps by name: the order what they place is created in, the same every time. */
+/** The maps by name (copies too): the order what they place is created in, the same every time. */
 function mapsByName(): MapData[] {
   return maps.map((m) => m.data).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
 function rectOf(m: MapData): MapRect {
-  return { name: m.name, x: m.x * size, y: m.y * size, width: m.width * size, height: m.height * size }
+  return new MapRect(m.name, m.x * size, m.y * size, m.width * size, m.height * size)
 }
 
 /**

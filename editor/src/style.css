@@ -242,7 +242,7 @@ button.active {
   background: var(--panel-2);
   color: #ffffff;
 }
-/* How the board is shown (fit, grid, checkerboard, see-through shade, board color): floating
+/* How the board is shown (grid, board color): floating
    on it, bottom left, as they only concern it. */
 .view-controls {
   position: absolute;
@@ -303,13 +303,6 @@ button.active {
   border: 1px solid rgba(255, 255, 255, 0.35);
   background: var(--stage-bg);
 }
-#background-swatch {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: var(--stage-bg);
-}
 /* The palette to pick the board color from: as the shadow picker of a color's dialog. */
 .bg-swatches {
   display: grid;
@@ -345,14 +338,6 @@ button.active {
   background: var(--panel-2);
   border-color: transparent;
   color: #ffffff;
-}
-/* Tools for one kind of image only (origin: sprites, walls: tilesets), set apart below
-   the drawing tools, and greyed out on the other kind: always in the same place. */
-.tool-divider {
-  width: 28px;
-  margin: 4px 0;
-  border: 0;
-  border-top: 1px solid var(--line);
 }
 .tool.unavailable {
   opacity: 0.3;
@@ -1544,54 +1529,60 @@ button.icon-btn[hidden] {
 body[data-page='world'] #world-page {
   display: flex;
 }
-.actors-info {
-  margin: 0;
-  font-size: 12px;
-}
-/* The inspector: one row per variable, its name then its field. A value set here has its
-   name in bold and ↺ next to it, nothing else. The row being worked on is lit softly.
-   Fields have no border until hovered or typed in: the values, not the lines, show. */
-/* Rows run edge to edge of the panel (its 10px padding): the tint is a band, not a card. */
+/* The inspector, a section of the selection's sheet: one row per variable, as the image's
+   card has, its name quiet at the left and its field at the right. A value set here has its
+   name bright and bold, and ↺ next to it, nothing else. The row being worked on is lit
+   softly. Fields have no border until hovered or typed in: the values, not the lines, show. */
 .inspector {
-  display: flex;
-  flex-direction: column;
-  margin: 0 -8px;
+  gap: 0;
 }
-.inspector:empty {
+.inspector:not(:has(.inspector-row)) {
   display: none;
 }
 .inspector-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 3px 8px;
+  gap: 2px;
+  padding: 0 0 0 8px;
+  border-radius: 6px;
   transition: background-color 0.12s;
 }
-.inspector-row:hover {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+/* Lines and places go under their name: room under them before the next row. */
+.inspector-row:has(> :not(.inspector-head):not([hidden])) {
+  padding-bottom: 6px;
 }
 .inspector-row.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .inspector-head {
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: 24px;
+  min-height: 30px;
 }
-/* A number or a short text sits on its name's line, the fields lined up row to row. */
-.inspector-head > input[type='text'] {
-  flex: 0 1 58%;
+/* A number or a short text sits on its name's line, the fields lined up row to row, as wide
+   as a choice's. */
+.inspector-head > input[type='text'],
+.inspector-head > select.card-select,
+.inspector-head > .sprite-choice {
+  flex: 0 1 128px;
+  width: 128px;
   min-width: 0;
 }
+.inspector-head > input.switch {
+  margin-right: 3px;
+}
 .inspector-head > label:first-child {
-  font-size: 12px;
-  font-weight: 400;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
   cursor: default;
 }
 .inspector-row.own .inspector-head > label:first-child {
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--text);
 }
 .inspector-row.invalid .inspector-head > label:first-child {
   color: var(--danger);
@@ -1629,9 +1620,10 @@ body[data-page='world'] #world-page {
   align-items: center;
   gap: 2px;
   min-height: 26px;
-  padding: 0 2px 0 6px;
-  border: 1px solid var(--line);
+  padding: 0 1px 0 8px;
+  border: 1px solid transparent;
   border-radius: 6px;
+  background: var(--bg);
 }
 .place-text {
   flex: 1;
@@ -1705,15 +1697,20 @@ input[type='checkbox'].switch:indeterminate::before {
 .inspector textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 3px 6px;
+  padding: 0 8px;
   font-size: 12px;
+  font-family: ui-monospace, monospace;
   border-color: transparent;
+  border-radius: 6px;
   background: var(--bg);
   transition: border-color 0.12s;
 }
+.inspector input[type='text'] {
+  height: 24px;
+}
 .inspector input[type='text']:hover:not(:disabled),
 .inspector textarea:hover {
-  border-color: var(--line);
+  border-color: var(--line-strong);
 }
 .inspector input[type='text']:focus,
 .inspector textarea:focus {
@@ -1721,8 +1718,7 @@ input[type='checkbox'].switch:indeterminate::before {
   outline: none;
 }
 .inspector textarea {
-  font: inherit;
-  font-size: 12px;
+  padding: 4px 8px;
   color: var(--text);
   border-width: 1px;
   border-style: solid;
@@ -1769,10 +1765,6 @@ input[type='checkbox'].switch:indeterminate::before {
 .world-tools .tool.active {
   background: var(--panel-2);
   color: #ffffff;
-}
-.world-tools .tool-divider {
-  width: 24px;
-  margin: 3px auto;
 }
 /* What the tool in hand can be set to (Pixels page): floating at the top left of the board,
    beside the tools, one row, its groups apart by a line. Quieter than the tools: what is
@@ -1904,31 +1896,6 @@ input[type='checkbox'].switch:indeterminate::before {
 .float-card [hidden] {
   display: none;
 }
-.float-card-head,
-.float-card-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-}
-.float-card-head h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.float-card-row > :first-child {
-  flex: 1;
-  color: var(--muted);
-}
-.float-card-actions {
-  display: flex;
-  gap: 2px;
-}
 .float-card button.icon {
   width: 24px;
   height: 24px;
@@ -1948,44 +1915,115 @@ input[type='checkbox'].switch:indeterminate::before {
   width: 16px;
   height: 16px;
 }
-.float-card-note {
+/* A sentence in a sheet, in its rows' place: why there are none. */
+.card-section.card-note {
   margin: 0;
+  padding: 8px;
   line-height: 1.4;
 }
-.float-card-note:empty {
+.card-note:empty {
   display: none;
 }
-/* The image card, a sheet: its name and size, then its own settings, a row each (the name at
-   the left, what sets it at the right), then a section per list. Sections are divided by a
-   hairline; everything lines up on the rows' text, 8px in. */
-#image-card {
+/* A sheet (sheet.ts): the image's card, the selection's on the maps. Its name and size, then
+   a section per thing it shows, a hairline apart: a row each (the name at the left, what
+   sets it at the right). Everything lines up on the rows' text, 8px in, and on their
+   buttons' right edge. */
+.sheet {
   width: 248px;
   gap: 0;
   padding: 4px 8px 8px;
   border-radius: 12px;
 }
-.image-card-head {
+/* The head is a button folding the sheet to itself, its chevron always there, quiet, where the
+   rows' buttons end (it points the way the sheet goes: down to fold, up to unfold, as it
+   grows up from its corner). The head hovered, the chevron brightens: nothing else moves. */
+/* A button before the name (an actor's code), in the corner: as far from the sheet's left
+   edge as from its top (the head's 35px line centers it 10.5px down). */
+.sheet-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: 1.5px;
+}
+.sheet-actions:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.sheet-actions:not(:has(> :not([hidden]))) + .sheet-fold {
+  padding-left: 8px;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font: inherit;
+}
+.sheet-fold {
+  flex: 1;
   display: flex;
   align-items: baseline;
   gap: 8px;
+  width: 100%;
   min-width: 0;
-  padding: 8px 8px 10px;
+  padding: 8px 0 10px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
 }
-.image-card-head h2 {
+.sheet-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sheet-name {
   flex: 1;
   min-width: 0;
-  margin: 0;
   font-size: 13px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#image-card-size {
+.sheet-aside {
   flex: none;
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.sheet-aside:empty {
+  display: none;
+}
+.sheet-chevron {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-self: center;
+  width: 24px;
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity 0.15s, color 0.15s, transform 0.2s;
+}
+.sheet-chevron svg {
+  width: 15px;
+  height: 15px;
+}
+.sheet-head:hover .sheet-chevron,
+.sheet-head:has(.sheet-fold:focus-visible) .sheet-chevron {
+  opacity: 1;
+  color: var(--text);
+}
+.sheet.folded .sheet-chevron {
+  transform: rotate(180deg);
+}
+/* Folded: its name and size only. */
+.sheet.folded {
+  padding-bottom: 4px;
+}
+.sheet.folded > :not(.sheet-head) {
+  display: none;
+}
+.sheet.folded .sheet-fold {
+  padding-bottom: 8px;
 }
 .card-section {
   display: flex;
@@ -2284,17 +2322,18 @@ label.card-prop .switch {
   max-height: calc(100% - 70px);
 }
 .world-card-counts {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 .world-card-counts:empty {
   display: none;
 }
 .world-card-count {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 26px;
+  padding: 0 8px;
 }
 .world-stage {
   position: relative;
@@ -4126,11 +4165,25 @@ body[data-page='code'] #code-page {
 .quick-open div:first-child {
   color: var(--text);
 }
-/* The inspector's sprite picker: the game's sprites, each with its thumbnail. */
+/* The inspector's sprite picker: the game's sprites, each with its thumbnail. The one chosen
+   reads as a field, as a choice does. */
 .sprite-choice {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.inspector-head > .sprite-choice {
+  height: 24px;
+  padding: 0 8px 0 4px;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  border-color: transparent;
+  background: var(--bg);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.inspector-head > .sprite-choice:hover {
+  border-color: var(--line-strong);
 }
 .sprite-choices {
   display: grid;

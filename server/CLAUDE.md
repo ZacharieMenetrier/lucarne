@@ -16,7 +16,7 @@ editor, the tests): change both together.
   on its own.
 - **The file server is reachable from this computer only**, and guards it: paths stay inside
   the game folder, hidden entries (`.git`, `.env`) are refused, so are requests from another
-  site, and a write that does not name the version it replaces (`version.mjs`) is refused.
+  site, and a write over another version than the one it names (`version.mjs`) is refused.
 - **Checking a game's code** is three layers that each block Play: `rules.mjs` (with
   `file:line:col`), the build (`build.mjs`, rolldown), then `tsc` (TypeScript 7). A rule
   belongs in `rules.mjs` when a mistake would otherwise fail later, quietly or far from its

@@ -3,7 +3,7 @@
 // - Over the maps, the five tools (Select, pencil, eraser, eyedropper, Map), always the
 //   same; the bar of what the pencil holds, on top; the view's buttons, bottom left; and,
 //   while actors or sprites are selected, their card, bottom right: the actors' values, the
-//   sprites' turns, duplicate and delete.
+//   sprites' turns (duplicate, delete and deselect are keys: ⌘D, Delete, Esc).
 // - On the right, the palette: Tiles, Sprites and Actors, what the pencil puts down and the
 //   eraser takes away (see world.ts). The Tiles tab is painting: the actors and sprites fade.
 //   The Tiles tab shows one tileset at a time, at the panel's width.
@@ -19,7 +19,8 @@ import { sameValue, staleNames } from '../actors'
 import { isPlace } from '../../../runtime/values'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { Inspector, type Row } from './inspector'
-import { confirmDialog, h, openDialog, toast } from '../dialog'
+import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
+import { sheet } from '../sheet'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { attachInput } from '../pixels/input'
@@ -183,25 +184,27 @@ export class WorldPage {
       })))
     const turnButton = (title: string, name: string, run: () => void) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run })
-    // Small: its title, then Duplicate, Delete and × as icons on the same line.
-    this.card = h('section', { className: 'world-card float-card', 'aria-label': 'Selection', hidden: true },
-      h('div', { className: 'float-card-head' },
-        this.cardTitle = h('h2', {}),
-        h('span', { className: 'float-card-actions' },
-          // Mac only: the actor's file, on the Code page.
-          this.codeButton = h('button', { type: 'button', className: 'small', title: 'Open its code on the Code page', hidden: true, onclick: () => this.openActorCode() }, 'Code'),
-          button('Duplicate (⌘D)', 'copy', () => this.duplicateSelection()),
-          button('Delete', 'trash', () => this.deleteSelection(), { className: 'icon danger' }),
-          button('Deselect (Esc)', 'close', () => this.world.deselect()))),
-      this.cardInfo = h('p', { className: 'muted float-card-note' }),
-      this.cardCounts = h('div', { className: 'world-card-counts' }),
-      this.inspector.root,
-      this.cardTurns = h('div', { className: 'float-card-row' },
-        h('span', {}, 'Turn'),
-        h('span', { className: 'float-card-actions' },
-          turnButton('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorSprite(false)),
-          turnButton('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorSprite(true)),
-          turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnSprite()))))
+    // A sheet, as the image's card on the Pixels page: the name of what is selected, the code
+    // button (<>) before it; what they are, when of several kinds; the sprites' turns; then the
+    // actors' values, a row each (the inspector), or why there are none. Duplicate, delete and deselect are keys (⌘D, Delete, Esc) and the ⋮ of the maps
+    // list: no buttons for them here.
+    this.inspector.root.classList.add('card-section')
+    const selection = sheet({ className: 'world-card', 'aria-label': 'Selection', hidden: true }, 'lucarne.world-card-folded',
+      this.cardCounts = h('div', { className: 'card-section world-card-counts' }),
+      h('div', { className: 'card-section card-props' },
+        this.cardTurns = h('div', { className: 'card-prop' },
+          h('span', { className: 'card-prop-name' }, 'Turn'),
+          h('div', { className: 'card-prop-value' },
+            turnButton('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorSprite(false)),
+            turnButton('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorSprite(true)),
+            turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnSprite())))),
+      this.cardInfo = h('p', { className: 'card-section card-note muted' }),
+      this.inspector.root)
+    this.card = selection.card
+    this.cardTitle = selection.name
+    // Mac only: the actor's file, on the Code page.
+    this.codeButton = h('button', { type: 'button', className: 'card-toggle icon', title: 'Open its file on the Code page', 'aria-label': 'Open its file on the Code page', hidden: true, html: icon('code'), onclick: () => this.openActorCode() })
+    selection.actions.append(this.codeButton)
     this.stampActor = h('span', { className: 'stamp-actor', hidden: true })
     this.stampTurns = h('span', { className: 'stamp-turns' },
       turnButton('Flip horizontally (⇧H)', 'flipH', () => this.mirror(false)),
@@ -613,12 +616,11 @@ export class WorldPage {
 
   /** A new map, one screen big, in free space near the middle of the view. */
   async newMap() {
-    const input = h('input', { type: 'text', value: this.uniqueName('map'), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const input = textField({ value: this.uniqueName('map') })
     const { w, h: hh } = this.world.minCells
     const body = h('div', { className: 'fields' },
       h('label', {}, 'Name', input),
       h('p', { className: 'muted' }, `It starts one screen big (${w} × ${hh} tiles). Select it, then drag its corners to make it bigger.`))
-    queueMicrotask(() => input.select())
     const res = await openDialog('New map', body, [
       { label: 'Cancel', value: 'cancel' },
       { label: 'Create', value: 'ok', kind: 'primary' },
@@ -639,13 +641,8 @@ export class WorldPage {
   }
 
   private async renameMap(from: string) {
-    const input = h('input', { type: 'text', value: from, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    queueMicrotask(() => input.select())
-    const res = await openDialog('Rename map', h('div', { className: 'fields' }, h('label', {}, 'Name', input)), [
-      { label: 'Cancel', value: 'cancel' },
-      { label: 'Rename', value: 'ok', kind: 'primary' },
-    ], () => this.nameError(input.value.trim(), from))
-    if (res === 'ok') await this.renameMapTo(from, input.value.trim())
+    const to = await askName('Rename map', from, 'Rename', (n) => this.nameError(n, from))
+    if (to) await this.renameMapTo(from, to)
   }
 
   /** Renames a map, in the game folder too (an invalid name is said, and nothing changes). */
@@ -1112,7 +1109,6 @@ export class WorldPage {
       : !actors.length
         ? (sprites.length > 1 ? `${sprites.length} ${one(sprites.map((s) => s.sprite)) ? `${sprites[0].sprite}s` : 'sprites'}` : sprites[0].sprite)
         : `${all} selected`
-    this.cardTitle.title = actors.length ? `A value set here is for ${actors.length > 1 ? 'these alone' : 'this one alone'}; the others are the code's, in actors/${actors[0].actor}.ts.` : ''
     // Several of mixed kinds: what they are, by name.
     this.cardCounts.replaceChildren(...(kinds.size + new Set(sprites.map((s) => s.sprite)).size > 1
       ? countRows([...tally(actors.map((t) => t.actor)), ...tally(sprites.map((s) => s.sprite)).map(([n, c]) => [`${n} (sprite)`, c] as [string, number])])

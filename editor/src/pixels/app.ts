@@ -6,7 +6,7 @@ import { BOARD_GAP, shelfLayout } from '../board'
 import { BRUSH_SIZES, brushOffsets } from '../bitmap'
 import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../../server/layout.mjs'
 import { SHADE, colorToCss, hexToColor, isHex } from '../color'
-import { h, openDialog, toast } from '../dialog'
+import { h, openDialog, textField, toast } from '../dialog'
 import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { FramesPanel } from './frames'
@@ -19,6 +19,7 @@ import { isPlaying } from '../play/play'
 import type { Session } from '../session'
 import { isFont, isTileset, shownName } from '../sprite'
 import { SpriteList } from './spritelist'
+import { sheet } from '../sheet'
 import { tagColor } from '../tagcolors'
 import { View } from './view'
 import { renderOnChange } from '../model'
@@ -218,8 +219,6 @@ export class App {
     this.editor.defaultLayer = project.settings.defaultLayer
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
     try {
-      this.view.showChecker = localStorage.getItem('lucarne.checker') === '1'
-      this.view.seeShade = localStorage.getItem('lucarne.see-shade') === '1'
       this.onion = localStorage.getItem(ONION_KEY) === '1'
       const brush = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as Record<string, unknown> | null
       for (const t of ['pencil', 'eraser'] as const) {
@@ -479,14 +478,8 @@ export class App {
     $('topbar').prepend(createMenu(), createEditorSwitch())
     $('topbar').append(...this.session.barEnd())
     $('grid').innerHTML = icon('grid')
-    $('checker').innerHTML = icon('checker')
-    $('see-shade').innerHTML = icon('shade')
-    $('fit').innerHTML = icon('fit')
     $('grid').addEventListener('click', () => this.toggleGrid())
-    $('checker').addEventListener('click', () => this.toggleChecker())
-    $('see-shade').addEventListener('click', () => this.toggleSeeShade())
     $('background').addEventListener('click', () => void this.editBackground())
-    $('fit').addEventListener('click', () => this.view.fit())
   }
 
   /** The editor's own board color, used when the game sets none. */
@@ -497,7 +490,7 @@ export class App {
   private async editBackground() {
     const initial = this.editor.background ?? this.defaultBackground
     const picker = h('input', { type: 'color', value: initial })
-    const hex = h('input', { type: 'text', value: initial, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const hex = textField({ value: initial })
     const set = (value: string) => {
       picker.value = value
       hex.value = value
@@ -525,24 +518,6 @@ export class App {
       const value = normalizeHex(hex.value)
       this.editor.setBackground(value === this.defaultBackground ? null : value)
     }
-  }
-
-  private toggleChecker() {
-    this.view.showChecker = !this.view.showChecker
-    try {
-      localStorage.setItem('lucarne.checker', this.view.showChecker ? '1' : '')
-    } catch {}
-    this.view.requestRender()
-    this.render()
-  }
-
-  private toggleSeeShade() {
-    this.view.seeShade = !this.view.seeShade
-    try {
-      localStorage.setItem('lucarne.see-shade', this.view.seeShade ? '1' : '')
-    } catch {}
-    this.view.requestRender()
-    this.render()
   }
 
   private toggleGrid() {
@@ -835,10 +810,7 @@ export class App {
       h('div', { id: `${id}-row`, className: 'card-prop', title },
         h('span', { id, className: 'card-prop-name' }, label),
         h('div', { className: 'card-prop-value' }, ...controls))
-    const card = h('section', { id: 'image-card', className: 'float-card', 'aria-label': 'Image', hidden: true },
-      h('header', { className: 'image-card-head' },
-        h('h2', { id: 'image-card-name' }),
-        h('span', { id: 'image-card-size' })),
+    const { card, name, aside } = sheet({ id: 'image-card', 'aria-label': 'Image', hidden: true }, 'lucarne.card-folded',
       h('div', { className: 'card-section card-props' },
         prop('image-card-frames', 'Animation', '', frames),
         prop('image-card-origin', 'Origin', 'The pixel it is anchored by in the game: its top left until it is moved', coordinate('x'), coordinate('y'), pick),
@@ -852,6 +824,8 @@ export class App {
       this.buildLayers(),
       this.buildAnimations(),
       this.buildBoxes())
+    name.id = 'image-card-name'
+    aside.id = 'image-card-size'
     $('stage').append(card)
   }
 
@@ -1096,9 +1070,7 @@ export class App {
     card.hidden = !sprite || isFont(sprite.name)
     if (card.hidden || !sprite) return
     const tileset = isTileset(sprite.name)
-    const name = $('image-card-name')
-    name.textContent = shownName(sprite.name)
-    name.title = shownName(sprite.name)
+    $('image-card-name').textContent = shownName(sprite.name)
     const { frameWidth: w, frameHeight: hgt } = sprite.meta
     const ts = ed.tileSize
     const format = sprite.meta.format
@@ -1207,7 +1179,6 @@ export class App {
       else if (k === 'y' && !e.shiftKey) ed.setSymmetry(!ed.symmetry)
       else if (k === 'n' && !e.shiftKey) this.toggleOnion()
       else if (e.key === '#') this.toggleGrid()
-      else if (e.key === '0') this.view.fit()
       else if (e.key === '+' || e.key === '=') this.zoomStep(1)
       else if (e.key === '-') this.zoomStep(-1)
       else if (k === 's' && !e.shiftKey) ed.setColor(SHADE)
@@ -1241,8 +1212,6 @@ export class App {
       this.lastSprite = sprite.name
     }
     $('grid').classList.toggle('active', this.view.showGrid)
-    $('checker').classList.toggle('active', this.view.showChecker)
-    $('see-shade').classList.toggle('active', this.view.seeShade)
     $('background-swatch').style.background = ed.background ?? ''
 
     for (const el of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {

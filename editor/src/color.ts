@@ -54,6 +54,12 @@ export function colorToHex(c: Color): string {
   return `#${hex2(r)}${hex2(g)}${hex2(b)}${a < 255 ? hex2(a) : ''}`
 }
 
+/** A #rrggbb color with an alpha, for fills: "rgba(…)". */
+export function withAlpha(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1, 7), 16)
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+}
+
 export function colorToCss(c: Color): string {
   return `rgba(${c & 255}, ${(c >>> 8) & 255}, ${(c >>> 16) & 255}, ${(c >>> 24) / 255})`
 }

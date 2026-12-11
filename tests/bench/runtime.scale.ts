@@ -15,6 +15,7 @@ import { updateGame } from '../../runtime/engine'
 import { DEFAULT_SETTINGS } from '../../runtime/game'
 import { Actor, camera, find, spawn } from '../../runtime/world'
 import { drawWorld } from '../../runtime/pictures'
+import { setTile } from '../../runtime/tiles'
 import { screen } from '../../runtime/screen'
 
 const T = 16
@@ -86,6 +87,26 @@ class Fighter extends Actor.with({ box: { x: -4, y: -3, width: 8, height: 4 } })
       if (!this.fights) continue
       this.occupy('blade', { x: 4, y: -10, width: 10, height: 4 })
       this.cut += this.touching(Fighter, 'blade', 'hurt').length
+    }
+  }
+}
+
+/** Changes 1,000 tiles every update, all over the world, 20,000 when it is created. */
+class Digger extends Actor {
+  #n = 0
+  create() {
+    this.dig(20000)
+    this.start(this.work())
+  }
+  *work(): Script {
+    for (;;) {
+      yield wait()
+      this.dig(1000)
+    }
+  }
+  dig(count: number) {
+    for (let i = 0; i < count; i++, this.#n++) {
+      setTile(((this.#n * 131) % (15 * 80)) * T + 8, ((this.#n * 71) % (10 * 64)) * T + 8, { tileset: 'ground', col: this.#n % 8, row: 1 })
     }
   }
 }
@@ -190,4 +211,16 @@ describe('#9 10,000 wall checks among 1,000 maps', () => {
       mapAt(x, y)
     }
   }, { prepare: () => world(1000) })
+})
+
+describe('#21 tiles changed: 1,000 each update over 150 maps, 20,000 already, the camera among them', () => {
+  measure('one update', updateGame, {
+    prepare() {
+      world(150)
+      spawn(Digger, { x: 8, y: 8 })
+      camera.x = 200
+      camera.y = 200
+    },
+    budget: 16.7,
+  })
 })

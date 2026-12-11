@@ -24,7 +24,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
 import { typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, SETTINGS_FILE, isCodeSource } from './layout.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, SETTINGS_FILE, TILES_DIR, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
@@ -127,7 +127,8 @@ export function gameBuilder(folder, logger) {
       }
       if (lastError) logger.info(`[lucarne] game code fixed`)
       lastError = null
-      // Every time: the game's tags (game.json) are in its types.
+      // Every time: the game's tags (game.json) and tilesets are in its types.
+      tilesets = await tilesetList()
       await writeGameTypes(gameDir)
       const typeErrors = await typeCheck(gameDir)
       const types = formatErrors(typeErrors)
@@ -165,10 +166,32 @@ export function gameBuilder(folder, logger) {
 
   let timer = null
 
+  /** The game's tilesets at the last build or change: their names are in its types. */
+  let tilesets = null
+
+  /** The tilesets' names, as one text. */
+  async function tilesetList() {
+    const names = await fsp.readdir(path.join(gameDir, TILES_DIR)).catch(() => [])
+    return names.filter((n) => n.endsWith('.png')).sort().join('\n')
+  }
+
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
-   * when it is code, or game.json (its tags are in the game's types). */
+   * when it is code, game.json (its tags are in the game's types), or a tileset that came or
+   * went (their names are too; one drawn on changes nothing there). */
   function changed(rel) {
+    if (rel.startsWith(`${TILES_DIR}/`) && rel.endsWith('.png')) {
+      void tilesetList().then((list) => {
+        if (list === tilesets) return
+        tilesets = list
+        soon()
+      })
+      return
+    }
     if (!isCodeSource(rel) && rel !== SETTINGS_FILE) return
+    soon()
+  }
+
+  function soon() {
     clearTimeout(timer)
     timer = setTimeout(() => void build(), 80)
   }

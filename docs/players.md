@@ -58,7 +58,8 @@ export default class Game extends Service {
 Playing together online needs no networking code in the game: the host runs the only copy of
 the game, and each guest's machine shows what the host sends it (each player's picture, see
 [Players](#players)), and sends its buttons back. The guest's machine runs none of the game's code
-meanwhile: it paints those pictures with its own copy of the game's sprites, fonts and maps,
+meanwhile: it paints those pictures with its own copy of the game's sprites, fonts and maps
+(the host sends which maps there are, and the tiles the game changed that the guest sees),
 and plays the sounds and music it is told, by name. So joining works at any time, a guest's
 bad connection only ever hurts that guest, and a game for one player plays online as it is.
 

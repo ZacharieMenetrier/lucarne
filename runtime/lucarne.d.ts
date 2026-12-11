@@ -46,6 +46,33 @@ declare class Box implements Rect {
   /** The same rectangle with another tag. */
   as(tag: Tag): Box;
 }
+/**
+ * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `copyMap()` give it,
+ * and how to take it out of the world.
+ */
+declare class MapRect {
+  /** Its name: its file's (`dungeon`), or a copy's (`dungeon#2`, see `copyMap`). */
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Was it taken out of the world? */
+  get removed(): boolean;
+  /**
+   * Takes the map out of the world, now, with every actor standing in it (by its feet): the
+   * hero too, if it is still there. A map of the files as well as a copy: a bridge that falls,
+   * a level left behind. It comes back only when the game starts again. Again: nothing happens.
+   */
+  remove(): void;
+}
+/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
+export declare function mapAt(x: number, y: number): MapRect | null;
+/**
+ * A map's place in the world (game pixels), by its name (its file name, without `.json`):
+ * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
+ */
+export declare function map(name: string): MapRect;
 type Button = 'left' | 'right' | 'up' | 'down' | 'south' | 'east' | 'west' | 'north' | 'l' | 'r' | 'select' | 'start';
 /**
  * What a player used last: the keyboard, a gamepad (by who made it, so its letters can be
@@ -439,6 +466,25 @@ type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
  */
 export declare function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T;
 /**
+ * Copies a map of the world into it, while the game plays: its tiles as they are now, its
+ * sprites, and its actors as the map places them, in a free place of its own, away from every
+ * other map. A copy may be copied too. Each of its actors is built and put in the world, then
+ * their `create()` runs, as when the game starts: a link to an actor of the map leads to its
+ * copy, a place into the map leads into the copy. Returns where it is, once every `create()`
+ * is done.
+ *
+ *   const floor = copyMap('dungeon')               // dungeon#1, then dungeon#2…
+ *   hero.place(floor.x + 40, floor.y + 96)
+ *   …
+ *   floor.remove()                                 // and every actor still in it
+ *
+ * It is named after its map of the files and its number, counting every copy made from that
+ * file since the game started (a copy of `dungeon#1` is `dungeon#3` when it is the third), and
+ * its actors' ids are their file's followed by the same `#<number>`. Changes to the map after
+ * it is copied are not the copy's, nor the other way round. A restart has no copies.
+ */
+export declare function copyMap(name: string): MapRect;
+/**
  * What part of the world a player's screen shows: (x, y) is the world position at the top
  * left of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
  * Each player has one (`player.camera`); `camera` is player 1's.
@@ -638,21 +684,6 @@ declare class Font {
  * in fonts/ (with several, name the one you want).
  */
 export declare function font(name?: string): Font;
-/** A map's place in the world, in game pixels. */
-interface MapRect {
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
-export declare function mapAt(x: number, y: number): MapRect | null;
-/**
- * A map's place in the world (game pixels), by its name (its file name, without `.json`):
- * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
- */
-export declare function map(name: string): MapRect;
 export declare const screen: {
   /** Width of the screen, in game pixels. */
   width: number;
@@ -747,6 +778,56 @@ export declare abstract class Service {
  *   inventory = use(Inventory)
  */
 export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
+/**
+ * A tileset's name, as in tiles/ (`tiles/farm.png`: `'farm'`). In a game folder, lucarne.d.ts
+ * lists the game's own (see server/gametypes.mjs): `'farm' | 'house' | 'water'`.
+ */
+type Tileset = string;
+/**
+ * A tile as the game names it: a tile of a tileset by its column and row there, an animation
+ * of the tileset by its name, or the tileset alone for its autotile (Dual grid, Lines). `turn`
+ * is how it is laid down, as on the World page: its quarter turns clockwise (0 to 3), plus 4
+ * when it is mirrored left to right first; 0 if left out.
+ */
+type Tile = {
+  tileset: Tileset;
+  col: number;
+  row: number;
+  turn?: number;
+} | {
+  tileset: Tileset;
+  animation: string;
+  turn?: number;
+} | {
+  tileset: Tileset;
+};
+/**
+ * Puts a tile in the cell under a point of the world (game pixels), on its layer (its
+ * tileset's, as everywhere): it replaces the tile that layer had there, and leaves the others.
+ * From then on the cell is drawn and stops what its new boxes stop, as if the map had it.
+ *
+ *   setTile(x, y, { tileset: 'farm', col: 3, row: 0 })              // hoed soil
+ *   setTile(x, y, { tileset: 'house', col: 0, row: 2, turn: 1 })    // a door, turned
+ *   setTile(x, y, { tileset: 'outdoor', animation: 'torch' })
+ *   setTile(x, y, { tileset: 'water' })                             // an autotile
+ *
+ * Throws outside every map, and for a tile its tileset does not have.
+ */
+export declare function setTile(x: number, y: number, tile: Tile): void;
+/**
+ * Empties a layer of the cell under a point of the world (game pixels): the tile that layer had
+ * there is gone, the others stay. Throws outside every map.
+ */
+export declare function clearTile(x: number, y: number, layer: Layer): void;
+/**
+ * The tile of a layer in the cell under a point of the world (game pixels), as `setTile` takes
+ * it (its `turn` always said, but for an autotile), or null when that layer has none there, or
+ * outside every map.
+ *
+ *   const t = tileAt(x, y, 'ground')
+ *   if (t && 'col' in t && t.tileset === 'farm' && t.col === 3) …   // hoed already
+ */
+export declare function tileAt(x: number, y: number, layer: Layer): Tile | null;
 interface AnimationOptions {
   /** 1 normal, 2 twice as fast, 0 holds the frame. */
   speed?: number;
@@ -804,4 +885,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, Tile, Tileset, ValuesOf, Volume, Waitable };

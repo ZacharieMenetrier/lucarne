@@ -3,6 +3,7 @@
 // own files (its source map, which the server keeps in memory: GET /__lucarne/build/map).
 
 import { ACTORS_DIR, CODE_DIR, SERVICES_DIR } from '../../../server/layout.mjs'
+import { className } from '../../../server/names.mjs'
 
 /** The groups of files the page lists, in its order. */
 export const CODE_GROUPS = [
@@ -10,15 +11,6 @@ export const CODE_GROUPS = [
   { dir: ACTORS_DIR, label: 'Actors' },
   { dir: CODE_DIR, label: 'Code' },
 ] as const
-
-/** The class a file of actors/ or services/ exports: its name in PascalCase (big-slime → BigSlime). */
-export function classNameOf(name: string): string {
-  return name
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((p) => p[0].toUpperCase() + p.slice(1))
-    .join('')
-}
 
 /**
  * What a new file holds: only what makes it valid. An actor or a service is its class, named
@@ -28,7 +20,7 @@ export function newFileText(path: string): string {
   const m = /^(actors|services)\/([^/]+)\.ts$/.exec(path)
   if (!m) return ''
   const base = m[1] === ACTORS_DIR ? 'Actor' : 'Service'
-  return `import { ${base} } from 'lucarne'\n\nexport default class ${classNameOf(m[2])} extends ${base} {}\n`
+  return `import { ${base} } from 'lucarne'\n\nexport default class ${className(m[2])} extends ${base} {}\n`
 }
 
 /** Is it a file the page lists (a .ts of services/, actors/ or code/)? */

@@ -41,8 +41,10 @@ and on the right the palette, then the maps listed under it.
 - Out of the Tiles tab, the eyedropper picks what is in front: an actor, a sprite (as it is
   turned), else the tile. The palette shows it, and the pencil takes it.
 - **The actors and sprites selected** show in a card over the maps, bottom right, only while
-  some are: the actors' values, the sprites' turns. Duplicate and Delete there do what ⌘D
-  and Delete do; × (or Esc) selects nothing.
+  some are, as the image's card on the Pixels page: their name, the code button (<>)
+  before it (a click opens the actors' file on the Code page), then the sprites' turns and the actors' values.
+  A click on its name folds it to that line, another unfolds it. ⌘D duplicates them, Delete
+  deletes them and Esc selects nothing.
 - **The Map tool** moves maps: a press on a map selects it and a drag moves it, whatever
   is on it; the corners of the map selected resize it. With the other tools a map never
   moves, so it is never dragged by accident. A map selected has no card: it has nothing to

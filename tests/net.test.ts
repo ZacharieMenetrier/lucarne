@@ -22,6 +22,8 @@ import { Actor, spawn } from '../runtime/world'
 import { WebNetwork } from '../runtime/net/webrtc'
 import { Playout } from '../runtime/net/playout'
 import { Guesting } from '../runtime/net/net'
+import { Runner } from '../runtime/runner'
+import { fakeCanvas } from './browser'
 import type { Picture } from '../runtime/pictures'
 
 describe('the meeting point', () => {
@@ -196,7 +198,7 @@ describe('pictures on the wire', () => {
     // Only the hero that moved, and only where it is: it drew the same. (Moved between
     // updates, it jumps: shown where it is, with no in-between.)
     expect(d.at).toEqual([[0, 11.23, 20, 11.23, 20, 0]])
-    expect([d.calls, d.gone, d.ground, d.ui]).toEqual([[], [], undefined, undefined])
+    expect([d.calls, d.gone, d.ground, d.ui, d.world, d.cells, d.plain]).toEqual([[], [], undefined, undefined, undefined, undefined, undefined])
     const back = apply(first, JSON.parse(JSON.stringify(d)) as Delta)
     expect(back).toEqual(second)
     const pic = fromWire(back, 2, new Map())
@@ -204,6 +206,20 @@ describe('pictures on the wire', () => {
     expect(pic.actors[0].calls[0]).toMatchObject({ op: 'sprite', frame: 0, flip: true })
     // A whole picture: from nothing.
     expect(apply(null, diff(null, second))).toEqual(second)
+    // Which maps are in the world goes when it changes, for the guest to paint them.
+    const copied = { ...second, world: '{"copies":[["room#1",41,0]],"removed":[]}' }
+    expect(diff(second, copied).world).toBe(copied.world)
+    expect(apply(second, diff(second, copied))).toEqual(copied)
+    expect(fromWire(copied, 3, new Map()).world).toBe(copied.world)
+    // Changed cells go when they change or come into sight, and a cell no longer sent is plain.
+    const dug = { ...copied, cells: new Map([['room 3', '[["farm",3,0]]'], ['room 4', '[]']]) }
+    const later = { ...copied, cells: new Map([['room 3', '[["farm",4,0]]']]) }
+    expect(diff(copied, dug).cells).toEqual([['room 3', '[["farm",3,0]]'], ['room 4', '[]']])
+    expect(diff(dug, dug).cells).toBe(undefined)
+    const d2 = diff(dug, later)
+    expect([d2.cells, d2.plain]).toEqual([[['room 3', '[["farm",4,0]]']], ['room 4']])
+    expect(apply(dug, JSON.parse(JSON.stringify(d2)) as Delta)).toEqual(later)
+    expect(fromWire(later, 4, new Map()).cells).toEqual(later.cells)
   })
 })
 
@@ -549,6 +565,31 @@ describe('joining', () => {
     setWatcher(null)
   })
 
+  it('joins from the game\'s first update, as the runner starts it', async () => {
+    let connected: (p: Peer) => void = () => {}
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    class Game extends Service {
+      create() {
+        this.start(this.joining())
+      }
+      *joining(): Script {
+        yield* net.join('kxqra')
+      }
+    }
+    const errors: unknown[] = []
+    const r = new Runner(fakeCanvas(320, 176).canvas, (e) => errors.push(e), (seed) => playGame(data, async () => ({ services: { game: Game } }), seed), 1, { width: 320, height: 176 })
+    await r.start()
+    const [mine, host] = pair()
+    host.onControl = (text) => {
+      if (JSON.parse(text).t === 'hello') host.sendControl(JSON.stringify({ t: 'welcome', number: 2 }))
+    }
+    connected(mine)
+    for (let i = 0; i < 5 && !r.watching; i++) await new Promise((done) => setTimeout(done, 0))
+    expect(errors).toEqual([])
+    expect(r.watching).toBe(true)
+    r.stop()
+  })
+
   it('lets the connection go when the script that joined was stopped', async () => {
     let connected: (p: Peer) => void = () => {}
     setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
@@ -605,7 +646,7 @@ describe('joining', () => {
 
 describe('the guest\'s clock', () => {
   const STEP = 1000 / 60
-  const pic = (u: number): Picture => ({ update: u, ms: 0, camera: { x: u, y: 0, fx: u - 1, fy: 0 }, ground: [], actors: [], ui: [] })
+  const pic = (u: number): Picture => ({ update: u, ms: 0, camera: { x: u, y: 0, fx: u - 1, fy: 0 }, ground: [], actors: [], ui: [], world: '{"copies":[],"removed":[]}', cells: new Map() })
   /** Where the camera is shown: steady motion moves it by 1 per update. */
   const shownX = (o: Playout, now: number) => {
     const s = o.at(now)!
@@ -679,7 +720,7 @@ describe('a guest', () => {
     const view = new Guesting(guestEnd, 2)
     let why: string | null = null
     view.onEnd = (w) => (why = w)
-    const first = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', at: new Map(), calls: new Map() }
+    const first = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
     const second = { ...first, cam: [4, 0, 0, 0] as [number, number, number, number] }
     // A difference from a picture it has not got yet waits for nothing: it is left.
     guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(first, second), s: [], m: null }))
@@ -823,7 +864,7 @@ describe('a guest\'s sounds', () => {
       const played = vi.spyOn(beep, 'sound').mockImplementation(() => {})
       const [, guestEnd] = pair()
       const view = new Guesting(guestEnd, 2)
-      const w = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', at: new Map(), calls: new Map() }
+      const w = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
       const now = performance.now()
       guestEnd.onControl(JSON.stringify({ t: 'pic', u: 1, b: -1, d: diff(null, w), s: [], m: null }))
       guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(w, w), s: [[2, [['beep', 1, 0, 1]]]], m: null }))

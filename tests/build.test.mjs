@@ -85,6 +85,27 @@ describe('building game.js', () => {
     expect(b.sourceMap().sources).toContain('actors/hero.ts')
     expect(fs.readFileSync(path.join(dir, 'game.js'), 'utf8')).not.toContain('sourceMappingURL')
   })
+  it("writes the game's types again when a tileset comes, not when one is drawn on", async () => {
+    fs.rmSync(dir, { recursive: true, force: true })
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-build-'))
+    fs.mkdirSync(path.join(dir, 'tiles'))
+    fs.mkdirSync(path.join(dir, 'actors'))
+    fs.writeFileSync(path.join(dir, 'actors/hero.ts'), "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n")
+    const b = gameBuilder(dir, quiet)
+    await b.build()
+    const types = path.join(dir, 'lucarne', 'lucarne.d.ts')
+    const settle = () => new Promise((r) => setTimeout(r, 300))
+    fs.writeFileSync(path.join(dir, 'tiles/farm.png'), 'a')
+    b.changed('tiles/farm.png')
+    await settle()
+    expect(fs.readFileSync(types, 'utf8')).toContain("type Tileset = 'farm';")
+    // Drawn on: the same tilesets, no build (the types are not written again).
+    fs.writeFileSync(types, 'kept')
+    fs.writeFileSync(path.join(dir, 'tiles/farm.png'), 'b')
+    b.changed('tiles/farm.png')
+    await settle()
+    expect(fs.readFileSync(types, 'utf8')).toBe('kept')
+  })
 })
 
 describe('the rules of game code', () => {
@@ -194,6 +215,18 @@ describe('the server', () => {
   it('sends no files for a folder that does not exist, and refuses paths out of the game', async () => {
     expect(unpackFiles((await ask({}, '/files?dir=maps')).body).size).toBe(0)
     expect((await ask({}, '/files?dir=..')).status).toBe(400)
+  })
+
+  it('refuses requests from another site, "null" origins included', async () => {
+    const server = serve({})
+    try {
+      const from = (origin) => server.request('GET', '/info', { host: 'localhost:5173', origin })
+      expect((await from('http://localhost:5173')).status).toBe(200)
+      expect((await from('https://example.com')).status).toBe(403)
+      expect((await from('null')).status).toBe(403)
+    } finally {
+      server.close()
+    }
   })
 
   /** The server of a game folder holding these files: asks it, and hears what it sends over Vite's websocket. */

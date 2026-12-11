@@ -21,11 +21,11 @@ import { tags as t } from '@lezer/highlight'
 import { indentWithTab, toggleComment } from '@codemirror/commands'
 import { linter, type Diagnostic } from '@codemirror/lint'
 import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
-import { NAME_RE, NAME_RULE } from '../../../server/names.mjs'
+import { className, NAME_RE, NAME_RULE } from '../../../server/names.mjs'
 import { versionOf } from '../../../server/version.mjs'
-import { actorOfFile, classNameOf, CODE_GROUPS, isCodeFile, newFileText } from './code'
+import { actorOfFile, CODE_GROUPS, isCodeFile, newFileText } from './code'
 import { setOpenCode } from './codelinks'
-import { confirmDialog, h, openDialog, toast } from '../dialog'
+import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, goTo, onPage } from '../menu'
@@ -47,8 +47,13 @@ class SocketTransport implements Transport {
 
   constructor() {
     import.meta.hot?.on(LSP_EVENT, (data: { type: string; message?: string }) => {
-      if (data.type === 'message') for (const h of this.handlers) h(data.message!)
-      else if (data.type === 'restart') this.onRestart()
+      if (data.type === 'message') {
+        // TypeScript registers what it watches whatever the client says it supports, and the
+        // client refuses every request from a server: agreed to here, as nothing comes of it.
+        const m = JSON.parse(data.message!) as { id?: unknown; method?: string }
+        if (m.id !== undefined && m.method === 'client/registerCapability') return this.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: null }))
+        for (const h of this.handlers) h(data.message!)
+      } else if (data.type === 'restart') this.onRestart()
     })
   }
 
@@ -229,8 +234,7 @@ export class CodePage {
     const client = new LSPClient({
       rootUri: this.uriOf(''),
       workspace: (c) => new Files(c, this),
-      // No dynamic registration: settings are sent once, below.
-      extensions: [...languageServerExtensions(), { clientCapabilities: { workspace: { didChangeConfiguration: { dynamicRegistration: false }, configuration: false } } }],
+      extensions: languageServerExtensions(),
       timeout: 10000,
     })
     transport.onRestart = () => {
@@ -499,27 +503,20 @@ export class CodePage {
   // --- Creating, renaming, deleting ----------------------------------------------------
 
   private async askName(title: string, dir: string, current = ''): Promise<string | null> {
-    const input = h('input', { type: 'text', value: current, autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
-    queueMicrotask(() => input.select())
     const named = dir !== 'code'
-    const res = await openDialog(title, h('div', { className: 'fields' }, h('label', {}, named ? 'Name' : 'Path in code/', input)), [
-      { label: 'Cancel', value: 'cancel' },
-      { label: current ? 'Rename' : 'Create', value: 'ok', kind: 'primary' },
-    ], () => {
-      const v = input.value.trim()
+    const name = await askName(title, current, current ? 'Rename' : 'Create', (v) => {
       if (named) {
         if (!NAME_RE.test(v) || !/^[a-z]/.test(v)) return `Name: ${NAME_RULE}, starting with a letter (e.g. big-slime).`
-        const taken = [...this.files.keys()].some((p) => p !== `${dir}/${current}.ts` && classNameOf(p.slice(dir.length + 1, -3)) === classNameOf(v) && p.startsWith(`${dir}/`))
-        if (taken) return `Another file of ${dir}/ gives the class ${classNameOf(v)}.`
+        const taken = [...this.files.keys()].some((p) => p !== `${dir}/${current}.ts` && className(p.slice(dir.length + 1, -3)) === className(v) && p.startsWith(`${dir}/`))
+        if (taken) return `Another file of ${dir}/ gives the class ${className(v)}.`
         return null
       }
       const parts = v.replace(/\.ts$/, '').split('/')
       if (!parts.every((p) => /^[A-Za-z0-9_-]+$/.test(p))) return 'A path of letters, digits, “-” and “_”, folders with “/” (e.g. ai/path).'
       if (this.files.has(`code/${parts.join('/')}.ts`) && `code/${parts.join('/')}` !== `code/${current}`) return 'A file with this path already exists.'
       return null
-    })
-    if (res !== 'ok') return null
-    return input.value.trim().replace(/\.ts$/, '')
+    }, named ? 'Name' : 'Path in code/')
+    return name?.replace(/\.ts$/, '') ?? null
   }
 
   /** + in a group: a new file, with only what makes it valid. */
@@ -561,7 +558,7 @@ export class CodePage {
           const at = m.index + m[0].length - m[1].length
           const pos = positionAt(text, at)
           // The class's uses everywhere, as the language server finds them (on the file as saved).
-          const classEdit = await client.request<unknown, WorkspaceEdit | null>('textDocument/rename', { textDocument: { uri: this.uriOf(path) }, position: pos, newName: classNameOf(name) })
+          const classEdit = await client.request<unknown, WorkspaceEdit | null>('textDocument/rename', { textDocument: { uri: this.uriOf(path) }, position: pos, newName: className(name) })
           await this.collect(classEdit, edits, textOf)
         }
       }
@@ -667,7 +664,7 @@ export class CodePage {
   /** ⌘P: any file, by name. */
   private async quickOpen() {
     if (!this.rootPath) return
-    const input = h('input', { type: 'text', placeholder: 'File name', autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const input = textField({ placeholder: 'File name' })
     const results = h('div', { className: 'quick-open' })
     const matches = () => [...this.files.keys()].filter((p) => isCodeFile(p) && p.toLowerCase().includes(input.value.trim().toLowerCase())).sort()
     const render = () => results.replaceChildren(...matches().slice(0, 12).map((p) => h('div', {}, p)))

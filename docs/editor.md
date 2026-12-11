@@ -13,12 +13,8 @@ the editor on it; `npx lucarne2d dev` alone opens the current folder. npx keeps 
 it downloaded first: `npx lucarne2d@latest dev my-game` takes the newest. Stop the editor
 with Ctrl+C in the terminal.
 
-To try the drawing, map, music and sound editors without installing anything, open
-[the editor online](https://zachariemenetrier.github.io/lucarne/): it saves in the browser,
-and cannot build a game's code.
-
-A game is its own folder (and its own repo), never inside the engine's. The editor is reachable from this computer only: an editor elsewhere has its own storage, synced
-through GitHub (see [Syncing with GitHub](sharing.md#syncing-with-github)).
+A game is its own folder (and its own repo), never inside the engine's. `lucarne dev` is
+reachable from this computer only.
 
 A browser that installs web apps can install the editor from `localhost:5173`: start
 `lucarne dev`, then open that app. The port stays 5173 (it never drifts to
@@ -29,9 +25,19 @@ another window. The editor shows their changes as they come, and never writes ov
 it has not seen. When one comes in while you edit that same file, the file on disk wins: the
 editor shows it, says so, and Undo (⌘Z) brings your change back.
 
-Without the local server, the editor saves to the browser's private file system (OPFS).
-With it, add `?storage=opfs` to the URL to force that mode. OPFS requires HTTPS or
-localhost: elsewhere, use [the editor online](https://zachariemenetrier.github.io/lucarne/).
+## The editor online
+
+[The editor online](https://zachariemenetrier.github.io/lucarne/) is the same editor
+without the local server: Pixels, World, Music and Sounds. Installed as an app (the
+browser's Install or Add to Home Screen), it works offline, on a tablet as on a computer.
+With the game's repository in **Settings**, it syncs with GitHub
+([Syncing with GitHub](sharing.md#syncing-with-github)): draw sprites and maps on a tablet
+with a pen, sync, and they are a commit on the game's branch; `git pull` brings them to the
+computer where the code is written with `lucarne dev`, and a sync brings that computer's
+changes back. It has no Code page and no Build: the code is `lucarne dev`'s.
+
+It saves to the browser's private file system (OPFS), which needs HTTPS or localhost; with
+`lucarne dev`, add `?storage=opfs` to the URL to force that mode.
 
 ## The pages
 
@@ -67,8 +73,11 @@ holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, 
 | Link the copies of the selection (below); Done ends it | F; Esc | Copies, in the selection bar |
 | Zoom | trackpad pinch, ⌥ + wheel, + / − | two-finger pinch |
 | Pan | wheel, space + drag, middle button | two-finger drag |
-| Show every sprite, grid, checkerboard, see-through shade | 0, # | buttons at the bottom left of the canvas |
+| Grid | # | button at the bottom left of the canvas |
 | Board color, saved with the game | swatch at the bottom left of the canvas | same |
+
+Transparent pixels show the board color under a faint checkerboard, so they never pass for
+pixels painted in that color; shade pixels show the checkerboard too, over their color.
 
 With a pen, only the pen draws: fingers and the palm leave no marks.
 
@@ -137,7 +146,8 @@ placed on maps its **Layer**, picked from the game's. Then
 what is placed on it, a section each, marked as the board marks it: a sprite's **Points**, a
 tileset's **Layers** (U, made on the Settings page) and **Animations**, and
 every image's **Boxes** (see [Points](drawing.md#points), [Layers](maps.md#layers), [Animated tiles](maps.md#animated-tiles), [Boxes and tags](boxes.md#boxes-and-tags)). A row
-chooses what it places and the tool with it. A font has no card. Opening another kind of image while one of these tools is
+chooses what it places and the tool with it. A click on its name folds the card to its name
+and size, for room on the canvas, and another unfolds it. A font has no card. Opening another kind of image while one of these tools is
 in use gives the pencil back.
 
 The **world editor** (World, in the switch at the left of the top bar) shows every map at

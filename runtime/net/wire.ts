@@ -22,6 +22,10 @@ export interface Wire {
   cam: [number, number, number, number]
   ground: string
   ui: string
+  /** Which maps are in the world (see `worldText` in maps.ts). */
+  world: string
+  /** The changed cells seen, `"<map> <place>"` to what each holds (see `editedCells` in maps.ts). */
+  cells: Map<string, string>
   /** Each actor's place (x, y, from x, from y) and layer, by creation order. */
   at: Map<number, [number, number, number, number, number]>
   /** Each actor's calls, as text, by creation order. */
@@ -34,6 +38,11 @@ export interface Delta {
   cam: [number, number, number, number]
   ground?: string
   ui?: string
+  world?: string
+  /** Changed cells seen that the guest does not have so: [key, what it holds]. None if left out. */
+  cells?: [string, string][]
+  /** Cells no longer sent: as their file has them again, or out of sight. None if left out. */
+  plain?: string[]
   /** Actors that moved (or changed layer), or are new: [order, x, y, fx, fy, layer]. */
   at: [number, number, number, number, number, number][]
   /** Actors that drew something else, or are new: [order, calls]. */
@@ -41,6 +50,9 @@ export interface Delta {
   /** Actors gone from the picture. */
   gone: number[]
 }
+
+/** A world with every map of the files and no copy: what a guest has before the host says otherwise. */
+const EMPTY_WORLD = '{"copies":[],"removed":[]}'
 
 /** Two decimals: what a guest needs to place things between display pixels. */
 const r = (v: number) => Math.round(v * 100) / 100
@@ -124,7 +136,7 @@ export function toWire(pic: Picture): Wire {
     calls.set(d.order, callsText(d.calls))
   }
   const c = pic.camera
-  return { ms: pic.ms, cam: [r(c.x), r(c.y), r(c.fx), r(c.fy)], ground: callsText(pic.ground), ui: callsText(pic.ui), at, calls }
+  return { ms: pic.ms, cam: [r(c.x), r(c.y), r(c.fx), r(c.fy)], ground: callsText(pic.ground), ui: callsText(pic.ui), world: pic.world, cells: pic.cells, at, calls }
 }
 
 const same = (a: readonly number[] | undefined, b: readonly number[]) => !!a && a.length === b.length && a.every((v, i) => v === b[i])
@@ -134,6 +146,10 @@ export function diff(base: Wire | null, next: Wire): Delta {
   const d: Delta = { ms: next.ms, cam: next.cam, at: [], calls: [], gone: [] }
   if (!base || base.ground !== next.ground) d.ground = next.ground
   if (!base || base.ui !== next.ui) d.ui = next.ui
+  if (!base || base.world !== next.world) d.world = next.world
+  // A game that changes no tile sends neither.
+  for (const [k, text] of next.cells) if (base?.cells.get(k) !== text) (d.cells ??= []).push([k, text])
+  if (base) for (const k of base.cells.keys()) if (!next.cells.has(k)) (d.plain ??= []).push(k)
   for (const [order, p] of next.at) if (!same(base?.at.get(order), p)) d.at.push([order, ...p])
   for (const [order, text] of next.calls) if (base?.calls.get(order) !== text) d.calls.push([order, text])
   if (base) for (const order of base.at.keys()) if (!next.at.has(order)) d.gone.push(order)
@@ -144,13 +160,16 @@ export function diff(base: Wire | null, next: Wire): Delta {
 export function apply(base: Wire | null, d: Delta): Wire {
   const at = new Map(base?.at)
   const calls = new Map(base?.calls)
+  const cells = new Map(base?.cells)
+  for (const k of d.plain ?? []) cells.delete(k)
+  for (const [k, text] of d.cells ?? []) cells.set(k, text)
   for (const order of d.gone) {
     at.delete(order)
     calls.delete(order)
   }
   for (const [order, x, y, fx, fy, layer] of d.at) at.set(order, [x, y, fx, fy, layer])
   for (const [order, text] of d.calls) calls.set(order, text)
-  return { ms: d.ms, cam: d.cam, ground: d.ground ?? base?.ground ?? '[]', ui: d.ui ?? base?.ui ?? '[]', at, calls }
+  return { ms: d.ms, cam: d.cam, ground: d.ground ?? base?.ground ?? '[]', ui: d.ui ?? base?.ui ?? '[]', world: d.world ?? base?.world ?? EMPTY_WORLD, cells, at, calls }
 }
 
 /**
@@ -167,5 +186,5 @@ export function fromWire(w: Wire, update: number, known: Map<string, Call[]>): P
   for (const [order, [x, y, fx, fy, layer]] of w.at) actors.push({ order, x, y, fx, fy, layer, calls: read(w.calls.get(order) ?? '[]') })
   actors.sort((a, b) => a.order - b.order)
   const [x, y, fx, fy] = w.cam
-  return { update, ms: w.ms, camera: { x, y, fx, fy }, ground: read(w.ground), actors, ui: read(w.ui) }
+  return { update, ms: w.ms, camera: { x, y, fx, fy }, ground: read(w.ground), actors, ui: read(w.ui), world: w.world, cells: w.cells }
 }

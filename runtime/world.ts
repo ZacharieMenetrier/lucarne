@@ -29,7 +29,7 @@
 
 import { clearLine, collide, type Box, type Rect, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
-import { mapAt, maybeMap, placedSprites, placements, solidsIn, turnedAround, type Turn } from './maps'
+import { addCopy, dropMap, fileOf, map, mapAt, maybeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, turnedAround, type MapRect, type Placement, type Turn } from './maps'
 import { blame, checkChange, currentPhase } from './phase'
 import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
@@ -844,21 +844,45 @@ export function pictureActor(Type: typeof Actor, values: Record<string, unknown>
  */
 export function placeActors() {
   placeSprites()
+  placeAll(placements().map((p) => ({ ...p, file: `maps/${p.map}.json` })), null)
+}
+
+/** An actor placed on a map, in the world, and the file that places it (for errors). */
+type Placing = Placement & { localX: number; localY: number; file: string }
+
+/** A copy of a map whose actors are being placed (see `copyMap`). */
+interface Copying {
+  /** The copy's name (`dungeon#2`), and its map's (`dungeon`). */
+  name: string
+  source: string
+  /** What the ids of its map's actors take after them in it: `#2`. */
+  suffix: string
+  /** The ids of its map's actors: a link to one of them leads to its twin in the copy. */
+  ids: Set<string>
+}
+
+/**
+ * Builds placed actors, puts them in the world, then runs each one's `create()`, in order
+ * (see `placeActors`). For a copy, each actor's id, its links to the actors of its map and its
+ * places into that map are the copy's: what was checked when the game started holds.
+ */
+function placeAll(list: Placing[], copy: Copying | null) {
   const made: Actor[] = []
   const links: { file: string; actor: Actor; name: string; id: string; target: Function }[] = []
   const at = new Map<string, string>()
-  for (const p of placements()) {
+  for (const p of list) {
     const Type = classes.get(p.actor)
-    const file = `maps/${p.map}.json`
+    const file = p.file
     if (!Type) {
       const known = [...classes.keys()].join(', ') || 'none'
       throw new Error(`${file} places a ${p.actor}, but there is no actors/${p.actor}.ts (the actors: ${known}).`)
     }
     const where = `the ${p.actor} at (${p.localX}, ${p.localY})`
     if (typeof p.id !== 'string' || !p.id) throw new Error(`${file}: ${where} has no id. Open the game in the editor once.`)
-    const twin = at.get(p.id)
+    const id = copy ? p.id + copy.suffix : p.id
+    const twin = at.get(id)
     if (twin) throw new Error(`${twin} and ${file}: ${where} have the same id, ${p.id}. Delete one and place it again in the editor.`)
-    at.set(p.id, `${file}: ${where}`)
+    at.set(id, `${file}: ${where}`)
     const schema = schemaOf(Type)
     const values = checkValues(p.values, schema, file, p.actor)
     // A place is kept from its map's top left, as placed actors are: the game has it in the world.
@@ -866,15 +890,19 @@ export function placeActors() {
       const v = values[d.name]
       if (d.kind === 'place' && v) {
         const to = v as Place
-        const m = maybeMap(to.map)
+        const into = copy && to.map === copy.source ? copy.name : to.map
+        const m = maybeMap(into)
         if (!m) throw new Error(`${file}: "${d.name}" of ${where} leads to the map "${to.map}", and there is no maps/${to.map}.json. Set it again in the editor.`)
-        values[d.name] = { map: to.map, x: m.x + to.x, y: m.y + to.y }
+        values[d.name] = { map: into, x: m.x + to.x, y: m.y + to.y }
       }
+      if (d.kind === 'link' && copy && typeof v === 'string' && copy.ids.has(v)) values[d.name] = v + copy.suffix
     }
-    const actor = make(Type, { x: p.x, y: p.y, id: p.id, values: { ...defaultsOf(schema), ...values }, picture: false })
+    const actor = make(Type, { x: p.x, y: p.y, id, values: { ...defaultsOf(schema), ...values }, picture: false })
     join(actor)
     made.push(actor)
-    for (const d of schema.declarations) if (d.kind === 'link' && values[d.name]) links.push({ file, actor, name: d.name, id: values[d.name] as string, target: d.target! })
+    // A copy's links were checked with its map's, when the game started: one that leads out of
+    // it reads null once its actor is removed, as any link does.
+    if (!copy) for (const d of schema.declarations) if (d.kind === 'link' && values[d.name]) links.push({ file, actor, name: d.name, id: values[d.name] as string, target: d.target! })
   }
   for (const l of links) {
     const to = ids.get(l.id)
@@ -882,6 +910,70 @@ export function placeActors() {
     if (!(to instanceof l.target)) throw new Error(`${l.file}: the link "${l.name}" of ${nameOf(l.actor)} leads to ${nameOf(to)}, which is no ${typeName(l.target)}. Pick it again in the editor.`)
   }
   for (const a of made) if (!a[track].removed) createActor(a)
+}
+
+// --- Copies of maps, and maps removed ----------------------------------------------
+//
+// A game may copy a map while it plays: a dungeon entered again, a house for each player. The
+// copy is the map as it is now (its changed tiles too, see tiles.ts), in another place (see
+// maps.ts for where), with its own name (`dungeon#2`), its sprites, and its actors as the map
+// places them, each with its own id (`k3f9a2x1#2`): a running actor cannot be copied, so a
+// copy's actors start anew. Copies are made in the same order on every play of the same game,
+// so those names and ids are the same every time: a save may name them. Any map may be
+// removed, a copy or a map of the files. Both live in the running game only: a restart has
+// every map of the files, and no copy.
+
+/**
+ * Copies a map of the world into it, while the game plays: its tiles as they are now, its
+ * sprites, and its actors as the map places them, in a free place of its own, away from every
+ * other map. A copy may be copied too. Each of its actors is built and put in the world, then
+ * their `create()` runs, as when the game starts: a link to an actor of the map leads to its
+ * copy, a place into the map leads into the copy. Returns where it is, once every `create()`
+ * is done.
+ *
+ *   const floor = copyMap('dungeon')               // dungeon#1, then dungeon#2…
+ *   hero.place(floor.x + 40, floor.y + 96)
+ *   …
+ *   floor.remove()                                 // and every actor still in it
+ *
+ * It is named after its map of the files and its number, counting every copy made from that
+ * file since the game started (a copy of `dungeon#1` is `dungeon#3` when it is the third), and
+ * its actors' ids are their file's followed by the same `#<number>`. Changes to the map after
+ * it is copied are not the copy's, nor the other way round. A restart has no copies.
+ */
+export function copyMap(name: string): MapRect {
+  checkChange('copyMap()')
+  if (typeof name !== 'string') throw new Error(`copyMap(${String(name)}): a map's name, as in maps/ ("dungeon"), or a copy's ("dungeon#2").`)
+  const d = addCopy(name)
+  placeSprites()
+  const file = fileOf(d.name)
+  const suffix = d.name.slice(d.name.indexOf('#'))
+  // Its actors are those of its file, by their ids there: its links and places lead into it.
+  const ids = new Set(placementsIn(d.name).map((p) => p.id ?? ''))
+  placeAll(placementsIn(d.name).map((p) => ({ ...p, file: `maps/${file}.json` })), { name: d.name, source: file, suffix, ids })
+  return map(d.name)
+}
+
+/** Takes a map out of the world (`MapRect.remove`), with every actor standing in it. */
+function removeMap(r: MapRect) {
+  checkChange('remove()')
+  const inside: Track[] = []
+  for (const k of grid.near(r.x, r.y, r.x + r.width, r.y + r.height)) {
+    if (k.x >= r.x && k.x < r.x + r.width && k.y >= r.y && k.y < r.y + r.height) inside.push(k)
+  }
+  for (const k of inside.sort((a, b) => a.order - b.order)) k.actor.remove()
+  dropMap(r.name)
+  placeSprites()
+}
+onRemoveMap(removeMap)
+
+/**
+ * A guest online shows the host's maps (`worldText`) and the changed cells it sees, before
+ * painting a picture.
+ */
+export function showWorld(world: string, cells: ReadonlyMap<string, string>) {
+  if (setWorld(world)) placeSprites()
+  showCells(cells)
 }
 
 /** Puts the sprites the maps place in the world: before the actors, so that their walls

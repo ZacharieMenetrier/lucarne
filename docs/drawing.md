@@ -130,7 +130,8 @@ until another is picked: of the palette's colors darker than it, the closest to 
 ramp, the one just below). A color not in the palette (`screen.clear` with any hex color)
 gets that guess too. The shadows are saved in `palette.json`, by color; a plain list of
 colors, as other tools write it, has them all guessed. On the board, shade shows the board
-color's shadow.
+color's shadow, under the checkerboard of transparent pixels: it never passes for that color
+painted.
 
 Shadows fall on the **ground**: what the game service's `draw` and the maps draw, the tiles of
 the shadow's own layer and the layers under it (see [Layers](maps.md#layers)). They never darken an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade

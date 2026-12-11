@@ -6,7 +6,7 @@
 // game's in its own .json, where a .json alone sets the volume of the engine's instrument of
 // that name in this game.
 
-import { h, openDialog, toast } from '../dialog'
+import { h, openDialog, textField, toast } from '../dialog'
 import type { Project } from '../project'
 import { nameError, nameFromFile } from '../../../server/names.mjs'
 import type { Voice } from './accompany'
@@ -189,7 +189,7 @@ export class Instruments {
       return null
     }
 
-    const nameInput = h('input', { type: 'text', value: nameFromFile(file.name, 'instrument'), autocapitalize: 'off', autocomplete: 'off', spellcheck: false })
+    const nameInput = textField({ value: nameFromFile(file.name, 'instrument') })
     const noteSelect = h('select', {}, h('option', { value: '' }, 'None: a drum, it plays as recorded'))
     for (let n = HIGHEST; n >= LOWEST; n--) noteSelect.append(h('option', { value: String(n), selected: n === note }, noteName(n)))
     if (note === null) noteSelect.value = ''

@@ -7,7 +7,8 @@ import { fakeCanvas } from './browser'
 import { describeGameError, drawGame, loadGame, playGame, startGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
 import { DEFAULT_SETTINGS, game } from '../runtime/game'
 import { forceInput, input, sampleInput } from '../runtime/input'
-import { setMaps, type MapData } from '../runtime/maps'
+import { editedCells, map, mapAt, setMaps, tileCode, worldText, type MapData, type TilesetData } from '../runtime/maps'
+import { clearTile, setTile, tileAt } from '../runtime/tiles'
 import { blameOf, inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
 import { attachScreen, screen } from '../runtime/screen'
@@ -19,7 +20,7 @@ import { animation } from '../runtime/animation'
 import { MemoryStore, allSaves, openSaves, saves } from '../runtime/saves'
 import { random, seedRandom } from '../runtime/random'
 import { flag, lines, link, number, oneOf, place, text } from '../runtime/values'
-import { Actor, actorsIn, byId, camera, find, pictureActor, placeActors, registerActors, schemaOf, spawn, worldActors } from '../runtime/world'
+import { Actor, actorsIn, byId, camera, copyMap, find, pictureActor, placeActors, registerActors, schemaOf, showWorld, spawn, worldActors } from '../runtime/world'
 
 const sheet = {} as CanvasImageSource
 const spriteData = (name: string, durations = [100], extra: Partial<SpriteData> = {}): SpriteData => ({ name, frameWidth: 8, frameHeight: 8, durations, sheet, ...extra })
@@ -886,6 +887,238 @@ describe('ids and links', () => {
     await play({ actors: { door: Door, lever: Lever } })
     const l = inPhase('picture', () => pictureActor(Lever, { door: 'p0q7m2c9' }))
     expect(inPhase('picture', () => (l as Lever).door)).toBe(null)
+  })
+})
+
+describe('copies of maps', () => {
+  class Door extends Actor.with({ to: place() }) {}
+  class Lever extends Actor.with({ door: link(Door), far: link(Door) }) {
+    made = 0
+    create() {
+      this.made = worldActors().length
+    }
+  }
+  const mod = { actors: { door: Door, lever: Lever } }
+  const data = (): GameData => ({
+    maps: [
+      room([
+        { actor: 'door', id: 'door0001', x: 8, y: 8, values: { to: { map: 'room', x: 40, y: 24 } } },
+        { actor: 'lever', id: 'lever001', x: 40, y: 8, values: { door: 'door0001', far: 'door0002' } },
+      ]),
+      room([{ actor: 'door', id: 'door0002', x: 8, y: 8, values: { to: { map: 'room', x: 0, y: 0 } } }], 'hall', 20),
+    ],
+  })
+
+  it('put the map in a free place with its actors, named and ided by their number', async () => {
+    await play(mod, data())
+    const c = copyMap('room')
+    // Right of every map (40 cells), one cell apart; a map of its own.
+    expect([c.name, c.x, c.y, c.width, c.height]).toEqual(['room#1', 41 * 16, 0, 320, 192])
+    expect(map('room#1')).toEqual({ name: 'room#1', x: 656, y: 0, width: 320, height: 192 })
+    const door = byId('door0001#1', Door)!
+    const lever = byId('lever001#1', Lever)!
+    expect([door.x, door.y, door.map]).toEqual([656 + 8, 8, 'room#1'])
+    // Every actor of the copy is in the world before the first create() runs.
+    expect(lever.made).toBe(worldActors().length)
+    // Links and places into the map lead into the copy; the others stay.
+    expect(lever.door).toBe(door)
+    expect(lever.far).toBe(byId('door0002'))
+    expect(door.to).toEqual({ map: 'room#1', x: 656 + 40, y: 24 })
+    expect(byId('door0002#1')).toBe(null)
+    const second = copyMap('room')
+    expect([second.name, second.x]).toEqual(['room#2', 656 + 320 + 16])
+    expect(mapAt(second.x, 0)?.name).toBe('room#2')
+  })
+
+  it('are removed with the actors standing in them, and leave their place to the next', async () => {
+    await play(mod, data())
+    const first = copyMap('room')
+    const second = copyMap('room')
+    const visitor = spawn(Door, { x: first.x + 4, y: 4 })
+    const lever = byId('lever001#1', Lever)!
+    lever.place(10, 10)
+    first.remove()
+    expect(first.removed).toBe(true)
+    expect([visitor.removed, byId('door0001#1'), lever.removed, second.removed]).toEqual([true, null, false, false])
+    expect(mapAt(first.x, 0)).toBe(null)
+    expect(() => map('room#1')).toThrow('No map named "room#1"')
+    first.remove()
+    // The third copy takes the first's place, with its own number.
+    const third = copyMap('room')
+    expect([third.name, third.x]).toEqual(['room#3', first.x])
+    expect(JSON.parse(worldText())).toEqual({ copies: [['room#2', 62, 0], ['room#3', 41, 0]], removed: [] })
+  })
+
+  it('are gone when the game starts again', async () => {
+    await play(mod, data())
+    copyMap('room')
+    await play(mod, data())
+    expect(mapAt(656, 0)).toBe(null)
+    expect(copyMap('room').name).toBe('room#1')
+  })
+
+  it('are refused for no map of the world, and outside create() and scripts', async () => {
+    await play(mod, data())
+    expect(() => copyMap('cave')).toThrow('copyMap("cave"): there is no maps/cave.json.')
+    expect(() => copyMap('room#4')).toThrow('copyMap("room#4"): "room#4" is not in the world: it was removed, or never made.')
+    expect(() => inPhase('draw', () => copyMap('room'))).toThrow('copyMap()')
+  })
+
+  it('may be copied: named after their file, their actors ided by it', async () => {
+    await play(mod, data())
+    const first = copyMap('room')
+    const again = copyMap('room#1')
+    expect(again.name).toBe('room#2')
+    const lever = byId('lever001#2', Lever)!
+    // Links and places lead into the new copy, as for a copy of the file.
+    expect(lever.door).toBe(byId('door0001#2'))
+    expect(byId('door0001#2', Door)!.to).toEqual({ map: 'room#2', x: again.x + 40, y: 24 })
+    expect(copyMap('room').name).toBe('room#3')
+    first.remove()
+    expect(copyMap('room#2').name).toBe('room#4')
+  })
+
+  it('are shown on a guest as the host has them', async () => {
+    await play(mod, data())
+    copyMap('room')
+    copyMap('room')
+    map('hall').remove()
+    const host = worldText()
+    await play(mod, data())
+    copyMap('hall')
+    showWorld(host, new Map())
+    expect([mapAt(41 * 16, 0)?.name, mapAt(62 * 16, 0)?.name, mapAt(20 * 16, 0)]).toEqual(['room#1', 'room#2', null])
+    showWorld('{"copies":[],"removed":[]}', new Map())
+    expect([mapAt(41 * 16, 0), mapAt(20 * 16, 0)?.name]).toEqual([null, 'hall'])
+  })
+})
+
+describe('maps removed', () => {
+  class Door extends Actor {}
+  const data = (): GameData => ({ maps: [room([{ actor: 'door', id: 'door0001', x: 8, y: 8, values: {} }]), room([], 'hall', 20)] })
+
+  it('go with the actors standing in them, until the game starts again', async () => {
+    await play({ actors: { door: Door } }, data())
+    const door = byId('door0001')!
+    const visitor = spawn(Door, { x: 20 * 16 + 4, y: 4 })
+    const room1 = map('room')
+    room1.remove()
+    expect([room1.removed, door.removed, visitor.removed, mapAt(8, 8), map('hall').removed]).toEqual([true, true, false, null, false])
+    expect(() => map('room')).toThrow('No map named "room"')
+    expect(() => copyMap('room')).toThrow('copyMap("room"): "room" is not in the world: it was removed.')
+    expect(JSON.parse(worldText())).toEqual({ copies: [], removed: ['room'] })
+    room1.remove()
+    expect(() => inPhase('draw', () => map('hall').remove())).toThrow('remove()')
+    await play({ actors: { door: Door } }, data())
+    expect([mapAt(8, 8)?.name, byId('door0001')?.removed]).toEqual(['room', false])
+  })
+})
+
+describe('changing tiles', () => {
+  class Dot extends Actor.with({ box: { x: -2, y: -2, width: 4, height: 4 } }) {}
+  // farm: (0, 0) grass, (1, 0) a rock (a wall), (0, 1) a roof; a torch of (2, 0) and (3, 0).
+  // water: a Lines autotile.
+  const farm: TilesetData = {
+    name: 'farm', sheet: { height: 32 } as unknown as CanvasImageSource,
+    boxes: [{ column: 1, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }],
+    layers: [{ column: 0, row: 1, layer: 'roofs' }],
+    animations: [{ name: 'torch', frames: [{ column: 2, row: 0 }, { column: 3, row: 0 }], fps: 4 }],
+  }
+  const water: TilesetData = { name: 'water', sheet: { height: 64 } as unknown as CanvasImageSource, format: 'lines' }
+  const data = (): GameData => {
+    const m = room([])
+    m.tilesets = ['farm']
+    m.planes[0].fill(tileCode(0, 0, 0))
+    return { settings: { ...DEFAULT_SETTINGS, layers: ['main', 'roofs'], defaultLayer: 'main' }, tilesets: [farm, water], maps: [m, room([], 'hall', 20)] }
+  }
+
+  it('puts a tile on its layer, leaving the others; reads and empties a layer', async () => {
+    const d = data()
+    await play({ actors: { dot: Dot } }, d)
+    expect(tileAt(8, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
+    expect(tileAt(8, 8, 'roofs')).toBe(null)
+    setTile(8, 8, { tileset: 'farm', col: 0, row: 1 })
+    expect([tileAt(8, 8, 'main'), tileAt(8, 8, 'roofs')]).toEqual([{ tileset: 'farm', col: 0, row: 0, turn: 0 }, { tileset: 'farm', col: 0, row: 1, turn: 0 }])
+    setTile(8, 8, { tileset: 'farm', col: 2, row: 1, turn: 5 })
+    expect(tileAt(15, 15, 'main')).toEqual({ tileset: 'farm', col: 2, row: 1, turn: 5 })
+    clearTile(8, 8, 'roofs')
+    expect([tileAt(8, 8, 'roofs'), tileAt(8, 8, 'main')?.tileset]).toEqual([null, 'farm'])
+    // An animation, an autotile of a tileset the map had not.
+    setTile(24, 8, { tileset: 'farm', animation: 'torch' })
+    setTile(40, 8, { tileset: 'water' })
+    expect([tileAt(24, 8, 'main'), tileAt(40, 8, 'main')]).toEqual([{ tileset: 'farm', animation: 'torch', turn: 0 }, { tileset: 'water' }])
+    // Outside every map, nothing to read.
+    expect(tileAt(-8, 8, 'main')).toBe(null)
+    // What the editor handed the game never changes.
+    expect([d.maps![0].planes[0][0], d.maps![0].tilesets]).toEqual([tileCode(0, 0, 0), ['farm']])
+  })
+
+  it('makes a cell a wall, or no longer one, from the next move', async () => {
+    await play({ actors: { dot: Dot } }, data())
+    const dot = spawn(Dot, { x: 8, y: 8 })
+    setTile(24, 8, { tileset: 'farm', col: 1, row: 0 })
+    expect(dot.move(16, 0)).toBe(false)
+    setTile(24, 8, { tileset: 'farm', col: 0, row: 0 })
+    expect(dot.move(16, 0)).toBe(true)
+  })
+
+  it('refuses what is no tile, outside every map, and outside create() and scripts', async () => {
+    await play({ actors: { dot: Dot } }, data())
+    expect(() => setTile(-8, 8, { tileset: 'farm', col: 0, row: 0 })).toThrow('setTile(-8, 8): there is no map there')
+    expect(() => setTile(8, 8, { tileset: 'barn', col: 0, row: 0 })).toThrow("setTile(8, 8, { tileset: 'barn', … }): there is no tiles/barn.png (the tilesets: farm, water).")
+    expect(() => setTile(8, 8, { tileset: 'farm', col: 8, row: 0 })).toThrow('farm has no tile at column 8, row 0 (columns 0 to 7, rows 0 to 1)')
+    expect(() => setTile(8, 8, { tileset: 'farm', col: 0, row: 2 })).toThrow('farm has no tile at column 0, row 2')
+    expect(() => setTile(8, 8, { tileset: 'farm', animation: 'fire' })).toThrow('farm has no animation "fire" (its animations: torch)')
+    expect(() => setTile(8, 8, { tileset: 'farm' })).toThrow('farm is no autotile')
+    expect(() => setTile(8, 8, { tileset: 'farm', col: 0, row: 0, turn: 8 })).toThrow('turn is 0 to 7')
+    expect(() => clearTile(8, 8, 'sky' as never)).toThrow('there is no layer "sky"')
+    expect(() => inPhase('draw', () => setTile(8, 8, { tileset: 'farm', col: 0, row: 0 }))).toThrow('setTile()')
+    expect(() => inPhase('draw', () => clearTile(8, 8, 'main'))).toThrow('clearTile()')
+    expect(inPhase('draw', () => tileAt(8, 8, 'main'))?.tileset).toBe('farm')
+  })
+
+  it('are a copy\'s as they were when it was copied, and its own after', async () => {
+    await play({ actors: { dot: Dot } }, data())
+    setTile(8, 8, { tileset: 'water' })
+    const copy = copyMap('room')
+    expect(tileAt(copy.x + 8, 8, 'main')).toEqual({ tileset: 'water' })
+    setTile(24, 8, { tileset: 'farm', col: 1, row: 0 })
+    setTile(copy.x + 40, 8, { tileset: 'farm', col: 2, row: 0 })
+    expect([tileAt(copy.x + 24, 8, 'main')?.tileset, tileAt(40, 8, 'main')]).toEqual(['farm', { tileset: 'farm', col: 0, row: 0, turn: 0 }])
+    expect(tileAt(copy.x + 24, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
+    // A copy of the copy has the copy's.
+    const again = copyMap(copy.name)
+    expect([tileAt(again.x + 8, 8, 'main'), tileAt(again.x + 40, 8, 'main')]).toEqual([{ tileset: 'water' }, { tileset: 'farm', col: 2, row: 0, turn: 0 }])
+    // A restart has the files' tiles.
+    await play({ actors: { dot: Dot } }, data())
+    expect(tileAt(8, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
+  })
+
+  it('are shown on a guest as the host has them, where it sees', async () => {
+    await play({ actors: { dot: Dot } }, data())
+    const seen = (cells = new Map<string, string>()) => {
+      editedCells(0, 0, 4000, 400, cells)
+      return cells
+    }
+    expect(seen().size).toBe(0)
+    setTile(8, 8, { tileset: 'water' })
+    const copy = copyMap('room')
+    setTile(copy.x + 24, 8, { tileset: 'farm', col: 0, row: 1 })
+    const world = worldText()
+    const cells = seen()
+    expect([...cells.keys()]).toEqual(['room 0', 'room#1 0', 'room#1 1'])
+    // Only what a camera sees, and a cell around it.
+    const near = new Map<string, string>()
+    editedCells(32, 32, 64, 64, near)
+    expect(near.size).toBe(0)
+    // The guest: its maps as the files have them, then the host's.
+    await play({ actors: { dot: Dot } }, data())
+    showWorld(world, cells)
+    expect([tileAt(8, 8, 'main'), tileAt(copy.x + 24, 8, 'roofs'), tileAt(copy.x + 8, 8, 'main')]).toEqual([{ tileset: 'water' }, { tileset: 'farm', col: 0, row: 1, turn: 0 }, { tileset: 'water' }])
+    // A cell no longer sent is as its file has it.
+    showWorld(world, new Map([...cells].filter(([k]) => k !== 'room 0')))
+    expect(tileAt(8, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
+    expect(tileAt(copy.x + 8, 8, 'main')).toEqual({ tileset: 'water' })
   })
 })
 

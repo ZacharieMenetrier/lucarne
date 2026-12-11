@@ -16,7 +16,8 @@ import { TICK_RATE } from './game'
 import { drawGame, emptyWorld, updateGame } from './engine'
 import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net/net'
 import { paintPicture } from './pictures'
-import { placeSprites } from './world'
+import { placeSprites, showWorld } from './world'
+import { resetMaps } from './maps'
 import { checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './sound/audio'
@@ -133,6 +134,9 @@ export class Runner implements Watcher {
   /** Starts the game (steps 1 to 8): resolves once its first frame is drawn, or it failed. */
   async start(): Promise<void> {
     this.started = true
+    // Before the game's first update: a `net.join()` in a `create()` joins through this runner.
+    // A start that fails or is stopped lets it go (`stop`).
+    setWatcher(this)
     try {
       await this.boot(this._seed)
     } catch (err) {
@@ -140,7 +144,6 @@ export class Runner implements Watcher {
       return
     }
     if (this.stopped) return
-    setWatcher(this)
     attachScreen(this.canvas, this._scale)
     listenInput(this._paused ? null : this.surface)
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
@@ -178,6 +181,8 @@ export class Runner implements Watcher {
     stopMusic()
     // The game's sprites, fonts, maps and sounds stay: the host's pictures are painted with them.
     emptyWorld()
+    // The host's maps are shown, without the copies and changes this game made (see `showWorld`).
+    resetMaps()
     placeSprites()
     this.guesting = view
     this._paused = false
@@ -360,7 +365,11 @@ export class Runner implements Watcher {
     if (view) {
       // The host's pictures, on this machine's own steady clock (see playout.ts).
       const shown = view.shownAt(time)
-      if (shown) paintPicture(shown.picture, shown.alpha)
+      if (shown) {
+        // The maps it shows, and the changed cells, are made before it is painted, as the host had them.
+        showWorld(shown.picture.world, shown.picture.cells)
+        paintPicture(shown.picture, shown.alpha)
+      }
       average(this.timings, 'draw', performance.now() - start)
       return true
     }

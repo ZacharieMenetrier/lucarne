@@ -25,6 +25,15 @@ export function uniqueName(base, taken) {
   for (let i = 2; ; i++) if (!taken(`${base}${i}`)) return `${base}${i}`
 }
 
+/** The class a file of actors/ or services/ exports: its name in PascalCase (big-slime → BigSlime). */
+export function className(name) {
+  return name
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((p) => p[0].toUpperCase() + p.slice(1))
+    .join('')
+}
+
 /** A name made from a file's: "Flute C5.wav" → "flute-c5"; `fallback` when nothing is left. */
 export function nameFromFile(file, fallback) {
   const base = file.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '')

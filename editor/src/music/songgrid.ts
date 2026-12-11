@@ -2,6 +2,7 @@
 // the drums' rows under them, the ruler on top), and what the pointer does on it. It scrolls
 // and zooms on its own; what it changes is the song, through the editor (music.ts).
 
+import { withAlpha } from '../color'
 import { h, toast } from '../dialog'
 import type { Instruments } from './instruments'
 import type { Bars, MusicEditor } from './music'
@@ -946,8 +947,3 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
   return text.slice(0, n) + '…'
 }
 
-/** A #rrggbb color with an alpha. */
-function withAlpha(hex: string, a: number) {
-  const n = parseInt(hex.slice(1, 7), 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`
-}

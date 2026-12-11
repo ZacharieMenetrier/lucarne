@@ -365,12 +365,10 @@ export function stopScripts(owner: OwnerState) {
 
 class WaitUpdates extends Waiting {
   readonly what = UPDATES
+  // Its `begin` is inlined in `run`: `t.n` is the clock to reach (an actor counts the updates
+  // it ran, not frozen; a service, every update).
   constructor(readonly count: number) {
     super()
-  }
-  begin(t: Task) {
-    // An actor counts the updates it ran (not frozen); a service, every update.
-    t.n = t.owner.clock() + this.count
   }
   ready(t: Task) {
     return t.owner.clock() >= t.n

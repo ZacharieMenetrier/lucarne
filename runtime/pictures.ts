@@ -20,7 +20,7 @@
 
 import { blame, inPhase } from './phase'
 import { layerCount } from './layers'
-import { drawMaps } from './maps'
+import { drawMaps, editedCells, worldText } from './maps'
 import { beginDraw, beginGround, beginLayer, beginLayerActors, drawPlacedSprite, endLayer, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
 import { currentUpdate, time } from './time'
 import { players } from './players'
@@ -54,6 +54,14 @@ export interface Picture {
   actors: Drawn[]
   /** The game service's `ui()`, in screen pixels. */
   ui: Call[]
+  /** Which maps are in the world (see `worldText` in maps.ts): a guest online paints them too. */
+  world: string
+  /**
+   * The cells the game changed that the camera sees, `"<map> <place>"` to what each holds (see
+   * `editedCells` in maps.ts): a guest online paints them as the host has them. Empty for a
+   * game that changes none.
+   */
+  cells: Map<string, string>
 }
 
 /** Who sees a picture: a player (see players.ts), or a camera alone (tests). */
@@ -181,6 +189,7 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
 
   const next = new Map<Viewer, Picture>()
   const ms = time.ms
+  const world = worldText()
   // What was just drawn may reach further than any drawing before.
   const seenMargin = drawMargin() + 1
   for (const v of viewers) {
@@ -201,7 +210,9 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
     })
     const uiCalls: Call[] = []
     if (ui) inPhase('ui', () => recordCalls(uiCalls, v, () => blamed('service game', ui)))
-    next.set(v, { update: now, ms, camera: { x: c.x, y: c.y, fx, fy }, ground: groundOf.get(v) ?? [], actors: seen, ui: uiCalls })
+    const cells = new Map<string, string>()
+    editedCells(left, top, right, bottom, cells)
+    next.set(v, { update: now, ms, camera: { x: c.x, y: c.y, fx, fy }, ground: groundOf.get(v) ?? [], actors: seen, ui: uiCalls, world, cells })
   }
   pictures = next
 }

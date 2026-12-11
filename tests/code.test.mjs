@@ -5,7 +5,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { classNameOf, mapStack, newFileText } from '../editor/src/code/code.ts'
+import { mapStack, newFileText } from '../editor/src/code/code.ts'
+import { className } from '../server/names.mjs'
 import { newMap } from '../editor/src/map.ts'
 import { World } from '../editor/src/world/world.ts'
 import { gameBuilder } from '../server/build.mjs'
@@ -16,8 +17,8 @@ describe('the Code page', () => {
     expect(newFileText('actors/big-slime.ts')).toBe("import { Actor } from 'lucarne'\n\nexport default class BigSlime extends Actor {}\n")
     expect(newFileText('services/hud.ts')).toBe("import { Service } from 'lucarne'\n\nexport default class Hud extends Service {}\n")
     expect(newFileText('code/ai/path.ts')).toBe('')
-    expect(classNameOf('big_slime')).toBe('BigSlime')
-    expect(classNameOf('level2')).toBe('Level2')
+    expect(className('big_slime')).toBe('BigSlime')
+    expect(className('level2')).toBe('Level2')
   })
 
   it('renames an actor in every map that places it, undo included', () => {

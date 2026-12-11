@@ -24,6 +24,18 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09.
   lock the feature until the next day; it can never cost money. Two players whose networks
   refuse a direct connection cannot play together, and the join says so.
 
+- **Maps travel as what differs from the files** (2026-12-11). A guest draws the maps from its
+  own files. Each picture says which maps are in the world (the copies and where, the maps of
+  the files removed), as one text sent when it changes, and holds the changed cells its camera
+  sees (and one cell around, for autotiles), keyed by map and cell, diffed against the picture
+  the guest acknowledged like actors. A cell no longer sent is as its file has it. A game that
+  changes no tile sends nothing for its maps.
+  **Rejected:** the world's operations replayed on guests over the reliable channel (two worlds
+  kept in step drift once one operation is missed, and pictures would wait on it); the maps'
+  draw calls in every picture (about 15 KB a picture, every scroll resending everything); every
+  visible cell, changed or not (cheap with diffs, but a screenful each time a map is entered).
+  Revisit if guests ever simulate (prediction needs the whole world).
+
 **Why:** elegance and low friction over the best possible feel; Lucarne is not for fighting
 games. A guaranteed zero bill matters more than reaching every network.
 

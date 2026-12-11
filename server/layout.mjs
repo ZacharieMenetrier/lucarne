@@ -25,8 +25,6 @@ export const TYPES_FILE = 'lucarne/lucarne.d.ts'
 export const GUIDE_DIR = 'lucarne/docs'
 /** The guide's index, where Claude Code loads it at the start of every session in the folder. */
 export const AGENT_RULES_FILE = '.claude/rules/lucarne.md'
-/** Where the types were before they moved into lucarne/: taken away when it is the engine's. */
-export const OLD_TYPES_FILE = 'lucarne.d.ts'
 
 export const ACTORS_DIR = 'actors'
 export const SERVICES_DIR = 'services'

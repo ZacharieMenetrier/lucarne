@@ -145,7 +145,7 @@ export class Inspector {
     if (kind === 'place' || kind === 'link') return this.buildPlace(variable, root, label, reset)
     if (kind === 'sprite') return this.buildSprite(name, head, root, label, reset)
     if (kind === 'oneOf') {
-      const select = h('select', { id, 'aria-labelledby': label.id, onchange: () => this.onSet(name, select.value) },
+      const select = h('select', { id, className: 'card-select', 'aria-labelledby': label.id, onchange: () => this.onSet(name, select.value) },
         ...variable.options!.map((o) => h('option', { value: o }, o)))
       head.append(select)
       const fill = (r: Row) => {

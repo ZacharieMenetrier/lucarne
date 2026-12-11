@@ -59,7 +59,8 @@ export function lucarneFs(gameDir) {
    * windows saving at once would both pass the check otherwise).
    */
   function alone(abs, fn) {
-    const run = (busy.get(abs) ?? Promise.resolve()).then(fn, fn)
+    // What `busy` holds never rejects.
+    const run = (busy.get(abs) ?? Promise.resolve()).then(fn)
     const settled = run.catch(() => {})
     busy.set(abs, settled)
     void settled.then(() => {
@@ -85,7 +86,8 @@ export function lucarneFs(gameDir) {
     const site = req.headers['sec-fetch-site']
     if (site && site !== 'same-origin' && site !== 'none') throw httpError(403, 'Origin rejected')
     const origin = req.headers.origin
-    if (origin && new URL(origin).host !== req.headers.host) throw httpError(403, 'Origin rejected')
+    // "null" from a sandboxed frame or a file:// page is no URL: refused too.
+    if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw httpError(403, 'Origin rejected')
 
     const url = new URL(req.url, 'http://local')
     const route = url.pathname

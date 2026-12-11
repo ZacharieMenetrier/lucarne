@@ -6,7 +6,7 @@
 // starting points: a new sound is a copy of one, or empty.
 
 import { Model } from '../model'
-import { History, textBytes } from '../history'
+import { TextHistories, type TextChange } from '../history'
 import {
   COLUMNS,
   ECHOES,
@@ -62,7 +62,7 @@ export class SoundEditor extends Model {
   onEdit: (name: string) => void = () => {}
   /** A pixel was placed, or its volume set: to hear it. */
   onPlace: (row: number, volume: number) => void = () => {}
-  private readonly histories = new Map<string, History<{ before: string; after: string }>>()
+  private readonly histories = new TextHistories()
   /** The sound before the change in progress (a stroke is one change). */
   private before: string | null = null
   /** The stroke in progress: erasing or not, and the last cell it went through. */
@@ -94,8 +94,7 @@ export class SoundEditor extends Model {
     if (!this.sound || !this.name || before === null) return this.emit()
     const after = serializeSound(this.sound)
     if (after !== before) {
-      if (!this.histories.has(this.name)) this.histories.set(this.name, new History(textBytes))
-      this.histories.get(this.name)!.push({ before, after })
+      this.histories.push(this.name, before, after)
       this.onEdit(this.name)
     }
     this.emit()
@@ -109,14 +108,14 @@ export class SoundEditor extends Model {
   }
 
   undo() {
-    if (this.name) this.travel(this.histories.get(this.name)?.undo() ?? null, 'before')
+    if (this.name) this.travel(this.histories.undo(this.name), 'before')
   }
 
   redo() {
-    if (this.name) this.travel(this.histories.get(this.name)?.redo() ?? null, 'after')
+    if (this.name) this.travel(this.histories.redo(this.name), 'after')
   }
 
-  private travel(change: { before: string; after: string } | null, side: 'before' | 'after') {
+  private travel(change: TextChange | null, side: 'before' | 'after') {
     if (!change || !this.sound || !this.name) return
     Object.assign(this.sound, parseSound(change[side]))
     this.onEdit(this.name)
@@ -124,7 +123,7 @@ export class SoundEditor extends Model {
   }
 
   forget(name: string) {
-    this.histories.delete(name)
+    this.histories.forget(name)
   }
 
   /** A stroke is going on: the sound must not change under it. */
@@ -138,16 +137,13 @@ export class SoundEditor extends Model {
     const before = serializeSound(sound)
     const after = serializeSound(next)
     if (before === after) return
-    if (!this.histories.has(name)) this.histories.set(name, new History(textBytes))
-    this.histories.get(name)!.push({ before, after })
+    this.histories.push(name, before, after)
     Object.assign(sound, next)
     this.emit()
   }
 
   renamed(from: string, to: string) {
-    const h = this.histories.get(from)
-    this.histories.delete(from)
-    if (h) this.histories.set(to, h)
+    this.histories.renamed(from, to)
     if (this.name === from) this.name = to
   }
 

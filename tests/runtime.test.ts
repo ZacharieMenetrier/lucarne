@@ -430,7 +430,7 @@ describe('maps', () => {
     setMaps(16, [tileset], [m])
     const shown = (ms: number) => {
       calls.length = 0
-      paintPicture({ update: 0, ms, camera: { x: 0, y: 0, fx: 0, fy: 0 }, ground: [], actors: [], ui: [] }, 1)
+      paintPicture({ update: 0, ms, camera: { x: 0, y: 0, fx: 0, fy: 0 }, ground: [], actors: [], ui: [], world: '{"copies":[],"removed":[]}', cells: new Map() }, 1)
       return calls.filter((c) => c[0] === 'image' && `${c[1]},${c[2]}` !== '16,32').map((c) => `${c[1]},${c[2]}`)
     }
     expect(shown(0)).toEqual(['32,0'])

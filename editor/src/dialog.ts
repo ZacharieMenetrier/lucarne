@@ -17,6 +17,11 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el
 }
 
+/** A text field for a name or a code: nothing capitalized, completed or spell-checked. */
+export function textField(props: Record<string, unknown> = {}): HTMLInputElement {
+  return h('input', { type: 'text', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, ...props })
+}
+
 /**
  * Lights a slider's track up to its thumb (style.css reads --f, how far along it is, 0 to 1):
  * after its value is set, by the page or as it moves.
@@ -87,6 +92,19 @@ export async function confirmDialog(title: string, message: string, ok: string, 
     { label: ok, value: 'ok', kind: danger ? 'danger' : 'primary' },
   ])
   return res === 'ok'
+}
+
+/**
+ * Asks for a name, starting from `value` (selected): the name typed, trimmed, or null when
+ * cancelled. `error` says what is wrong with a name, or null, and keeps the dialog open.
+ */
+export async function askName(title: string, value: string, action: string, error: (name: string) => string | null, label = 'Name'): Promise<string | null> {
+  const input = textField({ value })
+  const res = await openDialog(title, h('div', { className: 'fields' }, h('label', {}, label, input)), [
+    { label: 'Cancel', value: 'cancel' },
+    { label: action, value: 'ok', kind: 'primary' },
+  ], () => error(input.value.trim()))
+  return res === 'ok' ? input.value.trim() : null
 }
 
 let toastTimer = 0

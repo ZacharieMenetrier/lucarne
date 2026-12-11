@@ -21,6 +21,9 @@ leads (see [Places](actors.md#places-and-links)).
 - The camera stays inside the map of the actor it follows, and stops at its edges. When
   that actor goes into another map, the camera snaps to it at once: the maps around the one
   shown never appear. Outside every map, the camera follows freely.
+- The game may **change tiles** while it plays (see [Changing tiles](#changing-tiles)): hoed soil,
+  an opened door. It may also **copy a map** or **remove** one (see [Copies of maps](#copies-of-maps)):
+  a dungeon entered again, a house for each player, a bridge that falls.
 - A cell holds **one tile per layer** (see [Layers](#layers)): grass, a flower over it, a roof above
   the actors. Painting a tile replaces the one of its layer in that cell and leaves the others.
 - A tileset may have **animations** (see [Animated tiles](#animated-tiles)), and an autotile tileset plays its
@@ -45,6 +48,78 @@ first (`[0, 3, 1, 5]`: mirrored, then a quarter turn). Its boxes turn with it. A
 is `[tileset, "torch"]` (its turn after, when it has one), an autotile `[tileset]` alone. A
 cell is its tile, a list of its tiles when it holds more than one (`[[0, 0, 0], [1, 2, 0]]`:
 grass, a flower), or `null` when it is empty.
+
+## Changing tiles
+
+The game's code reads and changes the tiles of any map while it plays, by the cell under a
+point of the world (game pixels, as `mapAt`):
+
+```ts
+const t = tileAt(x, y, 'ground')                         // { tileset: 'farm', col: 2, row: 0, turn: 0 }
+if (t && 'col' in t && t.tileset === 'farm' && t.col === 2) {
+  setTile(x, y, { tileset: 'farm', col: 3, row: 0 })      // hoed soil
+}
+setTile(x, y, { tileset: 'house', col: 0, row: 2, turn: 1 })   // a door, turned
+setTile(x, y, { tileset: 'outdoor', animation: 'torch' })
+setTile(x, y, { tileset: 'water' })                      // an autotile
+clearTile(x, y, 'roofs')                                 // the roof's tile there is gone
+```
+
+- A tile is named as the files name it: its tileset, then its **column and row** there,
+  counted from 0 at the top left (they never move: a tileset grows only in rows; `tileAt` on
+  a cell that shows the tile gives them too), an **animation** of
+  the tileset by its name, or the tileset alone for its **autotile**. `turn` is how it is laid
+  down, as on the World page: quarter turns clockwise (0 to 3), plus 4 when mirrored first.
+  `lucarne dev` writes the game's tilesets into its `lucarne/lucarne.d.ts`, so a misspelled
+  one is a type error.
+- `setTile` paints as the pencil does: the tile goes on its tileset's layer and replaces what
+  that layer had in the cell, leaving the others. Only `clearTile` names a layer, as only the
+  eraser chooses one. `tileAt` gives a layer's tile as `setTile` takes it, or null.
+- A changed cell is like any other: drawn, a wall by its boxes from the next move on, an
+  autotile's pieces worked out again with its neighbours'.
+- `setTile` and `clearTile` throw outside every map, for a tile its tileset does not have,
+  and outside `create()` and scripts. `tileAt` is null outside every map, and reads anywhere.
+- Changes live in the running game: a restart has none, and nothing of them reaches the files
+  or the editor's maps. A game that keeps them (a field it dug) saves what it changed itself
+  (see [Saves](game.md#saves)), and sets it again when it loads.
+- Guests online see the host's tiles: each is sent the changed cells it sees, and only those.
+
+## Copies of maps
+
+`copyMap('dungeon')` puts a copy of a map in the world while the game plays: its tiles as they
+are now, its sprites and its actors, in a place of its own, away from every other map. It
+returns where it is, as `map()` does, once every actor of the copy is created.
+
+```ts
+*descend(): Script {
+  const floor = copyMap('dungeon')            // dungeon#1, then dungeon#2…
+  this.hero.place(floor.x + 40, floor.y + 96)
+  yield until(() => this.hero.map !== floor.name)
+  floor.remove()                              // and every actor still standing in it
+}
+```
+
+- A copy is the map **as it is**: the tiles the game changed in it are the copy's too. After
+  that, each changes on its own. A copy may be copied in turn.
+- Its **actors** start anew, as the map places them: a running actor cannot be copied. One
+  that was removed from the map is in the copy all the same.
+- A copy is named after its map of the files and its number, counting every copy made from
+  that file since the game started, whatever it was copied from: `dungeon#1`, `dungeon#2`…
+  (a copy of `dungeon#1` is `dungeon#3` when it is the third). `mapAt`, `map()`, `actor.map`
+  and `camera.map` say so, so each copy is a room of its own (`this.map === camera.map`
+  holds only in the same copy).
+- Its actors are built as the map's are when the game starts: all in the world first, then
+  each one's `create()`, in the map's order. Each one's id is its id in the file followed by
+  the copy's number (`k3f9a2x1#2`), and a link or a place that leads into the map leads into
+  the copy.
+- A game that makes its copies in the same order gets the same names and ids on every play,
+  so a save can name them. The copies themselves are never saved: a restart has none, and
+  the game makes them again. Nothing of them reaches the files or the editor's maps.
+- **Any map can be removed**, a copy or a map of the files: `map('bridge').remove()` takes it
+  out with every actor standing in it (by its feet), the hero too if it is still there. A copy's
+  place goes to the next copy; a map of the files comes back only when the game starts again.
+  `removed` says it is gone. Copying and removing happen in `create()` and scripts.
+- Guests online see the host's maps, its copies, and none it removed.
 
 ## Layers
 
