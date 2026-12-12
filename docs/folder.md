@@ -35,8 +35,9 @@ my-game/
   lucarne/           written by `lucarne dev`, never edited: what the engine gives the game
     lucarne.d.ts       the types of what the game imports, each documented
     docs/              this guide, for the engine the game runs on
-  .claude/rules/lucarne.md   written by `lucarne dev`: the guide's index, which Claude Code reads
-                             at the start of every session in the game folder
+  .claude/rules/lucarne.md   written by `lucarne dev`: the guide's index and a link to the engine's
+                             source at its version, which Claude Code reads at the start of every
+                             session in the game folder
 ```
 In actors/ and services/, the class is named after its file in PascalCase (`hero.ts` gives
 `Hero`, `big-slime.ts` gives `BigSlime`), and a file name starts with a letter: the build

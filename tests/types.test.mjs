@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { makeTypes } from '../scripts/dts.mjs'
-import { ENGINE_GUIDE, ENGINE_TYPES, typeCheck, writeGameGuide, writeGameTypes } from '../server/gametypes.mjs'
+import { ENGINE_GUIDE, ENGINE_SOURCE, ENGINE_TYPES, typeCheck, writeGameGuide, writeGameTypes } from '../server/gametypes.mjs'
 
 let dir = ''
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -139,7 +139,7 @@ describe('what lucarne dev writes into a game folder', () => {
     expect(JSON.parse(fs.readFileSync(path.join(d, 'tsconfig.json'), 'utf8')).compilerOptions.paths.lucarne).toEqual(['./lucarne/lucarne.d.ts'])
   })
 
-  it('copies the guide, and gives Claude Code its index with links into lucarne/docs/', async () => {
+  it('copies the guide, and gives Claude Code its index with links into lucarne/docs/ and the source of its version', async () => {
     const d = await folder({ 'lucarne/docs/gone.md': 'a page the engine no longer has\n' })
     await writeGameGuide(d)
     const pages = fs.readdirSync(ENGINE_GUIDE).filter((n) => n.endsWith('.md')).sort()
@@ -147,6 +147,10 @@ describe('what lucarne dev writes into a game folder', () => {
     for (const n of pages) expect(fs.readFileSync(path.join(d, 'lucarne', 'docs', n), 'utf8')).toBe(fs.readFileSync(path.join(ENGINE_GUIDE, n), 'utf8'))
     const rules = fs.readFileSync(path.join(d, '.claude', 'rules', 'lucarne.md'), 'utf8')
     expect(rules).toContain('[actors.md](lucarne/docs/actors.md)')
+    const { version } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'))
+    expect(ENGINE_SOURCE).toBe(`https://github.com/ZacharieMenetrier/lucarne/tree/v${version}`)
+    expect(rules).toContain(`Lucarne ${version}.`)
+    expect(rules).toContain(ENGINE_SOURCE)
     for (const [, link] of rules.matchAll(/\]\(([^)#]+)/g)) {
       if (!/^https?:/.test(link)) expect(fs.existsSync(path.join(d, link)), link).toBe(true)
     }

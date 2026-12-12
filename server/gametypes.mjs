@@ -14,6 +14,12 @@
 // the game runs on, and the engine installed by npx lives in a cache no game should point to.
 // The game's own notes for an AI go in its own CLAUDE.md, which the engine never writes.
 //
+// The engine's source is not copied, only linked: the rules name the engine's repository at the
+// tag of the running version, for when the guide does not answer (an exact order, a suspected
+// bug). Nothing to keep in sync and nothing in the game's history; the guide stays the way in,
+// and a question only the source answers is a page the guide is missing. A local copy
+// (lucarne/source/) waits until AIs are seen needing it (decisions/platforms.md).
+//
 // lucarne.d.ts is the engine's, with three things of the game's own: its tags and its layers
 // (game.json, named in the image card's Boxes and Layers) and its tilesets (tiles/), so that
 // `box('hrut')`, `layer: 'roof'` or `setTile(x, y, { tileset: 'frm', … })` is a type error
@@ -35,6 +41,12 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 export const ENGINE_TYPES = path.resolve(here, '../runtime/lucarne.d.ts')
 /** The guide, for whoever makes a game: copied into every game folder. */
 export const ENGINE_GUIDE = path.resolve(here, '../docs')
+const ENGINE_PACKAGE = JSON.parse(fs.readFileSync(path.resolve(here, '../package.json'), 'utf8'))
+/**
+ * The engine's source at the running version: the release's tag (`v0.1.0`). From a checkout of
+ * the engine between releases, that is the last release, behind the code running.
+ */
+export const ENGINE_SOURCE = `${ENGINE_PACKAGE.repository.url.replace(/^git\+/, '').replace(/\.git$/, '')}/tree/v${ENGINE_PACKAGE.version}`
 
 /**
  * The game's compiler settings. No DOM (`lib` ES2023 alone): setTimeout, fetch, document and
@@ -107,13 +119,19 @@ export async function writeGameTypes(gameDir) {
 
 /**
  * The guide's index for Claude Code in a game folder: the engine's docs/README.md, its links
- * leading into lucarne/docs/.
+ * leading into lucarne/docs/, and where the engine's source is.
  */
 export function agentRules(index) {
   const linked = index.replace(/\]\(([a-z-]+\.md)(#[^)]*)?\)/g, `](${GUIDE_DIR}/$1$2)`)
   return `<!-- Written by \`lucarne dev\` at every start, from the engine's docs/README.md. -->
-This game is made with Lucarne. \`lucarne/\` and this file are the engine's, written again at
-every start of \`lucarne dev\`: never edit them. The game's own notes belong in its CLAUDE.md.
+This game is made with Lucarne ${ENGINE_PACKAGE.version}. \`lucarne/\` and this file are the engine's, written
+again at every start of \`lucarne dev\`: never edit them. The game's own notes belong in its
+CLAUDE.md.
+
+The engine's source for this version: ${ENGINE_SOURCE}
+Read it only when this guide and \`lucarne/lucarne.d.ts\` do not answer, to understand what the
+engine does: the game is written against \`lucarne.d.ts\` alone. When the engine cannot do what
+the game needs, say so; never work around it.
 
 ${linked}`
 }

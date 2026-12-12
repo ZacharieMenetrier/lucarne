@@ -42,5 +42,16 @@
   tag: the page is not engine code, and a release only for a page would publish an identical
   npm package. **Rejected:** deploying main's editor with it, which would put unreleased
   engine changes online.
+- **A game links to the engine's source, it gets no copy** (2026-12-12): the
+  `.claude/rules/lucarne.md` every game gets names the engine's repository at the tag of the
+  version it runs on, for an AI to read when the guide does not answer.
+  **Why:** an AI that can read the engine understands it exactly; a link costs nothing to keep
+  in sync and adds nothing to a game's history. The guide stays the way in: a question only
+  the source answers is a page the guide is missing.
+  **Rejected:** putting the game inside the engine (Unreal's native projects) or giving each
+  game an editable copy (shadcn, Unity's embedded packages): the AI would patch the engine
+  instead of writing the game, and each game would keep its own fork.
+  **Open:** a local, read-only copy in `lucarne/source/`, written at each start and not
+  committed, if AIs are seen needing the source often or offline.
 - **Everything in English**: code, comments, docs, UI text, tests, commits.
   **Why:** the engine is open source, for everyone.
