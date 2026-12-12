@@ -6,12 +6,16 @@
      The pictures are drawn by this page's script on canvases, at a whole-number scale, from
      the tiles of art/ (Tiny Town and Tiny Dungeon by Kenney, CC0: their .license.txt there):
      each page of the editor has a small drawing, and its Play button plays a little town
-     (the arrows walk). -->
+     (the arrows walk).
+     Visits are counted by GoatCounter (chienbleu.goatcounter.com): no cookies, nothing
+     personal, so no consent banner. Clicks on a download or the editor online count as
+     events, from one listener, since the script writes some of those links itself. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lucarne — a pixel art game engine</title>
+<script data-goatcounter="https://chienbleu.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <meta name="description" content="Draw, compose, code and play your pixel art game in one place. Free and open source, for Mac, Windows, Linux and the browser.">
 <meta name="theme-color" content="#0b1530">
 <link rel="preload" href="fonts/BoldPixels.ttf" as="font" type="font/ttf" crossorigin>
@@ -547,6 +551,16 @@ hero.player = player   // that's all</pre>
       setTimeout(() => { b.textContent = 'copy' }, 1500)
     }
   }
+
+  // --- Which way people get Lucarne: each click on a download or the editor online is an
+  // event (download-mac, download-windows, download-linux, editor) on GoatCounter.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a')
+    if (!a) return
+    const app = Object.entries(APPS).find(([, x]) => a.href === LATEST + x.file)
+    const path = app ? 'download-' + app[0] : a.getAttribute('href') === 'editor/' ? 'editor' : null
+    if (path) window.goatcounter?.count?.({ path, event: true })
+  })
 
   // --- The stars at the top of the night: round, smaller and fewer as they go down. -------
   const sky = $('sky')
