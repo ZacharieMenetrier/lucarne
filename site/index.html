@@ -101,6 +101,8 @@
   /* A font pixel is a sixteenth of the size: sizes that are multiples of 16 keep it whole. */
   h1 { font-family: 'BoldPixels', 'Hanken Grotesk', sans-serif; font-size: 96px; line-height: 1;
     font-weight: 400; margin: 0 0 28px; -webkit-font-smoothing: none; font-smooth: never; }
+  /* A hard shadow one font pixel down, to lift the title off the night without blurring it. */
+  h1 { text-shadow: 0 .0625em 0 rgba(4, 9, 24, .6); }
   h1 em { font-style: normal; color: var(--flame); }
   /* The logo's flame, burning after the title, as tall as its small letters. */
   h1 .nowrap { white-space: nowrap; }
@@ -311,8 +313,8 @@
       <div>
         <div class="kicker">Free and open source</div>
         <h1>A pixel art game engine with <em>big <span class="nowrap">opinions<svg class="flame" viewBox="52 2 42 47" aria-hidden="true"><path transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z" fill="#E8505E"/><g clip-path="url(#flame-shape)"><circle cx="73" cy="36.5" r="13" fill="#FFE45C" filter="url(#flame-core)"/></g><circle cx="73" cy="36.5" r="5.5" fill="#FFD23F"/></svg></span></em></h1>
-        <p class="lead"><b>Zero friction*.</b> One app for the pixels, the maps, the music, the sounds
-          and the code. Change a pixel and the game already has it: no exporting, no importing.</p>
+        <p class="lead"><b>Zero friction*.</b> After years of fighting with tools, I wanted to make my own
+          game engine that does one thing, pixel art, and does it well.</p>
         <p class="footnote">*according to me</p>
         <div class="get">
           <a class="button" id="download" href="#get">Get Lucarne</a>
@@ -329,7 +331,7 @@
   <section id="editor">
     <div class="wrap">
       <h2>Draw, compose, code and play, in one place.</h2>
-      <p class="sub">Iterate without friction. What you draw is what the game uses.</p>
+      <p class="sub">Iterate without friction. What you draw is what the game uses. No importing, no exporting.</p>
       <div class="editor">
         <div class="bar">
           <div class="tabs" role="tablist" id="tabs"></div>
