@@ -51,7 +51,7 @@ app.whenReady().then(() => {
     minWidth: 720,
     minHeight: 480,
     title: 'Lucarne',
-    backgroundColor: '#161616',
+    backgroundColor: '#0b1530',   // the hub's night, also while a game opens
     webPreferences: { preload: path.join(here, 'preload.cjs') },
   })
   // The hub and the editor stay in the window; a link to anywhere else opens in the browser.
@@ -184,16 +184,31 @@ function handle(channel, fn) {
   })
 }
 
-handle('hub:state', async () => ({ version: VERSION, folder: GAMES, games: await games() }))
+handle('hub:state', async () => ({ version: VERSION, folder: GAMES, home: app.getPath('home'), games: await games() }))
 handle('hub:open', (_e, dir) => openGame(String(dir)))
 handle('hub:choose', () => chooseGame())
 handle('hub:reveal', (_e, dir) => shell.openPath(String(dir)))
-/** Makes ~/Documents/Lucarne Games/<name> and opens it; the error to show, if the name is wrong. */
-handle('hub:create', async (_e, name) => {
+/** A folder to make a new game in, chosen in the system's dialog; null if none was. */
+handle('hub:pick-folder', async () => {
+  if (!win) return null
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Where to make the game',
+    buttonLabel: 'Choose',
+    defaultPath: GAMES,
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  return canceled ? null : filePaths[0] ?? null
+})
+/**
+ * Makes <parent>/<name> (~/Documents/Lucarne Games without a parent) and opens it; the error
+ * to show, if the name is wrong. A game made elsewhere is remembered as one opened from there.
+ */
+handle('hub:create', async (_e, name, parent) => {
   name = String(name).trim()
-  const error = nameError(name, 'game', 'my-game', (n) => fs.existsSync(path.join(GAMES, n)))
+  const dir = parent ? String(parent) : GAMES
+  const error = nameError(name, 'game', 'my-game', (n) => fs.existsSync(path.join(dir, n)))
   if (error) return error
-  await openGame(path.join(GAMES, name))
+  await openGame(path.join(dir, name))
   return null
 })
 /** The newer release, if there is one: { version }. Never from this checkout. */

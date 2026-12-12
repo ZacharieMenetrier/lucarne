@@ -1,8 +1,9 @@
 <!doctype html>
 <!-- The hub: what the app shows first. Its games (made in ~/Documents/Lucarne Games, or opened from
      elsewhere), a new one, another folder, and the update when there is one. It asks the app
-     for everything through window.hub (preload.cjs); the look is the editor's
-     (editor/src/style.css). -->
+     for everything through window.hub (preload.cjs).
+     A quiet list under the logo's night, and the logo's flame where something begins: New game,
+     and a game opening. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -15,110 +16,211 @@
     font-weight: 100 900;
   }
   :root {
-    --bg: #161616;
-    --panel: #1e1e1e;
-    --panel-2: #2e2e2e;
-    --line: rgba(255, 255, 255, 0.09);
-    --line-strong: rgba(255, 255, 255, 0.18);
-    --text: #ededed;
-    --muted: #8f8f8f;
-    --brand: #e8505e;
-    --danger: #e0566b;
-    --radius: 12px;
+    --night: #0b1530;
+    --night-2: #1a2d5a;
+    --cream: #f4efe4;
+    --flame: #e8505e;
+    --text: #f4f1ea;
+    --muted: rgba(244, 241, 234, .55);
+    --faint: rgba(244, 241, 234, .34);
+    --line: rgba(255, 255, 255, .08);
+    --line-strong: rgba(255, 255, 255, .2);
     color-scheme: dark;
     font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     font-size: 14px;
+    -webkit-font-smoothing: antialiased;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
-  body { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
-  main { width: min(960px, 100% - 64px); margin: 0 auto; padding: 48px 0 64px; flex: 1; }
+  html, body { margin: 0; min-height: 100%; color: var(--text); }
+  html { background: var(--night); }
+  body { background: linear-gradient(180deg, var(--night) 0, var(--night-2) 100vh, var(--night-2)) no-repeat;
+    min-height: 100vh; user-select: none; -webkit-user-select: none; }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-  header { display: flex; align-items: center; gap: 14px; margin-bottom: 40px; }
-  header img { width: 52px; height: 52px; }
-  header h1 { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-  header .version { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .update { margin-left: auto; display: none; align-items: center; gap: 12px; padding: 6px 6px 6px 14px;
-    border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); }
-  .update.shown { display: flex; }
-  .update .bar { width: 120px; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; display: none; }
-  .update .bar i { display: block; height: 100%; width: 0; background: var(--text); }
+  /* The night: round stars, many at the top, none past the middle; a shooting one, rarely. */
+  .sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .meteor { position: fixed; left: 0; top: 0; width: 130px; height: 1.5px; border-radius: 1px; pointer-events: none; opacity: 0;
+    transform-origin: 100% 50%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 244, 214, .8)); }
+  .meteor::after { content: ''; position: absolute; right: -1px; top: 50%; width: 3px; height: 3px; margin-top: -1.5px;
+    border-radius: 50%; background: #fff; box-shadow: 0 0 6px 2px rgba(255, 233, 168, .5); }
+
+  main { position: relative; width: min(720px, 100% - 96px); margin: 0 auto; padding: 24px 0 72px; transition: opacity .25s, transform .25s; }
+  body.leaving main { opacity: 0; transform: scale(.985); pointer-events: none; }
+
+  /* --- The top: the logo and its name, the version, the update, the guide and Discord ---- */
+  header { display: flex; align-items: center; gap: 20px; height: 40px; margin-bottom: 52px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+  .brand img { width: 28px; height: 28px; border-radius: 7px; box-shadow: 0 4px 14px -4px rgba(0, 0, 0, .6); }
+  .brand b { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand .version { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  header a { color: var(--muted); font-size: 13.5px; text-decoration: none; font-weight: 550; transition: color .15s; }
+  header a:hover { color: var(--text); }
+  /* Discord stands out, as on the website: where the people who make games with Lucarne meet. */
+  header a.discord { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 9px; color: var(--text);
+    background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); transition: background .15s; }
+  header a.discord:hover { background: rgba(255, 255, 255, .14); }
+  header a.discord svg { width: 16px; height: 16px; fill: currentColor; }
+
+  /* --- Games, another folder, a new one --------------------------------------------------- */
+  .toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 9px; border: 0;
+    background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 13.5px; font-weight: 600; white-space: nowrap;
+    transition: background .15s, box-shadow .15s, transform .1s; }
+  .btn:hover { background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+  .btn:active { transform: translateY(1px); }
+  .btn.cream { background: var(--cream); color: #161616; box-shadow: none; }
+  .btn.cream:hover { background: #fff; }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .btn svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+
+  .update { display: none; align-items: center; gap: 9px; height: 30px; padding: 0 3px 0 12px; border-radius: 9px; font-size: 13px;
+    background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px var(--line); font-weight: 550; }
+  .update.shown { display: flex; animation: arrive .5s cubic-bezier(.2, .8, .2, 1); }
+  .update .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--flame); animation: pulse 2s infinite; }
+  .update .bar { width: 90px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; display: none; margin-right: 10px; }
+  .update .bar i { display: block; height: 100%; width: 0; background: var(--cream); transition: width .15s; }
   .update.busy .bar { display: block; }
-  .update.busy button { display: none; }
+  .update.busy button, .update.busy .dot { display: none; }
+  .update .btn { height: 24px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(232, 80, 94, .6); } 70%, 100% { box-shadow: 0 0 0 6px rgba(232, 80, 94, 0); } }
+  @keyframes arrive { from { opacity: 0; transform: translateY(-4px); } }
 
-  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-  .row h2 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
-  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px;
-    border: 1px solid var(--line-strong); background: var(--panel); }
-  .btn:hover { background: var(--panel-2); }
-  .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
-  .btn.primary:hover { background: #fff; }
-  .btn svg { width: 18px; height: 18px; fill: currentColor; }
+  /* --- The games: one list, a row each --------------------------------------------------- */
+  /* Frosted: the night shows through it, its stars do not. */
+  .games { border-radius: 14px; padding: 4px; background: rgba(20, 32, 66, .55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: inset 0 0 0 1px var(--line), 0 20px 50px -30px rgba(0, 0, 0, .6); }
+  .row { position: relative; display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 9px 14px; border-radius: 10px;
+    cursor: pointer; transition: background .15s; animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; outline: none; }
+  /* A line between two rows shown, gone beside the one under the pointer. */
+  .row:not(.new) + .row::before, .new.making + .row::before { content: ''; position: absolute; top: 0; left: 14px; right: 14px;
+    height: 1px; background: rgba(255, 255, 255, .06); transition: opacity .15s; }
+  .row:hover, .row:focus-visible { background: rgba(255, 255, 255, .05); }
+  .row:focus-visible { box-shadow: inset 0 0 0 1.5px rgba(244, 239, 228, .7); }
+  .row:hover::before, .row:hover + .row::before, .row:focus-visible::before, .row:focus-visible + .row::before { opacity: 0; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 
-  form { display: none; gap: 8px; align-items: center; margin-bottom: 16px; padding: 12px; border-radius: var(--radius);
-    background: var(--panel); border: 1px solid var(--line); }
-  form.shown { display: flex; flex-wrap: wrap; }
-  form input { flex: 1; min-width: 200px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong);
-    background: var(--bg); outline: none; user-select: text; -webkit-user-select: text; }
-  form input:focus { border-color: var(--text); }
-  form .error { flex-basis: 100%; color: var(--danger); min-height: 0; }
+  .text { flex: 1; min-width: 0; }
+  .name { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .where { color: var(--faint); font-size: 12.5px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    direction: rtl; text-align: left; }
+  .when { flex: none; color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; transition: opacity .15s; }
+  .reveal { position: absolute; right: 10px; top: 50%; margin-top: -14px; width: 28px; height: 28px; border-radius: 8px; border: 0;
+    display: grid; place-items: center; color: var(--muted); background: transparent; opacity: 0; transition: opacity .15s, background .15s, color .15s; }
+  .reveal:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
+  .reveal svg { width: 16px; height: 16px; fill: currentColor; }
+  .row:hover .reveal, .reveal:focus-visible { opacity: 1; }
+  .row:hover .when, .row:has(.reveal:focus-visible) .when { opacity: 0; }
+
+  /* New game: a row at the top of the list for its name and where it goes. */
+  .flame { overflow: visible; transform-origin: 50% 100%; animation: flicker 2.6s ease-in-out infinite;
+    filter: drop-shadow(0 0 5px rgba(255, 170, 70, .5)); }
+  .new { display: none; cursor: default; align-items: flex-start; padding-top: 11px; padding-bottom: 11px; }
+  .new:hover { background: none; }
+  .new.making { display: flex; animation-delay: 0s; }
+  .btn .flame { width: 12px; height: 14px; margin-left: -1px; }
+  @keyframes flicker {
+    0%, 100% { transform: scale(1, 1) skewX(0deg); }
+    18% { transform: scale(.97, 1.04) skewX(-2deg); }
+    33% { transform: scale(1.02, .97) skewX(1.5deg); }
+    52% { transform: scale(.98, 1.06) skewX(-1deg); }
+    71% { transform: scale(1.01, .98) skewX(2deg); }
+    86% { transform: scale(.99, 1.03) skewX(-1.5deg); }
+  }
+  form { flex: 1; min-width: 0; }
+  .field { display: flex; gap: 6px; }
+  form input { flex: 1; min-width: 0; height: 32px; padding: 0 11px; border-radius: 8px; border: 0; outline: none; font-size: 14px;
+    background: rgba(0, 0, 0, .25); box-shadow: inset 0 0 0 1px var(--line-strong); transition: box-shadow .15s;
+    user-select: text; -webkit-user-select: text; }
+  form input:focus, form input:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--cream); }
+  form input::placeholder { color: var(--faint); }
+  .place { display: flex; align-items: baseline; gap: 8px; margin: 7px 1px 0; min-width: 0; }
+  .place .where { margin: 0; min-width: 0; }
+  .link { flex: none; border: 0; padding: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600;
+    text-decoration: underline; text-decoration-color: rgba(244, 241, 234, .3); text-underline-offset: 2px; transition: color .15s; }
+  .link:hover { color: var(--text); text-decoration-color: currentColor; }
+  form .error { color: #ff8a95; font-size: 12.5px; margin: 4px 1px 0; }
   form .error:empty { display: none; }
+  form.wrong .field { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
 
-  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-  .game { position: relative; text-align: left; padding: 16px 16px 14px; border-radius: var(--radius); border: 1px solid var(--line);
-    background: var(--panel); display: flex; flex-direction: column; gap: 6px; min-height: 92px; }
-  .game:hover { border-color: var(--line-strong); background: #232323; }
-  .game .name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 32px; }
-  .game .where { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-  .game .when { color: var(--muted); margin-top: auto; }
-  .game .reveal { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 8px; border: 0;
-    background: transparent; color: var(--muted); display: grid; place-items: center; opacity: 0; }
-  .game:hover .reveal { opacity: 1; }
-  .game .reveal:hover { background: var(--panel-2); color: var(--text); }
-  .game .reveal svg { width: 18px; height: 18px; fill: currentColor; }
+  .empty { margin: 4px 0 0; color: var(--faint); font-size: 13.5px; }
 
-  .empty { padding: 56px 24px; text-align: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius); }
-  .empty strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
-
-  .opening { position: fixed; inset: 0; background: var(--bg); display: none; place-items: center; color: var(--muted); font-size: 15px; }
-  .opening.shown { display: grid; }
+  /* Opening: the games step back, and the flame stays. */
+  .opening { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; gap: 22px; pointer-events: none;
+    opacity: 0; transition: opacity .25s; }
+  body.leaving .opening { opacity: 1; }
+  .opening .flame { width: 50px; height: 56px; animation-duration: 1.2s; filter: drop-shadow(0 0 20px rgba(255, 170, 70, .55)); }
+  .opening p { margin: 0; font-size: 15px; color: var(--muted); }
+  .opening b { color: var(--text); font-weight: 650; }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <defs>
+    <filter id="core-blur" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5.5"/></filter>
+    <path id="flame-path" transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z"/>
+    <clipPath id="flame-clip"><use href="#flame-path"/></clipPath>
+    <!-- The logo's flame (scripts/icons.mjs): red, a yellow core in a soft glow kept inside it. -->
+    <g id="flame-mark">
+      <use href="#flame-path" fill="#E8505E"/>
+      <g clip-path="url(#flame-clip)"><circle cx="73" cy="36.5" r="13" fill="#FFE45C" filter="url(#core-blur)"/></g>
+      <circle cx="73" cy="36.5" r="5.5" fill="#FFD23F"/>
+    </g>
+  </defs>
+</svg>
+<canvas class="sky" id="sky" aria-hidden="true"></canvas>
 <main>
   <header>
-    <img src="icon.png" alt="">
-    <div>
-      <h1>Lucarne</h1>
-      <div class="version" id="version"></div>
-    </div>
+    <div class="brand"><img src="icon.png" alt=""><b>Lucarne</b><span class="version" id="version"></span></div>
     <div class="update" id="update">
-      <span id="update-text"></span>
+      <i class="dot"></i><span id="update-text"></span>
       <span class="bar"><i id="update-bar"></i></span>
-      <button class="btn primary" id="update-button">Update</button>
+      <button class="btn cream" id="update-button">Update</button>
     </div>
+    <a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/README.md">Guide</a>
+    <a class="discord" href="https://discord.gg/8MjD9HTkRh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>Discord</a>
   </header>
 
-  <div class="row">
-    <h2>Games</h2>
-    <button class="btn" id="choose">Open folder…</button>
-    <button class="btn primary" id="new"><svg viewBox="0 -960 960 960"><path d="M450-450H200v-60h250v-250h60v250h250v60H510v250h-60v-250Z"/></svg>New game</button>
+  <section class="toolbar">
+    <button class="btn" id="choose"><svg viewBox="0 -960 960 960"><path d="M140-160q-24 0-42-18.5T80-220v-520q0-23 18-41.5t42-18.5h281l60 60h339q23 0 41.5 18.5T880-680v460q0 23-18.5 41.5T820-160H140Zm0-60h680v-460H456l-60-60H140v520Zm0 0v-520 520Z"/></svg>Open folder…</button>
+    <button class="btn cream" id="new-button"><svg class="flame" viewBox="52 2 42 47" aria-hidden="true"><use href="#flame-mark"/></svg>New game</button>
+  </section>
+
+  <div class="games" id="games" aria-label="Games">
+    <div class="row new" id="new">
+      <form id="create" autocomplete="off">
+        <div class="field">
+          <input id="name" placeholder="my-game" spellcheck="false" aria-label="The new game's name">
+          <button class="btn cream" type="submit" id="create-button">Create</button>
+        </div>
+        <div class="place"><span class="where" id="where"></span><button class="link" type="button" id="pick">Change…</button></div>
+        <div class="error" id="error"></div>
+      </form>
+    </div>
   </div>
-  <form id="create" autocomplete="off">
-    <input id="name" placeholder="my-game" spellcheck="false">
-    <button class="btn primary" type="submit">Create</button>
-    <button class="btn" type="button" id="cancel">Cancel</button>
-    <div class="error" id="error"></div>
-  </form>
-  <div class="games" id="games"></div>
+  <p class="empty" id="empty" hidden>Your games will be listed here, the last one opened first.</p>
 </main>
-<div class="opening" id="opening"></div>
+<div class="opening" aria-live="polite">
+  <svg class="flame" viewBox="52 2 42 47" aria-hidden="true"><use href="#flame-mark"/></svg>
+  <p id="opening-text"></p>
+</div>
 
 <script>
   const $ = (id) => document.getElementById(id)
-  const FOLDER = '<svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Zm1.5 0v11h15v-9h-9l-2-2h-4Z"/></svg>'
+  const FOLDER = '<svg viewBox="0 -960 960 960"><path d="M140-160q-24 0-42-18.5T80-220v-520q0-23 18-41.5t42-18.5h281l60 60h339q23 0 41.5 18.5T880-680v460q0 23-18.5 41.5T820-160H140Zm0-60h680v-460H456l-60-60H140v520Zm0 0v-520 520Z"/></svg>'
+  const mac = /Mac/.test(navigator.platform)
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  /** The same numbers every time for the same seed: the sky is the same every evening. */
+  function seeded(text) {
+    let s = 2166136261
+    for (const c of text) s = Math.imul(s ^ c.charCodeAt(0), 16777619)
+    return () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul(s ^ (s >>> 13), 3266489909)) >>> 0) / 2 ** 32
+  }
 
   /** "Today", "Yesterday", "3 days ago", or the date. */
   function when(time) {
@@ -126,7 +228,8 @@
     if (days <= 0) return 'Today'
     if (days === 1) return 'Yesterday'
     if (days < 7) return `${days} days ago`
-    return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+    const date = new Date(time)
+    return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
   }
   function startOfDay(time) {
     const d = new Date(time)
@@ -134,73 +237,135 @@
     return d.getTime()
   }
 
+  function opening(name) {
+    $('opening-text').innerHTML = ''
+    const b = document.createElement('b')
+    b.textContent = name
+    $('opening-text').append('Opening ', b, '…')
+    document.body.classList.add('leaving')
+  }
   function open(game) {
-    $('opening').textContent = `Opening ${game.name}…`
-    $('opening').classList.add('shown')
+    opening(game.name)
     window.hub.open(game.path)
   }
 
-  async function show() {
-    const { version, folder, games } = await window.hub.state()
-    $('version').textContent = `Version ${version}`
-    const list = $('games')
-    list.replaceChildren()
-    if (!games.length) {
-      list.innerHTML = '<div class="empty" style="grid-column: 1 / -1"><strong>No games yet</strong>Make your first one with New game: it goes in Documents, in the Lucarne Games folder.</div>'
-      return
-    }
-    for (const game of games) {
-      const card = document.createElement('div')
-      card.className = 'game'
-      card.tabIndex = 0
-      card.title = game.path
-      const name = document.createElement('div')
-      name.className = 'name'
-      name.textContent = game.name
-      const where = document.createElement('div')
-      where.className = 'where'
-      // Left to right inside a right-to-left box: a long path loses its start, not its end.
-      where.textContent = `‎${game.inGames ? 'Documents › Lucarne Games' : game.path}‎`
-      const time = document.createElement('div')
-      time.className = 'when'
-      time.textContent = when(game.time)
-      const reveal = document.createElement('button')
-      reveal.className = 'reveal'
-      reveal.title = 'Show the folder'
-      reveal.innerHTML = FOLDER
-      reveal.addEventListener('click', (e) => {
-        e.stopPropagation()
-        window.hub.reveal(game.path)
-      })
-      card.append(name, where, time, reveal)
-      card.addEventListener('click', () => open(game))
-      card.addEventListener('keydown', (e) => e.key === 'Enter' && open(game))
-      list.append(card)
-    }
+  let home = ''
+  /** Where a game is: Lucarne Games, or its folder's folder (~ for the home folder). */
+  function where(game) {
+    if (game.inGames) return 'Lucarne Games'
+    const parent = game.path.replace(/[\\/][^\\/]+$/, '')
+    return home && parent.startsWith(home) ? '~' + parent.slice(home.length) : parent
   }
 
-  $('choose').addEventListener('click', () => window.hub.choose())
-  $('new').addEventListener('click', () => {
-    $('create').classList.add('shown')
-    $('name').focus()
-  })
-  $('cancel').addEventListener('click', () => {
-    $('create').classList.remove('shown')
+  function row(game, i) {
+    const el = document.createElement('div')
+    el.className = 'row'
+    el.tabIndex = 0
+    el.style.animationDelay = `${Math.min(i, 10) * 30}ms`
+    const text = document.createElement('div')
+    text.className = 'text'
+    const name = document.createElement('div')
+    name.className = 'name'
+    name.textContent = game.name
+    const place = document.createElement('div')
+    place.className = 'where'
+    // Left to right inside a right-to-left box: a long path loses its start, not its end.
+    place.textContent = `‎${where(game)}‎`
+    text.append(name, place)
+    const time = document.createElement('div')
+    time.className = 'when'
+    time.textContent = when(game.time)
+    const reveal = document.createElement('button')
+    reveal.className = 'reveal'
+    reveal.title = mac ? 'Show in Finder' : 'Show the folder'
+    reveal.innerHTML = FOLDER
+    reveal.addEventListener('click', (e) => {
+      e.stopPropagation()
+      window.hub.reveal(game.path)
+    })
+    reveal.addEventListener('keydown', (e) => e.stopPropagation())
+    el.append(text, time, reveal)
+    el.addEventListener('click', () => open(game))
+    el.addEventListener('keydown', (e) => e.key === 'Enter' && open(game))
+    return el
+  }
+
+  let gamesFolder = ''
+  async function show() {
+    const state = await window.hub.state(), { version, games } = state
+    gamesFolder = state.folder
+    home = mac || !/Win/.test(navigator.platform) ? state.home ?? '' : ''
+    $('version').textContent = version
+    $('games').replaceChildren($('new'), ...games.map((g, i) => row(g, i + 1)))
+    $('empty').hidden = games.length > 0
+    panel()
+  }
+  /** The list's panel shows when it has a row: a game, or the new one's name. */
+  function panel() { $('games').hidden = $('games').children.length < 2 && !tile.classList.contains('making') }
+
+  // --- New game: a row for its name and its folder, at the top of the list -------------------
+  const tile = $('new'), form = $('create'), input = $('name')
+  let parent = null        // the folder it goes in; null: Lucarne Games
+  let picking = false      // the system's dialog is open: the row stays
+  function making(on, focus = true) {
+    tile.classList.toggle('making', on)
+    panel()
+    if (on) { preview(); input.focus(); return }
+    input.value = ''; parent = null; $('error').textContent = ''
+    if (focus) $('new-button').focus()
+  }
+  function preview() {
+    const place = !parent ? 'Lucarne Games' : home && parent.startsWith(home) ? '~' + parent.slice(home.length) : parent
+    $('where').textContent = `‎${place} › ${input.value || 'my-game'}‎`
+  }
+  $('new-button').addEventListener('click', () => making(true))
+  $('pick').addEventListener('click', async () => {
+    picking = true
+    const dir = await window.hub.pickFolder()
+    picking = false
+    if (dir) parent = dir === gamesFolder ? null : dir
     $('error').textContent = ''
+    preview()
+    input.focus()
   })
-  $('name').addEventListener('input', () => ($('error').textContent = ''))
-  $('create').addEventListener('submit', async (e) => {
+  // A name is a folder's name: lowercase, "-" for a space, nothing else (server/names.mjs).
+  input.addEventListener('input', () => {
+    const fixed = input.value.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '')
+    if (fixed !== input.value) input.value = fixed
+    $('error').textContent = ''
+    preview()
+  })
+  input.addEventListener('keydown', (e) => e.key === 'Escape' && making(false))
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (!picking && !tile.contains(document.activeElement) && document.activeElement !== $('new-button') && !input.value) making(false, false)
+  }))
+  form.addEventListener('submit', async (e) => {
     e.preventDefault()
-    const name = $('name').value.trim()
-    $('opening').textContent = `Opening ${name}…`
-    $('opening').classList.add('shown')
-    const error = await window.hub.create(name)
-    if (error) {
-      $('opening').classList.remove('shown')
-      $('error').textContent = error
-    }
+    const name = input.value.trim() || 'my-game'
+    $('create-button').disabled = true
+    // A wrong name comes back at once: the games step back only when one is being made.
+    const soon = setTimeout(() => opening(name), 150)
+    const error = await window.hub.create(name, parent)
+    $('create-button').disabled = false
+    if (!error) return
+    clearTimeout(soon)
+    document.body.classList.remove('leaving')
+    $('error').textContent = error
+    form.classList.remove('wrong'); void form.offsetWidth; form.classList.add('wrong')
+    input.focus()
   })
 
+  // --- The keyboard: arrows go from row to row, ⌘N (Ctrl+N) is a new game -------------------
+  document.addEventListener('keydown', (e) => {
+    if ((mac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); making(true); return }
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target.tagName === 'INPUT') return
+    const rows = [...$('games').children].filter((r) => r.tabIndex >= 0), at = rows.indexOf(document.activeElement)
+    const next = rows[at < 0 ? 0 : at + (e.key === 'ArrowDown' ? 1 : -1)]
+    if (next) { e.preventDefault(); next.focus() }
+  })
+
+  // --- Another folder, the update -------------------------------------------------------------
+  $('choose').addEventListener('click', () => window.hub.choose())
   window.hub.updateCheck().then((update) => {
     if (!update) return
     $('update-text').textContent = `Lucarne ${update.version} is out`
@@ -216,6 +381,45 @@
       $('update-text').textContent = error
     }
   })
+
+  // --- The night ----------------------------------------------------------------------------
+  const sky = $('sky')
+  function drawSky() {
+    const r = devicePixelRatio || 1, w = innerWidth, h = innerHeight
+    sky.width = Math.round(w * r); sky.height = Math.round(h * r)
+    const g = sky.getContext('2d'), rand = seeded('lucarne')
+    g.scale(r, r)
+    for (let i = 0, n = Math.round(w * h / 5200); i < n; i++) {
+      const x = rand() * w, y = rand() ** 1.7 * h * 0.7
+      const fade = 1 - y / (h * 0.55)
+      const big = rand() < 0.06, a = 0.2 + rand() * 0.55
+      if (fade <= 0) continue
+      g.globalAlpha = fade * a
+      g.fillStyle = big ? '#ffe9a8' : '#ffffff'
+      g.beginPath(); g.arc(x, y, big ? 1.1 : 0.45 + rand() * 0.4, 0, Math.PI * 2); g.fill()
+    }
+  }
+  addEventListener('resize', drawSky)
+  drawSky()
+  // Now and then, rarely, a shooting star at the top. Not seeded: no two evenings alike.
+  function shootingStar() {
+    if (!document.hidden && !document.body.classList.contains('leaving')) {
+      const right = Math.random() < 0.5, slope = 16 + Math.random() * 20
+      const angle = right ? slope : 180 - slope, rad = angle * Math.PI / 180, far = 180 + Math.random() * 120
+      const x = innerWidth * (0.1 + Math.random() * 0.8) - 130, y = innerHeight * Math.random() * 0.22
+      const star = document.createElement('div')
+      star.className = 'meteor'
+      sky.after(star)
+      star.animate([
+        { transform: `translate(${x}px, ${y}px) rotate(${angle}deg) scaleX(.2)`, opacity: 0 },
+        { opacity: 1, offset: 0.15 },
+        { opacity: 0.85, offset: 0.7 },
+        { transform: `translate(${x + Math.cos(rad) * far}px, ${y + Math.sin(rad) * far}px) rotate(${angle}deg) scaleX(1)`, opacity: 0 },
+      ], { duration: 500 + Math.random() * 300, easing: 'ease-out' }).onfinish = () => star.remove()
+    }
+    setTimeout(shootingStar, 14000 + Math.random() * 22000)
+  }
+  if (!still) setTimeout(shootingStar, 4000 + Math.random() * 4000)
 
   show()
 </script>

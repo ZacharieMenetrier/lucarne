@@ -8,11 +8,12 @@ signed by Apple or Microsoft, so the system warns the first time: on a Mac, open
 Settings › Privacy & Security, then Open Anyway; on Windows, More info, then Run anyway.
 
 The app opens on its games: those of the `Lucarne Games` folder in Documents, where **New
-game** makes one, and those opened from elsewhere (**Open folder…**). Clicking one opens the
-editor on it; File › Games (⇧⌘H) comes back, File › Open Game… (⌘O) opens another. One game
-is open at a time, at `http://localhost:5172`. When a new version is out, the games page says
-so: **Update** downloads it and restarts (on a Mac, the old app goes to the Trash; run the
-app from Applications, or it cannot replace itself).
+game** (⌘N) makes one (**Change…** makes it in another folder), and those opened from
+elsewhere (**Open folder…**), the last opened first. Clicking one opens the editor on it;
+File › Games (⇧⌘H) comes back, File › Open Game… (⌘O) opens another. One game is open at a
+time, at `http://localhost:5172`. When a new version is out, the games page says so:
+**Update** downloads it and restarts (on a Mac, the old app goes to the Trash; run the app
+from Applications, or it cannot replace itself).
 
 **With Node.js.** Install [Node.js](https://nodejs.org) (22 or later), then, in a terminal:
 
