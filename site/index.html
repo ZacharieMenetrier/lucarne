@@ -359,7 +359,7 @@
             <p>Your agent has direct access to the docs, every documented call, and the engine's
               own source at the exact version your game runs on. It can look at how everything
               works, down to the source code.</p></div>
-          <div><h3>Shared.</h3>
+          <div><h3>Concurrent editing.</h3>
             <p>Your text editor, git, an agent, a second window: the editor shows their changes
               as they land, and never writes over one it has not seen.</p></div>
         </div>
@@ -415,7 +415,7 @@ hero.player = player   // that's all</pre>
       <div class="claim">
         <div>
           <h3>No components.</h3>
-          <p class="what">A merchant who talks and fights? Inheritance, and functions.</p>
+          <p class="what">Stop over-engineering. Compose with functions, if needed.</p>
           <p>Most of the time a thing <em>is</em> a kind of another, and <code>extends</code> says
             it directly. When behaviors cross, they are plain functions and scripts, called from
             the class: no lookups, no update order between components, and everything a
@@ -808,17 +808,17 @@ hero.player = player   // that's all</pre>
       draw: drawPixels, size: [130, 96], max: 3, board: true,
       mock: { tools: ['pencil', 'eraser', 'fill', 'picker', 'select'],
         panel: () => `<div class="swatches">${palette.map((c, i) => `<i class="${i === 9 ? 'on' : ''}" style="background:${c}"></i>`).join('')}</div>` } },
-    { name: 'World', title: 'Every map in one world',
-      text: 'Each map at its place, next to the others. Paint tiles, place actors and set their values, then walk from one map into the next.',
-      list: ['Actors placed and set on the map', 'Layers, shadows and animated tiles', 'Ids and links between actors'],
+    { name: 'World', title: 'No more scenes to manage',
+      text: 'Watch your entire world from one place. Link your maps visually, directly in the canvas.',
+      list: ['Reference any actor everywhere', 'Control off-screen NPCs', 'Tweak tiles and maps at runtime'],
       draw: drawWorld, size: [264, 172], max: 2 },
-    { name: 'Music', title: 'Songs, heard as you write them',
-      text: 'Notes on a piano roll, played by recorded instruments. The song loops while you paint it, and every note sounds as it is placed.',
-      list: ['Sing a melody: it becomes notes', 'Every instrument of the song on one grid', 'Bars copied, moved and repeated as sections'],
+    { name: 'Music', title: 'Music as text files',
+      text: 'SNES-inspired sampling: one instrument, one note. Your songs weigh a few KB.',
+      list: ['Preloaded with twenty instruments', 'Import your own samples in one click', 'If you can hum a melody, you can write a song'],
       draw: drawMusic, size: [176, 112] },
-    { name: 'Sounds', title: 'Sound effects, drawn',
-      text: 'A jump, a coin, a hit: draw its pitch over time, pixel by pixel, and pick what it is made of. Nothing to record.',
-      list: ['Twenty textures: wood, water, bird, fire, glass, wind…', 'Starts from one of 39 presets: coin, jump, laser…', 'One line to play it, at an actor or for everyone'],
+    { name: 'Sounds', title: 'Create sound effects as you need them',
+      text: 'No more searching libraries for the perfect match. Experiment quickly, nothing to record.',
+      list: ['Twenty textures: wood, water, bird, fire, glass, wind…', 'Starts from one of 39 presets: coin, jump, laser…', 'One line of code to play it'],
       draw: drawSounds, size: [119, 119], max: 3,
       mock: { tools: ['pencil', 'volume', 'eraser'],
         panel: () => `<div class="textures"><small>Texture</small>${SOUNDS.map((x, i) =>
@@ -826,9 +826,9 @@ hero.player = player   // that's all</pre>
         wire: () => {
           for (const b of stage.querySelectorAll('[data-sound]')) b.onclick = () => { soundPicked = +b.dataset.sound }
         } } },
-    { name: 'Code', title: 'TypeScript, checked as you type',
-      text: 'The game’s actors and services, next to the art they use. A type error is shown where it is, and Play shows the game the moment it is saved.',
-      list: ['Completion, types on hover, go to definition', 'Errors that say what to do instead', 'Build for the web, ready for itch.io'],
+    { name: 'Code', title: 'TypeScript that runs fast',
+      text: 'Play, click an actor, open its code, tweak a value, play again. Zero waiting time.',
+      list: ['Entire source code accessible', 'Errors that say what to do', 'Cross-platform at heart'],
       code: true },
   ]
   let page = 0, pageCanvas = null, fitting = null
