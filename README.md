@@ -43,7 +43,7 @@ npm install
 npm run dev -- ../my-game   # the editor on a game folder, outside this repo
 npm test                    # and npm run typecheck
 npm run app                 # the desktop app, from this checkout
-npm run release             # a new version: CI tests, builds the apps, publishes everything
+npm run release             # a new version, committed: push it, CI tests, builds, publishes
 ```
 
 [CLAUDE.md](CLAUDE.md) is where to start, for a person or an AI: how the engine is built, its

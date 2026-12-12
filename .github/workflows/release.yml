@@ -1,6 +1,6 @@
 # A release: a version on main with no GitHub Release yet. `npm run release` bumps the version
-# in package.json and pushes; this workflow does all the rest, so that the app, npm and the
-# site are always the same version (decisions/platforms.md):
+# in package.json and commits it; once that is pushed, this workflow does all the rest, so that
+# the app, npm and the site are always the same version (decisions/platforms.md):
 #
 #   check    is package.json's version released already? Then nothing to do.
 #   test     the type check and every test.

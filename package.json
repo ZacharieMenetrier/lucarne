@@ -46,7 +46,7 @@
     "dts": "node scripts/dts.mjs",
     "icons": "node scripts/icons.mjs",
     "prepublishOnly": "npm run dts",
-    "release": "npm version patch -m 'Release %s' && git push --follow-tags"
+    "release": "npm version patch -m 'Release %s'"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

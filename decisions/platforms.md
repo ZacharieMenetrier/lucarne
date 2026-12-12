@@ -32,7 +32,7 @@
   versions: a game would remember the engine that last saved it (in `game.json`), upgrade
   only when asked, and never open in an older engine.
 - **One release, from a version bump** (2026-12-11): `npm run release` bumps the version and
-  pushes; `.github/workflows/release.yml` sees a version with no GitHub Release yet, tests,
+  commits it; once pushed, `.github/workflows/release.yml` sees a version with no GitHub Release yet, tests,
   builds the three apps under fixed names (so the landing page's `releases/latest/download/…`
   links never change), makes the release, publishes to npm (trusted publishing, no token) and
   deploys the site. The online editor is therefore always the released one.
