@@ -29,6 +29,23 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Lucarne'))
 const GAMES = path.join(app.getPath('documents'), 'Lucarne Games')
 const RECENT = path.join(app.getPath('userData'), 'recent.json')
 
+// The window has no title bar of its own: the page's top bar is one, with the system's window
+// buttons over its end (the traffic lights at the left on a Mac, minimize, maximize and close at
+// the right elsewhere), as in other desktop apps. The page makes room for them and drags the
+// window by its bar (editor/src/titlebar.ts; the hub's frosted pane, which holds nothing else).
+// The buttons take the bar's height less its bottom border (the editor's --topbar is 52px), and
+// its color on each page: the hub's pane over the night, the editor's panel (--panel).
+const TITLEBAR = 51
+const HUB_BAR = { color: '#141e41', symbolColor: '#f4f1ea', height: TITLEBAR }
+const EDITOR_BAR = { color: '#1e1e1e', symbolColor: '#ededed', height: TITLEBAR }
+/** On a Mac the traffic lights are not painted, only placed: centered in the bar. */
+const TRAFFIC_LIGHTS = { x: 19, y: 19 }
+
+/** The window buttons' colors for the page shown (a Mac's never change). */
+function titlebar(bar) {
+  if (process.platform !== 'darwin') win?.setTitleBarOverlay(bar)
+}
+
 /** @type {BrowserWindow | null} */
 let win = null
 /** The editor's server, and the game it serves, while one is open. */
@@ -52,6 +69,9 @@ app.whenReady().then(() => {
     minHeight: 480,
     title: 'Lucarne',
     backgroundColor: '#0b1530',   // the hub's night, also while a game opens
+    titleBarStyle: 'hidden',
+    titleBarOverlay: HUB_BAR,
+    trafficLightPosition: TRAFFIC_LIGHTS,
     webPreferences: { preload: path.join(here, 'preload.cjs') },
   })
   // The hub and the editor stay in the window; a link to anywhere else opens in the browser.
@@ -77,6 +97,7 @@ app.on('will-quit', () => void server?.close())
 async function showHub() {
   await stopGame()
   win?.setTitle('Lucarne')
+  titlebar(HUB_BAR)
   await win?.loadFile(path.join(here, 'hub.html'))
 }
 
@@ -103,6 +124,7 @@ async function openGame(dir) {
   await remember(dir)
   Menu.setApplicationMenu(menu())
   win?.setTitle(path.basename(dir))
+  titlebar(EDITOR_BAR)
   await win?.loadURL(ORIGIN + '/')
 }
 

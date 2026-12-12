@@ -275,26 +275,24 @@ button.active {
   flex: 1;
 }
 
-/* Installed desktop app (Chrome) with the title bar merged into the top bar: the
-   window buttons sit over its left end, and its empty parts drag the window. */
-@media (display-mode: window-controls-overlay) {
-  #topbar,
-  .page-bar {
-    padding-left: calc(env(titlebar-area-x, 0px) + 4px);
-    padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
-    app-region: drag;
-    -webkit-app-region: drag;
-  }
-  #topbar > :not(.spacer),
-  .page-bar > :not(h1) {
-    app-region: no-drag;
-    -webkit-app-region: no-drag;
-  }
-  /* Modal dialogs sit above the top bar: let their clicks through. */
-  body:has(dialog[open]) :is(#topbar, .page-bar) {
-    app-region: no-drag;
-    -webkit-app-region: no-drag;
-  }
+/* A window whose title bar is merged into the top bar (titlebar.ts): the desktop app, or the
+   editor installed from Chrome. The window buttons sit over one end of it (the left on a Mac,
+   the right elsewhere), and its empty parts drag the window. */
+.titlebar :is(#topbar, .page-bar) {
+  padding-left: max(10px, env(titlebar-area-x, 0px) + 4px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+.titlebar #topbar > :not(.spacer),
+.titlebar .page-bar > :not(h1) {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+/* Modal dialogs sit above the top bar: let their clicks through. */
+.titlebar body:has(dialog[open]) :is(#topbar, .page-bar) {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
 }
 #background-swatch {
   width: 18px;

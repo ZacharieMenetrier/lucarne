@@ -3,6 +3,7 @@
 
 import { App } from './pixels/app'
 import { keepIOSEdge } from './iosedge'
+import { followTitlebar } from './titlebar'
 import { MusicPage } from './music/musicpage'
 import { Project } from './project'
 import { Session } from './session'
@@ -17,6 +18,7 @@ import { buildBuildPage } from './play/buildpage'
 
 async function main() {
   keepIOSEdge()
+  followTitlebar()
   const storage = await openStorage()
   const project = new Project(storage)
   await project.load()
