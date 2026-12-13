@@ -36,6 +36,21 @@ building it for itch.io. `lucarne dev` also copies it into each game folder, as
 `lucarne/docs/`, with the engine's documented types: an AI working on a game reads the guide
 of the very engine it runs on.
 
+## How it's made
+
+Heavy use of AI, staying in control of every design and architecture decision. Most of the
+code is written by Claude, and its commits say so; what the engine does, how it is built and
+what it refuses are decided by a person.
+
+- Every choice is recorded in [decisions/](decisions/README.md): the rule, why, and what was
+  rejected, so that it is not argued again by whoever comes next, a person or an AI.
+- The rules every change follows are in [CLAUDE.md](CLAUDE.md) and in each folder's own,
+  read before working there.
+- Nearly 600 tests and the type check run after every change, and again before each release.
+
+Lucarne itself brings no AI: no prompt box, no subscription, nothing sent to a model. A game
+is plain files, so you, a script or the agent you like can work on any of them.
+
 ## Working on the engine
 
 ```bash

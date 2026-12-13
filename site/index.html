@@ -7,16 +7,28 @@
      the tiles of art/ (Tiny Town and Tiny Dungeon by Kenney, CC0: their .license.txt there):
      each page of the editor has a small drawing, and its Play button plays a little town
      (the arrows walk).
+     The page is for getting Lucarne: the editor online is for people who already have it,
+     so it is named here only by an iPad link beside the other systems, to the guide.
+     og.png, the picture a shared link shows, is drawn by scripts/og.mjs (npm run og).
      Visits are counted by GoatCounter (chienbleu.goatcounter.com): no cookies, nothing
-     personal, so no consent banner. Clicks on a download or the editor online count as
-     events, from one listener, since the script writes some of those links itself. -->
+     personal, so no consent banner. Clicks on a download count as events, from one
+     listener, since the script writes some of those links itself. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lucarne — a pixel art game engine</title>
 <script data-goatcounter="https://chienbleu.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
-<meta name="description" content="Draw, compose, code and play your pixel art game in one place. Free and open source, for Mac, Windows, Linux and the browser.">
+<meta name="description" content="Draw, compose, code and play your pixel art game in one place. Free and open source, for Mac, Windows and Linux.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Lucarne — a pixel art game engine with big opinions">
+<meta property="og:description" content="Draw, compose, code and play your pixel art game in one place. Free and open source, for Mac, Windows and Linux.">
+<meta property="og:url" content="https://zachariemenetrier.github.io/lucarne/">
+<meta property="og:image" content="https://zachariemenetrier.github.io/lucarne/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Lucarne, a pixel art game engine with big opinions: a little pixel art town under a night sky.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b1530">
 <link rel="preload" href="fonts/BoldPixels.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="editor/favicon.svg" type="image/svg+xml">
@@ -116,6 +128,9 @@
   .top p.lead b { color: #fff; }
   .top p.lead:has(+ .footnote) { margin-bottom: 10px; }
   .footnote { margin: 0 0 80px; font-size: 14px; color: rgba(255, 255, 255, .45); font-style: italic; }
+  /* On a phone or a tablet, no button: the note where Lucarne runs comes up under the story. */
+  .footnote:has(+ .note) { margin-bottom: 36px; }
+  .footnote + .note { margin-top: 0; }
 
   .get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px;
@@ -223,6 +238,9 @@
   /* Open source: the repository on the left, a terminal with every way in on the right. */
   .source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: start; }
   .source .sub { margin-bottom: 32px; }
+  /* Under the repository's links, which show it: CLAUDE.md, decisions/, the README. */
+  .source .made { margin: 24px 0 0; color: var(--muted); font-size: 15.5px; }
+  .source .made b { color: var(--ink); }
   .discord-join { margin: -16px 0 40px; }
   .repo { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(0, 0, 0, .1); }
   .repo li { border-bottom: 1px solid rgba(0, 0, 0, .1); }
@@ -322,7 +340,6 @@
         <p class="footnote">*according to me</p>
         <div class="get">
           <a class="button" id="download" href="#get">Get Lucarne</a>
-          <a class="button quiet" id="online" href="editor/">Open the editor online</a>
         </div>
         <div class="note" id="note"></div>
         <div class="others" id="others"></div>
@@ -358,16 +375,15 @@
           the art is PNG. Work on it in the editor, in your own tools, or with an agent.</p>
         <div class="facts">
           <div><h3>Playable without a bridge.</h3>
-            <p>The game runs on a web page, so an agent drives it with the browser it already has:
-              step it, read every actor, take the frame. No plugin, no MCP server, nothing to
-              install, fewer tokens.</p></div>
+            <p>The game runs on a web page, so an agent drives it with its native browser. No
+              plugin, no MCP server, nothing to install, fewer tokens.</p></div>
           <div><h3>No guessing.</h3>
-            <p>Your agent has direct access to the docs, every documented call, and the engine's
-              own source at the exact version your game runs on. It can look at how everything
-              works, down to the source code.</p></div>
-          <div><h3>Concurrent editing.</h3>
-            <p>Your text editor, git, an agent, a second window: the editor shows their changes
-              as they land, and never writes over one it has not seen.</p></div>
+            <p>Direct access to the docs, every documented call, and the engine's own source at
+              the exact version your game runs on. An agent can look at how everything works,
+              down to the source code.</p></div>
+          <div><h3>No lock-in.</h3>
+            <p>No prompt box, no subscription, nothing sent to a model. Use AI or not, every
+              file is yours to edit.</p></div>
         </div>
       </div>
 <div class="stack">
@@ -466,7 +482,11 @@ hero.player = player   // that's all</pre>
           <li><a href="https://github.com/ZacharieMenetrier/lucarne/pulls"><span>Pull requests</span><small>Send a change</small></a></li>
           <li><a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/CLAUDE.md"><span>CLAUDE.md</span><small>Where to start, for a person or an AI</small></a></li>
           <li><a href="https://github.com/ZacharieMenetrier/lucarne/tree/main/decisions"><span>decisions/</span><small>Why the engine is the way it is</small></a></li>
+          <li><a href="https://github.com/ZacharieMenetrier/lucarne#how-its-made"><span>README.md</span><small>How it's made, in full</small></a></li>
         </ul>
+        <p class="made"><b>How it's made.</b> Heavy use of AI, staying in control of every design and
+          architecture decision. Every choice is recorded with guardrails, and nearly 600 tests
+          keep the AI in check.</p>
       </div>
       <div class="ways">
         <p class="label">Download the app: all the features and regular updates</p>
@@ -475,9 +495,7 @@ hero.player = player   // that's all</pre>
           <a class="button light" data-system="windows" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/Lucarne-windows.exe">Windows</a>
           <a class="button light" data-system="linux" href="https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/Lucarne-linux.AppImage">Linux</a>
         </div>
-        <p class="small">Mac: Apple Silicon. Linux: an AppImage.</p>
-        <p class="label">Or draw in the browser, on a computer or a tablet.</p>
-        <div class="buttons"><a class="button light" id="online-2" href="editor/">Open the editor online</a></div>
+        <p class="small">Mac: Apple Silicon, opened once from Privacy &amp; Security. Windows: More info › Run anyway. Linux: an AppImage.</p>
         <p class="label">Or code from a terminal, next to your own tools.</p>
         <div class="term">
           <header><i></i><i></i><i></i><span>For the terminal</span></header>
@@ -511,11 +529,15 @@ hero.player = player   // that's all</pre>
   // #get still lands there).
   history.scrollRestoration = 'manual'
 
-  // --- The big button is this system's: the app on a computer, the editor online on a tablet.
+  // --- The big button is this system's app. A phone or a tablet has nothing to download:
+  // it gets a line saying where Lucarne runs, to come back on a computer.
   const LATEST = 'https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/'
+  const GUIDE = 'https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/'
+  // `ask`: what the system asks before it opens an app that is not notarized or signed
+  // (decisions/platforms.md), said under the button so that it is no surprise.
   const APPS = {
-    mac: { name: 'Mac', file: 'Lucarne-mac.dmg' },
-    windows: { name: 'Windows', file: 'Lucarne-windows.exe' },
+    mac: { name: 'Mac', file: 'Lucarne-mac.dmg', ask: 'macOS asks once: System Settings › Privacy & Security › Open Anyway.' },
+    windows: { name: 'Windows', file: 'Lucarne-windows.exe', ask: 'Windows may warn first: More info › Run anyway.' },
     linux: { name: 'Linux', file: 'Lucarne-linux.AppImage' },
   }
   const ua = navigator.userAgent
@@ -529,19 +551,20 @@ hero.player = player   // that's all</pre>
   const $ = (id) => document.getElementById(id)
   const DOWN = '<svg viewBox="0 0 24 24"><path d="M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6zM5 19h14v2H5z"/></svg>'
   if (system === 'tablet') {
-    $('download').textContent = 'Open the editor'
-    $('download').href = 'editor/'
-    $('online').remove()
-    $('note').textContent = 'Then Share › Add to Home Screen: it opens like an app, and works offline.'
-    $('online-2').classList.remove('light')
+    $('download').parentElement.remove()
+    $('note').textContent = 'Lucarne runs on Mac, Windows and Linux.'
   } else {
     // Further down, this system's button is the red one.
     document.querySelector(`[data-system="${system}"]`).classList.remove('light')
     const app = APPS[system]
     $('download').innerHTML = `${DOWN}Download for ${app.name}`
     $('download').href = LATEST + app.file
+    if (app.ask) $('note').textContent = app.ask
     $('others').innerHTML = 'Also for' + Object.entries(APPS).filter(([k]) => k !== system)
       .map(([, a]) => `<a href="${LATEST + a.file}">${a.name}</a>`).join('')
+      // An iPad (or any tablet) draws with the editor online, which syncs with the game's repository: the
+      // guide says how, for those who already have Lucarne.
+      + `<a href="${GUIDE}editor.md#the-editor-online">iPad</a>`
   }
   for (const b of document.querySelectorAll('[data-system]')) b.insertAdjacentHTML('afterbegin', DOWN)
   for (const b of document.querySelectorAll('[data-copy]')) {
@@ -552,14 +575,13 @@ hero.player = player   // that's all</pre>
     }
   }
 
-  // --- Which way people get Lucarne: each click on a download or the editor online is an
-  // event (download-mac, download-windows, download-linux, editor) on GoatCounter.
+  // --- Which way people get Lucarne: each click on a download is an event
+  // (download-mac, download-windows, download-linux) on GoatCounter.
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a')
     if (!a) return
     const app = Object.entries(APPS).find(([, x]) => a.href === LATEST + x.file)
-    const path = app ? 'download-' + app[0] : a.getAttribute('href') === 'editor/' ? 'editor' : null
-    if (path) window.goatcounter?.count?.({ path, event: true })
+    if (app) window.goatcounter?.count?.({ path: 'download-' + app[0], event: true })
   })
 
   // --- The stars at the top of the night: round, smaller and fewer as they go down. -------
