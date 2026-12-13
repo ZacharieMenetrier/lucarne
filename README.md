@@ -28,6 +28,37 @@ GitHub repository set in its settings, it syncs the game's art, maps, songs and 
 that repository: draw on a tablet, sync, and the work is a commit, which `git pull` brings to
 the computer that writes the code. The code itself is written and built with `lucarne dev`.
 
+## On an iPad or a tablet
+
+Lucarne runs on a computer, but you can draw on your tablet too! Sprites with a pen, maps,
+songs and sounds, and play the game, even offline. Everything comes back to your computer
+through GitHub.
+
+First, your game needs to be on GitHub: push its folder from your computer. Then, once:
+
+1. **Get a key.** On GitHub, [create a token](https://github.com/settings/personal-access-tokens/new):
+   pick *Only select repositories* and your game, then *Contents: Read and write*. Copy it,
+   GitHub shows it only once.
+2. **Put the editor on your iPad.** Open [the editor online](https://zachariemenetrier.github.io/lucarne/editor/)
+   in Safari and tap Share › Add to Home Screen (on Android: Chrome › Install app). From
+   now on, open it from the Home Screen.
+3. **Connect it.** Menu (top left) › **Settings** › GitHub: paste the token, type your
+   repository (`you/my-game`), save.
+4. **Tap sync** in the top bar. Your game is on the tablet!
+
+Then, every day:
+
+- **Draw, compose, play.** Everything is saved as you go, with or without a connection.
+- **Tap sync** to send your work: it lands on GitHub as one commit. On your computer,
+  `git pull`.
+- **Code on your computer, push**, and the next sync brings it to the tablet.
+
+Good to know: the repository needs at least one commit; a branch other than `main`, or a
+game in a folder of the repository, are set in the same Settings. If the same file changed
+on both sides, the editor asks which one to keep. The token stays on the tablet; **Remove
+token** forgets it. More in the guide: [the editor online](docs/editor.md#the-editor-online)
+and [syncing with GitHub](docs/sharing.md#syncing-with-github).
+
 ## The guide
 
 [docs/](docs/README.md) explains how a game works and every part of the editor, one topic per

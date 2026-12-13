@@ -8,7 +8,8 @@
      each page of the editor has a small drawing, and its Play button plays a little town
      (the arrows walk).
      The page is for getting Lucarne: the editor online is for people who already have it,
-     so it is named here only by an iPad link beside the other systems, to the guide.
+     so it is named here only by an iPad link beside the other systems, to the README's
+     steps for working from a tablet.
      og.png, the picture a shared link shows, is drawn by scripts/og.mjs (npm run og).
      Visits are counted by GoatCounter (chienbleu.goatcounter.com): no cookies, nothing
      personal, so no consent banner. Clicks on a download count as events, from one
@@ -530,9 +531,11 @@ hero.player = player   // that's all</pre>
   history.scrollRestoration = 'manual'
 
   // --- The big button is this system's app. A phone or a tablet has nothing to download:
-  // it gets a line saying where Lucarne runs, to come back on a computer.
+  // it gets a line saying where Lucarne runs, to come back on a computer. A tablet also gets
+  // the way to work from it; a phone none, its screen is too small to draw on.
   const LATEST = 'https://github.com/ZacharieMenetrier/lucarne/releases/latest/download/'
-  const GUIDE = 'https://github.com/ZacharieMenetrier/lucarne/blob/main/docs/'
+  // How to work from an iPad (or any tablet): install the editor online, sync it with the game's repository.
+  const TABLET = 'https://github.com/ZacharieMenetrier/lucarne#on-an-ipad-or-a-tablet'
   // `ask`: what the system asks before it opens an app that is not notarized or signed
   // (decisions/platforms.md), said under the button so that it is no surprise.
   const APPS = {
@@ -542,17 +545,20 @@ hero.player = player   // that's all</pre>
   }
   const ua = navigator.userAgent
   const touch = navigator.maxTouchPoints > 1
+  // An iPad says it is a Mac, but has touch; an Android phone says Mobile, a tablet does not.
   const system =
-    /iPhone|iPad|Android/.test(ua) || (/Macintosh/.test(ua) && touch) ? 'tablet'
+    /iPhone|iPod/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua)) ? 'phone'
+    : /iPad|Android/.test(ua) || (/Macintosh/.test(ua) && touch) ? 'tablet'
     : /Mac/.test(ua) ? 'mac'
     : /Win/.test(ua) ? 'windows'
     : /Linux|X11/.test(ua) ? 'linux'
-    : 'tablet'
+    : 'phone'
   const $ = (id) => document.getElementById(id)
   const DOWN = '<svg viewBox="0 0 24 24"><path d="M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6zM5 19h14v2H5z"/></svg>'
-  if (system === 'tablet') {
+  if (system === 'phone' || system === 'tablet') {
     $('download').parentElement.remove()
     $('note').textContent = 'Lucarne runs on Mac, Windows and Linux.'
+    if (system === 'tablet') $('others').innerHTML = `On this tablet, <a href="${TABLET}">draw, compose and play with the editor online</a>`
   } else {
     // Further down, this system's button is the red one.
     document.querySelector(`[data-system="${system}"]`).classList.remove('light')
@@ -563,8 +569,8 @@ hero.player = player   // that's all</pre>
     $('others').innerHTML = 'Also for' + Object.entries(APPS).filter(([k]) => k !== system)
       .map(([, a]) => `<a href="${LATEST + a.file}">${a.name}</a>`).join('')
       // An iPad (or any tablet) draws with the editor online, which syncs with the game's repository: the
-      // guide says how, for those who already have Lucarne.
-      + `<a href="${GUIDE}editor.md#the-editor-online">iPad</a>`
+      // README says how, step by step, for those who already have Lucarne.
+      + `<a href="${TABLET}">iPad</a>`
   }
   for (const b of document.querySelectorAll('[data-system]')) b.insertAdjacentHTML('afterbegin', DOWN)
   for (const b of document.querySelectorAll('[data-copy]')) {
