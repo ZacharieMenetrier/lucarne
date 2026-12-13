@@ -95,6 +95,18 @@ pixels painted in that color; shade pixels show the checkerboard too, over their
 
 With a pen, only the pen draws: fingers and the palm leave no marks.
 
+**The palette**'s pencil opens its dialog: click a color to change it (and, with its switch,
+in every image) or to pick its shadow ([Drawing](drawing.md)), fill a free slot, add or
+remove rows of 8. **Import…** replaces it with a palette from Lospec. **Simplify…**, for a
+palette of more than 8 colors, keeps fewer of them (8 at least): each color removed turns
+into the closest one kept, in every sprite, tileset and font. The closest colors go first,
+twins before all, and of two as close, the one fewer pixels are drawn in (a color no image
+uses is the cheapest to lose); only the palette's own colors are kept, never a mix of two,
+so a highlight far from the others stays. The dialog shows the palette left before anything
+changes. Past 32 colors, the warning under the palette opens it
+too. Every change of the palette is one step of undo, with the pixels it changed: ⌘Z brings
+back the palette and the images together.
+
 **Tool options**, beside the tools at the top left of the canvas, show only what the tool in
 hand can be set to, so most tools show none:
 - The pencil and the eraser have a size each, 1 to 4 pixels across: one button shows it,

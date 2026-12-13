@@ -380,16 +380,45 @@ describe('board', () => {
     expect(ed.sprites.get('slime')!.sprite.frames[0].get(0, 0)).toBe(RED)
   })
 
-  it('replaces a color in every sprite as one undo step', () => {
+  it('changes the palette and replaces a color in every sprite as one undo step', () => {
     const ed = board()
+    const palettes: string[][] = []
+    ed.onPalette = (p) => palettes.push(p.colors)
+    const before = [...ed.palette]
     click(ed, 0, 0) // focus hero
     click(ed, 0, 0)
     click(ed, 20, 0) // focus slime
     click(ed, 20, 0)
-    expect(ed.replaceColorEverywhere(RED, BLUE).sort()).toEqual(['hero', 'slime'])
+    const after = { colors: [colorToHex(BLUE)], shadows: { [colorToHex(BLUE)]: colorToHex(BLUE) }, rows: 2 }
+    expect(ed.changePalette(after, new Map([[RED, BLUE]])).sort()).toEqual(['hero', 'slime'])
+    expect(ed.palette).toEqual([colorToHex(BLUE)])
+    expect(ed.paletteRows).toBe(2)
     ed.undo()
     expect(ed.sprites.get('hero')!.sprite.frames[0].get(0, 0)).toBe(RED)
     expect(ed.sprites.get('slime')!.sprite.frames[0].get(0, 0)).toBe(RED)
+    // Undo brings the palette back with the pixels, and says so to save it.
+    expect(ed.palette).toEqual(before)
+    expect(ed.paletteRows).toBe(null)
+    ed.redo()
+    expect(ed.palette).toEqual([colorToHex(BLUE)])
+    expect(ed.sprites.get('hero')!.sprite.frames[0].get(0, 0)).toBe(BLUE)
+    expect(palettes).toEqual([[colorToHex(BLUE)], before, [colorToHex(BLUE)]])
+  })
+
+  it('undoes a change of the palette alone, and keeps it through a sprite renamed', () => {
+    const ed = board()
+    const before = [...ed.palette]
+    ed.changePalette({ colors: [...before, '#123456'], shadows: {}, rows: null })
+    ed.renameSprite('hero', 'knight')
+    ed.undo()
+    expect(ed.palette).toEqual(before)
+  })
+
+  it('counts the pixels of each color in every image', () => {
+    const ed = board()
+    click(ed, 0, 0) // focus hero
+    click(ed, 0, 0)
+    expect(ed.colorUsage().get(RED)).toBe(1)
   })
 
   it('keeps the drawing in place when resizing from the center', () => {

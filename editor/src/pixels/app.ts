@@ -245,7 +245,7 @@ export class App {
       },
       status: (s) => this.renderStatus(s),
     })
-    this.palette = new PalettePanel(project, this.editor, () => this.saver.edited(BOARD_KEY))
+    this.palette = new PalettePanel(project, this.editor)
     this.frames = new FramesPanel(this.editor)
     this.list = new SpriteList({
       project,

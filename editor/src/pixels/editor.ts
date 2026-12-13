@@ -23,7 +23,7 @@ import {
   linePoints,
   rectContains,
   rectFromCorners,
-  replaceColor,
+  replaceColors,
   resized,
   type Point,
   type Rect,
@@ -122,8 +122,19 @@ interface SpriteState {
   meta: SpriteMeta
 }
 
+/**
+ * The palette as undo keeps it: its colors, each one's shadow, and the rows it is laid out in
+ * (board.json's `paletteRows`, null: as many as its colors take).
+ */
+export interface PaletteState {
+  colors: string[]
+  shadows: Record<string, string>
+  rows: number | null
+}
+
 /** One undoable change. Pixel changes are for frame f of a sprite. */
 type Change =
+  | { kind: 'palette'; before: PaletteState; after: PaletteState }
   | { kind: 'pixels'; name: string; f: number; before: Bitmap; after: Bitmap }
   | { kind: 'place'; name: string; from: Point; to: Point }
   | { kind: 'frames'; name: string; before: FrameState; after: FrameState }
@@ -237,8 +248,10 @@ export class Editor extends Model {
   onTags: (tags: string[]) => void = () => {}
   /** The game's layers changed: named, renamed, deleted, moved, or another made the default (to save game.json). */
   onLayers: (layers: LayerSettings) => void = () => {}
-  /** A sprite moved, or the board color changed (to save board.json). */
+  /** A sprite moved, the board color or the palette's rows changed (to save board.json). */
   onMoved: () => void = () => {}
+  /** The palette changed, by `changePalette` or by undoing or redoing it (to save it and show it). */
+  onPalette: (palette: PaletteState) => void = () => {}
   /** Undo touched a sprite that may be off screen. */
   onReveal: (name: string) => void = () => {}
   onMessage: (text: string) => void = () => {}
@@ -2427,6 +2440,11 @@ export class Editor extends Model {
       for (const item of items) this.apply(item, undo, false)
       return this.emit()
     }
+    if (c.kind === 'palette') {
+      this.setPaletteState(undo ? c.before : c.after)
+      if (single) this.emit()
+      return
+    }
     const pl = this.sprites.get(c.name)
     if (!pl) return
     if (c.kind === 'pixels') {
@@ -2589,26 +2607,56 @@ export class Editor extends Model {
     this.emit()
   }
 
-  /** Replaces a color in every sprite, as a single undo step. Returns the sprites changed. */
-  replaceColorEverywhere(from: Color, to: Color): string[] {
+  /**
+   * Changes the palette, and replaces colors in every sprite, tileset and font (`recolor`: each
+   * color to its new one), as one undo step: undo brings back both, as they were together. The
+   * sprites changed, by name.
+   */
+  changePalette(after: PaletteState, recolor: ReadonlyMap<Color, Color> = new Map()): string[] {
     this.commitFloating()
-    const items: Change[] = []
+    const before: PaletteState = { colors: this.palette, shadows: this.shadows, rows: this.paletteRows }
+    const items: Change[] = [{ kind: 'palette', before, after: { colors: [...after.colors], shadows: { ...after.shadows }, rows: after.rows } }]
     const changed: string[] = []
-    for (const [name, pl] of this.sprites) {
-      let any = false
-      pl.sprite.frames.forEach((b, f) => {
-        const after = b.clone()
-        if (!replaceColor(after, from, to)) return
-        items.push({ kind: 'pixels', name, f, before: b, after: after.clone() })
-        pl.sprite.frames[f] = after
-        any = true
-      })
-      if (any) changed.push(name)
+    if (recolor.size) {
+      for (const [name, pl] of this.sprites) {
+        let any = false
+        pl.sprite.frames.forEach((b, f) => {
+          const next = b.clone()
+          if (!replaceColors(next, recolor)) return
+          items.push({ kind: 'pixels', name, f, before: b, after: next.clone() })
+          pl.sprite.frames[f] = next
+          any = true
+        })
+        if (any) changed.push(name)
+      }
+      const to = recolor.get(this.color)
+      if (to !== undefined) this.color = to
     }
-    if (items.length) this.history.push({ kind: 'group', items })
+    this.history.push({ kind: 'group', items })
+    this.setPaletteState(after)
     for (const name of changed) this.onEdit(name)
     this.emit()
     return changed
+  }
+
+  /** How many pixels of each color the sprites, tilesets and fonts hold, every frame counted. */
+  colorUsage(): Map<Color, number> {
+    const usage = new Map<Color, number>()
+    for (const pl of this.sprites.values()) {
+      for (const b of pl.sprite.frames) for (const c of b.data) usage.set(c, (usage.get(c) ?? 0) + 1)
+    }
+    return usage
+  }
+
+  private setPaletteState(p: PaletteState) {
+    // The rows are board.json's.
+    if (p.rows !== this.paletteRows) {
+      this.paletteRows = p.rows
+      this.onMoved()
+    }
+    this.palette = [...p.colors]
+    this.shadows = { ...p.shadows }
+    this.onPalette({ colors: [...p.colors], shadows: { ...p.shadows }, rows: p.rows })
   }
 }
 
@@ -2628,6 +2676,7 @@ function sameState(a: SpriteState, b: SpriteState) {
 
 function renameChange(c: Change, rename: (name: string) => string | null): Change | null {
   return eachChange(c, (c) => {
+    if (c.kind === 'palette') return c
     const name = rename(c.name)
     return name === null ? null : { ...c, name }
   })

@@ -794,6 +794,72 @@ button.list-new svg {
   min-width: 4.5em;
   text-align: center;
 }
+/* Simplify's count: the dialog's one choice, on its own row under the title. Its stepper is
+   one rounded field: − and + at its ends, the number between them, large and typed in. */
+.simplify-count {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.simplify-count > :first-child {
+  margin-right: auto;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text);
+}
+.stepper button:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.stepper button:disabled {
+  opacity: 0.3;
+}
+.stepper svg {
+  width: 18px;
+  height: 18px;
+}
+.stepper input {
+  width: 2.6em;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.stepper input:focus {
+  outline: none;
+}
+.stepper:focus-within {
+  border-color: var(--muted);
+}
+/* The slots of the colors removed: barely there, the palette kept stands out. */
+.simplify-dialog .swatch.empty {
+  background: rgba(255, 255, 255, 0.035);
+}
+/* What the count removes and changes: one line, so the dialog keeps its height. */
+.simplify-told {
+  margin-top: -4px;
+  white-space: nowrap;
+}
 .palette-library {
   display: flex;
   flex-direction: column;
@@ -887,6 +953,22 @@ button.swatch:hover:not(.add) {
   margin: 8px 0 0;
   font-size: 12px;
   color: #ffcd75;
+}
+/* A warning's way out (the palette's Simplify…): a word of its text, underlined. */
+.warning button.link {
+  display: inline;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.warning button.link:hover {
+  color: var(--text);
 }
 
 /* --- Sprites --------------------------------------------------------------- */

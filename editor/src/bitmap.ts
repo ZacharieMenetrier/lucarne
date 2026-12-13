@@ -196,10 +196,12 @@ export function resized(bmp: Bitmap, w: number, h: number, ox: number, oy: numbe
   return out
 }
 
-export function replaceColor(bmp: Bitmap, from: Color, to: Color): boolean {
+/** Replaces each color of `colors` (a key) with its value, in one pass. Did any pixel change? */
+export function replaceColors(bmp: Bitmap, colors: ReadonlyMap<Color, Color>): boolean {
   let changed = false
   for (let i = 0; i < bmp.data.length; i++) {
-    if (bmp.data[i] === from) {
+    const to = colors.get(bmp.data[i])
+    if (to !== undefined && to !== bmp.data[i]) {
       bmp.data[i] = to
       changed = true
     }
