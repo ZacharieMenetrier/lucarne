@@ -24,7 +24,7 @@ import { drawMaps, editedCells, worldText } from './maps'
 import { beginDraw, beginGround, beginLayer, beginLayerActors, drawPlacedSprite, endLayer, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
 import { currentUpdate, time } from './time'
 import { players } from './players'
-import { camera, drawMargin, noteReach, sceneryNear, tracksNear, worldActors, trackOf, type Actor, type Camera, type Scenery, type Track } from './world'
+import { camera, drawMargin, noteReach, sceneryNear, shownAt, tracksNear, worldActors, trackOf, type Actor, type Camera, type Scenery, type Track } from './world'
 
 /** An actor as recorded: where it was and where it is, and what it drew around itself. */
 export interface Drawn {
@@ -118,10 +118,14 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
   } else {
     for (const v of viewers) {
       const c = v.camera
-      const left = Math.min(c.x, c.fromX)
-      const top = Math.min(c.y, c.fromY)
+      // Where the picture shows the world: the camera moved by its offset, at both ends.
+      const at = shownAt(c)
+      const fromX = c.fromX + at.x - c.x
+      const fromY = c.fromY + at.y - c.y
+      const left = Math.min(at.x, fromX)
+      const top = Math.min(at.y, fromY)
       near.length = 0
-      tracksNear(left - margin, top - margin, Math.max(c.x, c.fromX) + screen.width + margin, Math.max(c.y, c.fromY) + screen.height + margin, near)
+      tracksNear(left - margin, top - margin, Math.max(at.x, fromX) + screen.width + margin, Math.max(at.y, fromY) + screen.height + margin, near)
       for (const k of near) {
         if (k.drawnAt === frame) continue
         k.drawnAt = frame
@@ -194,12 +198,14 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
   const seenMargin = drawMargin() + 1
   for (const v of viewers) {
     const c = v.camera
-    const fx = c.jumped ? c.x : c.fromX
-    const fy = c.jumped ? c.y : c.fromY
-    const left = Math.min(c.x, fx) - seenMargin
-    const top = Math.min(c.y, fy) - seenMargin
-    const right = Math.max(c.x, fx) + screen.width + seenMargin
-    const bottom = Math.max(c.y, fy) + screen.height + seenMargin
+    // The offset moves both ends alike: a shake is where it is at each update, never on the way.
+    const at = shownAt(c)
+    const fx = (c.jumped ? c.x : c.fromX) + at.x - c.x
+    const fy = (c.jumped ? c.y : c.fromY) + at.y - c.y
+    const left = Math.min(at.x, fx) - seenMargin
+    const top = Math.min(at.y, fy) - seenMargin
+    const right = Math.max(at.x, fx) + screen.width + seenMargin
+    const bottom = Math.max(at.y, fy) + screen.height + seenMargin
     const seen: Drawn[] = []
     candidates.forEach((k, i) => {
       const d = own.get(k.order)?.get(v) ?? shared[i]
@@ -212,7 +218,7 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
     if (ui) inPhase('ui', () => recordCalls(uiCalls, v, () => blamed('service game', ui)))
     const cells = new Map<string, string>()
     editedCells(left, top, right, bottom, cells)
-    next.set(v, { update: now, ms, camera: { x: c.x, y: c.y, fx, fy }, ground: groundOf.get(v) ?? [], actors: seen, ui: uiCalls, world, cells })
+    next.set(v, { update: now, ms, camera: { x: at.x, y: at.y, fx, fy }, ground: groundOf.get(v) ?? [], actors: seen, ui: uiCalls, world, cells })
   }
   pictures = next
 }

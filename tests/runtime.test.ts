@@ -583,6 +583,46 @@ describe('maps', () => {
     }
   })
 
+  it('let the camera look where a function says, read after every script, inside its actor\'s map', () => {
+    screenAt(100, 60, 1)
+    setMaps(10, [], [map('a', 0, 0, 30, 20), map('b', 30, 0, 30, 20)])
+    const Walker = every(Dot, (d) => d.move(10, 0))
+    const hero = spawn(Walker, { x: 100, y: 100 })
+    // Looking 20 pixels ahead: the point is where the hero ended up this update, plus 20.
+    camera.follow(hero, () => ({ x: hero.x + 20, y: hero.y }))
+    expect([camera.x, camera.y]).toEqual([70, 70])
+    update()
+    expect([camera.x, camera.y]).toEqual([80, 70])
+    // Looking past the edge of the room: the camera stays in the hero's map.
+    hero.place(280, 100)
+    update()
+    expect([camera.x, camera.map]).toEqual([200, 'a'])
+    // It only reads, and gives a point.
+    const meddling = () => {
+      hero.place(0, 0)
+      return { x: 0, y: 0 }
+    }
+    expect(() => camera.follow(hero, meddling)).toThrow('in the look of camera.follow(actor, look): it only says where to look')
+    expect(() => camera.follow(hero, () => ({ x: NaN, y: 0 }))).toThrow('look gives where to look')
+    camera.follow(null)
+    expect(camera.aim).toBe(null)
+  })
+
+  it('move the picture by the camera offset after the map edges, even in a map of one screen', () => {
+    const calls = screenAt(100, 60, 1)
+    setMaps(10, [], [map('a', 0, 0, 10, 6)])
+    camera.follow(spawn(Dot, { x: 50, y: 30 }))
+    camera.offset = { x: 3, y: -2 }
+    update()
+    // Where it looks is still the map's corner; the picture of the world moves, the UI does not.
+    expect([camera.x, camera.y]).toEqual([0, 0])
+    drawWorld(0.5, () => screen.rect(10, 10, 1, 1, 'ground'), () => screen.rect(10, 10, 1, 1, 'ui'))
+    // The ground, the dot (its own rect at 50, 30), then the UI.
+    expect(calls.map((c) => c.slice(1, 3))).toEqual([[7, 12], [47, 32], [10, 10]])
+    camera.offset = { x: Infinity, y: 0 }
+    expect(() => update()).toThrow('camera.offset is { x, y } in pixels')
+  })
+
   it('let the camera follow freely between maps', () => {
     screenAt(100, 60, 1)
     setMaps(10, [], [map('a', 0, 0, 30, 20)])
@@ -853,6 +893,28 @@ describe('text', () => {
       [13, 24, 4, 6, 28, 52, 8, 12],
     ])
     expect(writtenText().map((t) => t.text)).toEqual(['ab a\nzb'])
+  })
+
+  it('stands on its capitals: the rows above them are drawn above y, and measure leaves them and the descenders out', () => {
+    // Capitals on rows 2 to 4 of 6-row cells, a "g" down to row 5, an "É" up from row 0.
+    const cells = [...FONT_CHARACTERS]
+    const rows: Record<string, [number, number]> = { A: [2, 4], Z: [2, 4], g: [3, 5], É: [0, 4] }
+    const data: FontData = {
+      ...testFontData('caps'),
+      ink: (x, y) => {
+        const r = rows[cells[Math.floor(y / 6) * FONT_COLUMNS + Math.floor(x / 6)]]
+        return !!r && x % 6 < 3 && y % 6 >= r[0] && y % 6 <= r[1]
+      },
+    }
+    const f = new Font(data)
+    expect(f.measure('Ag')).toEqual({ width: 8, height: 3 })
+    expect(f.measure('A\nA')).toEqual({ width: 4, height: 6 + 3 })
+    setFonts([data])
+    const calls = screenAt(100, 100, 1)
+    drawWorld(1, () => screen.text('A', 10, 20, '#fff'))
+    // The cell's top is 2 rows above y: the capital's ink lands on y.
+    expect(calls.map((c) => c.slice(5, 7))).toEqual([[10, 18]])
+    expect(new Font(testFontData('t')).measure('a').height).toBe(6)
   })
 
   it('keeps its sheet tinted in the colors used last only: a fading text holds no sheet per frame', () => {

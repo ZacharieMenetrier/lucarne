@@ -9,7 +9,7 @@
 //   The Tiles tab shows one tileset at a time, at the panel's width.
 // - Under it, the maps, each with its actors folded under it: a click on a row selects that
 //   map or actor (an actor that draws nothing, a spawner, is found there), its ⋮ renames,
-//   duplicates or deletes it, + makes a map.
+//   freezes, duplicates or deletes it, + makes a map. A map frozen says so in its row.
 
 import { fullPiece } from '../../../runtime/autotiles'
 import type { App } from '../pixels/app'
@@ -968,9 +968,10 @@ export class WorldPage {
     // A folded map lists only its count: the key looks at what the opened ones hold.
     const key = names.map((n) => {
       const map = w.maps.get(n)!
-      return this.opened.has(n)
+      // A map frozen shows it in its row: it makes another key.
+      return (map.frozen ? '*' : '') + (this.opened.has(n)
         ? `${n}+:${map.actors.map((t) => t.actor).join(',')}/${map.sprites.map((s) => s.sprite).join(',')}`
-        : `${n}-:${placedIn(n)}`
+        : `${n}-:${placedIn(n)}`)
     }).join('|')
     if (key !== this.treeKey) {
       this.treeKey = key
@@ -1003,9 +1004,13 @@ export class WorldPage {
                 this.view.reveal(name)
               },
             }, h('span', { className: 'tree-label' }, name),
+              map.frozen ? h('span', { className: 'tree-count muted', title: 'Its actors start frozen in the game' }, 'frozen') : '',
               h('span', { className: 'tree-count muted' }, folded && count ? String(count) : '')),
             createActionsMenu(`Options for ${name}`, [
               { label: 'Rename', run: () => void this.renameMap(name) },
+              map.frozen
+                ? { label: 'Unfreeze its actors', run: () => w.setFrozen(name, false) }
+                : { label: 'Freeze its actors', run: () => w.setFrozen(name, true) },
               { label: 'Duplicate', run: () => void this.duplicateMap(name) },
               { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
             ]).el))

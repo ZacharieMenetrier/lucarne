@@ -6,7 +6,7 @@ import { Box } from '../../../runtime/collision'
 import { Signal } from '../../../runtime/scripts'
 import { serviceNamed, serviceNames } from '../../../runtime/services'
 import { Sprite } from '../../../runtime/sprites'
-import { Actor, actorName, schemaOf, worldActors, worldBoxes } from '../../../runtime/world'
+import { Actor, actorName, schemaOf, trackOf, worldActors, worldBoxes } from '../../../runtime/world'
 
 const round = (v: number) => Math.round(v * 1000) / 1000
 
@@ -37,7 +37,7 @@ export function plain(v: unknown, depth = 0): unknown {
   return out
 }
 
-/** Each actor's name, id, map, position and layer (and `frozen: true` when it is); its declared values,
+/** Each actor's name, id, map, position and layer (and `frozen: true` when it is, by its own freeze or its map's); its declared values,
  * then its plain fields as they are now; and its box where it is in the world, to check walls
  * without a picture. */
 export function describeActors() {
@@ -45,7 +45,8 @@ export function describeActors() {
     .filter((t) => !t.removed)
     .map((t) => {
       const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, id: t.id, map: t.map, x: round(t.x), y: round(t.y), layer: t.layer }
-      if (t.frozen) out.frozen = true
+      // Its own freeze or its map's: whether it runs (game.frozen is said by step).
+      if (trackOf(t).frozen) out.frozen = true
       const fields = t as unknown as Record<string, unknown>
       for (const d of schemaOf(t.constructor).declarations) out[d.name] = plain(fields[d.name]) ?? null
       for (const [k, v] of Object.entries(t)) {

@@ -23,13 +23,14 @@
   **Rejected:** every rule that guesses what to erase (the pencil's layer, the stroke's first
   cell): surprising and automatic.
 
-- **Copies of maps at run time** (2026-12-11): `copyMap(name)` copies a map of the world with
-  its tiles, sprites and actors. The engine puts it on a row right of every map, one cell apart,
-  at the first free place; the game never chooses where. It is named `<map>#<n>` and its actors'
-  ids take the same `#<n>`, so `this.map === camera.map` and saves keep working. Copies live
-  only in the running game, never in the files.
-  **Rejected:** a position given by the game (copies joined into a generated level; may come
-  back with a reason); a copy keeping its map's name (two copies would be one room).
+- **Maps added at run time** (2026-12-11, `addMap` since 2026-12-13): `addMap(name)` puts a
+  map of the files in the world again, with its tiles, sprites and actors. The engine puts it
+  on a row right of every map, one cell apart, at the first free place; the game never chooses
+  where. It is named `<map>#<n>` and its actors' ids take the same `#<n>`, so
+  `this.map === camera.map` and saves keep working. Maps added live only in the running game,
+  never in the files.
+  **Rejected:** a position given by the game (maps joined into a generated level; may come
+  back with a reason); a map added keeping its map's name (two of them would be one room).
 - **Changing tiles at run time** (2026-12-11): `setTile(x, y, tile)`, `clearTile(x, y, layer)`,
   `tileAt(x, y, layer)`, by the cell under a world point. A tile is `{ tileset, col, row, turn }`,
   `{ tileset, animation }` or `{ tileset }` (its autotile), as the files name it; the game's
@@ -38,16 +39,26 @@
   game; a game keeping them saves what it changed itself.
   **Rejected:** named tiles (a Name per tile in the tileset's card, typed): readable, but editor
   work for every tile the code touches; column and row are stable already.
-- **A copy is the map as it is** (2026-12-11): its changed tiles too, then each changes on its
-  own (planes copied on the first change). A copy may be copied. Its actors start anew, as
-  the map places them: a running script cannot be copied. Names stay flat: a copy is numbered
-  among every copy made from its file (`dungeon#1` copied is `dungeon#3` when third), and its
-  actors' ids are their file's with that number.
-  **Rejected:** copies only from the files (a surprise once a map has changed); nested names
-  (`dungeon#1#1`).
-- **Any map can be removed** (2026-12-11): `map(name).remove()`, a copy or a map of the files,
-  with the actors standing in it. A map of the files comes back only with a restart. `map()`,
-  `mapAt()` and `copyMap()` all give a `MapRect` that can be removed; there is no `MapCopy`.
+- **A map added is the map as drawn** (2026-12-13, replacing "a copy is the map as it is"
+  and `copyMap`): its file's tiles, sprites and actors, whatever the game changed in the maps
+  of that file, even removed. A map is not copied from the world: half of it, its actors, can
+  never be (a running script cannot be copied, nor an actor's state), so a copy of the tiles
+  alone pretended. Maps are designs in the files; the world holds them, once from the start,
+  and again for each `addMap`.
+  **Rejected:** copying a map as it is now (tiles changed, actors anew: two rules for one map);
+  a "template" kind of map, or maps kept out of the world: everything stays a map in the world.
+- **Frozen maps** (2026-12-13): `map.frozen` freezes the actors a map placed, wherever they
+  walk, and nobody else: the hero walks into a frozen room and plays. The map's Frozen switch
+  in the editor (its ⋮ on the World page, `"frozen": true` in its file) sets what it starts
+  with; a map added starts with its actors running. An actor runs when neither its own
+  `frozen`, its map's nor `game.frozen` is set. Its `create()` runs as any frozen actor's.
+  So a map that is only a pattern for `addMap` is a map like the others, frozen, that the
+  player could still walk into.
+  **Rejected:** freezing whoever stands in the map (the hero would freeze on entering);
+  deferring a frozen actor's `create()` (frozen means still in time, not absent).
+- **Any map can be removed** (2026-12-11): `map(name).remove()`, a map added or a map of the
+  files, with the actors standing in it. A map of the files comes back with a restart, or
+  added again with `addMap`. `map()`, `mapAt()` and `addMap()` all give a `MapRect`.
 
 **Open:** a picture-in-picture of a map on the board, redrawn as a tileset is drawn; a
 rectangle tool for tiles; a tile's column and row shown on the board, for the code.

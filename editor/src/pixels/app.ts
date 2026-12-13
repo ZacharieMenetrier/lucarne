@@ -15,6 +15,7 @@ import { createEditorSwitch, createMenu, currentPage, goTo } from '../menu'
 import { attachInput } from './input'
 import { PalettePanel } from './palettepanel'
 import { normalizeHex, type Project } from '../project'
+import { ChangedOnDisk } from '../storage'
 import { isPlaying } from '../play/play'
 import type { Session } from '../session'
 import { isFont, isTileset, shownName } from '../sprite'
@@ -266,12 +267,12 @@ export class App {
     // Tags are the game's (game.json), named here, in the card's Boxes.
     this.editor.onTags = (tags) => {
       this.project.settings = { ...this.project.settings, tags: [...tags] }
-      void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
+      void this.saveSettings()
     }
     // Layers are the game's (game.json) too, made on the Settings page (see settings.ts).
     this.editor.onLayers = ({ layers, defaultLayer }) => {
       this.project.settings = { ...this.project.settings, layers: [...layers], defaultLayer }
-      void this.project.saveSettings(this.project.settings).catch((err) => toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`))
+      void this.saveSettings()
     }
     project.onChange((path) => {
       const file = project.kindOf(path)
@@ -282,6 +283,17 @@ export class App {
     })
     this.editor.onReveal = (name) => this.view.reveal(name)
     this.editor.onMessage = toast
+  }
+
+  /** Writes game.json. Changed on disk meanwhile, the file wins, as everywhere: it is read
+   * again (its change heard), and this change is not kept. */
+  private async saveSettings() {
+    try {
+      await this.project.saveSettings(this.project.settings)
+    } catch (err) {
+      if (err instanceof ChangedOnDisk) toast('game.json changed on disk while you changed it: it is as on disk now. Make your change again.')
+      else toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`)
+    }
   }
 
   async start() {

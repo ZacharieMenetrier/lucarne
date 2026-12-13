@@ -136,6 +136,9 @@ export class Task extends Waiting implements ScriptHandle {
   seq = 0
   /** A number its wait keeps (an update to reach, when a signal came). */
   n = 0
+  /** The update it last went on through a `wait(0)` in, and how many times (see GO_ON_LIMIT). */
+  goneOnAt = -1
+  goneOn = 0
 
   constructor(
     readonly owner: OwnerState,
@@ -247,6 +250,20 @@ function run(t: Task, value: unknown, throwing: boolean, error?: unknown) {
         continue
       }
       const v = r.value
+      if (v === GO_ON) {
+        const now = currentUpdate()
+        if (t.goneOnAt !== now) {
+          t.goneOnAt = now
+          t.goneOn = 0
+        }
+        if (++t.goneOn > GO_ON_LIMIT) {
+          throwing = true
+          error = new Error(`wait(0) ${GO_ON_LIMIT} times in one update: a loop around wait(n) whose n stays 0 never waits, and the game would freeze. Wait 1 or more in the loop.`)
+          continue
+        }
+        value = undefined
+        continue
+      }
       // The usual case first: a wait.
       if (v instanceof Waiting) {
         t.wait = v
@@ -380,6 +397,15 @@ class WaitUpdates extends Waiting {
 
 const NEXT_UPDATE = new WaitUpdates(1)
 
+/**
+ * `wait(0)`: no wait, the script goes on at once. A delay a game computes reaches 0 (a
+ * cooldown spent, a random pause), and the script should then just go on. A loop around
+ * `wait(n)` whose n stays 0 would never let the update end and freeze the page: a script that
+ * goes on through `wait(0)` this many times in one update is stopped, at that line.
+ */
+const GO_ON = new WaitUpdates(0)
+const GO_ON_LIMIT = 1000
+
 /** A wait that takes what it waited for (a press, a tap): the wake phase runs these first. */
 abstract class Taking extends Waiting {
   readonly what = PRESS
@@ -468,13 +494,15 @@ function checkInScript(what: string) {
 
 /**
  * Waits `count` updates (60 per second); `wait()` waits for the next one. An actor's script
- * counts only the updates in which it ran: not the ones it spent frozen.
+ * counts only the updates in which it ran: not the ones it spent frozen. `wait(0)` does not
+ * wait: the script goes on at once (a computed delay that reached 0).
  */
 export function wait(count = 1): Waitable {
   checkInScript('wait()')
   // The next update, the most common wait by far: one object for all (it keeps no state).
   if (count === 1) return NEXT_UPDATE
-  if (!Number.isInteger(count) || count < 1) throw new Error(`wait(${count}): wait(n) takes a whole number of updates, 1 or more.`)
+  if (count === 0) return GO_ON
+  if (!Number.isInteger(count) || count < 0) throw new Error(`wait(${count}): wait(n) takes a whole number of updates, 0 or more (Math.round a computed one).`)
   return new WaitUpdates(count)
 }
 

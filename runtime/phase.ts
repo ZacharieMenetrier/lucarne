@@ -1,7 +1,7 @@
 // What the engine is doing now, and so what game code may do.
 //
 // The engine sets one phase around every call into game code: importing game.js, the start
-// sequence, an update, an `until` condition, drawing the world or the UI, or the editor's
+// sequence, an update, an `until` condition, a camera's look (`camera.follow`), drawing the world or the UI, or the editor's
 // pictures of actors. Each operation that changes the game checks it here, so a misuse fails
 // at the line that did it, with a message saying what to do instead, rather than as a game
 // that behaves differently depending on how often it is drawn.
@@ -9,7 +9,7 @@
 // Outside every phase (`idle`) the engine itself is working: loading a game, a test, the AI
 // handle between steps. Nothing is refused then.
 
-export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'condition' | 'draw' | 'ui' | 'picture'
+export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'condition' | 'camera' | 'draw' | 'ui' | 'picture'
 
 let phase: Phase = 'idle'
 
@@ -53,6 +53,8 @@ export function refusal(what: string): string {
       return `${what} at the top of a file: do it in a service's create() or a script.`
     case 'condition':
       return `${what} in an until() condition: an until() condition only reads.`
+    case 'camera':
+      return `${what} in the look of camera.follow(actor, look): it only says where to look. Change the game in a script.`
     case 'picture':
       return `${what} while the editor draws actors: a field initializer only sets the actor's own state. Do it in create().`
     default:

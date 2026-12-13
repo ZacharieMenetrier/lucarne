@@ -14,6 +14,12 @@
 // a touch means: the game knows where it drew its buttons, and finds what is under a finger
 // in the world with the camera and `actorsIn()`.
 //
+// The keys are places too, but a prompt writes what is printed on them: `input.key(button)`
+// is the letter on the player's own keyboard ('W' for `south` on a French one). The browser
+// gives a keyboard's layout in Chromium (Chrome, Edge, the desktop app); elsewhere (Safari,
+// Firefox) the keys pressed say what they print, and one letter of AZERTY or QWERTZ pressed
+// says the rest of them. Until then, the keys are named as on QWERTY.
+//
 // The state is read once per update, so it never changes in the middle of one.
 //
 // The game's code can hold buttons too (`input.hold`): the touch controls a game draws press
@@ -103,6 +109,27 @@ const PAD: readonly (readonly [number, Button])[] = [
   [15, 'right'],
 ]
 
+/** The buttons on letter keys, whose names depend on the layout, in a fixed order (sent online in it). */
+export const LETTER_BUTTONS: readonly Button[] = ['south', 'east', 'west', 'north', 'l', 'r']
+
+/** The keys of the other buttons: the same on every keyboard. */
+const FIXED_KEYS: Partial<Record<Button, string>> = { left: '←', right: '→', up: '↑', down: '↓', select: 'Shift', start: 'Enter' }
+
+/** Each letter button's key on QWERTY, the names until the keyboard says otherwise. */
+const QWERTY = 'ZXASQW'
+
+/**
+ * Layouts that move the letter keys the buttons are on, told by one key pressed: the
+ * button's names on them, in LETTER_BUTTONS' order. Dvorak and others are known only through
+ * the browser's layout, or from each key pressed.
+ */
+const LAYOUTS: readonly { tells: Readonly<Record<string, string>>; keys: string }[] = [
+  // AZERTY (French, Belgian): A and Q, Z and W change places; M is right of L.
+  { tells: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', Semicolon: 'M' }, keys: 'WXQSAZ' },
+  // QWERTZ (German, Swiss, Central European): Z and Y change places.
+  { tells: { KeyZ: 'Y', KeyY: 'Z' }, keys: 'YXASQW' },
+]
+
 /** How far the left stick must go to press a direction: halfway, like a D-pad pressed. */
 const STICK_PRESS = 0.5
 
@@ -124,6 +151,8 @@ export interface Held {
   pointers?: readonly PointerAt[]
   /** What they used last: unchanged when not given. */
   device?: Device
+  /** What their letter keys print, in LETTER_BUTTONS' order: unchanged when not given. */
+  keys?: string
 }
 
 /**
@@ -197,6 +226,8 @@ export class Input {
   y = 0
   /** What the player used last (see `Device`). */
   device: Device = 'keyboard'
+  /** @internal What the letter keys print, in LETTER_BUTTONS' order (see `key`). */
+  keys = QWERTY
   private now = new Set<Button>()
   private before = new Set<Button>()
   /** Presses a script took this update (see `take`): actors no longer see them. */
@@ -224,6 +255,22 @@ export class Input {
    */
   pressed(button: Button): boolean {
     return this.now.has(button) && !this.before.has(button) && !this.taken.has(button)
+  }
+
+  /**
+   * What is printed on the key that presses the button, on this player's keyboard: what a
+   * prompt for the keyboard writes. `'south'` is `'Z'` on QWERTY, `'W'` on AZERTY, `'Y'` on
+   * QWERTZ; `'left'` is `'←'`, `'select'` `'Shift'`, `'start'` `'Enter'`.
+   *
+   *   if (input.device === 'keyboard') screen.text(`${input.key('south')} Talk`, 8, 8, '#fff')
+   *
+   * In Chrome, Edge and the desktop app, the browser says the layout. In Safari and Firefox,
+   * the keys pressed say it: until a letter is pressed, the names are QWERTY's.
+   */
+  key(button: Button): string {
+    const fixed = FIXED_KEYS[checkButton(button, 'input.key')]
+    if (fixed) return fixed
+    return [...this.keys][LETTER_BUTTONS.indexOf(button)] ?? QWERTY[LETTER_BUTTONS.indexOf(button)]
   }
 
   /**
@@ -256,6 +303,7 @@ export class Input {
     this.holding.clear()
     this.taken.clear()
     if (held.device) this.device = held.device
+    if (held.keys) this.keys = held.keys
     this.x = (this.now.has('right') ? 1 : 0) - (this.now.has('left') ? 1 : 0)
     this.y = (this.now.has('down') ? 1 : 0) - (this.now.has('up') ? 1 : 0)
     this.feedPointers(held.pointers ?? [])
@@ -320,6 +368,44 @@ let surface: Surface | null = null
 
 /** What this machine used last (see `Device`); its first guess is the screen's (see `firstDevice`). */
 let device: Device = 'keyboard'
+/** What this machine's keys print, by code (`KeyZ`: 'W'), from the browser's layout. */
+let layoutKeys = new Map<string, string>()
+/** What the keys pressed on this machine printed, by code. */
+const pressedKeys = new Map<string, string>()
+
+/** This machine's letter keys' names, in LETTER_BUTTONS' order (see `Input.key`). */
+export function localKeys(): string {
+  const layout = LAYOUTS.find((l) => Object.entries(l.tells).some(([code, key]) => pressedKeys.get(code) === key))
+  const codes = Object.keys(KEYS)
+  return LETTER_BUTTONS.map((b, i) => {
+    const code = codes.find((c) => KEYS[c] === b)!
+    return layoutKeys.get(code) ?? pressedKeys.get(code) ?? (layout ?? { keys: QWERTY }).keys[i]
+  }).join('')
+}
+
+/** A key's printed name, as a prompt writes it: a letter in capitals, any other as it is. */
+function printed(key: unknown): string | null {
+  // One character, not a name ("Dead", "Unidentified", "Shift").
+  if (typeof key !== 'string' || [...key].length !== 1 || /[\s\p{C}]/u.test(key)) return null
+  return key.toUpperCase()
+}
+
+/** Asks the browser what this keyboard's keys print (Chromium only; elsewhere, nothing). */
+function readLayout() {
+  const keyboard = (typeof navigator !== 'undefined' ? navigator : null) as { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } } | null
+  keyboard?.keyboard?.getLayoutMap?.()
+    .then((map) => {
+      const next = new Map<string, string>()
+      for (const [code, key] of map) {
+        const p = printed(key)
+        if (p) next.set(code, p)
+      }
+      layoutKeys = next
+    })
+    // Refused in a frame without permission: the keys pressed tell instead.
+    .catch(() => {})
+}
+
 /** Each gamepad's buttons at the last read, by index: a new press says the pad is in hand. */
 const padsBefore = new Map<number, number>()
 
@@ -362,7 +448,7 @@ export function readLocal(): Held {
     // A lifted finger is gone: the game sees it released at the next update.
     if (!c.down && !c.mouse) contacts.delete(c.id)
   }
-  return { buttons, pointers, device }
+  return { buttons, pointers, device, keys: localKeys() }
 }
 
 /**
@@ -421,11 +507,15 @@ export function resetInput() {
   sources.clear()
   input.reset()
   input.device = device
+  input.keys = localKeys()
 }
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey) return
   if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, dialog')) return
+  // Any key tells what it prints, a button's or not: an AZERTY's Z, pressed in vain, says the layout.
+  const p = printed(e.key)
+  if (p && e.code) pressedKeys.set(e.code, p)
   if (!(e.code in KEYS)) return
   held.add(e.code)
   tapped.add(e.code)
@@ -518,11 +608,15 @@ export function listenInput(on: Surface | null) {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('blur', onBlur)
+  window.removeEventListener('focus', readLayout)
   surface = on
   if (on) {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
+    // The layout may have changed while the window was away.
+    window.addEventListener('focus', readLayout)
+    readLayout()
     for (const [type, fn] of Object.entries(POINTER_EVENTS)) on.canvas.addEventListener(type, fn)
   }
   // What was held is let go: the next update reads nothing held, so its buttons and pointers

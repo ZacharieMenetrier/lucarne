@@ -135,14 +135,16 @@ export const screen = {
   },
 
   /**
-   * Writes text with its top left on (x, y), in the game's font (see fonts.ts). Lines
-   * break at "\n", and between words to fit `options.width`.
+   * Writes text with the top of its capitals on y, its first character at x, in the game's
+   * font (see fonts.ts): accents rise above y, descenders (g, p) hang below. Lines break at
+   * "\n", and between words to fit `options.width`, `font().lineHeight` apart.
    */
   text(text: string, x: number, y: number, color: string, options: TextOptions = {}) {
     const c = record()
     const f = options.font ?? gameFont()
     const size = f.measure(text, options.width)
-    reach(x, y, size.width, size.height)
+    // Whole cells: what rises above the capitals and hangs below them is drawn too.
+    reach(x, y - f.top, size.width, size.height - f.capHeight + f.cellHeight)
     c.push(options.width === undefined ? { op: 'text', text, x, y, color, font: f } : { op: 'text', text, x, y, color, font: f, width: options.width })
   },
 }
@@ -245,7 +247,7 @@ function paintText(text: string, x: number, y: number, color: string, f: Font, w
   let line = 0
   for (const content of f.lines(text, width)) {
     let cx = x
-    const top = px(y + line * f.lineHeight, originY)
+    const top = px(y - f.top + line * f.lineHeight, originY)
     for (const ch of content) {
       // A space is blank: nothing to stamp.
       const g = f.glyph(ch)

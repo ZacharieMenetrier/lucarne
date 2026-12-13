@@ -29,8 +29,8 @@
 
 import { clearLine, collide, type Box, type Rect, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
-import { addCopy, dropMap, fileOf, map, mapAt, maybeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, turnedAround, type MapRect, type Placement, type Turn } from './maps'
-import { blame, checkChange, currentPhase } from './phase'
+import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, turnedAround, type Home, type MapRect, type Placement, type Turn } from './maps'
+import { blame, checkChange, currentPhase, inPhase } from './phase'
 import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
@@ -76,7 +76,9 @@ export class Track implements Listed, OwnerState {
   /** The last picture it was drawn in (see pictures.ts). */
   drawnAt = 0
   /** Its own freeze (`actor.frozen`). */
-  frozen = false
+  self = false
+  /** The freeze of the map that placed it (`MapRect.frozen`), shared with that map's other actors; null when spawned. */
+  home: Home | null = null
   /** The updates it ran until update `ranAt`, and whether it has run since (see "Freezing"). */
   ran = 0
   ranAt = 0
@@ -85,6 +87,11 @@ export class Track implements Listed, OwnerState {
   countedAt = -1
 
   constructor(readonly type: Function) {}
+
+  /** Frozen by its own freeze or its map's (`game.frozen` is the scheduler's). */
+  get frozen(): boolean {
+    return this.self || (this.home?.frozen ?? false)
+  }
 
   label() {
     return `${typeName(this.type)} ${this.id ?? '(spawned)'}`
@@ -106,7 +113,7 @@ export class Track implements Listed, OwnerState {
     return (this.running ? this.ranAt < now : this.countedAt === now) ? c - 1 : c
   }
 
-  /** Its clock goes on from now with the freeze as it is now (`frozen` or `game.frozen` changed). */
+  /** Its clock goes on from now with the freeze as it is now (its own, its map's or `game.frozen` changed). */
   settle() {
     if (this.running && this.ranAt < currentUpdate() && isUpdating()) this.countedAt = currentUpdate()
     this.ran = this.clock()
@@ -117,9 +124,9 @@ export class Track implements Listed, OwnerState {
 
 // --- Freezing ----------------------------------------------------------------
 //
-// A frozen actor (`actor.frozen`, or every actor with `game.frozen`) stands still in time: its
-// scripts are skipped, keeping their place, its waits do not count the updates it spends
-// frozen, and its animations hold their frame. It is still in the world: drawn, solid, found
+// A frozen actor (`actor.frozen`, the actors a map placed with `map.frozen`, or every actor
+// with `game.frozen`) stands still in time: its scripts are skipped, keeping their place, its
+// waits do not count the updates it spends frozen, and its animations hold their frame. It is still in the world: drawn, solid, found
 // by queries, and a service (or another actor) can still move it. Services are never frozen.
 //
 // Each actor counts the updates it ran. Counting them for every actor at every update would
@@ -139,6 +146,19 @@ export function freezeGame(on: boolean) {
   setAllFrozen(on)
   for (const a of actors) a[track].settle()
 }
+
+/** Freezes the actors a map placed, or lets them run again (`MapRect.frozen`). */
+function freezeMap(r: MapRect, on: boolean) {
+  checkChange('setting frozen')
+  if (typeof on !== 'boolean') throw new Error(`map("${r.name}").frozen = ${String(on)}: it is true or false.`)
+  if (r.removed) throw new Error(`map("${r.name}").frozen: the map was removed.`)
+  const home = homeOf(r.name)
+  if (home.frozen === on) return
+  home.frozen = on
+  // Not every update: only when a map's freeze changes, as game.frozen does.
+  for (const a of actors) if (a[track].home === home) a[track].settle()
+}
+onFreezeMap(freezeMap)
 
 /** Is `game.frozen` on? */
 export function gameFrozen() {
@@ -440,18 +460,18 @@ export class Actor {
   /**
    * Frozen, it stands still in time: its scripts don't run (they keep their place), its waits
    * don't count, its animations hold their frame. It is still drawn and solid, and a service
-   * can still move it. `game.frozen` freezes every actor at once; this one stays frozen while
-   * its own is set, whatever `game.frozen` does.
+   * can still move it. `game.frozen` freezes every actor at once, `map.frozen` the actors a map
+   * placed; this one stays frozen while its own is set, whatever the others do. Reads its own.
    */
   get frozen(): boolean {
-    return this[track].frozen
+    return this[track].self
   }
   set frozen(v: boolean) {
     checkChange('setting frozen')
     if (typeof v !== 'boolean') throw new Error(`${nameOf(this)}.frozen = ${String(v)}: it is true or false.`)
     const k = this[track]
-    if (k.frozen === v) return
-    k.frozen = v
+    if (k.self === v) return
+    k.self = v
     k.settle()
   }
 
@@ -844,27 +864,27 @@ export function pictureActor(Type: typeof Actor, values: Record<string, unknown>
  */
 export function placeActors() {
   placeSprites()
-  placeAll(placements().map((p) => ({ ...p, file: `maps/${p.map}.json` })), null)
+  placeAll(placements().map((p) => ({ ...p, file: `maps/${p.map}.json`, home: homeOf(p.map) })), null)
 }
 
-/** An actor placed on a map, in the world, and the file that places it (for errors). */
-type Placing = Placement & { localX: number; localY: number; file: string }
+/** An actor placed on a map, in the world, the file that places it (for errors) and its map's freeze. */
+type Placing = Placement & { localX: number; localY: number; file: string; home: Home }
 
-/** A copy of a map whose actors are being placed (see `copyMap`). */
+/** A map added while the game plays whose actors are being placed (see `addMap`). */
 interface Copying {
-  /** The copy's name (`dungeon#2`), and its map's (`dungeon`). */
+  /** Its name (`dungeon#2`), and its file's (`dungeon`). */
   name: string
   source: string
-  /** What the ids of its map's actors take after them in it: `#2`. */
+  /** What the ids of its file's actors take after them in it: `#2`. */
   suffix: string
-  /** The ids of its map's actors: a link to one of them leads to its twin in the copy. */
+  /** The ids of its file's actors: a link to one of them leads to its twin in this map. */
   ids: Set<string>
 }
 
 /**
  * Builds placed actors, puts them in the world, then runs each one's `create()`, in order
- * (see `placeActors`). For a copy, each actor's id, its links to the actors of its map and its
- * places into that map are the copy's: what was checked when the game started holds.
+ * (see `placeActors`). For a map added, each actor's id, its links to the actors of its file
+ * and its places into that file's map are its own: what was checked when the game started holds.
  */
 function placeAll(list: Placing[], copy: Copying | null) {
   const made: Actor[] = []
@@ -898,10 +918,14 @@ function placeAll(list: Placing[], copy: Copying | null) {
       if (d.kind === 'link' && copy && typeof v === 'string' && copy.ids.has(v)) values[d.name] = v + copy.suffix
     }
     const actor = make(Type, { x: p.x, y: p.y, id, values: { ...defaultsOf(schema), ...values }, picture: false })
+    // Frozen with its map from the start: its create() runs, its scripts wait for the map to wake.
+    const k = actor[track]
+    k.home = p.home
+    k.running = !k.frozen && !isAllFrozen()
     join(actor)
     made.push(actor)
-    // A copy's links were checked with its map's, when the game started: one that leads out of
-    // it reads null once its actor is removed, as any link does.
+    // A map added has its links checked with its file's, when the game started: one that leads
+    // out of it reads null once its actor is removed, as any link does.
     if (!copy) for (const d of schema.declarations) if (d.kind === 'link' && values[d.name]) links.push({ file, actor, name: d.name, id: values[d.name] as string, target: d.target! })
   }
   for (const l of links) {
@@ -912,45 +936,46 @@ function placeAll(list: Placing[], copy: Copying | null) {
   for (const a of made) if (!a[track].removed) createActor(a)
 }
 
-// --- Copies of maps, and maps removed ----------------------------------------------
+// --- Maps added, and maps removed -----------------------------------------------
 //
-// A game may copy a map while it plays: a dungeon entered again, a house for each player. The
-// copy is the map as it is now (its changed tiles too, see tiles.ts), in another place (see
-// maps.ts for where), with its own name (`dungeon#2`), its sprites, and its actors as the map
-// places them, each with its own id (`k3f9a2x1#2`): a running actor cannot be copied, so a
-// copy's actors start anew. Copies are made in the same order on every play of the same game,
-// so those names and ids are the same every time: a save may name them. Any map may be
-// removed, a copy or a map of the files. Both live in the running game only: a restart has
-// every map of the files, and no copy.
+// A game may add a map of the files to the world again while it plays: a dungeon's floors, a
+// house for each player. It is the map as drawn, in another place (see maps.ts for where), with
+// its own name (`dungeon#2`), its sprites, and its actors as the map places them, each with its
+// own id (`k3f9a2x1#2`). It is drawn, never copied from the world: a running actor cannot be
+// copied, so neither is a map. Maps are added in the same order on every play of the same
+// game, so those names and ids are the same every time: a save may name them. Any map may be
+// removed, one added or one of the files. Both live in the running game only: a restart has
+// every map of the files, and none added.
 
 /**
- * Copies a map of the world into it, while the game plays: its tiles as they are now, its
- * sprites, and its actors as the map places them, in a free place of its own, away from every
- * other map. A copy may be copied too. Each of its actors is built and put in the world, then
- * their `create()` runs, as when the game starts: a link to an actor of the map leads to its
- * copy, a place into the map leads into the copy. Returns where it is, once every `create()`
- * is done.
+ * Adds a map of the files to the world again, while the game plays, as it is drawn: its
+ * tiles, its sprites, and its actors as it places them, in a free place of its own, away from
+ * every other map. What the game changed in the maps of that file is not in it, and its actors
+ * run even if the map is Frozen in the editor: a map that is only a pattern stays frozen, and
+ * each map added from it plays. Each of its actors is built and put in the world, then their
+ * `create()` runs, as when the game starts: a link to an actor of the map leads to its twin in
+ * this one, a place into the map leads into this one. Returns where it is, once every
+ * `create()` is done.
  *
- *   const floor = copyMap('dungeon')               // dungeon#1, then dungeon#2…
+ *   const floor = addMap('dungeon')                // dungeon#1, then dungeon#2…
  *   hero.place(floor.x + 40, floor.y + 96)
  *   …
  *   floor.remove()                                 // and every actor still in it
  *
- * It is named after its map of the files and its number, counting every copy made from that
- * file since the game started (a copy of `dungeon#1` is `dungeon#3` when it is the third), and
- * its actors' ids are their file's followed by the same `#<number>`. Changes to the map after
- * it is copied are not the copy's, nor the other way round. A restart has no copies.
+ * It is named after its file and its number, counting every map added from that file since
+ * the game started, and its actors' ids are their file's followed by the same `#<number>`. A
+ * restart has none.
  */
-export function copyMap(name: string): MapRect {
-  checkChange('copyMap()')
-  if (typeof name !== 'string') throw new Error(`copyMap(${String(name)}): a map's name, as in maps/ ("dungeon"), or a copy's ("dungeon#2").`)
-  const d = addCopy(name)
+export function addMap(name: string): MapRect {
+  checkChange('addMap()')
+  if (typeof name !== 'string') throw new Error(`addMap(${String(name)}): a map's name, as in maps/ ("dungeon").`)
+  const d = addFromFile(name)
   placeSprites()
-  const file = fileOf(d.name)
   const suffix = d.name.slice(d.name.indexOf('#'))
+  const home = homeOf(d.name)
   // Its actors are those of its file, by their ids there: its links and places lead into it.
   const ids = new Set(placementsIn(d.name).map((p) => p.id ?? ''))
-  placeAll(placementsIn(d.name).map((p) => ({ ...p, file: `maps/${file}.json` })), { name: d.name, source: file, suffix, ids })
+  placeAll(placementsIn(d.name).map((p) => ({ ...p, file: `maps/${name}.json`, home })), { name: d.name, source: name, suffix, ids })
   return map(d.name)
 }
 
@@ -1062,6 +1087,12 @@ const NO_BOX: Rect = Object.freeze({ x: 0, y: 0, width: 0, height: 0 })
 /** The actors the grid found near a move (kept, not to allocate). */
 const nearMove: Track[] = []
 
+/** A point of the world, as a camera's follow function gives it. */
+export interface Point {
+  x: number
+  y: number
+}
+
 /**
  * What part of the world a player's screen shows: (x, y) is the world position at the top
  * left of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
@@ -1070,11 +1101,23 @@ const nearMove: Track[] = []
 export class Camera {
   x = 0
   y = 0
+  /**
+   * Moves the picture of the world, in pixels, after the camera followed and stopped at its
+   * map's edges: a shake, a jolt, a sway. It may show past the map's edge, and only the world
+   * moves (`ui()` stays). `x` and `y` keep where the camera looks.
+   *
+   *   camera.offset = { x: Math.round(Math.sin(time.ticks * 2.3) * shake), y: 0 }
+   */
+  offset: Point = { x: 0, y: 0 }
   /** @internal The actor it follows. */
   target: Actor | null = null
-  /** @internal Where it was before the last update, and whether it jumped (see "Motion"). */
+  /** @internal Where to look instead of at its actor, read after every script (see `follow`). */
+  aim: (() => Point) | null = null
+  /** @internal Where it was before the last update (see "Motion"). */
   fromX = 0
+  /** @internal */
   fromY = 0
+  /** @internal Whether it jumped in the last update: drawn where it is, not between. */
   jumped = true
   /** @internal The map the followed actor is in: the camera stays inside it. */
   inMap: string | null = null
@@ -1103,10 +1146,18 @@ export class Camera {
    * It stays inside the map the actor is in, stopping at its edges. When the actor goes
    * into another map, the camera snaps to it at once: maps are never smaller than the
    * screen, so the maps around the one shown never appear.
+   *
+   * With `look`, it keeps the point `look` gives in the middle instead, still inside the
+   * actor's map: a camera that looks ahead, eases, or frames two players. `look` is called
+   * after every script of the update, so it sees where every actor ended up, and only reads.
+   *
+   *   camera.follow(hero, () => ({ x: hero.x + hero.facing * 24, y: hero.y - 8 }))
    */
-  follow(actor: Actor | null) {
+  follow(actor: Actor | null, look?: () => Point) {
     if (actor && actor.removed) throw new Error(`camera.follow(${nameOf(actor)}): it was removed.`)
+    if (look !== undefined && typeof look !== 'function') throw new Error('camera.follow(actor, look): look is a function giving { x, y }, where to look.')
     this.target = actor
+    this.aim = actor ? (look ?? null) : null
     this.jumped = true
     centerOn(this, actor)
   }
@@ -1114,7 +1165,9 @@ export class Camera {
   /** @internal Back to (0, 0), following nothing. */
   reset() {
     this.x = this.y = this.fromX = this.fromY = 0
+    this.offset = { x: 0, y: 0 }
     this.target = null
+    this.aim = null
     this.jumped = true
     this.inMap = this.lastMap = null
   }
@@ -1136,13 +1189,41 @@ export function addCamera(): Camera {
 export function dropCamera(c: Camera) {
   cameras = cameras.filter((x) => x !== c)
   c.target = null
+  c.aim = null
 }
 
-/** Centers a camera on an actor, inside its map. Returns whether it changed map. */
+/** Where a follow function says to look: it only reads, and gives a point. */
+function aimOf(aim: () => Point): Point {
+  let p: Point
+  try {
+    p = inPhase('camera', aim)
+  } catch (err) {
+    throw blame(err, 'camera.follow(), its look')
+  }
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+    throw new Error(`camera.follow(actor, look): look gives where to look, { x, y } in the world; it gave ${JSON.stringify(p)}.`)
+  }
+  return p
+}
+
+/** Where a camera shows the world: where it looks, moved by its offset. Throws for an offset that is no number. */
+export function shownAt(c: Camera): Point {
+  const o = c.offset
+  if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y)) {
+    throw new Error(`camera.offset is { x, y } in pixels; it is ${JSON.stringify(o)}.`)
+  }
+  return { x: c.x + o.x, y: c.y + o.y }
+}
+
+/**
+ * Centers a camera on its actor, or where its `look` says, inside the actor's map. Returns
+ * whether it changed map.
+ */
 function centerOn(c: Camera, actor: Actor | null) {
   if (!actor) return false
-  c.x = actor.x - screen.width / 2
-  c.y = actor.y - screen.height / 2
+  const at = c.aim ? aimOf(c.aim) : actor
+  c.x = at.x - screen.width / 2
+  c.y = at.y - screen.height / 2
   const m = mapAt(actor.x, actor.y)
   if (m) {
     c.x = within(c.x, m.x, m.x + m.width - screen.width)

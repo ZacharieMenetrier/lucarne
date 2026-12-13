@@ -23,6 +23,12 @@ the letter printed on them, which differs between pads.
 - The keys are places, not letters: on AZERTY they are W X / Q S / A Z. The left hand is on the
   buttons, laid out as a pad's (shoulders on top), the right hand on the arrows. Esc is the
   editor's pause.
+- `input.key(button)` is what is printed on that key on the player's own keyboard, for a
+  prompt: `input.key('south')` is `'Z'` on QWERTY, `'W'` on AZERTY, `'Y'` on QWERTZ; the
+  others are `'←'` `'→'` `'↑'` `'↓'`, `'Shift'` and `'Enter'`. Chrome, Edge and the desktop
+  app know the keyboard's layout from the start. Safari and Firefox learn it from the keys
+  pressed: one letter that only AZERTY or QWERTZ prints there names all of them, and until
+  then the names are QWERTY's. A guest online sends theirs.
 - Every gamepad plays for the machine's player (one player per machine, see [Players](players.md#players)). A stick
   presses a direction past halfway: there is no analog value, so a game plays the same with
   keys, a pad or the touch controls it draws.

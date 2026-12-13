@@ -18,7 +18,7 @@ import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } fr
 import { paintPicture } from './pictures'
 import { placeSprites, showWorld } from './world'
 import { resetMaps } from './maps'
-import { checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
+import { LETTER_BUTTONS, checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './sound/audio'
 import { attachScreen } from './screen'
@@ -248,7 +248,7 @@ export class Runner implements Watcher {
 
   /**
    * Runs `count` updates at once, with what a script holds instead of the players: player 1's
-   * (a list of buttons, or `{ buttons, pointers, device }`), or each player's by number
+   * (a list of buttons, or `{ buttons, pointers, device, keys }`), or each player's by number
    * (`{ 1: ['right'], 2: { pointers: [{ x: 40, y: 20 }] } }`). Pointers press for all of these
    * updates (`down: false` only hovers, as the mouse does); each keeps its place in the list as
    * its id, so steps that move it drag. Then shows the result. The game stays paused: a script
@@ -451,10 +451,12 @@ export type Hold =
       pointers?: { x: number; y: number; down?: boolean }[]
       /** The device the game sees in `input.device` ('touch' when pointers are given). */
       device?: Device
+      /** What the keyboard prints on the letter keys, for `input.key`: 'WXQSAZ' (AZERTY), in LETTER_BUTTONS' order. */
+      keys?: string
     }
 
 function isHold(h: Hold | Record<number, Hold>): h is Hold {
-  return Array.isArray(h) || 'buttons' in h || 'pointers' in h || 'device' in h
+  return Array.isArray(h) || 'buttons' in h || 'pointers' in h || 'device' in h || 'keys' in h
 }
 
 /** What a hold gives the player: a pointer's id is its place in the list. */
@@ -465,7 +467,10 @@ function heldOf(hold: Hold): Held {
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error(`step(): a pointer is { x, y } in game pixels, got ${JSON.stringify(p)}.`)
     return { id: i, x: Math.floor(p.x), y: Math.floor(p.y), down: p.down ?? true }
   })
-  return { buttons, pointers, device: hold.device ?? (pointers.length ? 'touch' : undefined) }
+  if (hold.keys !== undefined && (typeof hold.keys !== 'string' || [...hold.keys].length !== LETTER_BUTTONS.length)) {
+    throw new Error(`step(): keys is what the keys of ${LETTER_BUTTONS.join(', ')} print, one character each ('WXQSAZ' on AZERTY), got ${JSON.stringify(hold.keys)}.`)
+  }
+  return { buttons, pointers, device: hold.device ?? (pointers.length ? 'touch' : undefined), keys: hold.keys }
 }
 
 function byValue(a: number, b: number) {

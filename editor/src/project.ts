@@ -334,7 +334,8 @@ export class Project {
     if (palette.value instanceof Error) throw palette.value
     if (palette.value === null) {
       this.setPalette([...DEFAULT_PALETTE], {})
-      await this.savePalette()
+      // Read only, the default palette is played from memory: the editor writes it when it opens.
+      if (!this.storage.readOnly) await this.savePalette()
     } else {
       this.setPalette(palette.value.colors, palette.value.shadows)
       palette.hold()

@@ -176,6 +176,52 @@ describe('the keyboard', () => {
   })
 })
 
+describe('the names of the keys', () => {
+  it('are QWERTY until the keyboard says otherwise; an AZERTY letter pressed names them all; the browser\'s layout wins', async () => {
+    const listeners = new Map<string, (e: unknown) => void>()
+    const w = window as unknown as { addEventListener: unknown }
+    const before = w.addEventListener
+    w.addEventListener = (type: string, fn: (e: unknown) => void) => listeners.set(type, fn)
+    const nav = navigator as unknown as { keyboard?: unknown }
+    const key = (code: string, key: string) => listeners.get('keydown')!({ code, key, target: null, preventDefault() {} })
+    try {
+      listenInput({ canvas: fakeCanvas(10, 10).canvas, width: 10, height: 10 })
+      const names = () => {
+        const p = new Input()
+        p.feed(readLocal())
+        return (['south', 'east', 'west', 'north', 'l', 'r', 'left', 'select', 'start'] as const).map((b) => p.key(b))
+      }
+      expect(names()).toEqual(['Z', 'X', 'A', 'S', 'Q', 'W', '←', 'Shift', 'Enter'])
+      // The X of QWERTY says nothing: X is X on AZERTY too.
+      key('KeyX', 'x')
+      expect(names().slice(0, 6).join('')).toBe('ZXASQW')
+      // The key where QWERTY has Q prints A: AZERTY. A dead key or a name is no letter.
+      key('BracketLeft', 'Dead')
+      key('KeyQ', 'a')
+      expect(names().slice(0, 6).join('')).toBe('WXQSAZ')
+      // The browser's layout, read when the game listens, says better than any guess.
+      nav.keyboard = { getLayoutMap: async () => new Map([['KeyZ', 'y'], ['KeyX', 'x'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyQ', 'q'], ['KeyW', 'w']]) }
+      listenInput({ canvas: fakeCanvas(10, 10).canvas, width: 10, height: 10 })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(names().slice(0, 6).join('')).toBe('YXASQW')
+    } finally {
+      delete nav.keyboard
+      w.addEventListener = before
+      listenInput(null)
+    }
+  })
+
+  it('are what the player sends, checked by the type', () => {
+    const p = new Input()
+    p.feed({ buttons: [], keys: 'WXQSAZ' })
+    expect(p.key('south')).toBe('W')
+    p.feed({ buttons: [] })
+    expect(p.key('l')).toBe('A')
+    expect(() => p.key('jump' as never)).toThrow('no such button')
+  })
+})
+
 describe('tap()', () => {
   const PLAY = { x: 10, y: 10, width: 20, height: 10 }
 

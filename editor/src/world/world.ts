@@ -1230,6 +1230,17 @@ export class World extends Model {
   }
 
   /** Renames a map; the places leading into it follow. Returns the maps changed by that, to save. */
+  /** Sets a map's Frozen switch: the actors it places start frozen in the game. One undo. */
+  setFrozen(name: string, on: boolean) {
+    const map = this.maps.get(name)
+    if (!map || !!map.frozen === on) return
+    const before = cloneMap(map)
+    if (on) map.frozen = true
+    else delete map.frozen
+    this.record(new Map([[name, before]]))
+    this.emit()
+  }
+
   renameMap(from: string, to: string): string[] {
     const m = this.maps.get(from)
     if (!m) return []
@@ -1859,7 +1870,7 @@ function turnedFrame(f: Rect, turn: Turn): Rect {
 }
 
 function sameMap(a: GameMap, b: GameMap) {
-  if (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) return false
+  if (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height || !!a.frozen !== !!b.frozen) return false
   if (a.actors.length !== b.actors.length) return false
   if (a.actors.some((t, i) => t.actor !== b.actors[i].actor || t.x !== b.actors[i].x || t.y !== b.actors[i].y || !sameValue(t.values, b.actors[i].values))) return false
   if (a.sprites.length !== b.sprites.length) return false

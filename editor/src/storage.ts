@@ -23,6 +23,8 @@ export interface Storage {
   readonly kind: 'server' | 'opfs' | 'build'
   /** Name shown in the interface. */
   readonly label: string
+  /** Writes and removals throw: a web build, and the editor opened with ?play (`playOnly`). */
+  readonly readOnly?: boolean
   read(path: string): Promise<Uint8Array | null>
   /** Every file (not folder) directly inside `dir`, by name, in one read: one request on
    * Mac instead of one per file, for what reads a whole folder (opening the board, playing). */
@@ -314,6 +316,28 @@ function workerWrite(projectDir: string, path: string, data: Uint8Array): Promis
  * Picks the storage: the local server if it answers, otherwise OPFS.
  * `?storage=opfs` in the URL forces OPFS (handy for testing on Mac).
  */
+/**
+ * `storage`, read only: what ?play plays from. An AI plays the game at ?play while the person
+ * draws and the AI writes: a page that played and also edited would hold a copy of every
+ * file, and could save one over theirs. So ?play writes nothing, ever, and loudly.
+ */
+export function playOnly(storage: Storage): Storage {
+  const refuse = (path: string): never => {
+    throw new Error(`?play only plays the game, it writes no file (${path}): open the editor without ?play to change it.`)
+  }
+  return {
+    kind: storage.kind,
+    label: storage.label,
+    readOnly: true,
+    read: (path) => storage.read(path),
+    readAll: (dir) => storage.readAll(dir),
+    list: (dir) => storage.list(dir),
+    write: async (path) => refuse(path),
+    remove: async (path) => refuse(path),
+    watch: (listener) => storage.watch(listener),
+  }
+}
+
 export async function openStorage(): Promise<Storage> {
   const forced = new URLSearchParams(location.search).get('storage')
   if (forced !== 'opfs') {

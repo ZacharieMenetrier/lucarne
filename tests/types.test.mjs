@@ -27,6 +27,22 @@ describe('lucarne.d.ts', () => {
     expect(await makeTypes()).toBe(fs.readFileSync(ENGINE_TYPES, 'utf8'))
   }, 60000)
 
+  it('hides every field an @internal comment is over: one comment covers one field', () => {
+    // A comment documents the declaration right under it only: the fields after it, with none
+    // of their own, are public. Each internal field takes its own `/** @internal */`.
+    const runtime = path.join(import.meta.dirname, '..', 'runtime')
+    const leaks = []
+    for (const file of fs.readdirSync(runtime, { recursive: true }).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'))) {
+      const lines = fs.readFileSync(path.join(runtime, file), 'utf8').split('\n')
+      lines.forEach((line, i) => {
+        if (!/^\s*\/\*\*.*@internal.*\*\/\s*$/.test(line)) return
+        const field = /^\s+[\w#]+\s*[?!]?\s*[:=]/
+        if (field.test(lines[i + 1] ?? '') && field.test(lines[i + 2] ?? '')) leaks.push(`${file}:${i + 3}: ${lines[i + 2].trim()}`)
+      })
+    }
+    expect(leaks).toEqual([])
+  })
+
   it('checks the example game with no error', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-types-'))
     fs.cpSync(path.join(import.meta.dirname, 'example-game'), dir, { recursive: true })

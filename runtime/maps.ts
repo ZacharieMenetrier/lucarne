@@ -31,14 +31,16 @@
 //
 // The editor loads every tileset and map before the game's code runs.
 //
-// The game may change tiles while it plays (tiles.ts; see "Changing cells" below), copy a map
-// (`copyMap` in world.ts) and remove any map. A copy is the map as it is now, its changed
-// cells too, in another place, named after its map of the files and its number (`dungeon#2`,
-// the second copy made from maps/dungeon.json since the game started, whatever it was copied
-// from), so it is a map of its own to `mapAt`, `actor.map` and `camera.map`. It sits on a row
-// right of every map of the files, one cell apart, at the first free place along it: a copy
-// removed leaves its place to the next. Changes, copies and removals live in the running game
-// only: a restart (`setMaps`) has none, and the files never see them.
+// The game may change tiles while it plays (tiles.ts; see "Changing cells" below), add a map
+// of the files to the world again (`addMap` in world.ts) and remove any map. A map added is
+// the map as it is drawn, whatever the game changed in the map of the same file, in another
+// place, named after its file and its number (`dungeon#2`, the second added from
+// maps/dungeon.json since the game started), so it is a map of its own to `mapAt`,
+// `actor.map` and `camera.map`. It sits on a row right of every map of the files, one cell
+// apart, at the first free place along it: a map added then removed leaves its place to the
+// next. A map's Frozen (set in the editor, `MapRect.frozen`) freezes the actors it placed;
+// a map added starts with its actors running. Changes, maps added and removals live in the
+// running game only: a restart (`setMaps`) has none, and the files never see them.
 //
 // A guest online runs no game code: it draws the maps from its own files, told by each picture
 // which maps there are (`worldText`) and the changed cells its camera sees (`editedCells`).
@@ -210,6 +212,8 @@ export interface MapData {
   actors: Placement[]
   /** The sprites placed on it. */
   sprites: SpritePlacement[]
+  /** Its actors start frozen (set in the editor; see `MapRect.frozen`). Left out: they run. */
+  frozen?: boolean
 }
 
 /**
@@ -267,11 +271,11 @@ export interface TilesetData {
 export type { Rect }
 
 /**
- * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `copyMap()` give it,
- * and how to take it out of the world.
+ * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `addMap()` give it,
+ * its freeze, and how to take it out of the world.
  */
 export class MapRect {
-  /** Its name: its file's (`dungeon`), or a copy's (`dungeon#2`, see `copyMap`). */
+  /** Its name: its file's (`dungeon`), or that of a map added while the game plays (`dungeon#2`, see `addMap`). */
   readonly name: string
   readonly x: number
   readonly y: number
@@ -293,9 +297,24 @@ export class MapRect {
   }
 
   /**
+   * Freezes the actors this map placed, or lets them run again: a room asleep until the
+   * player comes, or a map that is only a pattern for `addMap`. Whoever else walks in (the
+   * hero) runs as before, and its own actors stay frozen wherever they walk. An actor runs when
+   * neither its own `frozen`, its map's nor `game.frozen` is set. It starts as the editor sets
+   * it (the map's Frozen switch); a map added with `addMap` starts with its actors running.
+   */
+  get frozen(): boolean {
+    return byName.get(this.name)?.home.frozen ?? false
+  }
+  set frozen(v: boolean) {
+    freezeHook(this, v)
+  }
+
+  /**
    * Takes the map out of the world, now, with every actor standing in it (by its feet): the
-   * hero too, if it is still there. A map of the files as well as a copy: a bridge that falls,
-   * a level left behind. It comes back only when the game starts again. Again: nothing happens.
+   * hero too, if it is still there. A map of the files as well as one added: a bridge that
+   * falls, a level left behind. A map of the files comes back only when the game starts again;
+   * `addMap` can add it again, as it is drawn. Again: nothing happens.
    */
   remove(): void {
     if (!this.removed) removeHook(this)
@@ -304,10 +323,32 @@ export class MapRect {
 
 /** What `remove()` does, which world.ts sets: it takes out the actors too. */
 let removeHook: (r: MapRect) => void = () => {}
+/** What setting `frozen` does, which world.ts sets: the actors' clocks follow. */
+let freezeHook: (r: MapRect, on: boolean) => void = () => {}
 
 /** @internal Called once by world.ts. */
 export function onRemoveMap(fn: (r: MapRect) => void) {
   removeHook = fn
+}
+
+/** @internal Called once by world.ts. */
+export function onFreezeMap(fn: (r: MapRect, on: boolean) => void) {
+  freezeHook = fn
+}
+
+/**
+ * A map's freeze, shared by the actors it placed (see world.ts): one object per map in the
+ * world, so setting it reaches them all at once.
+ */
+export interface Home {
+  frozen: boolean
+}
+
+/** @internal The freeze of the actors a map of the world placed; throws for a map not in the world. */
+export function homeOf(name: string): Home {
+  const m = byName.get(name)
+  if (!m) throw new Error(`No map named "${name}" in the world.`)
+  return m.home
 }
 
 /** A tileset as maps take tiles from it: its picture, and its tiles' boxes and layers. */
@@ -328,21 +369,20 @@ interface LoadedTileset {
 /**
  * A map as the engine keeps it: with its tiles' pictures and boxes by tileset.
  *
- * A map of the world shares its planes with its file, and a copy with the map it was copied
- * from, until its first change (`own`): then it takes its own. So the game never changes what
- * the editor handed it, and a copy is the map as it was when copied, whatever happens to that
- * map after. Its lists by tileset are made again when a change adds a tileset or an animation
+ * A map of the world shares its planes with its file, a map added too, until its first change
+ * (`own`): then it takes its own. So the game never changes what the editor handed it, and a
+ * map added is the map as drawn, whatever happened to the others of its file. Its lists by tileset are made again when a change adds a tileset or an animation
  * (`derive`), never changed in place: a map that shares them never sees it.
  */
 interface LoadedMap {
   data: MapData
-  /** The map of the files it is, or is a copy of (`dungeon` for `dungeon#3`). */
+  /** The map of the files it is, or was added from (`dungeon` for `dungeon#3`). */
   file: string
   /** Does it own its planes, `tilesets` and `animations`? Not until its first change. */
   own: boolean
   /**
    * The cells changed while the game plays, by their place in the planes: the text of what
-   * each holds (see `cellText`). A copy starts with its map's. What a guest online is sent of
+   * each holds (see `cellText`). A map added starts with none. What a guest online is sent of
    * the maps, besides which there are (see `editedCells`).
    */
   edited: Map<number, string>
@@ -361,6 +401,8 @@ interface LoadedMap {
   durations: (number[] | undefined)[]
   /** The layers it has tiles on, as a mask (bit n: layer n): a layer it has none on is skipped. */
   onLayers: number
+  /** The freeze of the actors it placed (see `MapRect.frozen`): its own, in the world. */
+  home: Home
 }
 
 /**
@@ -371,14 +413,14 @@ const CHUNK = 32
 
 let size = 16
 let tilesets = new Map<string, LoadedTileset>()
-/** The maps of the files, as the editor handed them: what copies and a guest's maps start from. */
+/** The maps of the files, as the editor handed them: what maps added and a guest's maps start from. */
 let files = new Map<string, LoadedMap>()
 let maps: LoadedMap[] = []
 /** The maps of the files taken out of the world, in the order they were. */
 let removedFiles: string[] = []
-/** The copies made of each map of the files (or of its copies) since the game started: the next one's number. */
+/** The maps added from each map of the files since the game started: the next one's number. */
 let copiesMade = new Map<string, number>()
-/** Where copies go, in cells: right of every map of the files, one cell apart, along its top. */
+/** Where maps added go, in cells: right of every map of the files, one cell apart, along its top. */
 let shelfX = 0
 let shelfY = 0
 /** Which maps are in the world, as text (`worldText`): null until asked again after a change. */
@@ -422,7 +464,7 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
   )
   files = new Map(
     mapList.map((data) => {
-      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], animations: [], formats: [], durations: [], onLayers: 0 })
+      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], animations: [], formats: [], durations: [], onLayers: 0, home: { frozen: false } })
       for (const plane of data.planes) for (const code of plane) if (code) m.onLayers |= 1 << layerOfCode(m, code)
       return [data.name, m]
     }),
@@ -453,7 +495,7 @@ export function resetMaps() {
 
 /** A map of the files, put in the world: its own, sharing the file's planes until it changes one. */
 function inWorld(f: LoadedMap): LoadedMap {
-  return { ...f, own: false, edited: new Map() }
+  return { ...f, own: false, edited: new Map(), home: { frozen: f.data.frozen === true } }
 }
 
 /** Makes a map's lists by tileset from its `tilesets` and `animations` (new lists: another map may share the old ones). */
@@ -490,43 +532,40 @@ function listInChunks(m: LoadedMap, out = false) {
   }
 }
 
-/** Is this a copy's name (`dungeon#2`)? Files never have a `#` in their names. */
+/** Is this the name of a map added while the game plays (`dungeon#2`)? Files never have a `#` in their names. */
 export function isCopyName(name: string): boolean {
   return name.includes('#')
 }
 
-/** The map of the files a map is, or is a copy of: `dungeon` for `dungeon#3`. */
+/** The map of the files a map is, or was added from: `dungeon` for `dungeon#3`. */
 export function fileOf(name: string): string {
   const i = name.indexOf('#')
   return i < 0 ? name : name.slice(0, i)
 }
 
 /**
- * Adds a copy of a map of the world, as it is now (its changed cells too), at the first free
- * place on the row of copies. Returns its data, its name being `<map of the files>#<number>`:
- * a copy of `dungeon#1` is `dungeon#3`, the third copy made from maps/dungeon.json. Throws if
- * the world has no such map.
+ * Adds a map of the files to the world once more, as it is drawn, at the first free place on
+ * the row of maps added. Returns its data, its name being `<map>#<number>`: `dungeon#3` is the
+ * third added from maps/dungeon.json. Its actors run, whatever its file's Frozen says. Throws
+ * if there is no such file.
  */
-export function addCopy(name: string): MapData {
-  const source = byName.get(name)
-  const file = fileOf(name)
-  if (!source) {
-    if (!files.has(file)) throw new Error(`copyMap("${name}"): there is no maps/${file}.json.`)
-    throw new Error(`copyMap("${name}"): "${name}" is not in the world: it was removed${isCopyName(name) ? ', or never made' : ''}.`)
+export function addFromFile(name: string): MapData {
+  const f = files.get(name)
+  if (!f) {
+    if (isCopyName(name)) throw new Error(`addMap("${name}"): a map is added as it is drawn, from its file: addMap("${fileOf(name)}").`)
+    throw new Error(`addMap("${name}"): there is no maps/${name}.json.`)
   }
-  const d = source.data
+  const d = f.data
   let x = shelfX
-  // The first place along the row where it fits, one cell from the copies on either side.
+  // The first place along the row where it fits, one cell from the maps added on either side.
   const row = maps.filter((m) => isCopyName(m.data.name)).sort((a, b) => a.data.x - b.data.x)
   for (const m of row) {
     if (x + d.width + 1 <= m.data.x) break
     x = Math.max(x, m.data.x + m.data.width + 1)
   }
-  const number = (copiesMade.get(file) ?? 0) + 1
-  copiesMade.set(file, number)
-  // Both share the source's planes now: the first of them to change a cell takes its own.
-  source.own = false
-  return place({ ...source, data: { ...d, name: `${file}#${number}`, x, y: shelfY }, edited: new Map(source.edited) })
+  const number = (copiesMade.get(name) ?? 0) + 1
+  copiesMade.set(name, number)
+  return place({ ...inWorld(f), data: { ...d, name: `${name}#${number}`, x, y: shelfY }, home: { frozen: false } })
 }
 
 /** Puts a map in the world. */

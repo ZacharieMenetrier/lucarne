@@ -10,8 +10,9 @@ and on the right the palette, then the maps listed under it.
   under it, an actor that draws nothing (a spawner) included. A click on a map's row
   selects that map (the Map tool takes over), a click on an actor's or a sprite's row that
   one (Select takes over; Shift adds it). What is selected on the maps is lit in the list
-  too: its map opens and the list scrolls to it. A map's ⋮ renames, duplicates or deletes
-  it; an actor's or a sprite's ⋮ duplicates or deletes it. **+** makes a map one screen
+  too: its map opens and the list scrolls to it. A map's ⋮ renames, freezes, duplicates or
+  deletes it: **Freeze its actors** makes the actors it places start frozen in the game, and
+  its row says **frozen** (see [Maps added](maps.md#maps-added)); an actor's or a sprite's ⋮ duplicates or deletes it. **+** makes a map one screen
   big, in free space.
 - **The tools** float over the maps, top left, always the same six: Select (V), the
   pencil (B), the eraser (E), Fill (G), the eyedropper (I) and the Map tool (M).

@@ -33,7 +33,7 @@ in `code/` that extends `Actor` is an actor that is never placed (it can be spaw
   tags, `this.touching(Slime, 'blade', 'hurt')` gives the slimes whose `hurt` area overlaps
   one of this actor's `blade` areas (see [Areas: hits and hurts](boxes.md#areas-hits-and-hurts)).
 - `this.id` is a placed actor's permanent id (null for one spawned; `k3f9a2x1#2` in the
-  second copy of its map of the files, see [Copies of maps](maps.md#copies-of-maps)), `this.map` the name
+  second map added from its file, see [Maps added](maps.md#maps-added)), `this.map` the name
   of the map under its feet (null outside every map).
 - An actor has a box when its header gives it one, usually a sprite's (see "Boxes and
   tags"). The walls and the other actors' boxes whose tags collide with its own stop it;

@@ -454,6 +454,17 @@ describe('hosting', () => {
       tap(8, Array.from({ length: 50 }, (_, i) => [i, 0, 0, 1]), 99)
       step(1)
       expect([players[1].input.pointers.length, players[1].input.device]).toEqual([10, 'touch'])
+      // What their keys print, for the prompts the host draws for them: one character per
+      // letter button, or nothing changes.
+      const keys = (n: number, k: unknown) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, b: 0, d: 0, k, ack: -1 }))
+      keys(9, 'WXQSAZ')
+      step(1)
+      expect(players[1].input.key('south')).toBe('W')
+      keys(10, 'W\nQSAZ')
+      keys(11, 'too long!')
+      keys(12, 42)
+      step(1)
+      expect(players[1].input.key('south')).toBe('W')
     } finally {
       clock.mockRestore()
     }

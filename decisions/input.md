@@ -13,9 +13,15 @@ Decided and built 2026-12-06:
   player, sent online. `yield* tap(area)` waits for a tap and takes it, as `press` does.
 - **`input.hold(...buttons)`**: game code holds buttons for the next update, so a game's own
   touch pad presses the real buttons, and everything that reads buttons works with it.
+- **Prompts name the printed key** (2026-12-13): `input.key(button)`, what the player's
+  keyboard prints on the key of a button. The browser's layout where there is one (Chromium);
+  elsewhere, the keys pressed, and one letter that only AZERTY or QWERTZ prints there tells
+  the rest. The keys stay places: only their names follow the layout.
 - **No engine-drawn controller**: games draw their touch controls and turn fingers into
   buttons with `input.hold`.
 
 **Why:** an on-screen controller is UI, which every game wants differently ([ui.md](ui.md)).
-**Rejected:** analog input; a touch-only API; anything "touchable" decided by the engine.
+**Rejected:** analog input; keys mapped by the letter printed (`KeyboardEvent.key`), which
+would scatter the buttons on other layouts and change with Shift or a dead key; guessing the
+layout from the language; a touch-only API; anything "touchable" decided by the engine.
 **Open:** how Safari reports a Switch controller (by position? recognised as Nintendo?).

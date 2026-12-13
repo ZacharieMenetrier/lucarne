@@ -54,6 +54,18 @@ as the sprites, on every device. There is no font in the engine: a game that wri
 its own, in `fonts/`. With one font there, `font()` and `screen.text` use it; with several,
 name one: `font('small')`.
 
+Text **stands on its capitals**: `screen.text(t, x, y)` puts the top of its capitals on `y`,
+whatever the font's cells hold above them. Accents (É) rise above `y`, descenders (g, p) hang
+below the capitals' foot, and the lines are `font().lineHeight` apart (a cell's height).
+`measure()` is the capitals' block: its width, and from the top of the first line's capitals
+to the foot of the last line's. So a box with even padding around it looks even, in any font:
+
+```ts
+const size = font().measure(name)
+screen.panel(sprite('frame'), x, y, size.width + 8, size.height + 8)
+screen.text(name, x + 4, y + 4, '#f4f4f4')     // 4 pixels around the capitals
+```
+
 A font is only its image, `fonts/<name>.png`, and it sits on the board with the sprites, in
 the **Fonts** tab of the list. Every font has the same characters in the same cells:
 ASCII, Latin-1 (French accents among them) and a few more (`Œ œ € … ' " – ← ↑ → ↓ ♥`), 16
@@ -64,6 +76,8 @@ the color the game writes it in), and it is in the font:
 - a character starts at its first column of ink, and the next one starts one pixel after
   its last: redraw a letter wider and the text makes room for it;
 - a line is one cell high, a space half a cell wide;
+- the capitals A to Z say where text stands: draw them on the same rows, and keep the rows
+  above them for accents and the rows under them for descenders;
 - a character the font does not have (its cell is empty) is written as `?`.
 
 **+** makes a font: blank, with cells of 8 × 8 pixels (drag a corner to change the size

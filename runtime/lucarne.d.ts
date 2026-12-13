@@ -47,11 +47,11 @@ declare class Box implements Rect {
   as(tag: Tag): Box;
 }
 /**
- * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `copyMap()` give it,
- * and how to take it out of the world.
+ * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `addMap()` give it,
+ * its freeze, and how to take it out of the world.
  */
 declare class MapRect {
-  /** Its name: its file's (`dungeon`), or a copy's (`dungeon#2`, see `copyMap`). */
+  /** Its name: its file's (`dungeon`), or that of a map added while the game plays (`dungeon#2`, see `addMap`). */
   readonly name: string;
   readonly x: number;
   readonly y: number;
@@ -60,9 +60,19 @@ declare class MapRect {
   /** Was it taken out of the world? */
   get removed(): boolean;
   /**
+   * Freezes the actors this map placed, or lets them run again: a room asleep until the
+   * player comes, or a map that is only a pattern for `addMap`. Whoever else walks in (the
+   * hero) runs as before, and its own actors stay frozen wherever they walk. An actor runs when
+   * neither its own `frozen`, its map's nor `game.frozen` is set. It starts as the editor sets
+   * it (the map's Frozen switch); a map added with `addMap` starts with its actors running.
+   */
+  get frozen(): boolean;
+  set frozen(v: boolean);
+  /**
    * Takes the map out of the world, now, with every actor standing in it (by its feet): the
-   * hero too, if it is still there. A map of the files as well as a copy: a bridge that falls,
-   * a level left behind. It comes back only when the game starts again. Again: nothing happens.
+   * hero too, if it is still there. A map of the files as well as one added: a bridge that
+   * falls, a level left behind. A map of the files comes back only when the game starts again;
+   * `addMap` can add it again, as it is drawn. Again: nothing happens.
    */
   remove(): void;
 }
@@ -134,6 +144,17 @@ declare class Input {
    */
   pressed(button: Button): boolean;
   /**
+   * What is printed on the key that presses the button, on this player's keyboard: what a
+   * prompt for the keyboard writes. `'south'` is `'Z'` on QWERTY, `'W'` on AZERTY, `'Y'` on
+   * QWERTZ; `'left'` is `'←'`, `'select'` `'Shift'`, `'start'` `'Enter'`.
+   *
+   *   if (input.device === 'keyboard') screen.text(`${input.key('south')} Talk`, 8, 8, '#fff')
+   *
+   * In Chrome, Edge and the desktop app, the browser says the layout. In Safari and Firefox,
+   * the keys pressed say it: until a letter is pressed, the names are QWERTY's.
+   */
+  key(button: Button): string;
+  /**
    * Holds these buttons for the next update, as if the player held them too: a game's own
    * controls (a touch pad drawn on the screen, read from the pointers) press the same buttons
    * as the keyboard and the gamepads, so `press()`, `input.pressed` and a script taking a press
@@ -179,7 +200,8 @@ interface ScreenArea {
 }
 /**
  * Waits `count` updates (60 per second); `wait()` waits for the next one. An actor's script
- * counts only the updates in which it ran: not the ones it spent frozen.
+ * counts only the updates in which it ran: not the ones it spent frozen. `wait(0)` does not
+ * wait: the script goes on at once (a computed delay that reached 0).
  */
 export declare function wait(count?: number): Waitable;
 /**
@@ -393,8 +415,8 @@ export declare class Actor {
   /**
    * Frozen, it stands still in time: its scripts don't run (they keep their place), its waits
    * don't count, its animations hold their frame. It is still drawn and solid, and a service
-   * can still move it. `game.frozen` freezes every actor at once; this one stays frozen while
-   * its own is set, whatever `game.frozen` does.
+   * can still move it. `game.frozen` freezes every actor at once, `map.frozen` the actors a map
+   * placed; this one stays frozen while its own is set, whatever the others do. Reads its own.
    */
   get frozen(): boolean;
   set frozen(v: boolean);
@@ -466,24 +488,30 @@ type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
  */
 export declare function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T;
 /**
- * Copies a map of the world into it, while the game plays: its tiles as they are now, its
- * sprites, and its actors as the map places them, in a free place of its own, away from every
- * other map. A copy may be copied too. Each of its actors is built and put in the world, then
- * their `create()` runs, as when the game starts: a link to an actor of the map leads to its
- * copy, a place into the map leads into the copy. Returns where it is, once every `create()`
- * is done.
+ * Adds a map of the files to the world again, while the game plays, as it is drawn: its
+ * tiles, its sprites, and its actors as it places them, in a free place of its own, away from
+ * every other map. What the game changed in the maps of that file is not in it, and its actors
+ * run even if the map is Frozen in the editor: a map that is only a pattern stays frozen, and
+ * each map added from it plays. Each of its actors is built and put in the world, then their
+ * `create()` runs, as when the game starts: a link to an actor of the map leads to its twin in
+ * this one, a place into the map leads into this one. Returns where it is, once every
+ * `create()` is done.
  *
- *   const floor = copyMap('dungeon')               // dungeon#1, then dungeon#2…
+ *   const floor = addMap('dungeon')                // dungeon#1, then dungeon#2…
  *   hero.place(floor.x + 40, floor.y + 96)
  *   …
  *   floor.remove()                                 // and every actor still in it
  *
- * It is named after its map of the files and its number, counting every copy made from that
- * file since the game started (a copy of `dungeon#1` is `dungeon#3` when it is the third), and
- * its actors' ids are their file's followed by the same `#<number>`. Changes to the map after
- * it is copied are not the copy's, nor the other way round. A restart has no copies.
+ * It is named after its file and its number, counting every map added from that file since
+ * the game started, and its actors' ids are their file's followed by the same `#<number>`. A
+ * restart has none.
  */
-export declare function copyMap(name: string): MapRect;
+export declare function addMap(name: string): MapRect;
+/** A point of the world, as a camera's follow function gives it. */
+interface Point {
+  x: number;
+  y: number;
+}
 /**
  * What part of the world a player's screen shows: (x, y) is the world position at the top
  * left of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
@@ -492,8 +520,14 @@ export declare function copyMap(name: string): MapRect;
 declare class Camera {
   x: number;
   y: number;
-  fromY: number;
-  jumped: boolean;
+  /**
+   * Moves the picture of the world, in pixels, after the camera followed and stopped at its
+   * map's edges: a shake, a jolt, a sway. It may show past the map's edge, and only the world
+   * moves (`ui()` stays). `x` and `y` keep where the camera looks.
+   *
+   *   camera.offset = { x: Math.round(Math.sin(time.ticks * 2.3) * shake), y: 0 }
+   */
+  offset: Point;
   /**
    * The name of the map the camera is in: the map of the actor it follows, so the room the
    * player is in. Null when it follows nothing, or its actor is outside every map.
@@ -508,8 +542,14 @@ declare class Camera {
    * It stays inside the map the actor is in, stopping at its edges. When the actor goes
    * into another map, the camera snaps to it at once: maps are never smaller than the
    * screen, so the maps around the one shown never appear.
+   *
+   * With `look`, it keeps the point `look` gives in the middle instead, still inside the
+   * actor's map: a camera that looks ahead, eases, or frames two players. `look` is called
+   * after every script of the update, so it sees where every actor ended up, and only reads.
+   *
+   *   camera.follow(hero, () => ({ x: hero.x + hero.facing * 24, y: hero.y - 8 }))
    */
-  follow(actor: Actor | null): void;
+  follow(actor: Actor | null, look?: () => Point): void;
 }
 /** Player 1's camera: what the screen of the machine running the game shows. */
 export declare const camera: Camera;
@@ -652,7 +692,7 @@ interface TextOptions {
 }
 declare class Font {
   readonly name: string;
-  /** Height of a line, in pixels. */
+  /** How far a line is from the next, in pixels: a cell's height. */
   readonly lineHeight: number;
   private readonly glyphs;
   private readonly spaceAdvance;
@@ -671,7 +711,11 @@ declare class Font {
   lines(text: string, width?: number): string[];
   /** Width of one line, in pixels. */
   lineWidth(line: string): number;
-  /** Size of a text as written, wrapped at `width` if given. */
+  /**
+   * Size of a text as written, wrapped at `width` if given: from the top of its first line's
+   * capitals to the foot of its last line's. Accents rise above it, descenders (g, p) hang
+   * below it, as `screen.text` writes it.
+   */
   measure(text: string, width?: number): {
     width: number;
     height: number;
@@ -713,8 +757,9 @@ export declare const screen: {
    */
   panel(s: Sprite, x: number, y: number, width: number, height: number): void;
   /**
-   * Writes text with its top left on (x, y), in the game's font (see fonts.ts). Lines
-   * break at "\n", and between words to fit `options.width`.
+   * Writes text with the top of its capitals on y, its first character at x, in the game's
+   * font (see fonts.ts): accents rise above y, descenders (g, p) hang below. Lines break at
+   * "\n", and between words to fit `options.width`, `font().lineHeight` apart.
    */
   text(text: string, x: number, y: number, color: string, options?: TextOptions): void;
 };

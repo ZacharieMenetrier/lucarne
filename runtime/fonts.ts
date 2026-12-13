@@ -6,6 +6,12 @@
 //   screen.text(line, 8, 8, '#f4f4f4', { width: 120 })     // wrapped at 120 pixels
 //   font().measure('Hello!')                               // { width, height }
 //
+// Text stands on its capitals: (x, y) is the top left of its first capital, wherever the
+// font's cells put it. A cell has rows above the capitals for accents (É) and below them for
+// descenders (g, p); those are drawn above y and below the measured height, as accents and
+// descenders hang outside a line in print. So a box with even padding around `measure()`
+// looks even, whatever the font, and nothing has to be guessed from its cells.
+//
 // A font is only its image, so that drawing it is all there is to making one:
 // - Every font has the same characters, in the same cells: FONT_CHARACTERS, FONT_COLUMNS to
 //   a row. The cell's size is the image's size divided by that grid; a line is a cell high.
@@ -16,6 +22,8 @@
 //   width to set, and no other spacing (most pixel fonts are spaced this way).
 // - A space is half a cell wide. An empty cell is a character the font does not have:
 //   "?" is drawn instead.
+// - The capitals (A to Z) are where text stands: their highest and lowest rows of ink. A font
+//   without them stands on all its characters' ink.
 //
 // There is no font in the engine: a game that writes text brings its own, in fonts/.
 
@@ -102,10 +110,43 @@ export function measureGlyphs(cellWidth: number, cellHeight: number, ink: (x: nu
   })
 }
 
+const CAPITALS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/**
+ * The rows of a cell the capitals' ink is on (every character's, for a font without
+ * capitals; the whole cell for a font without ink): where text stands.
+ */
+export function capitalRows(cellWidth: number, cellHeight: number, ink: (x: number, y: number) => boolean): { top: number; height: number } {
+  const chars = [...FONT_CHARACTERS]
+  const span = (which: (ch: string) => boolean) => {
+    let top = Infinity
+    let bottom = -1
+    chars.forEach((ch, i) => {
+      if (!which(ch)) return
+      const ox = (i % FONT_COLUMNS) * cellWidth
+      const oy = Math.floor(i / FONT_COLUMNS) * cellHeight
+      for (let y = 0; y < cellHeight; y++) {
+        for (let x = 0; x < cellWidth; x++) {
+          if (!ink(ox + x, oy + y)) continue
+          top = Math.min(top, y)
+          bottom = Math.max(bottom, y)
+          break
+        }
+      }
+    })
+    return bottom < 0 ? null : { top, height: bottom - top + 1 }
+  }
+  return span((ch) => CAPITALS.includes(ch)) ?? span(() => true) ?? { top: 0, height: cellHeight }
+}
+
 export class Font {
   readonly name: string
-  /** Height of a line, in pixels. */
+  /** How far a line is from the next, in pixels: a cell's height. */
   readonly lineHeight: number
+  /** @internal The rows of a cell the capitals are on: from `top`, `capHeight` high (see the top of this file). */
+  readonly top: number
+  /** @internal */
+  readonly capHeight: number
   /** @internal Size of a cell. */
   readonly cellWidth: number
   /** @internal */
@@ -131,6 +172,9 @@ export class Font {
     this.lineHeight = this.cellHeight
     this.spaceAdvance = Math.ceil(this.cellWidth / 2)
     const chars = [...FONT_CHARACTERS]
+    const rows = capitalRows(this.cellWidth, this.cellHeight, data.ink)
+    this.top = rows.top
+    this.capHeight = rows.height
     measureGlyphs(this.cellWidth, this.cellHeight, data.ink).forEach((g, i) => {
       if (!g || SPACES.has(chars[i])) return
       this.glyphs.set(chars[i], g)
@@ -178,10 +222,14 @@ export class Font {
     return w
   }
 
-  /** Size of a text as written, wrapped at `width` if given. */
+  /**
+   * Size of a text as written, wrapped at `width` if given: from the top of its first line's
+   * capitals to the foot of its last line's. Accents rise above it, descenders (g, p) hang
+   * below it, as `screen.text` writes it.
+   */
   measure(text: string, width?: number) {
     const lines = this.lines(text, width)
-    return { width: Math.max(0, ...lines.map((l) => this.lineWidth(l))), height: lines.length * this.lineHeight }
+    return { width: Math.max(0, ...lines.map((l) => this.lineWidth(l))), height: (lines.length - 1) * this.lineHeight + this.capHeight }
   }
 
   /** @internal The ink of a character (or of "?" for one the font lacks), null for none. */

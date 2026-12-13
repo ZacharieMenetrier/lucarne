@@ -20,7 +20,7 @@ import { animation } from '../runtime/animation'
 import { MemoryStore, allSaves, openSaves, saves } from '../runtime/saves'
 import { random, seedRandom } from '../runtime/random'
 import { flag, lines, link, number, oneOf, place, text } from '../runtime/values'
-import { Actor, actorsIn, byId, camera, copyMap, find, pictureActor, placeActors, registerActors, schemaOf, showWorld, spawn, worldActors } from '../runtime/world'
+import { Actor, actorsIn, addMap, byId, camera, find, pictureActor, placeActors, registerActors, schemaOf, showWorld, spawn, worldActors } from '../runtime/world'
 
 const sheet = {} as CanvasImageSource
 const spriteData = (name: string, durations = [100], extra: Partial<SpriteData> = {}): SpriteData => ({ name, frameWidth: 8, frameHeight: 8, durations, sheet, ...extra })
@@ -258,9 +258,41 @@ describe('scripts', () => {
     step(5)
     // A wait ends at the start of an update (time.ticks counts the updates done).
     expect(log).toEqual([2, 3])
-    expect(() => h.start((function* () { yield wait(0) })())).toThrow('wait(n) takes a whole number of updates, 1 or more')
+    expect(() => h.start((function* () { yield wait(-1) })())).toThrow('wait(n) takes a whole number of updates, 0 or more')
     expect(() => h.start((function* () { yield wait(1.5) })())).toThrow('wait(n) takes a whole number')
     expect(() => wait()).toThrow('wait() only works in a script: yield wait(30) inside a function* started with start().')
+  })
+
+  it('go on at once through wait(0), and stop a loop that never waits', () => {
+    class Hero extends Actor {}
+    const h = spawn(Hero)
+    const log: string[] = []
+    h.start(
+      (function* (): Script {
+        // A cooldown already spent: no wait, the same update.
+        yield wait(0)
+        log.push(`went on at ${time.ticks}`)
+        yield wait(2)
+        log.push(`waited to ${time.ticks}`)
+      })(),
+    )
+    expect(log).toEqual(['went on at 0'])
+    step(2)
+    // As wait(2) from anywhere: it ends at the start of the second update (ticks counts those done).
+    expect(log).toEqual(['went on at 0', 'waited to 1'])
+    // A delay that stays 0 in a loop: stopped at its line instead of freezing the page.
+    let n = 0
+    expect(() =>
+      h.start(
+        (function* (): Script {
+          for (;;) {
+            n++
+            yield wait(0)
+          }
+        })(),
+      ),
+    ).toThrow('wait(0) 1000 times in one update')
+    expect(n).toBe(1001)
   })
 
   it('give a press to the press() waiters first, and take it', () => {
@@ -890,7 +922,7 @@ describe('ids and links', () => {
   })
 })
 
-describe('copies of maps', () => {
+describe('maps added', () => {
   class Door extends Actor.with({ to: place() }) {}
   class Lever extends Actor.with({ door: link(Door), far: link(Door) }) {
     made = 0
@@ -911,29 +943,29 @@ describe('copies of maps', () => {
 
   it('put the map in a free place with its actors, named and ided by their number', async () => {
     await play(mod, data())
-    const c = copyMap('room')
+    const c = addMap('room')
     // Right of every map (40 cells), one cell apart; a map of its own.
     expect([c.name, c.x, c.y, c.width, c.height]).toEqual(['room#1', 41 * 16, 0, 320, 192])
     expect(map('room#1')).toEqual({ name: 'room#1', x: 656, y: 0, width: 320, height: 192 })
     const door = byId('door0001#1', Door)!
     const lever = byId('lever001#1', Lever)!
     expect([door.x, door.y, door.map]).toEqual([656 + 8, 8, 'room#1'])
-    // Every actor of the copy is in the world before the first create() runs.
+    // Every actor of the map added is in the world before the first create() runs.
     expect(lever.made).toBe(worldActors().length)
-    // Links and places into the map lead into the copy; the others stay.
+    // Links and places into the map lead into the one added; the others stay.
     expect(lever.door).toBe(door)
     expect(lever.far).toBe(byId('door0002'))
     expect(door.to).toEqual({ map: 'room#1', x: 656 + 40, y: 24 })
     expect(byId('door0002#1')).toBe(null)
-    const second = copyMap('room')
+    const second = addMap('room')
     expect([second.name, second.x]).toEqual(['room#2', 656 + 320 + 16])
     expect(mapAt(second.x, 0)?.name).toBe('room#2')
   })
 
   it('are removed with the actors standing in them, and leave their place to the next', async () => {
     await play(mod, data())
-    const first = copyMap('room')
-    const second = copyMap('room')
+    const first = addMap('room')
+    const second = addMap('room')
     const visitor = spawn(Door, { x: first.x + 4, y: 4 })
     const lever = byId('lever001#1', Lever)!
     lever.place(10, 10)
@@ -943,53 +975,123 @@ describe('copies of maps', () => {
     expect(mapAt(first.x, 0)).toBe(null)
     expect(() => map('room#1')).toThrow('No map named "room#1"')
     first.remove()
-    // The third copy takes the first's place, with its own number.
-    const third = copyMap('room')
+    // The third takes the first's place, with its own number.
+    const third = addMap('room')
     expect([third.name, third.x]).toEqual(['room#3', first.x])
     expect(JSON.parse(worldText())).toEqual({ copies: [['room#2', 62, 0], ['room#3', 41, 0]], removed: [] })
   })
 
   it('are gone when the game starts again', async () => {
     await play(mod, data())
-    copyMap('room')
+    addMap('room')
     await play(mod, data())
     expect(mapAt(656, 0)).toBe(null)
-    expect(copyMap('room').name).toBe('room#1')
+    expect(addMap('room').name).toBe('room#1')
   })
 
-  it('are refused for no map of the world, and outside create() and scripts', async () => {
+  it('are refused for no map of the files, and outside create() and scripts', async () => {
     await play(mod, data())
-    expect(() => copyMap('cave')).toThrow('copyMap("cave"): there is no maps/cave.json.')
-    expect(() => copyMap('room#4')).toThrow('copyMap("room#4"): "room#4" is not in the world: it was removed, or never made.')
-    expect(() => inPhase('draw', () => copyMap('room'))).toThrow('copyMap()')
+    expect(() => addMap('cave')).toThrow('addMap("cave"): there is no maps/cave.json.')
+    addMap('room')
+    expect(() => addMap('room#1')).toThrow('addMap("room#1"): a map is added as it is drawn, from its file: addMap("room").')
+    expect(() => inPhase('draw', () => addMap('room'))).toThrow('addMap()')
   })
 
-  it('may be copied: named after their file, their actors ided by it', async () => {
+  it('are the map as drawn, its file\'s map removed or not', async () => {
     await play(mod, data())
-    const first = copyMap('room')
-    const again = copyMap('room#1')
-    expect(again.name).toBe('room#2')
-    const lever = byId('lever001#2', Lever)!
-    // Links and places lead into the new copy, as for a copy of the file.
-    expect(lever.door).toBe(byId('door0001#2'))
-    expect(byId('door0001#2', Door)!.to).toEqual({ map: 'room#2', x: again.x + 40, y: 24 })
-    expect(copyMap('room').name).toBe('room#3')
-    first.remove()
-    expect(copyMap('room#2').name).toBe('room#4')
+    map('room').remove()
+    const added = addMap('room')
+    expect([added.name, byId('lever001#1', Lever)!.door]).toEqual(['room#1', byId('door0001#1')])
+    expect(byId('door0001#1', Door)!.to).toEqual({ map: 'room#1', x: added.x + 40, y: 24 })
   })
 
   it('are shown on a guest as the host has them', async () => {
     await play(mod, data())
-    copyMap('room')
-    copyMap('room')
+    addMap('room')
+    addMap('room')
     map('hall').remove()
     const host = worldText()
     await play(mod, data())
-    copyMap('hall')
+    addMap('hall')
     showWorld(host, new Map())
     expect([mapAt(41 * 16, 0)?.name, mapAt(62 * 16, 0)?.name, mapAt(20 * 16, 0)]).toEqual(['room#1', 'room#2', null])
     showWorld('{"copies":[],"removed":[]}', new Map())
     expect([mapAt(41 * 16, 0), mapAt(20 * 16, 0)?.name]).toEqual([null, 'hall'])
+  })
+})
+
+describe('frozen maps', () => {
+  const log: string[] = []
+  class Guard extends Actor {
+    create() {
+      log.push(`create ${this.id}`)
+      this.start(this.pace())
+    }
+    *pace(): Script {
+      for (;;) {
+        yield wait()
+        log.push(`${this.id} at ${time.ticks}`)
+      }
+    }
+  }
+  const data = (): GameData => {
+    const pattern = room([{ actor: 'guard', id: 'guard001', x: 8, y: 8, values: {} }])
+    pattern.frozen = true
+    return { maps: [pattern, room([], 'hall', 20)] }
+  }
+
+  it('freeze the actors they placed, from the start: their create() runs, their scripts wait', async () => {
+    log.length = 0
+    await play({ actors: { guard: Guard } }, data())
+    step(2)
+    expect(log).toEqual(['create guard001'])
+    expect([map('room').frozen, map('hall').frozen, byId('guard001')!.frozen]).toEqual([true, false, false])
+    // A map added from it plays.
+    log.length = 0
+    addMap('room')
+    step(1)
+    expect(log).toEqual(['create guard001#1', 'guard001#1 at 2'])
+    expect(map('room#1').frozen).toBe(false)
+  })
+
+  it('freeze their own actors wherever they walk, and nobody else', async () => {
+    log.length = 0
+    await play({ actors: { guard: Guard } }, data())
+    const guard = byId('guard001')!
+    guard.place(20 * 16 + 8, 8)
+    const visitor = spawn(Guard, { x: 8, y: 8 })
+    log.length = 0
+    step(1)
+    // The guard walked into the hall and stays frozen; the one spawned in the room runs.
+    expect(log).toEqual(['null at 0'])
+    // Woken up: it runs where it stands, and its own freeze stays its own.
+    map('room').frozen = false
+    step(1)
+    expect(log).toEqual(['null at 0', 'guard001 at 1', 'null at 1'])
+    guard.frozen = true
+    map('room').frozen = true
+    map('room').frozen = false
+    step(1)
+    expect(log.slice(3)).toEqual(['null at 2'])
+    expect(visitor.frozen).toBe(false)
+  })
+
+  it('are true or false, set in create() and scripts, on a map of the world', async () => {
+    await play({ actors: { guard: Guard } }, data())
+    expect(() => {
+      map('hall').frozen = 'yes' as never
+    }).toThrow('map("hall").frozen = yes: it is true or false.')
+    expect(() =>
+      inPhase('draw', () => {
+        map('hall').frozen = true
+      }),
+    ).toThrow('setting frozen')
+    const hall = map('hall')
+    hall.remove()
+    expect(() => {
+      hall.frozen = true
+    }).toThrow('map("hall").frozen: the map was removed.')
+    expect(hall.frozen).toBe(false)
   })
 })
 
@@ -1005,7 +1107,6 @@ describe('maps removed', () => {
     room1.remove()
     expect([room1.removed, door.removed, visitor.removed, mapAt(8, 8), map('hall').removed]).toEqual([true, true, false, null, false])
     expect(() => map('room')).toThrow('No map named "room"')
-    expect(() => copyMap('room')).toThrow('copyMap("room"): "room" is not in the world: it was removed.')
     expect(JSON.parse(worldText())).toEqual({ copies: [], removed: ['room'] })
     room1.remove()
     expect(() => inPhase('draw', () => map('hall').remove())).toThrow('remove()')
@@ -1077,18 +1178,16 @@ describe('changing tiles', () => {
     expect(inPhase('draw', () => tileAt(8, 8, 'main'))?.tileset).toBe('farm')
   })
 
-  it('are a copy\'s as they were when it was copied, and its own after', async () => {
+  it('are not in a map added: it is the map as drawn, and changes on its own', async () => {
     await play({ actors: { dot: Dot } }, data())
     setTile(8, 8, { tileset: 'water' })
-    const copy = copyMap('room')
-    expect(tileAt(copy.x + 8, 8, 'main')).toEqual({ tileset: 'water' })
-    setTile(24, 8, { tileset: 'farm', col: 1, row: 0 })
-    setTile(copy.x + 40, 8, { tileset: 'farm', col: 2, row: 0 })
-    expect([tileAt(copy.x + 24, 8, 'main')?.tileset, tileAt(40, 8, 'main')]).toEqual(['farm', { tileset: 'farm', col: 0, row: 0, turn: 0 }])
-    expect(tileAt(copy.x + 24, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
-    // A copy of the copy has the copy's.
-    const again = copyMap(copy.name)
-    expect([tileAt(again.x + 8, 8, 'main'), tileAt(again.x + 40, 8, 'main')]).toEqual([{ tileset: 'water' }, { tileset: 'farm', col: 2, row: 0, turn: 0 }])
+    const added = addMap('room')
+    expect(tileAt(added.x + 8, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
+    setTile(added.x + 40, 8, { tileset: 'farm', col: 2, row: 0 })
+    expect([tileAt(8, 8, 'main'), tileAt(40, 8, 'main')]).toEqual([{ tileset: 'water' }, { tileset: 'farm', col: 0, row: 0, turn: 0 }])
+    // Another one has neither's.
+    const again = addMap('room')
+    expect([tileAt(again.x + 8, 8, 'main'), tileAt(again.x + 40, 8, 'main')]).toEqual([{ tileset: 'farm', col: 0, row: 0, turn: 0 }, { tileset: 'farm', col: 0, row: 0, turn: 0 }])
     // A restart has the files' tiles.
     await play({ actors: { dot: Dot } }, data())
     expect(tileAt(8, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
@@ -1102,11 +1201,11 @@ describe('changing tiles', () => {
     }
     expect(seen().size).toBe(0)
     setTile(8, 8, { tileset: 'water' })
-    const copy = copyMap('room')
+    const copy = addMap('room')
     setTile(copy.x + 24, 8, { tileset: 'farm', col: 0, row: 1 })
     const world = worldText()
     const cells = seen()
-    expect([...cells.keys()]).toEqual(['room 0', 'room#1 0', 'room#1 1'])
+    expect([...cells.keys()]).toEqual(['room 0', 'room#1 1'])
     // Only what a camera sees, and a cell around it.
     const near = new Map<string, string>()
     editedCells(32, 32, 64, 64, near)
@@ -1114,11 +1213,10 @@ describe('changing tiles', () => {
     // The guest: its maps as the files have them, then the host's.
     await play({ actors: { dot: Dot } }, data())
     showWorld(world, cells)
-    expect([tileAt(8, 8, 'main'), tileAt(copy.x + 24, 8, 'roofs'), tileAt(copy.x + 8, 8, 'main')]).toEqual([{ tileset: 'water' }, { tileset: 'farm', col: 0, row: 1, turn: 0 }, { tileset: 'water' }])
+    expect([tileAt(8, 8, 'main'), tileAt(copy.x + 24, 8, 'roofs'), tileAt(copy.x + 8, 8, 'main')]).toEqual([{ tileset: 'water' }, { tileset: 'farm', col: 0, row: 1, turn: 0 }, { tileset: 'farm', col: 0, row: 0, turn: 0 }])
     // A cell no longer sent is as its file has it.
     showWorld(world, new Map([...cells].filter(([k]) => k !== 'room 0')))
     expect(tileAt(8, 8, 'main')).toEqual({ tileset: 'farm', col: 0, row: 0, turn: 0 })
-    expect(tileAt(copy.x + 8, 8, 'main')).toEqual({ tileset: 'water' })
   })
 })
 

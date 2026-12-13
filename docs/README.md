@@ -34,8 +34,12 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   Misuse fails loudly: at build time when it can, otherwise at the line that did it, saying
   what to do instead.
 - The editor writes the art, maps, songs and sounds (`sprites/`, `tiles/`, `maps/`, `fonts/`,
-  `songs/`, `sounds/`, `instruments/`, `palette.json`, `board.json`): change them in the
-  editor, by hand only when asked. `game.js` is built from the code: commit it, never edit it.
+  `songs/`, `sounds/`, `instruments/`, `palette.json`, `board.json`), and saves each edit at
+  once. Any file may be changed while it is open, by an AI too: the editor shows the change.
+  Write over what is on disk now, never over an older copy: change a file with an edit tool
+  that refuses a file changed since it was read, or with a script that reads and writes it at
+  once, never by writing back what was read earlier (the person's work since would be lost).
+  `game.js` is built from the code: commit it, never edit it.
 
 A game is checked as it is played: `lucarne dev` type-checks the code after each save (a type
 error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:5173/?play` with
@@ -51,7 +55,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [scripts.md](scripts.md) | Scripts and their waits, exact timing, freezing, what may run where |
 | [services.md](services.md) | Services, text and fonts, the UI |
 | [drawing.md](drawing.md) | Sprites, animations, points, shadows, the camera |
-| [maps.md](maps.md) | Maps, changing tiles, copying and removing maps, layers, animated tiles, autotiles, and their files |
+| [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, animated tiles, autotiles, and their files |
 | [world.md](world.md) | The World page, placing actors and sprites on maps, ids |
 | [boxes.md](boxes.md) | Boxes and tags, walls and the collision matrix, hits and hurts |
 | [input.md](input.md) | Buttons, devices, pointers and touch |

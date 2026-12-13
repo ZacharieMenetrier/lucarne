@@ -12,8 +12,8 @@
 // `clearTile` names a layer, as only the eraser chooses one. A changed cell is like any
 // other: drawn, a wall by its boxes from the next move on, an autotile's neighbours redrawn.
 //
-// Changes live in the running game: a restart has none, and the files never see them. A copy
-// of a map (`copyMap`) has its cells as they are when it is copied. A guest online is sent the
+// Changes live in the running game: a restart has none, and the files never see them. A map
+// added (`addMap`) has its file's cells, none of the changes. A guest online is sent the
 // changed cells it sees (see `editedCells` in maps.ts).
 
 import { cellAt, changeCell, layerOfTile, tilesIn, tilesetNamed, tilesetNames, TILESET_COLUMNS, type CellTile } from './maps'

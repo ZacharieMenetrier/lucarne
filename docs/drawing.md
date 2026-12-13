@@ -150,6 +150,25 @@ screen; the camera moves at the end of each update, so it shows where the actor 
 Positions are rounded to display pixels once, relative to the camera, so a followed actor
 stays perfectly still while the world scrolls behind it.
 
+A game writes its own camera with two more pieces, and keeps what only the engine can do:
+the timing, and staying inside the room.
+
+```ts
+camera.follow(hero, () => ({ x: hero.x + hero.facing * 24, y: hero.y - 8 }))   // looks ahead
+camera.offset = { x: Math.round(Math.sin(time.ticks * 2.3) * shake), y: 0 }     // a shake
+```
+
+- `camera.follow(actor, look)` keeps the point `look` gives in the middle instead of the
+  actor: a camera that looks ahead, eases toward the actor, or frames two players. `look` is
+  called at the end of each update, after every script, so it sees where every actor ended up;
+  it only reads (changing the game there throws). The camera still stays inside the actor's
+  map and snaps with it to the next one.
+- `camera.offset` moves the picture of the world after that, by whole or fractional pixels:
+  a shake, a jolt. It is added after the camera stopped at the map's edges, so a room of one
+  screen shakes too, showing a few pixels past its edge (the next map, or nothing). The UI
+  does not move, and `camera.x` and `camera.y` stay where the camera looks. Set it from a
+  script, every update the shake lasts, and back to `{ x: 0, y: 0 }`.
+
 `camera.map` is the name of the map the camera is in (the followed actor's map: the room the
 player is in), and `camera.moved` a signal emitted when it changes (not when a game starts).
 With `actor.map`, they are how an actor decides to rest:

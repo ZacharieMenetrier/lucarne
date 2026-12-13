@@ -22,7 +22,7 @@ leads (see [Places](actors.md#places-and-links)).
   that actor goes into another map, the camera snaps to it at once: the maps around the one
   shown never appear. Outside every map, the camera follows freely.
 - The game may **change tiles** while it plays (see [Changing tiles](#changing-tiles)): hoed soil,
-  an opened door. It may also **copy a map** or **remove** one (see [Copies of maps](#copies-of-maps)):
+  an opened door. It may also **add a map** again or **remove** one (see [Maps added](#maps-added)):
   a dungeon entered again, a house for each player, a bridge that falls.
 - A cell holds **one tile per layer** (see [Layers](#layers)): grass, a flower over it, a roof above
   the actors. Painting a tile replaces the one of its layer in that cell and leaves the others.
@@ -84,42 +84,49 @@ clearTile(x, y, 'roofs')                                 // the roof's tile ther
   (see [Saves](game.md#saves)), and sets it again when it loads.
 - Guests online see the host's tiles: each is sent the changed cells it sees, and only those.
 
-## Copies of maps
+## Maps added
 
-`copyMap('dungeon')` puts a copy of a map in the world while the game plays: its tiles as they
-are now, its sprites and its actors, in a place of its own, away from every other map. It
-returns where it is, as `map()` does, once every actor of the copy is created.
+A map is drawn once, and is in the world from the start. `addMap('dungeon')` puts it in the
+world once more while the game plays, **as it is drawn**: its tiles, its sprites and its
+actors, in a place of its own, away from every other map. It returns where it is, as `map()`
+does, once every actor in it is created.
 
 ```ts
 *descend(): Script {
-  const floor = copyMap('dungeon')            // dungeon#1, then dungeon#2…
+  const floor = addMap('dungeon')             // dungeon#1, then dungeon#2…
   this.hero.place(floor.x + 40, floor.y + 96)
   yield until(() => this.hero.map !== floor.name)
   floor.remove()                              // and every actor still standing in it
 }
 ```
 
-- A copy is the map **as it is**: the tiles the game changed in it are the copy's too. After
-  that, each changes on its own. A copy may be copied in turn.
-- Its **actors** start anew, as the map places them: a running actor cannot be copied. One
-  that was removed from the map is in the copy all the same.
-- A copy is named after its map of the files and its number, counting every copy made from
-  that file since the game started, whatever it was copied from: `dungeon#1`, `dungeon#2`…
-  (a copy of `dungeon#1` is `dungeon#3` when it is the third). `mapAt`, `map()`, `actor.map`
-  and `camera.map` say so, so each copy is a room of its own (`this.map === camera.map`
-  holds only in the same copy).
+- It is the map **as drawn**, whatever the game changed in the map of that file (its tiles,
+  its actors) or in the maps added before, even when that map was removed. After that, it
+  changes on its own. A map is never copied from the world: its actors could not be (a
+  running script cannot be copied), so neither is the rest.
+- A map added is named after its file and its number, counting every map added from that
+  file since the game started: `dungeon#1`, `dungeon#2`… `mapAt`, `map()`, `actor.map` and
+  `camera.map` say so, so each is a room of its own (`this.map === camera.map` holds only in
+  the same one).
 - Its actors are built as the map's are when the game starts: all in the world first, then
   each one's `create()`, in the map's order. Each one's id is its id in the file followed by
-  the copy's number (`k3f9a2x1#2`), and a link or a place that leads into the map leads into
-  the copy.
-- A game that makes its copies in the same order gets the same names and ids on every play,
-  so a save can name them. The copies themselves are never saved: a restart has none, and
-  the game makes them again. Nothing of them reaches the files or the editor's maps.
-- **Any map can be removed**, a copy or a map of the files: `map('bridge').remove()` takes it
-  out with every actor standing in it (by its feet), the hero too if it is still there. A copy's
-  place goes to the next copy; a map of the files comes back only when the game starts again.
-  `removed` says it is gone. Copying and removing happen in `create()` and scripts.
-- Guests online see the host's maps, its copies, and none it removed.
+  the map's number (`k3f9a2x1#2`), and a link or a place that leads into the map leads into
+  the one added.
+- A game that adds its maps in the same order gets the same names and ids on every play, so
+  a save can name them. Maps added are never saved: a restart has none, and the game adds them
+  again. Nothing of them reaches the files or the editor's maps.
+- **A map whose actors start frozen**: its Frozen switch, in its ⋮ on the World page
+  ("Freeze its actors"). Its actors are created and stand still in time, wherever they go,
+  until the game sets `map('crypt').frozen = false` (see [Freezing](scripts.md#freezing)).
+  Anyone else walks in and plays. A map added from it starts with its actors running: a map
+  that is only a pattern for `addMap` is a frozen map, still in the world, that the player
+  could walk into.
+- **Any map can be removed**, one added or a map of the files: `map('bridge').remove()` takes
+  it out with every actor standing in it (by its feet), the hero too if it is still there. A
+  map added leaves its place to the next one added; a map of the files comes back only when
+  the game starts again, or added with `addMap`. `removed` says it is gone. Adding and removing
+  happen in `create()` and scripts.
+- Guests online see the host's maps, the ones it added, and none it removed.
 
 ## Layers
 

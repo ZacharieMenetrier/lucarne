@@ -21,6 +21,7 @@ function checkPhase() {
   const p = currentPhase()
   if (p === 'draw' || p === 'ui') throw new Error('random() while drawing would change the game: draw from values set in a script.')
   if (p === 'condition') throw new Error('random() in an until() condition: an until() condition only reads.')
+  if (p === 'camera') throw new Error('random() in the look of camera.follow(actor, look): it only reads. Pick it in a script.')
   if (p === 'picture') throw new Error('random() while the editor draws actors: pick it in create().')
 }
 

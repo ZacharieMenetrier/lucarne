@@ -19,7 +19,7 @@ create() { this.start(this.patrol()) }              // with the (): a running sc
 
 | Yield | Resumes at the start of the update… |
 | --- | --- |
-| `wait(n)` | …n updates later (n a whole number, 1 or more; `wait()` the next update). An actor's script counts only the updates in which it ran, not the ones it spent frozen. |
+| `wait(n)` | …n updates later (n a whole number; `wait()` the next update). An actor's script counts only the updates in which it ran, not the ones it spent frozen. `wait(0)` does not wait: the script goes on at once, so a computed delay that reached 0 needs no `if`. A loop that goes through `wait(0)` a thousand times in one update never waits: it is stopped there. |
 | `press(button)` | …in which that button is newly pressed, after the wait started (the press that started a conversation never skips its first line). The script takes the press. |
 | `yield* tap(area)` | …in which a finger touches, or the mouse clicks, in that area of the screen (or anywhere, `tap()`), after the wait started; gives that pointer. The script takes the tap (see [Input](input.md#input)). |
 | `until(fn)` | …at which `fn()` is true, checked at the script's turn from the next update on (even if true already). `fn` only reads. |
@@ -55,6 +55,7 @@ With players online, one player's menu must not stop the others' game.
 
 ```ts
 villager.frozen = true          // this actor stands still in time
+map('crypt').frozen = true      // the actors this map placed, wherever they are
 game.frozen = true              // every actor, the ones spawned meanwhile too
 ```
 
@@ -62,15 +63,20 @@ game.frozen = true              // every actor, the ones spawned meanwhile too
   its animations hold their frame. It is still drawn, still solid, found by queries, and a
   service (or another actor's script) can still move, place or remove it: a cutscene. Its
   scripts occupy nothing while it is frozen (see [Areas: hits and hurts](boxes.md#areas-hits-and-hurts)).
-- An actor runs when neither its own `frozen` nor `game.frozen` is set. Turning `game.frozen`
-  off never touches an actor's own: the villager frozen during a conversation stays frozen.
+- An actor runs when neither its own `frozen`, its map's nor `game.frozen` is set. Turning
+  one off never touches the others: the villager frozen during a conversation stays frozen.
+- A map's `frozen` freezes the actors it placed, even once they walk out of it, and nobody
+  else: the hero walks into a frozen room and plays. It starts as the map's Frozen switch says
+  in the editor (see [Maps added](maps.md#maps-added)): a room asleep until the player comes
+  (`map('crypt').frozen = false` wakes it), or a map that is only a pattern for `addMap`. A
+  map added starts with its actors running.
 - Services are never frozen: a menu's script goes on while the world waits behind it.
 - A freeze is plain state: set it back in a `finally`, so that a conversation cut short
   never leaves the world frozen. It takes effect at once: a script frozen during an update
   is skipped from then on.
 - Frozen actors start no sounds; what plays goes on. Only the editor's own pause (Esc) stops
   the whole game, for every player, and every sound.
-- `lucarne.actors()` shows `frozen: true` on a frozen actor; `lucarne.step` says
+- `lucarne.actors()` shows `frozen: true` on a frozen actor (its own freeze or its map's); `lucarne.step` says
   `frozen` for `game.frozen`.
 
 ## What may run where
@@ -80,11 +86,11 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `copyMap`, `remove`, `setTile`, `clearTile`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `game.frozen`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, at the top of a file |
+| `spawn`, `addMap`, `remove`, `setTile`, `clearTile`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `map.frozen`, `game.frozen`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, the `look` of `camera.follow`, at the top of a file |
 | `screen.viewer` | in `draw()` and `ui()` | throws |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
-| `random()` | everywhere but `draw()`, `ui()`, `until` conditions | throws |
+| `random()` | everywhere but `draw()`, `ui()`, `until` conditions, the `look` of `camera.follow` | throws |
 | `use()`, `animation()` | in fields and methods | throws at the top of a file |
 
 The top of a file may define constants, load sprites, sounds and fonts, and declare

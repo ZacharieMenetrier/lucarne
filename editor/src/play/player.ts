@@ -35,6 +35,7 @@ const GAME_DIR = 'game'
 /** The game's files, as the build holds them: read only, fetched next to the page. */
 class BuildStorage implements Storage {
   readonly kind = 'build'
+  readonly readOnly = true
   readonly label: string
 
   constructor(private readonly manifest: BuildManifest) {

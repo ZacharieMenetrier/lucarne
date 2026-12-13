@@ -6,17 +6,17 @@ An AI checks a game the way a player would, without the keyboard or screenshots:
   `lucarne dev` the person keeps running, or at `http://localhost:5172/?play` when the game is
   open in the app. Never start another server on those ports, never stop theirs; if neither
   is running, ask.
-- Only play there. Editors don't sync with each other: an editor opened next to the person's
-  would write an older copy of the sprites, maps and board over theirs. Change the art, maps
-  and `palette.json` in the person's editor, or by hand only when asked.
+- `?play` only plays: it writes no file, so it stays open next to the person's editor, and
+  `lucarne.play()` plays the files as they are now. Never open the editor without `?play`:
+  the person's is the one editing. Change files as the [guide's index](README.md) says.
 - Drive the game from the page's JavaScript with `window.lucarne` (below): it steps exactly,
   even with the page hidden. `lucarne.typeErrors()` says what blocks Play.
 - Smoothness and feel on the person's display can't be judged from pictures: ask them.
 
 ## Driving a game from a script
 
-`?play` at the end of the editor's address opens straight into the game (`?play&seed=42`
-with that seed). In play mode, `window.lucarne` drives it, one update at a time, the same way
+`?play` at the end of the editor's address opens the game alone, without the editor
+(`?play&seed=42` with that seed); Stop opens the editor. In play mode, `window.lucarne` drives it, one update at a time, the same way
 every time, even with the page hidden (what an AI uses to test a game). Sounds played during
 `step` are not heard (many updates run at once): `step` lists them instead. When the game
 fails, `step` stops at that update and rejects with the game's error, a script's too; while
@@ -30,6 +30,7 @@ await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger at (40, 2
                                     // (down: false hovers, as the mouse; a list keeps each pointer's id
                                     //  by its place, so steps that move it drag; device 'touch')
 await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
+await lucarne.step(1, { keys: 'WXQSAZ' })   // an AZERTY keyboard: what input.key() says (south east west north l r)
 lucarne.join()                // a player joins, as a guest online would: their number (2 to 8)
 lucarne.leave(2)              // player 2 leaves
 lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]

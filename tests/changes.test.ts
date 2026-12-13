@@ -10,7 +10,7 @@ import { MusicEditor } from '../editor/src/music/music'
 import { Project } from '../editor/src/project'
 import { SoundEditor } from '../editor/src/sounds/sfx'
 import { newSprite } from '../editor/src/sprite'
-import { ChangedOnDisk, versionOf } from '../editor/src/storage'
+import { ChangedOnDisk, playOnly, versionOf } from '../editor/src/storage'
 import { World } from '../editor/src/world/world'
 import { emptySound } from '../runtime/sound/sfx'
 import { MemoryStorage } from './memory'
@@ -33,6 +33,23 @@ describe('file versions', () => {
 const townText = serializeMap(newMap('town', 0, 0, 4, 2))
 /** town.json as another app writes it: its own layout, one actor more. */
 const townByHand = JSON.stringify({ ...JSON.parse(townText), actors: [{ actor: 'hero', x: 8, y: 8 }] })
+
+describe('?play', () => {
+  it('reads the game folder as it is now, and refuses every write', async () => {
+    const storage = new MemoryStorage({ 'maps/town.json': townText })
+    const play = playOnly(storage)
+    const project = new Project(play)
+    // No palette.json: the default one is played from memory, not written.
+    await project.load()
+    expect(project.palette.length).toBeGreaterThan(0)
+    expect(await storage.read('palette.json')).toBeNull()
+    storage.outside('maps/town.json', townByHand)
+    expect(new TextDecoder().decode((await play.read('maps/town.json'))!)).toBe(townByHand)
+    await expect(play.write('maps/town.json', enc.encode(townText))).rejects.toThrow('?play only plays the game, it writes no file (maps/town.json)')
+    await expect(play.remove('maps/town.json')).rejects.toThrow('writes no file')
+    expect(new TextDecoder().decode((await storage.read('maps/town.json'))!)).toBe(townByHand)
+  })
+})
 
 describe('the project', () => {
   it('saves over the version a page holds, and refuses to once another app changed the file', async () => {

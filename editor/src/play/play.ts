@@ -116,6 +116,8 @@ export class Player {
     private readonly project: Project,
     /** Saves what the editor has not saved yet, so the game plays the sprites as drawn. */
     private readonly saveFirst: () => Promise<void>,
+    /** After Stop: the editor is under the game, unless the page is ?play (main.ts). */
+    private readonly stopped: () => void = () => {},
   ) {
     this.pauseButton = h('button', {
       type: 'button',
@@ -316,6 +318,7 @@ export class Player {
     this.runner?.stop()
     this.runner = null
     this.show(false)
+    this.stopped()
   }
 
   /** The running (or paused) game, for the AI handle. */

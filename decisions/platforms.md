@@ -53,5 +53,20 @@
   instead of writing the game, and each game would keep its own fork.
   **Open:** a local, read-only copy in `lucarne/source/`, written at each start and not
   committed, if AIs are seen needing the source often or offline.
+- **A person and an AI work on one game at once** (2026-12-13): the person draws in the editor
+  while the AI writes any file, the art and maps included, and plays the game at `?play`.
+  Three rules hold it: the editor saves each edit at once, and every write replaces only the
+  version it read (a file changed on disk wins, and the change refused stays in undo, said by
+  name); `?play` is the game alone and writes nothing; the guide tells an AI to write over
+  what is on disk now, never over a copy read earlier (Claude Code's edit tools refuse a file
+  changed since they read it, a script reads and writes at once).
+  **Why:** with autosave, the editor holds an unsaved edit for 0.4 s at most: the risk is not
+  the editor, but an AI writing back a copy it read minutes before. Only the AI knows what it
+  read, so only how it writes can prevent that.
+  **Rejected:** merging both sides of a file (board.json by sprite, maps by cell and actor
+  id): it only helps the editor's 0.4 s, and needs undo by changes rather than snapshots. A
+  lock the AI takes: one more thing to forget, and the person waits. "Change the art only in
+  the editor": the AI could not help with maps, the whole point. Playing the last build that
+  type-checked while the code has errors: an AI would test its change on the code before it.
 - **Everything in English**: code, comments, docs, UI text, tests, commits.
   **Why:** the engine is open source, for everyone.

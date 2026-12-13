@@ -4,6 +4,7 @@
 //     "version": 1,
 //     "x": 0, "y": 0, "width": 24, "height": 14,
 //     "tilesets": ["outdoor", "house"],
+//     "frozen": true,                                    only when its actors start frozen
 //     "cells": [
 //       [0, 3, 1], [[0, 3, 1], [1, 0, 4]], null, …,      one line per row of the map
 //       …
@@ -42,6 +43,9 @@
 // pastes as a copy or duplicates, and keeps it when an actor moves (dragged, nudged, cut and
 // pasted, into another map) or its map moves. A map read without ids gets them, and is saved.
 //
+// "frozen" is the map's Frozen switch: the actors it places start frozen (`MapRect.frozen` in
+// runtime/maps.ts), a room asleep or a pattern for `addMap`. Left out when off.
+//
 // A sprite placed on the map is its name (sprites/<name>.png), where its origin is, in game
 // pixels from the map's top left corner, like an actor's feet, and how it is turned around
 // it when it is (the same numbers as a tile's, see `turnedAround` in runtime/maps.ts): a
@@ -69,6 +73,7 @@ export function parseMap(name: string, text: string): GameMap {
   const size = (v: unknown) => (isInt(v) && v > 0 ? v : 1)
   const map = newMap(name, isInt(raw.x) ? raw.x : 0, isInt(raw.y) ? raw.y : 0, size(raw.width), size(raw.height))
   map.tilesets = Array.isArray(raw.tilesets) ? raw.tilesets.map(String) : []
+  if (raw.frozen === true) map.frozen = true
   const cells = Array.isArray(raw.cells) ? raw.cells : []
   const n = Math.min(cells.length, map.width * map.height)
   const animations: string[] = []
@@ -175,6 +180,7 @@ export function serializeMap(map: GameMap): string {
     '  "version": 1,',
     `  "x": ${map.x}, "y": ${map.y}, "width": ${map.width}, "height": ${map.height},`,
     `  "tilesets": ${JSON.stringify(tilesets)},`,
+    ...(map.frozen ? ['  "frozen": true,'] : []),
     body.join(',\n'),
     '}',
     '',

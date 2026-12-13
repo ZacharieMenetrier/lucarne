@@ -69,6 +69,23 @@ describe('map files', () => {
     expect(tiles(parseMap('town', text))).toEqual(tiles(m))
   })
 
+  it('keep the Frozen switch, only when it is on, and set it in one undo', () => {
+    const m = newMap('crypt', 0, 0, 2, 1)
+    expect(serializeMap(m)).not.toContain('frozen')
+    const w = world()
+    w.addMap(m)
+    const saved: string[] = []
+    w.onEdit = (name) => saved.push(name)
+    w.setFrozen('crypt', true)
+    const text = serializeMap(w.maps.get('crypt')!)
+    expect(text).toContain('  "frozen": true,\n')
+    expect(parseMap('crypt', text).frozen).toBe(true)
+    expect(serializeMap(parseMap('crypt', text))).toBe(text)
+    expect(saved).toEqual(['crypt'])
+    w.undo()
+    expect(w.maps.get('crypt')!.frozen).toBeUndefined()
+  })
+
   it('keep how a tile is turned as a 4th number, only when it is', () => {
     const m = newMap('a', 0, 0, 2, 1)
     put(m, 0, { tileset: 't', col: 1, row: 2, turn: 5 })
