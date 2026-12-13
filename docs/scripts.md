@@ -42,6 +42,19 @@ create() { this.start(this.patrol()) }              // with the (): a running sc
 - A started script runs at once, inside `start()`, until its first `yield`: code after
   `start()` sees what it set up. `start()` returns a handle: `handle.done`, `handle.stop()`
   (its `finally` blocks run now), and it can be yielded.
+- An actor's state is the script it runs, its handle a plain field: what interrupts it stops
+  that script and starts the next, in the same update. There is no state to check every
+  update, and what the cut-short script set up is undone by its `finally`. A script that
+  stops itself ends there: nothing after its `stop()` runs.
+
+  ```ts
+  brain!: ScriptHandle
+  create() { this.brain = this.start(this.fight()) }
+  hurtBy(hero: Hero) {                       // called by the hero's script
+    this.brain.stop()                        // the windup's finally runs now
+    this.brain = this.start(this.stagger())  // ends with yield* this.fight()
+  }
+  ```
 - Removing an actor stops its scripts, `finally` blocks run; a `finally` block cannot wait.
   An error thrown by a script stops the game, naming its owner (`guard k3f9a2x1`, `service
   dialogue`), the function and the line, and the seed.
