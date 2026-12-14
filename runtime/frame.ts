@@ -27,7 +27,7 @@ import { layerCount, layerName } from './layers'
 import { drawMaps } from './maps'
 import { Quads, expandCalls, expandInto, expandPlaced, setOrigin, type Blend, type Keep, type Painter, type Surface } from './paint'
 import { render } from './render'
-import { screen as gameScreen, type Call } from './screen'
+import { screen as gameScreen, valuesOf, type Call, type RenderValues } from './screen'
 import { sceneryNear, type Scenery } from './world'
 import { webglPainter } from './gpu/webgl'
 import { Shader } from './shader'
@@ -53,7 +53,17 @@ export class Thing {
     /** @internal What it draws: an actor's calls, a placed sprite, or a layer's tiles (its place from the bottom). */
     readonly shows: { calls: readonly Call[]; onScreen: boolean } | { placed: Sprite; turn: Turn } | { tiles: number },
   ) {}
+
+  /**
+   * What its `draw()` set with `screen.set`, over the defaults render.ts declares: a placed
+   * sprite and a layer's tiles hold the defaults. The last update's, never between two.
+   */
+  get values(): Readonly<RenderValues> {
+    return valuesOf('calls' in this.shows ? this.shows.calls : NO_CALLS)
+  }
 }
+
+const NO_CALLS: readonly Call[] = []
 
 /** A layer of the frame, from the bottom: its tiles, and its things in no order. */
 export interface FrameLayer {
@@ -141,6 +151,11 @@ export interface Frame {
   readonly camera: { readonly x: number; readonly y: number }
   /** The game's clock, in seconds, between the last two updates. */
   readonly time: number
+  /**
+   * What the game service set with `screen.set` in its `draw()`, then its `ui()`, over the
+   * defaults render.ts declares. The last update's, never between two.
+   */
+  readonly values: Readonly<RenderValues>
   /** The game service's `draw()`: the ground, through the camera. */
   readonly ground: Thing
   /** The layers, from the bottom. */
@@ -270,6 +285,7 @@ function frameOf(pic: Picture, alpha: number, p: Painter | null, screenSurface: 
     scale,
     camera: { x: camX, y: camY },
     time: Math.max(0, pic.ms / 1000 + (alpha - 1) / TICK_RATE),
+    values: valuesOf(pic.ground, pic.ui),
     ground: new Thing(0, 0, 0, 0, { calls: pic.ground, onScreen: false }),
     layers,
     ui: new Thing(0, 0, 0, 0, { calls: pic.ui, onScreen: true }),

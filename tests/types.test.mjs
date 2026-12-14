@@ -207,6 +207,43 @@ export function render(frame: Frame) {
     expect(await typeCheck(d)).toEqual([])
   }, 60000)
 
+  it("types screen.set, frame.values and thing.values from render.ts's values; none without it", async () => {
+    const actor = `import { Actor, screen } from 'lucarne'
+export default class Lamp extends Actor {
+  draw() {
+    screen.set({ depth: 2, mood: 'storm' })
+    // @ts-expect-error: not declared
+    screen.set({ night: 1 })
+    // @ts-expect-error: a number
+    screen.set({ depth: 'deep' })
+    // @ts-expect-error: one of its options
+    screen.set({ mood: 'rain' })
+  }
+}
+`
+    const d = await folder({ 'actors/lamp.ts': actor })
+    fs.writeFileSync(path.join(d, 'render.ts'), `import { flag, number, oneOf, type Frame } from 'lucarne'
+export const values = { depth: number(0), lit: flag(false), mood: oneOf('calm', 'storm') }
+export function render(frame: Frame) {
+  const night: boolean = frame.values.lit
+  const sorted = frame.layers[0].things.sort((a, b) => a.values.depth - b.values.depth)
+  const mood: 'calm' | 'storm' = sorted[0].values.mood
+  frame.screen.draw(sorted)
+  void night, mood
+}
+`)
+    await writeGameTypes(d)
+    expect(await typeCheck(d)).toEqual([])
+    // A render.ts that declares none, and no render.ts at all: a type error says why.
+    fs.writeFileSync(path.join(d, 'actors', 'lamp.ts'), "import { Actor, screen } from 'lucarne'\nexport default class Lamp extends Actor {\n  draw() { screen.set({ depth: 2 }) }\n}\n")
+    fs.writeFileSync(path.join(d, 'render.ts'), "import type { Frame } from 'lucarne'\nexport function render(frame: Frame) { frame.screen.draw(frame.ui) }\n")
+    await writeGameTypes(d)
+    expect((await typeCheck(d)).map((e) => e.message).join('\n')).toContain('render.ts declares no values')
+    fs.rmSync(path.join(d, 'render.ts'))
+    await writeGameTypes(d)
+    expect((await typeCheck(d)).map((e) => e.message).join('\n')).toContain('Only a game with its own render.ts has values')
+  }, 60000)
+
   it('copies the guide, and gives Claude Code its index with links into lucarne/docs/ and the source of its version', async () => {
     const d = await folder({ 'lucarne/docs/gone.md': 'a page the engine no longer has\n' })
     await writeGameGuide(d)

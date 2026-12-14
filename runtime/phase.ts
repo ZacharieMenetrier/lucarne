@@ -49,7 +49,7 @@ export function checkChange(what: string) {
  * `what` names the reading ("find()", "use()").
  */
 export function checkWorld(what: string) {
-  if (phase === 'render') throw new Error(`${what} in render.ts: the pipeline sees the frame, never the world. Read it in draw(), where a shader's value can carry it.`)
+  if (phase === 'render') throw new Error(`${what} in render.ts: the pipeline sees the frame, never the world. Read it in draw(), where screen.set or a shader's value can carry it.`)
 }
 
 /** Why `what` cannot run in this phase. */

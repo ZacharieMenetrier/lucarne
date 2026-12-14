@@ -124,6 +124,9 @@ function writeCalls(calls: readonly Call[]): string {
         const p = ['p', c.sprite.name, c.frame, r(c.x), r(c.y), r(c.w), r(c.h)]
         return c.shader ? [...p, writeShader(c.shader)] : p
       }
+      case 'set':
+        // Exact: a value may be what things are sorted by, which must not differ on a guest.
+        return ['v', c.values]
       case 'text':
         return c.width === undefined ? ['t', c.text, r(c.x), r(c.y), paintText(c.color), c.font.name] : ['t', c.text, r(c.x), r(c.y), paintText(c.color), c.font.name, c.width]
     }
@@ -161,6 +164,9 @@ export function readCalls(text: string): Call[] {
         out.push(shader ? { ...call, shader } : call)
         break
       }
+      case 'v':
+        out.push({ op: 'set', values: Object.freeze({ ...(c[1] as Record<string, unknown>) }) })
+        break
       case 't': {
         const f = fontNamed(c[5] as string)
         const color = readPaint(c[4])

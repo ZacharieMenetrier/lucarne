@@ -748,6 +748,13 @@ declare class Shader<N extends keyof Shaders = keyof Shaders> {
  * `with()` gives it other values.
  */
 export declare function shader<N extends keyof Shaders>(name: N): Shader<N>;
+/**
+ * The values a game's own render.ts declares (`export const values = { night: number(0) }`),
+ * each as its code reads it: what `screen.set` gives, and `frame.values` and `thing.values`
+ * hold. In a game folder, lucarne.d.ts types them from render.ts (see server/gametypes.mjs); a
+ * game without its own render.ts has none.
+ */
+type RenderValues = Record<string, number | string | boolean>;
 export declare const screen: {
   /** Width of the screen, in game pixels. */
   width: number;
@@ -797,6 +804,17 @@ export declare const screen: {
    * the character's pixels, `picture(at)` its glyph.
    */
   text(text: string, x: number, y: number, color: string | Shader, options?: TextOptions): void;
+  /**
+   * Labels what is being drawn with values for the game's own render.ts, which declares them
+   * with their defaults (`export const values = { night: number(0) }`). In an actor's `draw()`,
+   * the actor: render.ts reads `thing.values` (a depth to sort by, a glow to gather). In the game
+   * service's `draw()` or `ui()`, the whole frame: `frame.values`. What an update does not set
+   * keeps its default; the last set wins. Values are the last update's, never between two:
+   * what moves smoothly is `time` in a shader.
+   *
+   *   screen.set({ night: this.dusk })
+   */
+  set(values: Partial<RenderValues>): void;
 };
 /** Why the last session of this machine as a guest ended, for the game to say. */
 type Ended = 'closed' | 'lost';
@@ -874,6 +892,11 @@ declare class Thing {
   readonly order: number;
   /** Its layer, by its place from the bottom. */
   readonly layer: number;
+  /**
+   * What its `draw()` set with `screen.set`, over the defaults render.ts declares: a placed
+   * sprite and a layer's tiles hold the defaults. The last update's, never between two.
+   */
+  get values(): Readonly<RenderValues>;
 }
 /** A layer of the frame, from the bottom: its tiles, and its things in no order. */
 interface FrameLayer {
@@ -926,6 +949,11 @@ interface Frame {
   };
   /** The game's clock, in seconds, between the last two updates. */
   readonly time: number;
+  /**
+   * What the game service set with `screen.set` in its `draw()`, then its `ui()`, over the
+   * defaults render.ts declares. The last update's, never between two.
+   */
+  readonly values: Readonly<RenderValues>;
   /** The game service's `draw()`: the ground, through the camera. */
   readonly ground: Thing;
   /** The layers, from the bottom. */
@@ -1042,4 +1070,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

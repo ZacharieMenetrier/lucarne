@@ -12,12 +12,18 @@
 // The screen is drawn on only while the world is recorded: in the game service's `draw` (the
 // ground, through the camera), in an actor's `draw` (around the actor: (0, 0) is where it is)
 // and in the game service's `ui` (on the screen itself, over everything).
+//
+// `screen.set` draws nothing: it labels what is being drawn with values for a game's own
+// render.ts, which declares them (`export const values = { night: number(0) }`). It is a call
+// like the others, so it is recorded per update and viewer and travels online; the frame reads
+// it back (`valuesOf`): a thing's values from its calls, the frame's from the game service's.
 
 import { checkColor } from './colors'
 import { currentPhase } from './phase'
 import { Font, font as gameFont, type TextOptions } from './fonts'
 import { Shader } from './shader'
 import { Sprite } from './sprites'
+import { declarationOf, isFileValue, shapeOf, type Declaration } from './values'
 
 import type { Player } from './players'
 
@@ -34,6 +40,15 @@ export type Call =
   | { op: 'sprite'; sprite: Sprite; frame: number; x: number; y: number; flip: boolean; shader?: Shader }
   | { op: 'panel'; sprite: Sprite; frame: number; x: number; y: number; w: number; h: number; shader?: Shader }
   | { op: 'text'; text: string; x: number; y: number; color: Paint; font: Font; width?: number }
+  | { op: 'set'; values: Readonly<Record<string, unknown>> }
+
+/**
+ * The values a game's own render.ts declares (`export const values = { night: number(0) }`),
+ * each as its code reads it: what `screen.set` gives, and `frame.values` and `thing.values`
+ * hold. In a game folder, lucarne.d.ts types them from render.ts (see server/gametypes.mjs); a
+ * game without its own render.ts has none.
+ */
+export type RenderValues = Record<string, number | string | boolean>
 
 /** Where the calls go now, or null outside recording (the screen cannot be used then). */
 let calls: Call[] | null = null
@@ -61,6 +76,57 @@ function checkPaint(p: unknown, what: string) {
 /** Throws unless `s` is a shader or left out. */
 function checkShader(s: unknown, what: string) {
   if (s !== undefined && !(s instanceof Shader)) throw new Error(`${what}: ${JSON.stringify(s) ?? String(s)} is not a shader. Give one by name, shader('flash'), or leave it out.`)
+}
+
+// --- Values for render.ts ------------------------------------------------------
+
+/** What render.ts declares, by name: null when the game has not its own render.ts with values. */
+let declared: Map<string, Declaration> | null = null
+/** Each declared value's default: what a thing and the frame hold when nothing set it. */
+let defaults: Readonly<RenderValues> = Object.freeze({})
+/** The values read from a list of calls (a recorded list never changes), when it set some. */
+let labelled = new WeakMap<readonly Call[], Readonly<RenderValues>>()
+
+/** The kinds a value for render.ts may be: what a pipeline compares, sorts or gives a shader. */
+const VALUE_KINDS = new Set(['number', 'flag', 'text', 'oneOf'])
+
+/**
+ * Called by `loadGame` (undefined: no values) and when a game's own render.ts is imported, with
+ * its `values` export. Throws on what is not a number(), flag(), text() or oneOf().
+ */
+export function declareValues(header: unknown) {
+  declared = null
+  defaults = Object.freeze({})
+  labelled = new WeakMap()
+  if (header === undefined) return
+  if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('render.ts exports values that are no declarations: export const values = { night: number(0) }.')
+  const map = new Map<string, Declaration>()
+  const fallback: RenderValues = {}
+  for (const [name, d] of Object.entries(header)) {
+    const made = declarationOf(name, d)
+    if (!made || !VALUE_KINDS.has(made.kind)) throw new Error(`values.${name} in render.ts: a value for render.ts is a number(), flag(), text() or oneOf(), with its default: { ${name}: number(0) }.`)
+    map.set(name, made)
+    fallback[name] = made.value as number | string | boolean
+  }
+  declared = map
+  defaults = Object.freeze(fallback)
+}
+
+/**
+ * The values the calls of `lists` set, in order, over the defaults: a thing's (one list), the
+ * frame's (the game service's ground then its UI). The last set wins; never interpolated.
+ */
+export function valuesOf(...lists: (readonly Call[])[]): Readonly<RenderValues> {
+  if (!declared) return defaults
+  if (lists.length === 1) {
+    const known = labelled.get(lists[0])
+    if (known) return known
+  }
+  let out: RenderValues | null = null
+  for (const list of lists) for (const c of list) if (c.op === 'set') Object.assign((out ??= { ...defaults }), c.values)
+  const v = out ? Object.freeze(out) : defaults
+  if (lists.length === 1 && out) labelled.set(lists[0], v)
+  return v
 }
 
 function record(): Call[] {
@@ -182,6 +248,31 @@ export const screen = {
     // Whole cells: what rises above the capitals and hangs below them is drawn too.
     reach(x, y - f.top, size.width, size.height - f.capHeight + f.cellHeight)
     c.push(options.width === undefined ? { op: 'text', text, x, y, color, font: f } : { op: 'text', text, x, y, color, font: f, width: options.width })
+  },
+
+  /**
+   * Labels what is being drawn with values for the game's own render.ts, which declares them
+   * with their defaults (`export const values = { night: number(0) }`). In an actor's `draw()`,
+   * the actor: render.ts reads `thing.values` (a depth to sort by, a glow to gather). In the game
+   * service's `draw()` or `ui()`, the whole frame: `frame.values`. What an update does not set
+   * keeps its default; the last set wins. Values are the last update's, never between two:
+   * what moves smoothly is `time` in a shader.
+   *
+   *   screen.set({ night: this.dusk })
+   */
+  set(values: Partial<RenderValues>) {
+    if (!calls && currentPhase() === 'render') throw new Error('screen.set in render.ts: values are set where things are drawn, in draw() and ui(). Read them here: thing.values, frame.values.')
+    if (!calls) throw new Error("screen.set labels what is drawn: call it in an actor's draw(), or the game service's draw() or ui().")
+    if (!declared) throw new Error('screen.set: this game has no values for render.ts. Only a game with its own render.ts has some: copy lucarne/render.ts to render.ts, and declare them there, export const values = { night: number(0) }.')
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('screen.set takes values by name: screen.set({ night: 0.4 }).')
+    const out: Record<string, unknown> = {}
+    for (const [name, v] of Object.entries(values)) {
+      const d = declared.get(name)
+      if (!d) throw new Error(`screen.set: render.ts declares no value "${name}" (its values: ${[...declared.keys()].join(', ') || 'none'}). Declare it in render.ts: export const values = { ${name}: number(0) }.`)
+      if (!isFileValue(d, v)) throw new Error(`screen.set: ${name} is ${shapeOf(d)}, not ${JSON.stringify(v) ?? String(v)}.`)
+      out[name] = v
+    }
+    calls.push({ op: 'set', values: Object.freeze(out) })
   },
 }
 

@@ -11,7 +11,7 @@ import { random } from '../runtime/random'
 import { Service, use } from '../runtime/services'
 import { tileAt } from '../runtime/tiles'
 import { DEFAULT_SETTINGS } from '../runtime/game'
-import { attachScreen, useRender, writtenText, type Frame } from '../runtime/frame'
+import { attachScreen, paintPicture, useRender, writtenText, type Frame } from '../runtime/frame'
 import { colorOf } from '../runtime/colors'
 import { canvasPainter } from '../runtime/canvas'
 import { Atlas } from '../runtime/gpu/atlas'
@@ -19,12 +19,12 @@ import { assemble, BASE_SHADERS, VERTEX_FLOATS, shaderNames, shaderSource } from
 import { compileErrors, shaderErrors, valuesOf, webglPainter, writeQuad } from '../runtime/gpu/webgl'
 import { gamePalette } from '../runtime/paint'
 import { MIRRORED } from '../runtime/maps'
-import { drawWorld } from '../runtime/pictures'
+import { drawWorld, pictureOf, recordPictures } from '../runtime/pictures'
 import { screen } from '../runtime/screen'
 import { shader } from '../runtime/shader'
 import { sprite } from '../runtime/sprites'
 import { Actor, camera, find, spawn } from '../runtime/world'
-import { number } from '../runtime/values'
+import { flag, lines, number, oneOf } from '../runtime/values'
 import type { Quad } from '../runtime/paint'
 
 const sheet = { width: 8, height: 8 } as unknown as CanvasImageSource
@@ -318,9 +318,9 @@ describe('shaders', () => {
 })
 
 describe("a game's own render.ts", () => {
-  /** A game whose game.js exports `render`, as the build makes it from render.ts. */
-  async function gameWith(render: unknown) {
-    await importGame(async () => ({ actors: { dot: Dot }, services: {}, render }))
+  /** A game whose game.js exports `render` (and its `values`), as the build makes it from render.ts. */
+  async function gameWith(render: unknown, values?: unknown) {
+    await importGame(async () => ({ actors: { dot: Dot }, services: {}, render, values }))
   }
 
   it('draws in place of the engine\'s, until another game loads', async () => {
@@ -367,5 +367,88 @@ describe("a game's own render.ts", () => {
     }
     // Outside render.ts, all of it works again.
     expect(currentPhase()).toBe('idle')
+  })
+})
+
+describe('screen.set: values for render.ts', () => {
+  const values = { depth: number(0), glow: flag(false), mood: oneOf('calm', 'storm') }
+
+  /** A game with these values whose pipeline keeps each frame it gets. */
+  async function valuedGame(seen: Frame[], declared: unknown = values) {
+    await importGame(async () => ({ actors: {}, services: {}, render: (f: Frame) => void seen.push(f), values: declared }))
+  }
+
+  class Lamp extends Actor.with({ depth: number(0) }) {
+    draw() {
+      if (this.depth) screen.set({ depth: this.depth })
+      screen.set({ glow: true })
+      screen.rect(0, 0, 1, 1, '#fff')
+    }
+  }
+
+  it("label a thing in an actor's draw(), the frame in the game service's draw() and ui(), over the defaults; the last set wins", async () => {
+    painted()
+    const seen: Frame[] = []
+    await valuedGame(seen)
+    spawn(Lamp, { x: 5, y: 10, depth: 3 })
+    spawn(Lamp, { x: 6, y: 10 })
+    drawWorld(1, () => screen.set({ mood: 'storm', depth: 1 }), () => screen.set({ depth: 2 }))
+    const f = seen[0]
+    expect(f.values).toEqual({ depth: 2, glow: false, mood: 'storm' })
+    expect(f.layers[0].things.map((t) => t.values)).toEqual([
+      { depth: 3, glow: true, mood: 'calm' },
+      { depth: 0, glow: true, mood: 'calm' },
+    ])
+    expect(f.layers[0].tiles.values).toEqual({ depth: 0, glow: false, mood: 'calm' })
+    // Not set in an update: the defaults again.
+    drawWorld(1)
+    expect(seen[1].values).toEqual({ depth: 0, glow: false, mood: 'calm' })
+  })
+
+  it('are per viewer', async () => {
+    painted()
+    const seen: Frame[] = []
+    await valuedGame(seen)
+    const a = { camera }
+    const b = { camera }
+    let n = 0
+    recordPictures([a, b], undefined, () => screen.set({ depth: ++n }))
+    paintPicture(pictureOf(b)!, 1)
+    paintPicture(pictureOf(a)!, 1)
+    expect(seen.map((f) => f.values.depth)).toEqual([2, 1])
+  })
+
+  it('fail loudly: without values, a name not declared, a wrong value, outside draw(), in render.ts', async () => {
+    painted()
+    expect(() => drawWorld(1, () => screen.set({ depth: 1 }))).toThrow('this game has no values for render.ts')
+    await valuedGame([])
+    expect(() => drawWorld(1, () => screen.set({ night: 1 } as never))).toThrow('render.ts declares no value "night" (its values: depth, glow, mood)')
+    expect(() => drawWorld(1, () => screen.set({ mood: 'rain' } as never))).toThrow('mood is one of "calm", "storm", not "rain"')
+    expect(() => drawWorld(1, () => screen.set({ glow: 1 } as never))).toThrow('glow is true or false, not 1')
+    expect(() => screen.set({ depth: 1 })).toThrow("call it in an actor's draw(), or the game service's draw() or ui()")
+    await importGame(async () => ({ actors: {}, services: {}, render: () => screen.set({ depth: 1 }), values }))
+    let caught: unknown = null
+    try {
+      drawWorld(1)
+    } catch (err) {
+      caught = err
+    }
+    expect(String(caught)).toContain('screen.set in render.ts: values are set where things are drawn')
+    expect(blameOf(caught)).toBe('render.ts')
+  })
+
+  it('are numbers, flags, text or a oneOf, declared once per game', async () => {
+    let caught: unknown = null
+    try {
+      await valuedGame([], { names: lines('a') })
+    } catch (err) {
+      caught = err
+    }
+    expect(String(caught)).toContain('values.names in render.ts: a value for render.ts is a number(), flag(), text() or oneOf()')
+    expect(blameOf(caught)).toBe('render.ts')
+    // Another game starts without them.
+    loadGame()
+    painted()
+    expect(() => drawWorld(1, () => screen.set({ depth: 1 }))).toThrow('this game has no values for render.ts')
   })
 })

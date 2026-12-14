@@ -96,7 +96,9 @@ every game wants them differently. It gives what a game cannot write itself:
 - **`ui()`** of the game service (`services/game.ts`) draws the UI on the screen itself, over
   the world, in screen pixels, after every update, for each player, from what the game is now. It is the
   one UI render: other services expose their drawing as ordinary methods it calls, back to
-  front, so the order of the UI is the order of the calls. It only draws.
+  front, so the order of the UI is the order of the calls. It only draws. With a game's own
+  `render.ts`, its `draw()` and `ui()` also set the frame's values with `screen.set`
+  ([Rendering](rendering.md#values)).
 - **Scripts** change values; `ui()` shows them (see [Scripts](scripts.md#scripts)).
 - **Freezing** stops actors behind a menu, as the game decides (see [Freezing](scripts.md#freezing)).
 

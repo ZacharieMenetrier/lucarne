@@ -113,6 +113,18 @@ export function link<T>(Type: abstract new (...a: any) => T): Decl<T | null> {
   return new Declaring('link', null, null, Type)
 }
 
+/**
+ * A declaration read on its own, named `name` (render.ts's values, see screen.ts), or null
+ * when `d` is no declaration. Its default is `value`.
+ */
+export function declarationOf(name: string, d: unknown): Declaration | null {
+  if (!(d instanceof Declaring)) return null
+  const made: Declaration = { name, kind: d.declares, value: d.fallback }
+  if (d.options) made.options = d.options
+  if (d.target) made.target = d.target
+  return made
+}
+
 /** A declaration as the editor and the engine read it from a class (see `schemaOf`). */
 export interface Declaration {
   name: string
@@ -241,7 +253,7 @@ export function isFileValue(d: Declaration, v: unknown): boolean {
 }
 
 /** What a declaration's value must be in a map file, for an error. */
-function shapeOf(d: Declaration): string {
+export function shapeOf(d: Declaration): string {
   switch (d.kind) {
     case 'number':
       return 'a number'

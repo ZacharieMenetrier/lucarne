@@ -30,9 +30,9 @@ import { setFonts, type FontData } from './fonts'
 import { resetInput } from './input'
 import { setLayers } from './layers'
 import { setMaps, type MapData, type TilesetData } from './maps'
-import { blameOf, inPhase, setPhase } from './phase'
+import { blame, blameOf, inPhase, setPhase } from './phase'
 import { seedRandom } from './random'
-import { setScreenSize } from './screen'
+import { declareValues, setScreenSize } from './screen'
 import { buildServices, createServices, gameService, registerServices, resetServices } from './services'
 import { setSounds, type SoundData } from './sound/sounds'
 import { setSongs, type SongEntry } from './sound/music'
@@ -70,12 +70,14 @@ export interface GameData {
 
 /**
  * What game.js exports (see server/build.mjs): the default export of each file, by name, and
- * the `render` of the game's own render.ts, when it has one.
+ * the `render` and `values` of the game's own render.ts, when it has one.
  */
 export interface GameModule {
   actors?: Record<string, unknown>
   services?: Record<string, unknown>
   render?: unknown
+  /** What render.ts declares for `screen.set`, when it does. */
+  values?: unknown
 }
 
 /**
@@ -102,6 +104,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   setLayers(settings)
   newArt(data)
   useRender(null)
+  declareValues(undefined)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])
@@ -128,6 +131,11 @@ export async function importGame(load: () => Promise<GameModule>): Promise<void>
   if (mod.render !== undefined) {
     if (typeof mod.render !== 'function') throw new Error('render.ts exports a render that is not a function: export function render(frame: Frame), as lucarne/render.ts does.')
     useRender(mod.render as (frame: Frame) => void)
+    try {
+      declareValues(mod.values)
+    } catch (err) {
+      throw blame(err, 'render.ts')
+    }
   }
 }
 

@@ -38,7 +38,8 @@ export function render(frame: Frame) {
   near the camera and the sprites the maps place on it, in no order. A thing has `x` and `y`
   (where it is in the world, between its last two places), `order` (when it was made; a
   placed sprite goes behind an actor at the same y) and `layer` (its place from the bottom).
-  That is all a pipeline knows of it: how a thing looks is its `draw()`'s.
+  That is all a pipeline knows of it, with the values its `draw()` gave it when the game owns
+  its pipeline ([Values](#values)): how a thing looks is its `draw()`'s.
 - `frame.screen` is what the player sees: `frame.width` × `frame.height` game pixels, each a
   square of `frame.scale` display pixels. `frame.camera` and `frame.time` (the game's clock,
   in seconds) are the frame's, between the last two updates.
@@ -153,7 +154,7 @@ export function render(frame: Frame) {
 goes. `random()`, `find()`, `use()`, `tileAt()` and the rest of the world, drawing with
 `screen`, and changing the game throw there ([What may run where](scripts.md#what-may-run-where)):
 what it did would differ from one machine, or one display, to another. What it needs to
-know, a shader's value carries, set in `draw()`.
+know, `draw()` tells it with [values](#values), or a shader's value carries.
 
 ### The building blocks
 
@@ -181,6 +182,66 @@ know, a shader's value carries, set in `draw()`.
   `uniform sampler2D` values, each given a target by name, read with `picture(name, at)` in
   that target's game pixels; a pass cannot read the target it draws into. Its other values are
   its defaults, or given: `pass(shader('present').with({ shift }), { world })`.
+
+### Values
+
+A pipeline knows a thing only by where it is. What else it needs (a depth to sort by, which
+things glow, how dark the night is) the game's code says where it draws, with `screen.set`,
+and `render.ts` reads. `render.ts` declares its values, each with its default, as an actor's
+header does: a `number()`, `flag()`, `text()` or `oneOf()`.
+
+```ts
+// render.ts
+import { flag, number, shader, type Frame } from 'lucarne'
+
+export const values = { night: number(0), glow: flag(false) }
+
+export function render(frame: Frame) {
+  const glowing = frame.target(frame.width, frame.height, frame.scale)
+  frame.screen.draw(frame.ground)
+  for (const layer of frame.layers) {
+    const things = layer.things.sort((a, b) => a.y - b.y || a.order - b.order)
+    frame.screen.draw(layer.tiles)
+    frame.screen.draw(things)
+    glowing.draw(things.filter((t) => t.values.glow), { blend: 'add' })
+  }
+  frame.screen.pass(shader('dusk').with({ night: frame.values.night }), { glowing })
+  frame.screen.draw(frame.ui)
+}
+```
+
+```glsl
+// shaders/dusk.glsl: a night blue over the screen (a pass blends over what is there), none
+// where something glows.
+uniform sampler2D glowing;
+uniform float night;
+
+vec4 draw(vec2 at) {
+  return vec4(0.0, 0.0, 0.1, night * (1.0 - picture(glowing, at).a));
+}
+```
+
+```ts
+draw() {                                 // actors/lamp.ts: this thing
+  screen.set({ glow: this.lit })
+  screen.sprite(sprite('lamp'))
+}
+draw() {                                 // services/game.ts: the whole frame
+  screen.set({ night: this.dusk })
+}
+```
+
+- In an actor's `draw()`, `screen.set` labels that actor: `thing.values`. In the game
+  service's `draw()` or `ui()`, it labels the frame: `frame.values` (its `draw()`, then its
+  `ui()`). Anywhere else it throws, in `render.ts` too.
+- A value not set in an update is its default; the last set wins. Values are per player, as
+  everything drawn is, and the last update's: never between two updates (what moves smoothly
+  is `time` in a shader). A sprite the maps place and a layer's tiles hold the defaults.
+- `lucarne.d.ts` types them from `render.ts` itself: `screen.set({ nigth: 1 })` is a type
+  error. A game without its own `render.ts` has no values, and `screen.set` is a type error
+  saying so.
+- Online, `screen.set` travels as a drawing call does: a value changing every update sends its
+  actor again every update ([Players](players.md)).
 
 ### Game pixels and the camera
 

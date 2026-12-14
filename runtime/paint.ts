@@ -224,6 +224,9 @@ export function expandCalls(list: readonly Call[]) {
       case 'panel':
         expandPanel(c.sprite, c.frame, c.x, c.y, c.w, c.h, c.shader ?? null)
         break
+      case 'set':
+        // Values for render.ts (screen.set): nothing to draw.
+        break
       case 'text': {
         const f = c.font
         const h = f.cellHeight

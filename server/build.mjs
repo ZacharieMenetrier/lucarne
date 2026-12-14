@@ -13,7 +13,8 @@
 //
 // The entry is made here, not written by the game: it imports the default export of every
 // actors/<name>.ts and services/<name>.ts and exports them by file name, `actors` and
-// `services`, and the `render` of render.ts when the game has its own pipeline. The engine
+// `services`, and what render.ts exports (`render`, its `values`) when the game has its own
+// pipeline. The engine
 // registers them once game.js is imported (runtime/engine.ts).
 //
 // game.js contains only the game's code. `import … from 'lucarne'` reads the engine the editor
@@ -74,7 +75,8 @@ function gameEntry(gameDir, actors, services) {
       const s = list(SERVICES_DIR, services, 's')
       lines.push(`export const actors = { ${a} }`, `export const services = { ${s} }`)
       // The game's own pipeline, drawn with in place of the engine's (runtime/engine.ts).
-      if (fs.existsSync(path.join(gameDir, RENDER_FILE))) lines.push(`export { render } from ${JSON.stringify(path.join(gameDir, RENDER_FILE))}`)
+      // Everything it exports: `values` is there only when it declares some.
+      if (fs.existsSync(path.join(gameDir, RENDER_FILE))) lines.push(`export * from ${JSON.stringify(path.join(gameDir, RENDER_FILE))}`)
       return `${lines.join('\n')}\n`
     },
   }

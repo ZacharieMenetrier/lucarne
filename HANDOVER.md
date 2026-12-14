@@ -673,7 +673,40 @@ Status: done
   needs the build's entry to export it too (`build.mjs`, next to `render`) and `GameModule`.
 
 ### 8. screen.set values
-Status: todo
+Status: done
+
+- **Runtime.** `screen.set(values)` (`runtime/screen.ts`) records a call `{ op: 'set', values }`;
+  the same module keeps what render.ts declares (`declareValues`, from `values.ts`'s new
+  `declarationOf`; reset by `loadGame`, set by `importGame` with game.js's `values`, errors
+  blamed on render.ts) and reads values back (`valuesOf(...lists)`: over the defaults, the last
+  set wins, cached per recorded list). `Thing.values` is a getter (computed only when a
+  pipeline reads it: 15,000 actors cost nothing more), `Frame.values` is the ground's then the
+  UI's. `RenderValues` exported (`npm run dts`). `paint.ts` skips the call; `phase.ts`'s
+  render message now points at `screen.set`. Throws: outside recording, in render.ts (its own
+  message), without declared values, a name not declared, a wrong value (`shapeOf`, now
+  exported from `values.ts`).
+- **Wire.** `['v', values]`, numbers exact (not six digits: things may be sorted by them).
+- **Build.** The entry now writes `export * from render.ts`, so `values` comes when it exists
+  and nothing breaks when it does not.
+- **Types** (`server/gametypes.mjs`): `RenderValues` is replaced by `typeof import('../render')
+  extends { values: infer V } ? …Decl<T> → T… : { "render.ts declares no values…": never }`,
+  TypeScript reading render.ts itself; the circular import (render.ts imports `Frame`) is fine.
+  Without render.ts, `{ "Only a game with its own render.ts has values…": never }` behind a
+  condition that always holds (`0 extends 1 ? never : …`): **surprise**, a plain alias makes tsc
+  print `Partial<RenderValues>` and hide the reason; a conditional makes it print the type.
+- **Decided without asking** (recorded in the decision, reversible): the kinds of values, the
+  frame's from draw() then ui(), placed sprites and tiles holding defaults, exact numbers online.
+- **Checked in the browser** (Chromium, scratch copy of the example game on 5177 from Bash) with
+  the guide's own example (`render.ts` and `dusk.glsl` copied out of `docs/rendering.md`): the
+  game service sets `night: 0.6`, coins `glow: true`; `lucarne.picture()` gives the background
+  exactly its night color and the coins their own. Writing it found that the guide's example
+  forgot `frame.ground`: fixed. Not run online with two pages: the wire is unit-tested and the
+  call goes as the others do; Safari still unchecked.
+- **Tests.** `render.test.ts` ("screen.set: values for render.ts": labels, defaults, per viewer,
+  errors, kinds), `net.test.ts` (round trip, exact, diff), `types.test.mjs` (typed by render.ts,
+  the two messages), `build.test.mjs` (`values` in game.js). Bench: one frame 0.06 ms.
+- **For section 9.** `docs/rendering.md` has a Values section; `docs/scripts.md` a row for
+  `screen.set`; `docs/services.md` a line. The decision's Values bullet is built.
 
 ### 9. Wrap-up
 Status: todo

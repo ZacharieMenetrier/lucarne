@@ -94,6 +94,13 @@ describe('building game.js', () => {
     expect(await build({ 'actors/hero.ts': hero, 'render.ts': engineRender })).toEqual({ ok: true, typeErrors: [] })
     const mod = await import(pathToFileURL(path.join(dir, 'game.js')).href)
     expect(typeof mod.render).toBe('function')
+    expect(mod.values).toBe(undefined)
+    fs.rmSync(dir, { recursive: true, force: true })
+    // Its values, when it declares some, go with it.
+    const valued = engineRender.replace("import type { Frame } from 'lucarne'", "import { number, type Frame } from 'lucarne'\nexport const values = { depth: number(1) }")
+    expect(await build({ 'actors/hero.ts': hero, 'render.ts': valued })).toEqual({ ok: true, typeErrors: [] })
+    const withValues = await import(pathToFileURL(path.join(dir, 'game.js')).href)
+    expect(Object.keys(withValues.values)).toEqual(['depth'])
     fs.rmSync(dir, { recursive: true, force: true })
     // Checked as the game's code: the rules, then tsc.
     expect(await broken({ 'actors/hero.ts': hero, 'render.ts': "import type { Frame } from 'lucarne'\nexport function draw(frame: Frame) { Math.random() }\n" })).toEqual([

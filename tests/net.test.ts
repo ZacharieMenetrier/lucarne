@@ -18,7 +18,7 @@ import { emptySound } from '../runtime/sound/sfx'
 import { sound } from '../runtime/sound/sounds'
 import { sprite } from '../runtime/sprites'
 import { shader } from '../runtime/shader'
-import { number } from '../runtime/values'
+import { flag, number } from '../runtime/values'
 import { apply, diff, fromWire, toWire, type Delta } from '../runtime/net/wire'
 import { Actor, spawn } from '../runtime/world'
 import { WebNetwork } from '../runtime/net/webrtc'
@@ -251,6 +251,29 @@ describe('pictures on the wire', () => {
     updateGame()
     expect(diff(first, toWire(pictureOf(players[0])!)).calls).toEqual([])
     a.hitAt = 2
+    updateGame()
+    expect(diff(first, toWire(pictureOf(players[0])!)).calls.map(([order]) => order)).toEqual([0])
+  })
+
+  it('send screen.set values as a call, exactly, and the actor again when they change', async () => {
+    class Hero extends Actor.with({ depth: number(0) }) {
+      draw() {
+        screen.set({ depth: this.depth, lit: true })
+        screen.sprite(sprite('hero'))
+      }
+    }
+    const values = { depth: number(0), lit: flag(false) }
+    await playGame(data, async () => ({ actors: { hero: Hero }, render: () => {}, values }), 1)
+    const a = spawn(Hero, { x: 10, y: 20, depth: 1 / 3 })
+    updateGame()
+    const first = toWire(pictureOf(players[0])!)
+    // Exact, unlike a shader's six digits: a value may be what things are sorted by.
+    expect(JSON.parse(first.calls.get(0)!)[0]).toEqual(['v', { depth: 1 / 3, lit: true }])
+    const calls = fromWire(first, 1, new Map()).actors[0].calls
+    expect(calls[0]).toEqual({ op: 'set', values: { depth: 1 / 3, lit: true } })
+    updateGame()
+    expect(diff(first, toWire(pictureOf(players[0])!)).calls).toEqual([])
+    a.depth = 2
     updateGame()
     expect(diff(first, toWire(pictureOf(players[0])!)).calls.map(([order]) => order)).toEqual([0])
   })

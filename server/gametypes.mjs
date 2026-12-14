@@ -24,9 +24,10 @@
 // and a question only the source answers is a page the guide is missing. A local copy
 // (lucarne/source/) waits until AIs are seen needing it (decisions/platforms.md).
 //
-// lucarne.d.ts is the engine's, with four things of the game's own: its tags and its layers
-// (game.json, named in the image card's Boxes and Layers), its tilesets (tiles/) and its
-// shaders with their values (shaders/, see shaders.mjs), so that `box('hrut')`, `layer: 'roof'`
+// lucarne.d.ts is the engine's, with five things of the game's own: its tags and its layers
+// (game.json, named in the image card's Boxes and Layers), its tilesets (tiles/), its
+// shaders with their values (shaders/, see shaders.mjs) and the values its render.ts declares
+// for `screen.set` (read by TypeScript from render.ts itself), so that `box('hrut')`, `layer: 'roof'`
 // or `setTile(x, y, { tileset: 'frm', … })` is a type error naming the ones there are.
 //
 // Then, after each build, `tsc` checks the game (TypeScript 7, the engine's own dependency): a
@@ -38,7 +39,7 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_RULES_FILE, ENGINE_RENDER_FILE, ENGINE_SHADERS_DIR, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { AGENT_RULES_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
 import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -84,6 +85,20 @@ const TAG_TYPE = 'type Tag = string;'
 const LAYER_TYPE = 'type Layer = string;'
 const TILESET_TYPE = 'type Tileset = string;'
 const SHADERS_TYPE = 'type Shaders = Record<string, Record<string, unknown>>;'
+const RENDER_VALUES_TYPE = 'type RenderValues = Record<string, number | string | boolean>;'
+
+/**
+ * The game's values for render.ts (`screen.set`, `frame.values`), read by TypeScript itself from
+ * render.ts's `values` export; without its own render.ts, a type whose one name says why there
+ * are none, which a type error shows.
+ */
+function renderValuesType(ownsRender) {
+  const none = (why) => `{ ${JSON.stringify(why)}: never }`
+  // Behind a condition, as the other case is: tsc then names the type itself in its error,
+  // not RenderValues, and the reason shows.
+  if (!ownsRender) return `type RenderValues = 0 extends 1 ? never : ${none('Only a game with its own render.ts has values: copy lucarne/render.ts to render.ts, and declare them there, export const values = { night: number(0) }')};`
+  return `type RenderValues = typeof import('../${RENDER_FILE.replace(/\.ts$/, '')}') extends { values: infer V } ? { -readonly [K in keyof V]: V[K] extends Decl<infer T> ? T : never } : ${none('render.ts declares no values: export const values = { night: number(0) }')};`
+}
 
 /**
  * The names of a list of game.json (its tags, its layers) as runtime/tags.ts and layers.ts read
@@ -134,10 +149,10 @@ export async function shaderErrors(gameDir) {
   return errors
 }
 
-/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer`, `Tileset` and `Shaders` the game's. */
+/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer`, `Tileset`, `Shaders` and `RenderValues` the game's. */
 export async function gameTypes(gameDir) {
   const engine = await fsp.readFile(ENGINE_TYPES, 'utf8')
-  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE, SHADERS_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
+  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE, SHADERS_TYPE, RENDER_VALUES_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
   let raw = {}
   try {
     raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
@@ -151,6 +166,7 @@ export async function gameTypes(gameDir) {
     // A game with no tileset has no tile to set.
     .replace(TILESET_TYPE, `type Tileset = ${union(await tilesetsOf(gameDir)) || 'never'};`)
     .replace(SHADERS_TYPE, shadersType(await gameShaders(gameDir)))
+    .replace(RENDER_VALUES_TYPE, renderValuesType(fs.existsSync(path.join(gameDir, RENDER_FILE))))
 }
 
 /**
