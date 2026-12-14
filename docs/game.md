@@ -51,6 +51,7 @@ set): with 16-pixel tiles, the game's resolution is 320 × 176. Counted in tiles
 always holds whole tiles, so the smallest map is exactly one screen. Every display shows
 exactly that much of the world: the engine scales it up by the largest whole number that
 fits (×6 for 320 × 176 on a 1080p screen, ×12 on 4K) and fills the rest with black bars.
+The screen is drawn with WebGL2, which every current browser has ([Rendering](rendering.md)).
 The game never chooses the scale, and never needs to know it (`screen.width` and
 `screen.height` give the resolution in game pixels, from the top of the game's code on).
 

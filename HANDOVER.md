@@ -406,7 +406,78 @@ output premultiplied. Measured in the Browser pane (Chromium 156, ANGLE on Metal
   CPU side only (building the vertex list through the recording backend), not GPU time.
 
 ### 3. The WebGL2 screen
-Status: todo
+Status: done
+
+- **Where it is.** `runtime/paint.ts`: the one expansion of calls, tiles and placed sprites
+  into quads (moved out of `screen.ts`, the same `px()` rounding), the `Painter` interface,
+  `Quads`, and `newArt()`/`artGeneration()` (bumped by `loadGame`, so the atlas lets an older
+  game's art go). `runtime/frame.ts`: `Frame`, `Target` (`draw`, `pass`, `clear`), `Thing`,
+  building the frame from a picture, `attachScreen(painter, scale)`, `paintPicture`,
+  `pictureImage` (for `lucarne.picture()`), `writtenText`, and `useRender(fn)` (@internal:
+  another pipeline, reset by `loadGame`; the tests use it, section 7 will give it the game's
+  `render.ts`). `runtime/render.ts`: the engine's pipeline, 10 lines. `runtime/gpu/`:
+  `webgl.ts` (the painter, one per canvas), `atlas.ts` (shelves, pages from 256 doubling to
+  4096, a larger sheet on its own), `glsl.ts` (assembly), `raw.d.ts` (`?raw` for
+  `scripts/dts.mjs`). `runtime/shaders/`: `lucarne.glsl` (the prelude), `sprite`, `fill`,
+  `text`. `runtime/canvas.ts`: the 2D painter (the editor's `drawActorOn`, the tests),
+  `drawTurned`, and the font tinting moved out of `Font` (only the 2D painter needs it;
+  `Font.sheet` is now `@internal` public). `runtime/colors.ts`: colors read and checked.
+- **The runner** makes its painter once (`painterOf(canvas)`, WebGL2), inside `start`'s try:
+  without WebGL2 the game fails at start with "This browser cannot show the game: it has no
+  WebGL2…". `tests/browser.ts` sets `setPainterOf` to the 2D painter (node has no WebGL2).
+- **Decided while building** (recorded in `decisions/drawing.md`, tell the user if any is
+  wrong): colors are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` and `rgb()`/`rgba()` only,
+  checked at the call (`screen.clear`/`rect`/`text` throw at the game's line); the user's
+  games (tiny-town, lutin) use hex and `rgba()` only. `time` is in seconds. Not asked, as
+  they are reversible and the user was away.
+- **Shaders.** A file's `uniform <type> <name>;` lines become globals filled from the quad's
+  vertices (4 × vec4, a vec3/vec4 never across two), so things with the same shader and
+  different values batch; `uniform sampler2D x;` becomes `uniform Input x;` (a struct of the
+  texture, origin, size, density, premultiplied), read with `picture(x, at)`. Structs with a
+  sampler compile as function parameters in Chromium. The file is preceded by `#line 1`, so
+  compile errors already count its own lines. A quad's `color` goes to its shader's `color`
+  value: section 5 generalizes this to a call's shader values. `keep` is a `discard` in
+  `lucarne_finish`; `blend` is normal (ONE, 1-SRC_ALPHA), add (ONE, ONE), multiply (DST_COLOR,
+  1-SRC_ALPHA). Targets are y-down like the screen (the screen flips in the vertex shader).
+- **Checked in the browser** (Chromium, the Browser pane) with the spike's method: scratch
+  copies served with `node bin/lucarne.mjs dev <dir> --port 5177/5178` started from Bash
+  (`preview_start` cannot read `~/Documents` through `sh`), and a script importing the
+  engine's own modules. Import them by the URLs `performance.getEntriesByType('resource')`
+  lists: after an edit Vite serves them with `?t=…`, and a plain `/@fs/` URL is then another
+  instance. Results: **0 differing pixels** between the 2D and WebGL2 painters on the example
+  game (title, walking both ways at fractional x, the dialogue panel and its text) and the
+  fake large game (four camera positions), at scales 1 to 6 and alpha 0.25 to 1; all 8 turns
+  of 5×3, 4×3, 16×9, 7×2 frames with see-through colored pixels over an opaque ground and
+  see-through fills, scales 1 to 6. `lucarne.picture()` equals the 2D picture at scale 1.
+  A display-density target passed to the screen equals drawing on it; add, multiply,
+  `keep`, `offset`, `clear` give the expected pixels. Context loss: the game keeps
+  updating, `picture()` is transparent, the screen paints again after restore. The World
+  page shows actors. The web build (`exportGame`, served by `vite preview` on 5175) plays on a
+  WebGL2 canvas. Paint time of the fake game's frame at ×6: 0.06 ms CPU (0.2 ms with the
+  GPU waited), the 2D canvas 0.13 ms. `npm run bench`: a 15,000-actor frame 0.46 → 0.82 ms
+  (now writing every vertex; budget 16.7 ms).
+- **Surprise: the spike's straight upload was not exact.** Sheets are canvases, which keep
+  pixels premultiplied; uploaded straight, a see-through art pixel over a color landed one
+  step off the 2D canvas (the spike's synthetic sheets hid it). Now uploaded with
+  `UNPACK_PREMULTIPLY_ALPHA_WEBGL` true and `picture()` unpremultiplies: exact. Where the
+  *result* is see-through, `read()`'s unpremultiplying may round one step otherwise than a
+  2D canvas's `getImageData` (the premultiplied pixels kept are identical, checked).
+- **Tests.** `tests/render.test.ts` (the pipeline's order, placing through the camera,
+  targets/pass/blend/keep/offset recorded, colors, the atlas, shader assembly, vertices, no
+  WebGL2). `tests/painter.ts` is the recording painter. The old drawing tests in
+  `runtime.test.ts` run unchanged through the 2D painter (marker strings used as colors became
+  real colors; the tint test moved to `canvas.ts`).
+- **Not done, for later sections.** Safari and Firefox were not run (the person plays in
+  Safari): run the same script there once possible. Online with two pages was not run (the
+  guest paints through the same `paintPicture`; section 5 runs the `online-test` skill). A
+  panel's pieces are sprite quads whose `at` is the piece's texels, so the stretched middle has
+  `at` from 0 to 1 across it: section 5 must give a panel's shader `at` on the box drawn.
+  `lucarne.ui()` notes the text of things drawn into the screen (not into other targets).
+- **For section 4.** Shader sources come from `BASE_SHADERS` (`glsl.ts`); `programOf` in
+  `webgl.ts` is where a game's shaders join them. `assemble` is where defaults
+  (`uniform float density = 0.5;`) get parsed and stripped; the `#line 1` is already there
+  for error lines. The prelude has `time`, `size`, `picture(at)`, `picture(Input, at)`, not
+  yet `palette`, `nearest()`, `shadowOf()`.
 
 ### 4. Shader files
 Status: todo

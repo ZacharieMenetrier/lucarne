@@ -696,13 +696,6 @@ declare class Font {
   readonly lineHeight: number;
   private readonly glyphs;
   private readonly spaceAdvance;
-  private readonly sheet;
-  private readonly sheetWidth;
-  private readonly sheetHeight;
-  /** By color, the one used last at the end (see MAX_TINTS). */
-  private readonly tints;
-  private lastColor;
-  private readonly index;
   /** Does the font have this character? */
   has(ch: string): boolean;
   /** How far the next character starts after this one, in pixels. */
@@ -720,8 +713,6 @@ declare class Font {
     width: number;
     height: number;
   };
-  /** Takes the tint used the longest ago out, emptied, for another color. */
-  private reuseOldest;
 }
 /**
  * The font named `name` (fonts/<name>.png). Without a name, the game's font: the only one
@@ -740,9 +731,12 @@ export declare const screen: {
    * throws: what the game does never depends on who looks.
    */
   readonly viewer: Player;
-  /** Fills the whole screen with a color ("#1a1c2c"). */
+  /**
+   * Fills the whole screen with a color: "#rrggbb", "#rrggbbaa" (see-through), or
+   * "rgba(r, g, b, a)" with `a` from 0 to 1. Any other color throws.
+   */
   clear(color: string): void;
-  /** Fills a rectangle. */
+  /** Fills a rectangle with a color ("#1a1c2c", see `clear`). */
   rect(x: number, y: number, width: number, height: number, color: string): void;
   /**
    * Draws a sprite: its frame, its origin pixel where it is placed (`sprite('chest').at(0, -4)`),
@@ -759,7 +753,8 @@ export declare const screen: {
   /**
    * Writes text with the top of its capitals on y, its first character at x, in the game's
    * font (see fonts.ts): accents rise above y, descenders (g, p) hang below. Lines break at
-   * "\n", and between words to fit `options.width`, `font().lineHeight` apart.
+   * "\n", and between words to fit `options.width`, `font().lineHeight` apart. In a color,
+   * as `clear` takes it.
    */
   text(text: string, x: number, y: number, color: string, options?: TextOptions): void;
 };

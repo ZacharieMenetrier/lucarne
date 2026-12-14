@@ -76,18 +76,6 @@ interface Glyph {
 }
 
 /**
- * Colors a font keeps its sheet tinted in: the ones used last. A game that fades its text
- * writes it in a new color on every frame; kept for good, each would hold a sheet.
- */
-const MAX_TINTS = 16
-
-/** A sheet tinted in one color, filled in character by character as they get used. */
-interface Tint {
-  canvas: OffscreenCanvas | HTMLCanvasElement
-  ready: Uint8Array
-}
-
-/**
  * The ink of each cell, in the order of FONT_CHARACTERS: null for an empty cell. A pure
  * function of the pixels, so the editor and the engine agree on it.
  */
@@ -153,20 +141,13 @@ export class Font {
   readonly cellHeight: number
   private readonly glyphs = new Map<string, Glyph>()
   private readonly spaceAdvance: number
-  private readonly sheet: CanvasImageSource
-  private readonly sheetWidth: number
-  private readonly sheetHeight: number
-  /** By color, the one used last at the end (see MAX_TINTS). */
-  private readonly tints = new Map<string, Tint>()
-  private lastColor: string | null = null
-  private readonly index = new Map<Glyph, number>()
+  /** @internal Its characters, as drawn (a painter tints them in the text's color). */
+  readonly sheet: CanvasImageSource
 
   /** @internal */
   constructor(data: FontData) {
     this.name = data.name
     this.sheet = data.sheet
-    this.sheetWidth = data.width
-    this.sheetHeight = data.height
     this.cellWidth = Math.max(1, Math.floor(data.width / FONT_COLUMNS))
     this.cellHeight = Math.max(1, Math.floor(data.height / FONT_ROWS))
     this.lineHeight = this.cellHeight
@@ -178,7 +159,6 @@ export class Font {
     measureGlyphs(this.cellWidth, this.cellHeight, data.ink).forEach((g, i) => {
       if (!g || SPACES.has(chars[i])) return
       this.glyphs.set(chars[i], g)
-      this.index.set(g, this.index.size)
     })
   }
 
@@ -237,62 +217,6 @@ export class Font {
     if (SPACES.has(ch)) return null
     return this.glyphs.get(ch) ?? this.glyphs.get('?') ?? null
   }
-
-  /** @internal The sheet in that color, with that character ready on it. */
-  tinted(color: string, g: Glyph): CanvasImageSource {
-    let tint = this.tints.get(color)
-    if (!tint) {
-      tint = this.tints.size < MAX_TINTS ? { canvas: makeCanvas(this.sheetWidth, this.sheetHeight), ready: new Uint8Array(this.index.size) } : this.reuseOldest()
-      this.tints.set(color, tint)
-    } else if (color !== this.lastColor) {
-      // Used now: it goes to the end, the oldest being first.
-      this.tints.delete(color)
-      this.tints.set(color, tint)
-    }
-    this.lastColor = color
-    const i = this.index.get(g)!
-    if (!tint.ready[i]) {
-      paintGlyph(this.sheet, tint.canvas, g, this.cellHeight, color)
-      tint.ready[i] = 1
-    }
-    return tint.canvas
-  }
-
-  /** Takes the tint used the longest ago out, emptied, for another color. */
-  private reuseOldest(): Tint {
-    const [oldest, tint] = this.tints.entries().next().value!
-    this.tints.delete(oldest)
-    const c = tint.canvas.getContext('2d') as CanvasRenderingContext2D
-    c.clearRect(0, 0, tint.canvas.width, tint.canvas.height)
-    tint.ready.fill(0)
-    return tint
-  }
-}
-
-/** Copies one character of the sheet onto the tinted sheet, in `color`. */
-function paintGlyph(sheet: CanvasImageSource, target: OffscreenCanvas | HTMLCanvasElement, g: Glyph, h: number, color: string) {
-  const w = g.width
-  // "source-in" would clear a whole canvas outside what it fills: tint on a scratch cell.
-  if (!scratch || scratch.width < w || scratch.height < h) scratch = makeCanvas(Math.max(w, scratch?.width ?? 0), Math.max(h, scratch?.height ?? 0))
-  const s = scratch.getContext('2d') as CanvasRenderingContext2D
-  s.globalCompositeOperation = 'source-over'
-  s.clearRect(0, 0, scratch.width, scratch.height)
-  s.drawImage(sheet, g.x, g.y, w, h, 0, 0, w, h)
-  s.globalCompositeOperation = 'source-in'
-  s.fillStyle = color
-  s.fillRect(0, 0, w, h)
-  const t = target.getContext('2d') as CanvasRenderingContext2D
-  t.drawImage(scratch, 0, 0, w, h, g.x, g.y, w, h)
-}
-
-let scratch: OffscreenCanvas | HTMLCanvasElement | null = null
-
-function makeCanvas(w: number, h: number): OffscreenCanvas | HTMLCanvasElement {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h)
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  return c
 }
 
 let loaded = new Map<string, Font>()

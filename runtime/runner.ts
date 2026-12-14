@@ -4,8 +4,8 @@
 //
 // The game shows the same world everywhere: its width × height in game pixels (the screen's,
 // set by `loadGame`). The runner scales it up by the largest whole number that fits the space
-// it is given (see `fit`), and the canvas gets the display's own pixels. What is left around
-// is the editor's black bars.
+// it is given (see `fit`), and the canvas gets the display's own pixels, painted by WebGL2
+// (see frame.ts). What is left around is the editor's black bars.
 //
 // Updates are synchronous: scripts wake and run to their next wait inside the update (see
 // scripts.ts), and an error is thrown where it happens. The one asynchronous step is a
@@ -15,13 +15,13 @@
 import { TICK_RATE } from './game'
 import { drawGame, emptyWorld, updateGame } from './engine'
 import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net/net'
-import { paintPicture } from './pictures'
+import { attachScreen, paintPicture, painterOf } from './frame'
+import type { Painter } from './paint'
 import { placeSprites, showWorld } from './world'
 import { resetMaps } from './maps'
 import { LETTER_BUTTONS, checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './sound/audio'
-import { attachScreen } from './screen'
 import { restartWanted } from './scripts'
 import { makeSounds, quietSounds, stopSounds } from './sound/sounds'
 import { hearLocal } from './sound/hearing'
@@ -70,6 +70,8 @@ export class Runner implements Watcher {
   private started = false
   private stopped = false
   private _scale = 1
+  /** What paints the canvas: WebGL2 (see frame.ts), made when the game first starts. */
+  private painter: Painter | null = null
   /** Durations of the last displayed frames, in milliseconds, and the same sorted (see `pace`). */
   private readonly frameTimes: number[] = []
   private readonly sortedTimes: number[] = []
@@ -132,7 +134,7 @@ export class Runner implements Watcher {
     this.canvas.width = this.width * scale
     this.canvas.height = this.height * scale
     if (!this.started || this.stopped) return
-    attachScreen(this.canvas, scale)
+    attachScreen(this.painter, scale)
     this.present()
   }
 
@@ -144,13 +146,15 @@ export class Runner implements Watcher {
     setWatcher(this)
     window.addEventListener('pagehide', this.leaving)
     try {
+      // Without WebGL2 the game cannot be shown: it says so before it starts.
+      this.painter ??= painterOf(this.canvas)
       await this.boot(this._seed)
     } catch (err) {
       this.fail(err)
       return
     }
     if (this.stopped) return
-    attachScreen(this.canvas, this._scale)
+    attachScreen(this.painter, this._scale)
     listenInput(this._paused ? null : this.surface)
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
     renewAudio()
@@ -307,7 +311,7 @@ export class Runner implements Watcher {
         return
       }
       if (this.stopped) return
-      attachScreen(this.canvas, this._scale)
+      attachScreen(this.painter, this._scale)
       makeSounds()
       this.present()
     }

@@ -6,7 +6,7 @@
 
 import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/maps'
 import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
-import { drawTurned } from '../../../runtime/screen'
+import { drawTurned } from '../../../runtime/canvas'
 import type { Bitmap } from '../bitmap'
 import { toImageData } from '../png'
 import type { ActorPicture } from './actortypes'
@@ -542,7 +542,7 @@ export class WorldView extends Viewport {
     const image = this.canvasOf(this.spriteBitmap(p.placement.sprite))
     if (image) {
       // Turned inside the rectangle it is given, around its middle: the picture's own size,
-      // centered on the turned frame (as the game draws it, see `drawPlacedSprite`).
+      // centered on the turned frame (as the game draws it, see `expandPlaced` in runtime/paint.ts).
       const w = Math.round(r.w * z)
       const h = Math.round(r.h * z)
       const iw = image.width * z

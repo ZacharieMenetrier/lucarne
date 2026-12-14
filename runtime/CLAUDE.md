@@ -19,9 +19,13 @@ hears; `net/` is playing online.
   `random`: time is counted in updates (`time.ts`), never read from a clock. Drawing never
   changes the game, so how often it runs cannot matter.
 - **Drawing is recorded, then painted.** `draw()` and `ui()` run once per update and player, and
-  record calls (`screen.ts`, `pictures.ts`); every displayed frame paints them between the last
-  two updates. A guest online receives exactly that recording (`net/wire.ts`), so everything
-  drawn goes through `screen`, by name (sprites, fonts), never as pixels.
+  record calls (`screen.ts`, `pictures.ts`); every displayed frame makes a frame of them between
+  the last two updates (`frame.ts`) and renders it through `render.ts`, the pipeline, into
+  quads (`paint.ts`) that WebGL2 paints (`gpu/`, shaders in `shaders/`). A guest online
+  receives exactly that recording (`net/wire.ts`), so everything drawn goes through `screen`,
+  by name (sprites, fonts), never as pixels. The 2D canvas painter (`canvas.ts`) is the
+  editor's, for its pictures of actors; the game's screen never uses it. No WebGL type
+  reaches `lucarne.d.ts`.
 - **Errors name the game's code**: the actor or service (`guard k3f9a2x1`, `service
   dialogue`), the line, and what to do instead; the seed goes under every error.
 - **It must hold a large game**: 150 maps, 15,000 actors. Nothing loops over every actor per

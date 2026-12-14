@@ -54,3 +54,10 @@ g.OffscreenCanvas = class {
     return fakeContext()
   }
 }
+
+// No WebGL2 here: the runner paints its (fake) canvas with the 2D painter, which hands the
+// fake context what it draws; a canvas without a 2D context paints nothing. Imported once the
+// globals above are set.
+const { setPainterOf } = await import('../runtime/frame')
+const { canvasPainter } = await import('../runtime/canvas')
+setPainterOf((canvas) => (canvas.getContext('2d') ? canvasPainter(canvas) : null))

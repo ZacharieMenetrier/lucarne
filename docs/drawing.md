@@ -30,7 +30,13 @@ column: a window frame drawn once fits any text.
 Positions are in game pixels and may have decimals. Actors are drawn on the display's own
 pixels: a whole number puts them on the game's pixel grid, a fraction places them between
 its pixels, so a hero running at 1.5 pixels per update moves smoothly instead of stepping
-2, 1, 2, 1. The art is never resampled: a sprite's pixels stay whole squares.
+2, 1, 2, 1. The art is never resampled: a sprite's pixels stay whole squares. How a frame
+reaches the screen is [Rendering](rendering.md).
+
+Colors (`screen.clear`, `screen.rect`, `screen.text`) are written `'#rrggbb'`, `'#rrggbbaa'`
+(see-through, `aa` its opacity), their short forms `'#rgb'` and `'#rgba'`, or
+`'rgba(r, g, b, a)'` (`r`, `g`, `b` from 0 to 255, `a` from 0 to 1: a fade computed in code).
+Anything else (`'red'`, `'hsl(…)'`) throws at the line that draws it.
 
 Before the game's code runs, the editor saves what is not saved yet and loads every sprite
 and font of the game folder, so `sprite()` and `font()` work anywhere, even at the top of

@@ -8,9 +8,9 @@
 // The maps' tiles and the sprites they place are not recorded: the painter draws them from
 // the maps, around the camera, as a guest online does from its own copy of the game.
 //
-// A displayed frame paints player 1's picture (`paintPicture`), `alpha` of the way between
-// the update before and the last one: each actor between where it was and where it is, the
-// camera too, and the actors sorted by where they are shown (the lower one in front). On
+// A displayed frame renders player 1's picture (`paintPicture` in frame.ts), `alpha` of the
+// way between the update before and the last one: each actor between where it was and where
+// it is, the camera too, in the order render.ts gives (the lower one in front). On
 // displays faster than the updates (120 Hz, 144 Hz…) motion stays smooth, and the game's
 // code never sees it. A guest paints the pictures the host sends it the same way.
 //
@@ -19,12 +19,14 @@
 // second whatever the display.
 
 import { blame, inPhase } from './phase'
-import { layerCount } from './layers'
-import { drawMaps, editedCells, worldText } from './maps'
-import { beginDraw, drawPlacedSprite, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
+import { canvasPainter } from './canvas'
+import { paintPicture } from './frame'
+import { editedCells, worldText } from './maps'
+import { Quads, expandCalls, expandInto, setOrigin } from './paint'
+import { reachOf, recordCalls, screen, type Call } from './screen'
 import { currentUpdate, time } from './time'
 import { players } from './players'
-import { camera, drawMargin, noteReach, sceneryNear, shownAt, tracksNear, worldActors, trackOf, type Actor, type Camera, type Scenery, type Track } from './world'
+import { camera, drawMargin, noteReach, shownAt, tracksNear, worldActors, trackOf, type Actor, type Camera, type Track } from './world'
 
 /** An actor as recorded: where it was and where it is, and what it drew around itself. */
 export interface Drawn {
@@ -235,66 +237,6 @@ export function resetPictures() {
   turn = 0
 }
 
-/** What is painted in depth order: an actor, or a sprite placed on a map. */
-interface Shown {
-  y: number
-  order: number
-  x: number
-  layer: number
-  drawn: Drawn | null
-  placed: Scenery | null
-}
-const shownList: Shown[] = []
-const sceneryFound: Scenery[] = []
-
-/**
- * Paints a picture on the screen, `alpha` (0 to 1) of the way between the update before and
- * the one it shows: first the ground (through the camera), then each layer from the bottom
- * (see layers.ts): its tiles, then its actors and the sprites the maps place on it, from the
- * top of the world down; then the UI, on the screen itself. The art is drawn as saved: its
- * see-through pixels are see-through.
- *
- * Positions are rounded to display pixels only once, relative to the camera: an actor the
- * camera follows stays perfectly still on screen while the world scrolls behind it.
- */
-export function paintPicture(pic: Picture, alpha: number) {
-  const scale = screenScale()
-  const camX = lerp(pic.camera.fx, pic.camera.x, alpha)
-  const camY = lerp(pic.camera.fy, pic.camera.y, alpha)
-  beginDraw()
-  try {
-    setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-    paintCalls(pic.ground)
-
-    shownList.length = 0
-    for (const d of pic.actors) shownList.push({ y: lerp(d.fy, d.y, alpha), x: lerp(d.fx, d.x, alpha), order: d.order, layer: d.layer, drawn: d, placed: null })
-    sceneryFound.length = 0
-    for (const s of sceneryNear(camX, camY, camX + screen.width, camY + screen.height, sceneryFound)) shownList.push({ y: s.y, x: s.x, order: s.order, layer: s.layer, drawn: null, placed: s })
-    // By layer, then y, then creation order: the lower one in front, a placed sprite behind an actor at the same y.
-    shownList.sort((a, b) => a.layer - b.layer || a.y - b.y || a.order - b.order)
-    let next = 0
-    for (let layer = 0, n = layerCount(); layer < n; layer++) {
-      setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
-      drawMaps(camX, camY, screen.width, screen.height, layer, pic.ms)
-      for (; next < shownList.length && shownList[next].layer <= layer; next++) {
-        const s = shownList[next]
-        setOrigin(Math.round((s.x - camX) * scale), Math.round((s.y - camY) * scale))
-        if (s.placed) drawPlacedSprite(s.placed.sprite, 0, 0, s.placed.turn, pic.ms)
-        else paintCalls(s.drawn!.calls)
-      }
-    }
-
-    setOrigin(0, 0)
-    paintCalls(pic.ui)
-  } finally {
-    endDraw()
-  }
-}
-
-function lerp(a: number, b: number, t: number) {
-  return a + (b - a) * t
-}
-
 /**
  * Records and paints the world at once, for player 1's camera (`camera`): `ground` and `ui` as
  * the game service's. What tests and the AI handle's `picture()` use.
@@ -309,19 +251,21 @@ const defaultViewer: Viewer = { camera }
 
 /**
  * Draws one actor by itself on a canvas, one canvas pixel per game pixel, its position at
- * (x, y): the editor's picture of an actor. Draws nothing else, and leaves the screen
- * detached. Run it in the `picture` phase.
+ * (x, y), with the 2D canvas painter (canvas.ts): the editor's picture of an actor, the art as
+ * saved. Draws nothing else. Run it in the `picture` phase.
  */
 export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
   const calls: Call[] = []
   recordCalls(calls, players[0] ?? null, () => actor.draw?.())
-  attachScreen(canvas)
-  beginDraw()
+  const p = canvasPainter(canvas)
+  const quads = new Quads()
+  expandInto(quads, 1, canvas.width, canvas.height)
   try {
     setOrigin(x, y)
-    paintCalls(calls)
+    expandCalls(calls)
   } finally {
-    endDraw()
-    attachScreen(null)
+    expandInto(null, 1, 0, 0)
   }
+  p.clear(p.screen, [0, 0, 0, 0])
+  p.quads(p.screen, quads.list, quads.count, 'normal', 'all')
 }

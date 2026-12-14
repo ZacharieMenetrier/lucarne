@@ -48,7 +48,7 @@
 import type { Rect, Rects } from './collision'
 import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type AutotileFormat } from './autotiles'
 import { artLayer } from './layers'
-import { drawTile, drawTilePart } from './screen'
+import { drawTile, drawTilePart } from './paint'
 
 /** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
 export const TILESET_COLUMNS = 8

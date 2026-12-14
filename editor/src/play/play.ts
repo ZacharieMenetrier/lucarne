@@ -22,14 +22,14 @@ import { waitingScripts } from '../../../runtime/scripts'
 import { Runner, type Hold } from '../../../runtime/runner'
 import { freshSeed } from '../../../runtime/random'
 import { allSaves, openSaves, savesFromOutside } from '../../../runtime/saves'
-import { attachScreen, writtenText } from '../../../runtime/screen'
+import { pictureImage, writtenText } from '../../../runtime/frame'
 import { heardLog, heardSounds } from '../../../runtime/sound/hearing'
 import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalId } from '../../../runtime/players'
 import { netStats, resetNet, setNetwork } from '../../../runtime/net/net'
 import { WebNetwork } from '../../../runtime/net/webrtc'
 import { time } from '../../../runtime/time'
 import { camera, gameFrozen, worldBoxes } from '../../../runtime/world'
-import { paintPicture, pictureOf } from '../../../runtime/pictures'
+import { pictureOf } from '../../../runtime/pictures'
 import { h, toast } from '../dialog'
 import { icon } from '../icons'
 import { tagColor, tagFill } from '../tagcolors'
@@ -701,22 +701,12 @@ function installHandle(player: Player) {
       // A guest shows the host's picture.
       const pic = r.watching ? r.shownPicture : pictureOf(numbered(options.player ?? 1))
       if (r.watching && !pic) throw new Error('picture(): this machine joined a game, and no picture came from the host yet.')
+      // Rendered as the screen is, at one pixel per game pixel, and read back (transparent
+      // while the GPU cannot paint: a lost context).
       const canvas = new OffscreenCanvas(r.width, r.height)
-      attachScreen(canvas)
-      try {
-        if (pic) paintPicture(pic, 1)
-      } finally {
-        attachScreen(r.canvas, r.scale)
-        // Painting it noted the text of that screen: player 1's is what `ui()` says.
-        if (pic && (options.player ?? 1) !== 1) {
-          const mine = pictureOf(numbered(1))
-          if (mine) {
-            attachScreen(null)
-            paintPicture(mine, 1)
-            attachScreen(r.canvas, r.scale)
-          }
-        }
-      }
+      const ctx = canvas.getContext('2d')!
+      const image = pic && pictureImage(pic)
+      if (image) ctx.putImageData(image, 0, 0)
       const blob = await canvas.convertToBlob({ type: 'image/png' })
       return await new Promise<string>((resolve) => {
         const reader = new FileReader()

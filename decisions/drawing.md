@@ -57,6 +57,9 @@ lands, the guide describes the engine as it is.
   color. `shader('smoke').with({ density: 0.4 })`: by name, immutable like `sprite().at()`,
   typed. The quad is always the call's: `screen.sprite` draws the frame; an outline beyond it is
   a `screen.rect` with the sprite as an input. A panel's `at` is measured on the box drawn.
+  A color is `'#rrggbb'`, `'#rrggbbaa'` (or their short forms) or `'rgba(r, g, b, a)'`, checked
+  at the call: WebGL reads no CSS, and the user's games use these two forms only (decided
+  while building step 2; `'red'` and `hsl()` throw).
   **Rejected:** a layer's shader set by the game (`screen.layer`: that is `render.ts`'s);
   reading what is drawn below (`below()`: draw it into a target and pass it, its cost
   visible); `render.ts` drawing things through its own shader (`drawArt`), and any second
@@ -76,7 +79,7 @@ lands, the guide describes the engine as it is.
     computed (`floor(at)` is the pixel); with fractions on a display target. A sprite as an
     input is read in its frame's pixels, from its top left, mirrored if it is. A target's
     (0, 0) is its top left; where it lands is `draw`'s offset.
-  - `time` is the game's, one clock for every shader, moving between updates. A frozen
+  - `time` is the game's, in seconds, one clock for every shader, moving between updates. A frozen
     actor's shader keeps running (a shader is no script); a game that stops one passes a value.
 
   **Rejected:** complete programs (`main`, `in`, `out`); vertex shaders and several outputs

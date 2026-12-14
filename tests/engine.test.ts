@@ -11,7 +11,9 @@ import { editedCells, map, mapAt, setMaps, tileCode, worldText, type MapData, ty
 import { clearTile, setTile, tileAt } from '../runtime/tiles'
 import { blameOf, inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
-import { attachScreen, screen } from '../runtime/screen'
+import { screen } from '../runtime/screen'
+import { attachScreen } from '../runtime/frame'
+import { canvasPainter } from '../runtime/canvas'
 import { Service, registerServices, serviceNamed, use } from '../runtime/services'
 import { sprite, type SpriteData } from '../runtime/sprites'
 import { press, signal, until, wait, waitingScripts, type Script, type ScriptHandle } from '../runtime/scripts'
@@ -625,15 +627,15 @@ describe('services', () => {
   it('draw the ground and the UI from the game service only', async () => {
     class Game extends Service {
       draw() {
-        screen.rect(0, 0, 1, 1, 'ground')
+        screen.rect(0, 0, 1, 1, '#3a3')
       }
       ui() {
-        screen.rect(0, 0, 1, 1, 'ui')
+        screen.rect(0, 0, 1, 1, '#fff')
       }
     }
     await play({ services: { game: Game } })
     const calls: unknown[][] = []
-    attachScreen(fakeCanvas(320, 176, calls).canvas)
+    attachScreen(canvasPainter(fakeCanvas(320, 176, calls).canvas))
     drawGame(1)
     expect(calls.map((c) => c[0])).toEqual(['rect', 'rect'])
     expect(() => inPhase('draw', () => (game.frozen = true))).toThrow()

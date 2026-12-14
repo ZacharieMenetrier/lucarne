@@ -1,14 +1,15 @@
 // The engine at the size of a large game: what one update or one frame costs.
-// `npm run bench`. Drawing is measured on a canvas that draws nothing (node has none): what
-// it counts is the engine's own work, and how many images it hands the canvas.
+// `npm run bench`. Drawing is measured without a GPU (node has none): what it counts is the
+// engine's own work, up to the vertices the WebGL2 painter uploads (tests/painter.ts).
 
 import { describe } from 'vitest'
 import { measure } from './measure'
-import { fakeCanvas } from '../browser'
+import '../browser'
 import { loadGame } from '../../runtime/engine'
 import { Rects } from '../../runtime/collision'
 import { mapAt, solidsIn, tileCode, type MapData } from '../../runtime/maps'
-import { attachScreen } from '../../runtime/screen'
+import { attachScreen } from '../../runtime/frame'
+import { recordingPainter } from '../painter'
 import { sprite } from '../../runtime/sprites'
 import { wait, type Script } from '../../runtime/scripts'
 import { updateGame } from '../../runtime/engine'
@@ -43,7 +44,8 @@ function maps(count: number): MapData[] {
 function world(mapCount: number) {
   const boxes = Array.from({ length: 8 }, (_, c) => ({ column: c, row: 3, tag: 0, x: 0, y: 0, width: T, height: T }))
   loadGame({ settings: { ...DEFAULT_SETTINGS, tags: ['solid', 'hurt', 'blade'] }, sprites: [spriteData], tilesets: [{ name: 'ground', sheet, boxes }], maps: maps(mapCount) })
-  attachScreen(fakeCanvas(320 * 6, 176 * 6).canvas, 6)
+  // The CPU side of the WebGL2 painter: every quad's vertices written, nothing kept.
+  attachScreen(recordingPainter(320 * 6, 176 * 6, { keep: false }), 6)
 }
 
 class Thing extends Actor {

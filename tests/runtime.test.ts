@@ -8,7 +8,9 @@ import { setLayers } from '../runtime/layers'
 import { animationCode, autoCode, map as mapRect, mapAt, setMaps, tileCode, turnMirrored, turnRight, turnedAround, turnedRect, type MapData } from '../runtime/maps'
 import { inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
-import { attachScreen, screen, setScreenSize, writtenText } from '../runtime/screen'
+import { screen, setScreenSize } from '../runtime/screen'
+import { attachScreen, paintPicture, writtenText } from '../runtime/frame'
+import { MAX_TINTS, canvasPainter, tinted, tintsOf } from '../runtime/canvas'
 import { Art, setSprites, sprite } from '../runtime/sprites'
 import { setSounds, sound } from '../runtime/sound/sounds'
 import { heardSounds } from '../runtime/sound/hearing'
@@ -16,7 +18,7 @@ import { emptySound } from '../runtime/sound/sfx'
 import { wait, type Script } from '../runtime/scripts'
 import { text } from '../runtime/values'
 import { Actor, actorsIn, camera, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
-import { drawWorld, paintPicture } from '../runtime/pictures'
+import { drawWorld } from '../runtime/pictures'
 
 const data = {
   name: 'hero',
@@ -30,7 +32,7 @@ const data = {
 function screenAt(w: number, h: number, scale: number) {
   const fake = fakeCanvas(w * scale, h * scale)
   setScreenSize({ width: w, height: h })
-  attachScreen(fake.canvas, scale)
+  attachScreen(canvasPainter(fake.canvas), scale)
   return fake.calls
 }
 
@@ -208,8 +210,8 @@ describe('screen', () => {
   })
 })
 
-/** An actor that draws a 1×1 rectangle where it is, in the color of its name. */
-class Dot extends Actor.with({ name: text('dot') }) {
+/** An actor that draws a 1×1 rectangle where it is, in its color. */
+class Dot extends Actor.with({ name: text('#f4f4f4') }) {
   draw() {
     screen.rect(0, 0, 1, 1, this.name)
   }
@@ -242,9 +244,9 @@ describe('actors', () => {
 
   it('are drawn from the top of the world down, ties in creation order', () => {
     const calls = screenAt(100, 100, 1)
-    spawn(Dot, { x: 0, y: 50, name: 'low' })
-    spawn(Dot, { x: 1, y: 10, name: 'high' })
-    spawn(Dot, { x: 2, y: 50, name: 'low too' })
+    spawn(Dot, { x: 0, y: 50, name: '#100' })
+    spawn(Dot, { x: 1, y: 10, name: '#200' })
+    spawn(Dot, { x: 2, y: 50, name: '#300' })
     drawWorld(1)
     expect(calls.map((c) => c[1])).toEqual([1, 0, 2])
   })
@@ -269,7 +271,7 @@ describe('camera', () => {
     camera.follow(hero)
     update()
     for (const alpha of [0, 0.3, 0.7, 1]) {
-      drawWorld(alpha, () => screen.rect(0, 0, 1, 1, 'ground'))
+      drawWorld(alpha, () => screen.rect(0, 0, 1, 1, '#3a3'))
     }
     const heroes = calls.filter((_, i) => i % 2 === 1)
     expect(new Set(heroes.map((c) => `${c[1]},${c[2]}`))).toEqual(new Set(['250,150']))
@@ -284,7 +286,7 @@ describe('camera', () => {
     camera.follow(spawn(Teleporter, { x: 30, y: 30 }))
     update()
     // At once around (500, 500), not halfway from where it was (that would be off screen).
-    drawWorld(0.5, () => screen.rect(500, 500, 1, 1, 'ground'))
+    drawWorld(0.5, () => screen.rect(500, 500, 1, 1, '#3a3'))
     expect(calls[0].slice(1, 3)).toEqual([50, 30])
   })
 })
@@ -616,7 +618,7 @@ describe('maps', () => {
     update()
     // Where it looks is still the map's corner; the picture of the world moves, the UI does not.
     expect([camera.x, camera.y]).toEqual([0, 0])
-    drawWorld(0.5, () => screen.rect(10, 10, 1, 1, 'ground'), () => screen.rect(10, 10, 1, 1, 'ui'))
+    drawWorld(0.5, () => screen.rect(10, 10, 1, 1, '#3a3'), () => screen.rect(10, 10, 1, 1, '#fff'))
     // The ground, the dot (its own rect at 50, 30), then the UI.
     expect(calls.map((c) => c.slice(1, 3))).toEqual([[7, 12], [47, 32], [10, 10]])
     camera.offset = { x: Infinity, y: 0 }
@@ -917,16 +919,16 @@ describe('text', () => {
     expect(new Font(testFontData('t')).measure('a').height).toBe(6)
   })
 
-  it('keeps its sheet tinted in the colors used last only: a fading text holds no sheet per frame', () => {
+  it('keeps its sheet tinted, on a 2D canvas, in the colors used last only: a fading text holds no sheet per frame', () => {
     const f = new Font(testFontData('t'))
-    const tints = () => (f as unknown as { tints: Map<string, unknown> }).tints
-    const first = f.tinted('#fff', f.glyph('a')!)
-    for (let i = 0; i < 100; i++) f.tinted(`rgba(255, 255, 255, ${i / 100})`, f.glyph('a')!)
-    expect(tints().size).toBe(16)
-    expect(tints().has('#fff')).toBe(false)
+    const g = f.glyph('a')!
+    const first = tinted(f.sheet, '#fff', g.x, g.y, g.width, f.cellHeight)
+    for (let i = 0; i < 100; i++) tinted(f.sheet, `rgba(255, 255, 255, ${i / 100})`, g.x, g.y, g.width, f.cellHeight)
+    expect(tintsOf(f.sheet).length).toBe(MAX_TINTS)
+    expect(tintsOf(f.sheet)).not.toContain('#fff')
     // A canvas let go is used again, for another color.
-    expect(f.tinted('#000', f.glyph('a')!)).toBeDefined()
-    expect(tints().size).toBe(16)
+    expect(tinted(f.sheet, '#000', g.x, g.y, g.width, f.cellHeight)).toBeDefined()
+    expect(tintsOf(f.sheet).length).toBe(MAX_TINTS)
     expect(first).toBeDefined()
   })
 

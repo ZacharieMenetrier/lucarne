@@ -1,0 +1,194 @@
+// The frame and its building blocks (frame.ts), the engine's pipeline (render.ts), colors, and
+// the CPU side of the WebGL2 painter (atlas, shader assembly, vertices). What the GPU itself
+// draws is checked in a browser, against the 2D canvas (see the log of HANDOVER.md).
+
+import './browser'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { recordingPainter, type Recording } from './painter'
+import { loadGame } from '../runtime/engine'
+import { DEFAULT_SETTINGS } from '../runtime/game'
+import { attachScreen, useRender, writtenText, type Frame } from '../runtime/frame'
+import { colorOf } from '../runtime/colors'
+import { Atlas } from '../runtime/gpu/atlas'
+import { assemble, BASE_SHADERS, VERTEX_FLOATS } from '../runtime/gpu/glsl'
+import { webglPainter, writeQuad } from '../runtime/gpu/webgl'
+import { MIRRORED } from '../runtime/maps'
+import { drawWorld } from '../runtime/pictures'
+import { screen } from '../runtime/screen'
+import { Actor, camera, spawn } from '../runtime/world'
+import { number } from '../runtime/values'
+import type { Quad } from '../runtime/paint'
+
+const sheet = { width: 8, height: 8 } as unknown as CanvasImageSource
+
+beforeEach(() => {
+  loadGame({ settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10, layers: ['main', 'sky'], defaultLayer: 'main' }, sprites: [{ name: 'dot', frameWidth: 2, frameHeight: 2, durations: [100], sheet }] })
+})
+
+function painted(scale = 2): Recording {
+  const p = recordingPainter(100 * scale, 50 * scale)
+  attachScreen(p, scale)
+  return p
+}
+
+class Dot extends Actor.with({ color: number(0) }) {
+  draw() {
+    screen.rect(0, 0, 1, 1, ['#100', '#200', '#300'][this.color])
+  }
+}
+
+describe('the engine\'s pipeline', () => {
+  it('clears the screen, then draws the ground, each layer\'s tiles and its things from the top down, then the UI', () => {
+    const p = painted()
+    spawn(Dot, { x: 5, y: 30, color: 0 })
+    spawn(Dot, { x: 6, y: 10, color: 1 })
+    spawn(Dot, { x: 7, y: 30, color: 2 })
+    drawWorld(1, () => screen.clear('#0a0'), () => screen.rect(1, 1, 2, 2, '#fff'))
+    expect(p.ops.map((o) => `${o.op} ${o.into}${o.op === 'quads' ? ` ${o.quads.map((q) => q.color).join(',')}` : ''}`)).toEqual([
+      'clear screen',
+      'quads screen #0a0',
+      // main: its tiles (none here), then its things, the higher first; at the same y, the older first.
+      'quads screen ',
+      'quads screen #200,#100,#300',
+      // sky: nothing on it.
+      'quads screen ',
+      'quads screen ',
+      'quads screen #fff',
+    ])
+  })
+
+  it('places things through the camera, at display pixels, and the UI on the screen itself', () => {
+    const p = painted(3)
+    spawn(Dot, { x: 10.5, y: 20 })
+    camera.x = 4
+    drawWorld(1, undefined, () => screen.rect(1, 1, 2, 2, '#fff'))
+    const quads = p.ops.flatMap((o) => (o.op === 'quads' ? o.quads : []))
+    expect(quads.map((q) => [q.shader, q.dx, q.dy, q.dw, q.dh])).toEqual([
+      ['fill', Math.round((10.5 - 4) * 3), 60, 3, 3],
+      ['fill', 3, 3, 6, 6],
+    ])
+  })
+
+  it('notes the text written on the screen, for lucarne.ui()', () => {
+    painted()
+    expect(() => drawWorld(1, undefined, () => screen.text('hi', 0, 0, '#fff'))).toThrow('No font')
+    attachScreen(null)
+    drawWorld(1)
+    expect(writtenText()).toEqual([])
+  })
+})
+
+describe('the building blocks', () => {
+  /** Renders player 1's last picture through `pipeline`. */
+  function renderWith(pipeline: (f: Frame) => void, p = painted()) {
+    useRender(pipeline)
+    try {
+      drawWorld(1)
+    } finally {
+      useRender(null)
+    }
+    return p
+  }
+
+  it('give the frame its size, scale, camera and clock, and a layer per layer of the game', () => {
+    let seen: Frame | null = null
+    camera.x = 3
+    renderWith((f) => (seen = f))
+    expect(seen).toMatchObject({ width: 100, height: 50, scale: 2, camera: { x: 3, y: 0 }, time: 0 })
+    expect(seen!.layers.map((l) => l.name)).toEqual(['main', 'sky'])
+  })
+
+  it('make targets of their density, draw into them with blend and keep, and pass them on', () => {
+    spawn(Dot, { x: 10, y: 10 })
+    const p = renderWith((f) => {
+      const t = f.target(f.width + 1, f.height + 1, 1)
+      t.clear('#00000000')
+      t.draw(f.layers[0].things, { offset: { x: 0.5, y: 0 }, blend: 'add', keep: 'opaque' })
+      f.screen.pass('glow', { world: t })
+    })
+    expect(p.ops.slice(1)).toEqual([
+      { op: 'clear', into: 'target 1', color: [0, 0, 0, 0] },
+      // At density 1, half a game pixel rounds: 10.5 lands on 11 (Math.round).
+      { op: 'quads', into: 'target 1', quads: [expect.objectContaining({ shader: 'fill', dx: 11, dy: 10, dw: 1, dh: 1 })], blend: 'add', keep: 'opaque' },
+      { op: 'pass', into: 'screen', shader: 'glow', width: 100, height: 50, inputs: [{ name: 'world', from: 'target 1', density: 1 }] },
+    ])
+  })
+
+  it('refuse a target without a size, and a color they cannot read', () => {
+    expect(() => renderWith((f) => f.target(0, 10, 1))).toThrow('a target has a width, a height and a density above 0')
+    expect(() => renderWith((f) => f.screen.clear('red'))).toThrow('not a color')
+  })
+})
+
+describe('colors', () => {
+  it('read hex and rgb()/rgba(), straight, opacity on 8 bits as a canvas keeps it', () => {
+    expect(colorOf('#ff000080')).toEqual([1, 0, 0, 128 / 255])
+    expect(colorOf('#f00')).toEqual([1, 0, 0, 1])
+    expect(colorOf('#1a1c2c')).toEqual([0x1a / 255, 0x1c / 255, 0x2c / 255, 1])
+    expect(colorOf('rgba(24, 20, 37, 0.7)')).toEqual([24 / 255, 20 / 255, 37 / 255, 179 / 255])
+    expect(colorOf('rgb(255,255,255)')).toEqual([1, 1, 1, 1])
+    for (const bad of ['red', '#ff000', 'hsl(0, 50%, 50%)', 'rgba(1, 2)', '']) expect(colorOf(bad)).toBe(null)
+  })
+
+  it('are checked where the game draws them', () => {
+    painted()
+    expect(() => drawWorld(1, () => screen.rect(0, 0, 1, 1, 'red'))).toThrow('screen.rect: "red" is not a color')
+  })
+})
+
+describe('the atlas', () => {
+  it('packs sheets in shelves, growing a page before starting another, a sheet too large on its own', () => {
+    const a = new Atlas(64)
+    expect(a.place(30, 10)).toEqual({ page: 0, x: 0, y: 0 })
+    expect(a.place(20, 8)).toEqual({ page: 0, x: 30, y: 0 })
+    expect(a.place(20, 20)).toEqual({ page: 0, x: 0, y: 10 })
+    // A page starts at 256 or less when full pages are smaller: this one is 64, so it is full.
+    expect(a.place(64, 64)).toEqual({ page: 1, x: 0, y: 0 })
+    expect(a.place(65, 1)).toBe(null)
+    const b = new Atlas()
+    b.place(256, 256)
+    b.place(10, 10)
+    // The first page grew to fit the second sheet beside the first.
+    expect(b.pages[0].size).toBe(512)
+  })
+})
+
+describe('shaders', () => {
+  it('put the prelude in front and carry their values in the vertices, a vec4 never across two', () => {
+    const s = assemble('t', 'uniform float a;\nuniform vec4 color;\nuniform vec2 b;\nuniform bool on;\nuniform sampler2D world;\nvec4 draw(vec2 at) { return color; }\n')
+    expect(s.values).toEqual([
+      { name: 'a', type: 'float', at: 0 },
+      { name: 'color', type: 'vec4', at: 4 },
+      { name: 'b', type: 'vec2', at: 8 },
+      { name: 'on', type: 'bool', at: 10 },
+    ])
+    expect(s.inputs).toEqual(['world'])
+    expect(s.fragment).toMatch(/^#version 300 es\n/)
+    expect(s.fragment).toContain('uniform Input world;')
+    expect(s.fragment).toContain('  color = lucarne_values[1].xyzw;')
+    expect(s.fragment).toContain('  on = lucarne_values[2].z != 0.0;')
+    // The file's own lines are numbered from 1 in errors.
+    expect(s.fragment).toContain('#line 1\nfloat a;')
+    expect(() => assemble('t', 'uniform mat4 m;')).toThrow('shaders/t.glsl: a value is a float')
+    expect(Object.keys(BASE_SHADERS).sort()).toEqual(['fill', 'sprite', 'text'])
+  })
+
+  it('give a quad\'s corners where a canvas turns it, its art\'s pixels in `at`, and its color as a value', () => {
+    const out = new Float32Array(VERTEX_FLOATS * 4)
+    const corner = (k: number) => [...out.slice(k * VERTEX_FLOATS, k * VERTEX_FLOATS + 8)]
+    // A 4 × 2 frame mirrored, at (10, 20), 8 × 4 display pixels.
+    const q: Quad = { shader: 'sprite', sheet, sx: 4, sy: 0, sw: 4, sh: 2, dx: 10, dy: 20, dw: 8, dh: 4, turn: MIRRORED, color: '' }
+    writeQuad(out, 0, q, { x: 100, y: 50 }, [])
+    // The frame's top left lands on the right: mirrored.
+    expect(corner(0)).toEqual([18, 20, 0, 0, 4, 2, 104, 50])
+    expect(corner(3)).toEqual([10, 24, 4, 2, 4, 2, 104, 50])
+    const fill: Quad = { ...q, shader: 'fill', sheet: null, turn: 0, color: '#ff000080' }
+    writeQuad(out, 0, fill, null, assemble('fill', BASE_SHADERS.fill).values)
+    expect([...out.slice(8, 12)]).toEqual([1, 0, 0, Math.fround(128 / 255)])
+  })
+
+  it('say so where there is no WebGL2: no 2D fallback for the game', () => {
+    const canvas = { getContext: () => null, addEventListener() {} } as unknown as HTMLCanvasElement
+    expect(() => webglPainter(canvas)).toThrow('This browser cannot show the game: it has no WebGL2.')
+  })
+})

@@ -38,7 +38,9 @@ import { setSounds, type SoundData } from './sound/sounds'
 import { setSongs, type SongEntry } from './sound/music'
 import type { Instrument } from './sound/sound'
 import { mixSounds, resetHearing } from './sound/hearing'
-import { paintPicture, pictureOf, recordPictures, resetPictures } from './pictures'
+import { pictureOf, recordPictures, resetPictures } from './pictures'
+import { paintPicture, useRender } from './frame'
+import { newArt } from './paint'
 import { players, seatPlayers } from './players'
 import { setSprites, type SpriteData } from './sprites'
 import { setTags } from './tags'
@@ -92,6 +94,8 @@ export function loadGame(data: GameData = {}, seed = 0) {
   setScreenSize(screenSize(settings))
   setTags(settings)
   setLayers(settings)
+  newArt()
+  useRender(null)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
   setSounds(data.sounds ?? [])

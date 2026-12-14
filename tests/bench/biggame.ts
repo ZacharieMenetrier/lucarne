@@ -3,7 +3,7 @@
 // benchmarks run frame by frame, and what to profile headlessly (`node --cpu-prof` on a
 // bundle of a script that calls `loadBigGame`).
 
-import { fakeCanvas } from '../browser'
+import '../browser'
 // @ts-expect-error: a plain script, without types
 import { fakeGame } from '../../scripts/fake-game.mjs'
 // @ts-expect-error: a plain script, without types
@@ -12,7 +12,8 @@ import { parseMap } from '../../editor/src/map'
 import * as engine from '../../runtime/index'
 import { drawGame, playGame, updateGame, type GameModule } from '../../runtime/engine'
 import type { SpriteData } from '../../runtime/sprites'
-import { attachScreen } from '../../runtime/screen'
+import { attachScreen } from '../../runtime/frame'
+import { recordingPainter } from '../painter'
 import { sampleInput } from '../../runtime/input'
 
 const sheet = {} as CanvasImageSource
@@ -47,7 +48,8 @@ export async function loadBigGame(options: Record<string, number> = {}): Promise
     maps,
   }
   await playGame(data, async () => (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`)) as GameModule, 1)
-  attachScreen(fakeCanvas(320 * 6, 176 * 6).canvas, 6)
+  // The CPU side of the WebGL2 painter: every quad's vertices written, nothing kept.
+  attachScreen(recordingPainter(320 * 6, 176 * 6, { keep: false }), 6)
 }
 
 /** One update, as the runner makes it. */
