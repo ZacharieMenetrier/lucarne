@@ -584,7 +584,34 @@ Status: done
 - **Not done.** Safari and Firefox still unchecked (the person plays in Safari).
 
 ### 6. Bandwidth, measured
-Status: todo
+Status: done
+
+Nothing committed but the numbers (here and in `decisions/drawing.md`'s Online, which no
+longer says **Open**). A scratch game in the scratchpad: 50 `Dot` actors (the example game's
+`hero-walk`, one screen), a `bench` service whose `mode` the test page set, a `glow.glsl` with
+`amount` and `since`; served by `node bin/lucarne.mjs dev <dir> --port 5177` from Bash; two
+headless Chromes (section 5's driver, with the service's fields set through
+`serviceNamed('bench')` instead of keys); the real meeting point, one room. Each scene ran 3 s,
+then `lucarne.online().bytes` (host, one guest) sampled every 100 ms for 5 s; min and max
+stayed within ±10% (±25% for animated sprites, whose frames change in bursts).
+
+| 50 actors | bytes per update | kB/s at 60 |
+| --- | --- | --- |
+| still sprites | 114 | 6.8 |
+| animated sprites (a frame every 120 ms) | 368 | 22.1 |
+| still, shader `since` (each flashes every 2 s) | 144 | 8.6 |
+| still, a shader value changing every update | 3,631 | 217.9 |
+| moving every update | 1,442 | 86.5 |
+| moving, shader `since` | 1,470 | 88.2 |
+
+- **Per actor sent again:** ~37 bytes with a plain sprite call, ~70 with a shader and one
+  value. Position changes go apart (`at`), so a constant shader adds nothing to a moving actor.
+- **Verdict.** The `since` pattern costs about what still sprites do. A value changing every
+  update is ten times animated sprites, 2.5 times moving actors: the price the decision
+  foresaw, taught by the guide (section 5 wrote the pattern), not a reason to change the wire.
+  The guest showed the host's flashes (`lucarne.picture()`), so the scene was really drawn.
+- **For section 7.** Ask the user the open question on `frame`'s names first (the handover
+  says so); the user also sees these numbers in the session's report.
 
 ### 7. A game's own render.ts
 Status: todo

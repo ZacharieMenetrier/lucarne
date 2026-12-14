@@ -139,8 +139,23 @@ lands, the guide describes the engine as it is.
   actor is sent again when its calls change: a value changing every update resends it every
   update, so the guide's pattern is to pass when an effect started (`since: this.hitAt`) and
   let the shader count from `time`. A heavy pipeline only slows its own machine.
-  **Open:** the bandwidth of many shaded things, measured after step 3 (the `online-test`
-  skill) against the same scene without shaders.
+  **Measured** after step 3 (the `online-test` skill, two headless Chromes, 50 actors on one
+  screen, host to one guest, 60 updates a second):
+
+  | 50 actors | bytes per update | kB/s |
+  | --- | --- | --- |
+  | still sprites | 114 | 6.8 |
+  | animated sprites (a frame every 120 ms) | 368 | 22 |
+  | still, a shader `since` (each flashes every 2 s) | 144 | 8.6 |
+  | still, a shader value changing every update | 3,631 | 218 |
+  | moving every update | 1,442 | 87 |
+  | moving, a shader `since` | 1,470 | 88 |
+
+  An actor sent again costs about 37 bytes with a plain sprite, 70 with a shader and one
+  value (its name and the number, six digits). With the guide's pattern a shader costs about
+  what the same still sprite does, and nothing more on a moving actor; a value changing every
+  update costs ten times the animated sprites and two and a half times actors moving every
+  update. Nothing in the wire changes for it: the pattern is the guide's to teach.
 
 - **Open:** the names in `frame` (one `things` list, or actors and placed sprites apart; what
   a thing shows `render.ts`: position, layer, creation order, values, its class?), settled in
