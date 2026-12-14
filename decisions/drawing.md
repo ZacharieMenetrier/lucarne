@@ -182,5 +182,15 @@ is reversible.
   it; `render.ts` is checked by the rules (it exports `render`) and `tsc`; a game's
   `shaders/sprite.glsl` (fill, text) replaces the engine's whether or not the game owns its
   pipeline, and must keep each value the engine's declares, with its type (else an error
-  blocks Play); the Code page lists `render.ts` and `shaders/` under a Drawing tab shown only
-  when the game has them, and makes neither.
+  blocks Play).
+- **The Code page shows how the game draws** (decided with the user): a Render tab, always
+  there, with the pipeline, the base shaders and the game's own shaders. A game always draws
+  through a pipeline and the base shaders, so they are always listed, marked base or custom:
+  the base one opens read only, to be read before deciding anything, **Modify** copies
+  it into the game, **Revert** deletes the copy. A game's own shaders only exist
+  once made: the + makes one that draws the art as it is. So nothing about drawing needs a file
+  made outside the editor, and no name typed there replaces anything unseen.
+  **Rejected:** a tab shown only once the game has a shader (nothing said how to get one); the
+  pipeline as one more file to create, like a shader (it is already there, the engine's);
+  a new shader named `fill` starting as a copy of the engine's (a rule nothing showed); a page
+  of its own next to Pixels and World (for one file most games never change).

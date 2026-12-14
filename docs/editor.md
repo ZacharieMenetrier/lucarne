@@ -201,10 +201,14 @@ never disagree.
 
 - On the right, the files: **Services**, **Actors**, **Code** (with its folders), each with
   **+**. A new actor or service holds only its class, named after the file
-  (`export default class BigSlime extends Actor {}`); a new file of `code/` is empty. When the
-  game draws its own way, **Drawing** lists its `render.ts` and its shaders (`shaders/`), to
-  edit; the page makes neither ([Rendering](rendering.md)). A shader is plain text there: its
-  mistakes show with the build's errors, and Play finds those only a GPU can.
+  (`export default class BigSlime extends Actor {}`); a new file of `code/` is empty.
+  **Render** holds how the game draws ([Rendering](rendering.md)): the **pipeline**
+  (`render.ts`), the **base shaders** (`sprite`, `fill`, `text`) and the game's own
+  **shaders** (`shaders/`), whose **+** makes one that draws the art as it is. The pipeline
+  and the base shaders are marked **base** or **custom**. A base one opens read only;
+  **Modify** over it copies it into the game, to edit, and **Revert** in the copy's menu
+  deletes it. A shader is colored as GLSL there, without completion or errors as you type:
+  its mistakes show with the build's errors, and Play finds those only a GPU can.
 - In the middle, the open file: completion (the engine and the game's own classes), types on
   hover, signature help, errors underlined as you type, go to definition (⌘-click, F12; into
   `lucarne/lucarne.d.ts` too, read only), find references (⇧F12), rename a symbol everywhere (F2),

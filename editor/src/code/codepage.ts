@@ -3,12 +3,15 @@
 // build never disagree.
 //
 // On the right, the files: services/, actors/ and code/, each group under its tab, with a New
-// button; and, when the game has them, its own pipeline (render.ts) and shaders (shaders/)
-// under Drawing, which makes none (code.ts says why). A shader is plain text here: the language
-// server reads TypeScript, and its errors are the build's (server/shaders.mjs) and Play's. In the middle, the open file (CodeMirror), above it how the build is (Building…,
-// Ready, or how many errors), under it the errors: the build's, the rules' (server/rules.mjs)
-// and tsc's, each a link to its place. Each file keeps its own undo while the editor is open;
-// creating, renaming and deleting files are undone from the list (⌘Z there).
+// button; and, under Render, the pipeline (render.ts), the base shaders and the game's own
+// (shaders/). The pipeline and the base shaders are the engine's until made the game's: its file
+// is shown read only, under a bar whose button copies it into the game, and the copy's "Revert"
+// deletes it. A shader is colored as GLSL (glsl.ts) and nothing more: the language server
+// reads TypeScript, and a shader's errors are the build's (server/shaders.mjs) and Play's. In the middle, the
+// open file (CodeMirror), above it how the build is (Building…, Ready, or how many errors),
+// under it the errors: the build's, the rules' (server/rules.mjs) and tsc's, each a link to its
+// place. Each file keeps its own undo while the editor is open; creating, renaming and deleting
+// files are undone from the list (⌘Z there).
 //
 // A file is saved like everything else, about 0.4 s after the last keystroke, refused if it
 // changed on disk since it was read: the file on disk wins, and ⌘Z brings back what was typed.
@@ -24,9 +27,11 @@ import { indentWithTab, toggleComment } from '@codemirror/commands'
 import { linter, type Diagnostic } from '@codemirror/lint'
 import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
 import { className, NAME_RE, NAME_RULE } from '../../../server/names.mjs'
+import { SHADERS_DIR } from '../../../server/layout.mjs'
 import { versionOf } from '../../../server/version.mjs'
-import { actorOfFile, CODE_GROUPS, DRAWING, fileLabel, groupOf, isCodeFile, isShaderFile, newFileText } from './code'
+import { actorOfFile, CODE_GROUPS, DRAWING, drawingLists, engineFile, fileLabel, groupOf, isCodeFile, newFileText, shaderNameError, takenOver, type DrawingRow } from './code'
 import { setOpenCode } from './codelinks'
+import { glsl } from './glsl'
 import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
@@ -41,6 +46,12 @@ import type { WorldPage } from '../world/worldpage'
 const SAVE_MS = 400
 const LSP_EVENT = 'lucarne:lsp'
 const encoder = new TextEncoder()
+
+/** What the button under a group's list makes. */
+function newLabel(dir: string): string {
+  if (dir === 'code') return 'New file in code/'
+  return `New ${dir === DRAWING ? 'shader' : dir === 'actors' ? 'actor' : 'service'}`
+}
 
 /** The language server, over Vite's websocket (see server/lsp.mjs). */
 class SocketTransport implements Transport {
@@ -152,6 +163,9 @@ export class CodePage {
   private readonly status = h('span', { className: 'save-status', 'data-status': 'saving' }, 'Building…')
   private readonly errorsPanel = h('div', { className: 'code-errors', hidden: true })
   private readonly host = h('div', { className: 'code-host', hidden: true })
+  /** Over a file of the engine's drawing: whose it is, and the button that makes it the game's. */
+  private readonly engineNote = h('span')
+  private readonly engineBar = h('div', { className: 'code-engine', hidden: true }, this.engineNote, h('button', { type: 'button', onclick: () => void this.takeOver() }, 'Modify'))
   private readonly empty = h('div', { className: 'code-empty muted' }, 'Pick a file on the right, or make a new one under the list.')
   /** The group of files listed: it follows the file open. */
   private tab: string = CODE_GROUPS[0].id
@@ -177,7 +191,7 @@ export class CodePage {
     this.root = h('div', { id: 'code-page' },
       h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('span', { className: 'spacer' }), this.status, ...this.session.barEnd()),
       h('div', { className: 'code-body' },
-        h('main', { className: 'code-main' }, this.host, this.empty, this.errorsPanel),
+        h('main', { className: 'code-main' }, this.engineBar, this.host, this.empty, this.errorsPanel),
         h('aside', { className: 'code-side', tabIndex: -1, onkeydown: (e: KeyboardEvent) => this.onListKey(e) },
           h('section', { className: 'code-files' },
             h('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Files' }, ...this.tabs),
@@ -282,8 +296,25 @@ export class CodePage {
     const res = await fetch('/__lucarne/code', { cache: 'no-store' })
     const paths = res.ok ? ((await res.json()) as string[]) : []
     for (const p of paths) if (!this.files.has(p)) this.files.set(p, { path: p, base: null, state: null, dirty: false, timer: 0 })
-    for (const p of [...this.files.keys()]) if (!paths.includes(p) && !this.files.get(p)!.dirty) this.files.delete(p)
+    // The engine's files, read only, are not among them.
+    for (const p of [...this.files.keys()]) if (isCodeFile(p) && !paths.includes(p) && !this.files.get(p)!.dirty) this.files.delete(p)
     this.renderList()
+    await this.showInUse()
+  }
+
+  /**
+   * A part of the drawing shown is the one the game draws with: the engine's file gives way to
+   * the game's copy once there is one, and comes back when the copy is gone.
+   */
+  private async showInUse() {
+    if (!this.shown) return
+    const engine = engineFile(this.shown)
+    if (engine && this.files.has(engine.path)) return void (await this.open(engine.path))
+    const own = takenOver(this.shown)
+    if (own && !this.files.has(this.shown)) {
+      this.shown = null
+      await this.open(own.engine)
+    }
   }
 
   /** Lists one group of files, its tab lit; the button under the list makes a file of that group. */
@@ -293,40 +324,55 @@ export class CodePage {
       this.tabs[i].classList.toggle('active', g.id === dir)
       this.tabs[i].setAttribute('aria-selected', String(g.id === dir))
     })
-    const label = dir === 'code' ? 'New file in code/' : `New ${dir === 'actors' ? 'actor' : 'service'}`
-    this.newButton.innerHTML = `${icon('add')}<span>${label}</span>`
-    this.newButton.hidden = dir === DRAWING
+    this.newButton.innerHTML = `${icon('add')}<span>${newLabel(dir)}</span>`
     this.renderList()
   }
 
   private renderList() {
-    // Drawing is there only when the game draws its own way.
-    const drawing = [...this.files.keys()].some((p) => groupOf(p) === DRAWING)
-    this.tabs[CODE_GROUPS.findIndex((g) => g.id === DRAWING)].hidden = !drawing
-    if (!drawing && this.tab === DRAWING) return this.showTab(CODE_GROUPS[0].id)
+    this.renderEngineBar()
+    if (this.tab === DRAWING) {
+      this.list.replaceChildren(...drawingLists([...this.files.keys()]).flatMap((s) => [h('h3', {}, s.title), ...s.rows.map((r) => this.row(r.path, r.owner))]))
+      return
+    }
     const paths = [...this.files.keys()].filter((p) => groupOf(p) === this.tab).sort()
     this.list.replaceChildren(...(paths.length
       ? paths.map((p) => this.row(p))
       : [h('p', { className: 'muted' }, 'None yet.')]))
   }
 
-  /** A file's row, as the Pixels page's: its name (without .ts), its errors, ⋮ on hover. */
-  private row(path: string) {
+  private renderEngineBar() {
+    const d = this.shown ? engineFile(this.shown) : undefined
+    this.engineBar.hidden = !d || this.files.has(d.path)
+    if (d) this.engineNote.textContent = `The base ${d.what}, read only.`
+  }
+
+  /** Copies the engine's file shown into the game, which draws with its copy from then on. */
+  private async takeOver() {
+    const d = this.shown ? engineFile(this.shown) : undefined
+    if (!d || (await this.storage.read(d.path))) return
+    const text = await readText(this.storage, d.engine)
+    if (text === null) return
+    await this.apply({ label: `Create ${d.path}`, before: new Map([[d.path, null]]), after: new Map([[d.path, text]]) })
+  }
+
+  /** A file's row, as the Pixels page's: its name (without .ts), whose it is, its errors, ⋮ on hover. */
+  private row(path: string, owner: DrawingRow['owner'] = null) {
     const label = fileLabel(path)
-    const menu = createActionsMenu(`Options for ${label}`, [
+    const menu = owner === 'base' ? null : createActionsMenu(`Options for ${label}`, [
       // A pipeline or a shader is known by its file name alone: renaming is the file's own business.
       ...(groupOf(path) === DRAWING ? [] : [{ label: 'Rename', run: () => void this.rename(path) }]),
-      { label: 'Delete', run: () => void this.remove(path), danger: true },
+      { label: owner === 'custom' ? 'Revert' : 'Delete', run: () => void this.remove(path), danger: true },
     ])
     const errors = this.problems.filter((e) => e.file === path).length
     return h('div', { className: 'sprite-row' },
       h('button', { type: 'button', className: `sprite-item${path === this.shown ? ' active' : ''}`, onclick: () => void this.open(path) },
         h('span', { className: 'sprite-label' }, label),
+        ...(owner ? [h('span', { className: `code-owner ${owner}` }, owner)] : []),
         ...(errors ? [h('span', { className: 'code-count', title: `${errors} error${errors === 1 ? '' : 's'}` }, String(errors))] : [])),
-      menu.el)
+      ...(menu ? [menu.el] : []))
   }
 
-  /** Opens a file of the game (a .ts of the code, or lucarne.d.ts read only), at a place when given. */
+  /** Opens a file of the game (a .ts of the code, or one of the engine's read only), at a place when given. */
   async open(path: string, line?: number, col?: number) {
     const readOnly = !isCodeFile(path)
     let known = this.files.get(path)
@@ -345,7 +391,8 @@ export class CodePage {
       if (readOnly) this.files.set(path, known)
     }
     // The file shown keeps its state (its undo, its cursor) for when it comes back.
-    if (this.shown && this.view) this.files.get(this.shown)!.state = this.view.state
+    const left = this.shown ? this.files.get(this.shown) : undefined
+    if (left && this.view) left.state = this.view.state
     this.shown = path
     if (!this.view) {
       this.view = new EditorView({ state: known.state, parent: this.host })
@@ -366,10 +413,11 @@ export class CodePage {
   }
 
   private extensionsFor(path: string, readOnly: boolean): Extension[] {
-    const glsl = isShaderFile(path)
-    if (!glsl) this.connect()
-    const out: Extension[] = glsl ? [
+    const shader = path.endsWith('.glsl')
+    if (!shader) this.connect()
+    const out: Extension[] = shader ? [
       basicSetup,
+      glsl,
       keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
       EditorView.theme({}, { dark: true }),
       syntaxHighlighting(DARK_CODE),
@@ -517,6 +565,10 @@ export class CodePage {
   // --- Creating, renaming, deleting ----------------------------------------------------
 
   private async askName(title: string, dir: string, current = ''): Promise<string | null> {
+    if (dir === DRAWING) {
+      const taken = (v: string) => this.files.has(`${SHADERS_DIR}/${v}.glsl`)
+      return askName(title, current, 'Create', (v) => shaderNameError(v, taken), 'Name')
+    }
     const named = dir !== 'code'
     const name = await askName(title, current, current ? 'Rename' : 'Create', (v) => {
       if (named) {
@@ -535,9 +587,9 @@ export class CodePage {
 
   /** + in a group: a new file, with only what makes it valid. */
   private async create(dir: string) {
-    const name = await this.askName(dir === 'code' ? 'New file in code/' : `New ${dir === 'actors' ? 'actor' : 'service'}`, dir)
+    const name = await this.askName(newLabel(dir), dir)
     if (!name) return
-    const path = `${dir}/${name}.ts`
+    const path = dir === DRAWING ? `${SHADERS_DIR}/${name}.glsl` : `${dir}/${name}.ts`
     const text = newFileText(path)
     await this.apply({ label: `Create ${path}`, before: new Map([[path, null]]), after: new Map([[path, text]]) })
     await this.open(path)
@@ -615,7 +667,11 @@ export class CodePage {
     const message = placed
       ? `${path} is placed ${placed} time${placed === 1 ? '' : 's'} on the maps: those places show as red frames until removed. Undo (⌘Z in the list) brings the file back.`
       : `Undo (⌘Z in the list) brings it back.`
-    if (!(await confirmDialog(`Delete ${path}?`, message, 'Delete', true))) return
+    const d = takenOver(path)
+    const asked = d
+      ? confirmDialog(`Revert the ${d.what}?`, `Your custom ${path} is deleted. Undo (⌘Z in the list) brings it back.`, 'Revert', true)
+      : confirmDialog(`Delete ${path}?`, message, 'Delete', true)
+    if (!(await asked)) return
     await this.flush()
     const text = this.textOf(path) ?? (await readText(this.storage, path))
     await this.apply({ label: `Delete ${path}`, before: new Map([[path, text]]), after: new Map([[path, null]]) })
@@ -644,6 +700,9 @@ export class CodePage {
           this.shown = null
           this.host.hidden = true
           this.empty.hidden = false
+          // The engine's file shows in the place of the copy that is gone.
+          const d = takenOver(path)
+          if (d) await this.open(d.engine)
         }
       }
       return
@@ -661,6 +720,7 @@ export class CodePage {
       }
     }
     this.files.set(path, known)
+    await this.showInUse()
   }
 
   /** ⌘Z and ⇧⌘Z in the file list: the file operations. */

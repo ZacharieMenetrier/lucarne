@@ -475,11 +475,12 @@ button.active {
   background: var(--bg);
 }
 .tabs button {
-  flex: 1 1 0;
+  /* As wide as its name, the rest shared: four equal tabs would cut the longer ones. */
+  flex: 1 1 auto;
   min-width: 0;
   height: 32px;
   margin-bottom: -1px;
-  padding: 0 6px;
+  padding: 0 4px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -3705,13 +3706,15 @@ dialog.instrument-dialog {
   max-height: min(60vh, 520px);
   overflow-y: auto;
 }
-.instrument-list h3 {
+.instrument-list h3,
+.code-files h3 {
   margin: 10px 0 2px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
-.instrument-list h3:first-child {
+.instrument-list h3:first-child,
+.code-files h3:first-child {
   margin-top: 0;
 }
 .instrument-grid {
@@ -4010,6 +4013,32 @@ body[data-page='code'] #code-page {
   min-height: 0;
   overflow: hidden;
 }
+.code-files h3 {
+  padding: 0 6px;
+}
+/* Whose a part of the drawing is, at the row's end, before where its ⋮ goes. */
+.code-owner {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* The base rows have no ⋮: their mark stays in the column of the others'. */
+.code-owner.base {
+  margin-right: 36px;
+}
+.code-owner.custom {
+  color: var(--text);
+}
+.code-engine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px 8px 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.code-engine[hidden],
 .code-host[hidden],
 .code-empty[hidden],
 .code-errors[hidden] {

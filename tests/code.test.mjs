@@ -5,8 +5,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DRAWING, fileLabel, groupOf, isCodeFile, mapStack, newFileText } from '../editor/src/code/code.ts'
+import { DRAWING, drawingLists, fileLabel, groupOf, isCodeFile, mapStack, newFileText, shaderNameError } from '../editor/src/code/code.ts'
+import { EditorState } from '@codemirror/state'
+import { getIndentation } from '@codemirror/language'
+import { highlightTree, tagHighlighter, tags as t } from '@lezer/highlight'
+import { glsl } from '../editor/src/code/glsl.ts'
 import { className } from '../server/names.mjs'
+import { parseShader } from '../server/shaders.mjs'
 import { newMap } from '../editor/src/map.ts'
 import { World } from '../editor/src/world/world.ts'
 import { gameBuilder } from '../server/build.mjs'
@@ -21,9 +26,64 @@ describe('the Code page', () => {
     expect(className('level2')).toBe('Level2')
   })
 
-  it("lists the game's own pipeline and shaders under Drawing, the code under its folders", () => {
+  it('colors a shader as GLSL, and indents inside its braces', () => {
+    const code = ['/* Two', '   lines. */', 'uniform float density = .5; // why', 'vec4 draw(vec2 at) {', '  return picture(at).rgba;', '}'].join('\n')
+    const names = tagHighlighter([
+      { tag: t.comment, class: 'comment' },
+      { tag: t.keyword, class: 'keyword' },
+      { tag: t.typeName, class: 'type' },
+      { tag: t.number, class: 'number' },
+      { tag: t.function(t.variableName), class: 'call' },
+      { tag: t.propertyName, class: 'field' },
+    ])
+    const found = []
+    highlightTree(glsl.parser.parse(code), names, (from, to, kind) => found.push(`${kind} ${code.slice(from, to)}`))
+    expect(found).toEqual([
+      'comment /* Two',
+      'comment    lines. */',
+      'keyword uniform',
+      'type float',
+      'number .5',
+      'comment // why',
+      'type vec4',
+      'call draw',
+      'type vec2',
+      'keyword return',
+      'call picture',
+      'field .rgba',
+    ])
+    const state = EditorState.create({ doc: code, extensions: [glsl] })
+    expect([5, 6].map((line) => getIndentation(state, state.doc.line(line).from))).toEqual([2, 0])
+  })
+
+  it('makes a shader that draws the art as it is, under a name nothing has', () => {
+    expect(parseShader('flash', newFileText('shaders/flash.glsl')).errors).toEqual([])
+    const taken = (name) => name === 'smoke'
+    expect(shaderNameError('flash', taken)).toBeNull()
+    expect(['smoke', 'sprite', 'fill', 'text', 'lucarne', 'My Flash', ''].filter((n) => shaderNameError(n, taken) === null)).toEqual([])
+  })
+
+  it("always lists the pipeline and the base shaders under Render, the engine's until the game has its own", () => {
+    const rows = (files) => drawingLists(files).map((s) => [s.title, s.rows.map((r) => [r.path, r.owner])])
+    expect(rows(['actors/hero.ts'])).toEqual([
+      ['Pipeline', [['lucarne/render.ts', 'base']]],
+      ['Base shaders', [['lucarne/shaders/sprite.glsl', 'base'], ['lucarne/shaders/fill.glsl', 'base'], ['lucarne/shaders/text.glsl', 'base']]],
+      ['Shaders', []],
+    ])
+    // The engine's file open is among the page's files: it is no shader of the game's.
+    expect(rows(['render.ts', 'shaders/smoke.glsl', 'shaders/fill.glsl', 'shaders/flash.glsl', 'lucarne/shaders/text.glsl'])).toEqual([
+      ['Pipeline', [['render.ts', 'custom']]],
+      ['Base shaders', [['lucarne/shaders/sprite.glsl', 'base'], ['shaders/fill.glsl', 'custom'], ['lucarne/shaders/text.glsl', 'base']]],
+      ['Shaders', [['shaders/flash.glsl', null], ['shaders/smoke.glsl', null]]],
+    ])
+    expect(['lucarne/render.ts', 'lucarne/shaders/fill.glsl', 'render.ts'].map(groupOf)).toEqual([DRAWING, DRAWING, DRAWING])
+    expect(['lucarne/render.ts', 'lucarne/shaders/fill.glsl', 'shaders/flash.glsl'].map(fileLabel)).toEqual(['render.ts', 'fill', 'flash'])
+    expect(isCodeFile('lucarne/shaders/fill.glsl')).toBe(false)
+  })
+
+  it("lists the game's own pipeline and shaders under Render, the code under its folders", () => {
     expect(['render.ts', 'shaders/smoke.glsl', 'actors/hero.ts', 'code/ai/path.ts', 'services/game.ts'].map(groupOf)).toEqual([DRAWING, DRAWING, 'actors', 'code', 'services'])
-    expect(['render.ts', 'shaders/smoke.glsl', 'actors/hero.ts', 'code/ai/path.ts'].map(fileLabel)).toEqual(['render.ts', 'shaders/smoke.glsl', 'hero', 'ai/path'])
+    expect(['render.ts', 'shaders/smoke.glsl', 'actors/hero.ts', 'code/ai/path.ts'].map(fileLabel)).toEqual(['render.ts', 'smoke', 'hero', 'ai/path'])
     expect(isCodeFile('render.ts') && isCodeFile('shaders/smoke.glsl')).toBe(true)
     expect([isCodeFile('lucarne/render.ts'), isCodeFile('shaders/a/b.glsl'), isCodeFile('sprites/hero.png')]).toEqual([false, false, false])
   })

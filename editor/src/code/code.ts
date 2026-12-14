@@ -2,13 +2,14 @@
 // names, which files the page lists, and where an error of game.js happened in the game's
 // own files (its source map, which the server keeps in memory: GET /__lucarne/build/map).
 
-import { ACTORS_DIR, CODE_DIR, RENDER_FILE, SERVICES_DIR, SHADERS_DIR } from '../../../server/layout.mjs'
-import { className } from '../../../server/names.mjs'
+import { BASE_SHADERS } from '../../../runtime/gpu/glsl'
+import { ACTORS_DIR, CODE_DIR, ENGINE_RENDER_FILE, ENGINE_SHADERS_DIR, RENDER_FILE, SERVICES_DIR, SHADERS_DIR } from '../../../server/layout.mjs'
+import { className, nameError } from '../../../server/names.mjs'
+import { PRELUDE } from '../../../server/shaders.mjs'
 
 /**
- * The tab of how the game draws: its own pipeline (render.ts) and its shaders (shaders/). The
- * page lists them when the game has them, and never makes one: a game starts its pipeline by
- * copying lucarne/render.ts, and a shader is a file it writes (lucarne/docs/rendering.md).
+ * The tab of how the game draws: the pipeline (render.ts), the base shaders and the game's own
+ * shaders (shaders/). Its + makes a shader.
  */
 export const DRAWING = 'drawing'
 
@@ -17,7 +18,7 @@ export const CODE_GROUPS = [
   { id: SERVICES_DIR, label: 'Services' },
   { id: ACTORS_DIR, label: 'Actors' },
   { id: CODE_DIR, label: 'Code' },
-  { id: DRAWING, label: 'Drawing' },
+  { id: DRAWING, label: 'Render' },
 ] as const
 
 /** Is it one of the game's shaders (shaders/<name>.glsl)? */
@@ -25,23 +26,80 @@ export function isShaderFile(path: string): boolean {
   return path.startsWith(`${SHADERS_DIR}/`) && path.endsWith('.glsl') && path.split('/').length === 2
 }
 
+/**
+ * A part of the engine's drawing that a game may take over: the engine's file, to read, until
+ * the game has its own at `path`, a copy.
+ */
+export interface EngineDrawing {
+  path: string
+  engine: string
+  /** What it is, for a person: "pipeline", "fill shader". */
+  what: string
+}
+
+/** The pipeline, then the base shaders. */
+export const ENGINE_DRAWING: EngineDrawing[] = [
+  { path: RENDER_FILE, engine: ENGINE_RENDER_FILE, what: 'pipeline' },
+  ...Object.keys(BASE_SHADERS).map((name) => ({ path: `${SHADERS_DIR}/${name}.glsl`, engine: `${ENGINE_SHADERS_DIR}/${name}.glsl`, what: `${name} shader` })),
+]
+
+/** What a file of the game takes over from the engine, when it does. */
+export function takenOver(path: string): EngineDrawing | undefined {
+  return ENGINE_DRAWING.find((d) => d.path === path)
+}
+
+/** What a file is the engine's own of, when it is one of those. */
+export function engineFile(path: string): EngineDrawing | undefined {
+  return ENGINE_DRAWING.find((d) => d.engine === path)
+}
+
+/** A row of the Render tab: the file it opens, and whose it is (null: a shader of the game's own). */
+export interface DrawingRow {
+  path: string
+  owner: 'base' | 'custom' | null
+}
+
+/**
+ * The Render tab's lists, from the game's files. The pipeline and the base shaders are always
+ * there, the engine's file or the game's: a game always draws through them.
+ */
+export function drawingLists(files: string[]): { title: string; rows: DrawingRow[] }[] {
+  const has = new Set(files)
+  const [pipeline, ...base] = ENGINE_DRAWING.map((d): DrawingRow => (has.has(d.path) ? { path: d.path, owner: 'custom' } : { path: d.engine, owner: 'base' }))
+  const own = files.filter((p) => isShaderFile(p) && !takenOver(p)).sort()
+  return [
+    { title: 'Pipeline', rows: [pipeline] },
+    { title: 'Base shaders', rows: base },
+    { title: 'Shaders', rows: own.map((path) => ({ path, owner: null })) },
+  ]
+}
+
 /** The group a file of the page is listed in. */
 export function groupOf(path: string): string | null {
-  if (path === RENDER_FILE || isShaderFile(path)) return DRAWING
+  if (path === RENDER_FILE || isShaderFile(path) || engineFile(path)) return DRAWING
   return CODE_GROUPS.find((g) => path.startsWith(`${g.id}/`))?.id ?? null
 }
 
-/** A file's name in the list: its path in its folder without .ts; render.ts and a shader's file as they are. */
+/** A file's name in the list: its path in its folder without .ts; a shader's name; render.ts as it is. */
 export function fileLabel(path: string): string {
-  if (groupOf(path) === DRAWING) return path
+  if (path.endsWith('.glsl')) return path.slice(path.lastIndexOf('/') + 1, -5)
+  if (groupOf(path) === DRAWING) return RENDER_FILE
   return path.slice(path.indexOf('/') + 1, -3)
+}
+
+/** What is wrong with the name typed for a new shader, or null. `taken`: the game has that one. */
+export function shaderNameError(name: string, taken: (name: string) => boolean): string | null {
+  if (name === PRELUDE) return `“${PRELUDE}” is the engine's prelude: name this shader otherwise.`
+  if (name in BASE_SHADERS) return `“${name}” is a base shader, already in the list: open it to modify it.`
+  return nameError(name, 'shader', 'flash', taken)
 }
 
 /**
  * What a new file holds: only what makes it valid. An actor or a service is its class, named
- * after the file; a file of code/ is empty.
+ * after the file; a file of code/ is empty; a shader draws the art as it is.
  */
 export function newFileText(path: string): string {
+  if (isShaderFile(path)) return 'vec4 draw(vec2 at) {\n  return picture(at);\n}\n'
   const m = /^(actors|services)\/([^/]+)\.ts$/.exec(path)
   if (!m) return ''
   const base = m[1] === ACTORS_DIR ? 'Actor' : 'Service'

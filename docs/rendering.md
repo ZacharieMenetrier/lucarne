@@ -64,7 +64,8 @@ them over whole targets ([Owning the pipeline](#owning-the-pipeline)).
 
 A game's file named like one of the engine's (`shaders/sprite.glsl`, `fill`, `text`) replaces
 it everywhere: every sprite, rectangle or text drawn without a shader of its own goes through
-the game's. Copy the engine's from `lucarne/shaders/` to start; it must keep each value the
+the game's. Copy the engine's from `lucarne/shaders/` to start (**Modify** on the
+Code page does); it must keep each value the
 engine gives it (`uniform vec4 color;` for `fill` and `text`), with its type, or it is a
 mistake that blocks Play. From then on it is the game's, without the engine's later fixes.
 
@@ -138,7 +139,8 @@ rectangle not at all.
 A game that copies `lucarne/render.ts` to `render.ts`, at the top of its folder, draws with its
 copy instead of the engine's. It is the game's code from then on: checked by the rules and
 `tsc` like the rest ([Checking the code](folder.md#checking-the-code)), built into `game.js`, run
-on every machine for every displayed frame, guests included, from the same pictures. It no
+on every machine for every displayed frame, guests included, from the same pictures. On the
+Code page, **Modify** over the base one makes the copy. It no
 longer follows the engine's changes; when what the engine gives it changes, an old copy fails
 as a type error, never draws wrong. Delete it to go back to the engine's.
 
