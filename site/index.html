@@ -66,9 +66,11 @@
     -webkit-font-smoothing: antialiased;
   }
   * { box-sizing: border-box; }
-  /* Lines of even length, broken between phrases rather than wherever the box ends. */
+  /* Lines of even length. */
   h1, h2, h3, .sub { text-wrap: balance; }
   p { text-wrap: pretty; }
+  /* A phrase moves to the next line whole, and wraps inside only when it is wider than the line. */
+  .ph { display: inline-block; text-wrap: balance; }
   body { margin: 0; }
   a { color: inherit; }
   canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
@@ -336,8 +338,8 @@
       <div>
         <div class="kicker">Free and open source</div>
         <h1>A pixel art game engine with <em>big <span class="nowrap">opinions<svg class="flame" viewBox="52 2 42 47" aria-hidden="true"><path transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z" fill="#E8505E"/><g clip-path="url(#flame-shape)"><circle cx="73" cy="36.5" r="13" fill="#FFE45C" filter="url(#flame-core)"/></g><circle cx="73" cy="36.5" r="5.5" fill="#FFD23F"/></svg></span></em></h1>
-        <p class="lead"><b>Zero friction*.</b> After years of fighting with tools, I created a game engine
-          that puts creativity first. Never leave the flow.</p>
+        <p class="lead"><b class="ph">Zero friction*.</b> <span class="ph">After years of fighting with tools,</span>
+          <span class="ph">I created a game engine that puts creativity first.</span> <span class="ph">Never leave the flow.</span></p>
         <p class="footnote">*according to me</p>
         <div class="get">
           <a class="button" id="download" href="#get">Get Lucarne</a>
@@ -353,7 +355,8 @@
   <section id="editor">
     <div class="wrap">
       <h2>Draw, compose, code and play, in one place.</h2>
-      <p class="sub">Iterate without friction. What you draw is what the game uses. No importing, no exporting. No time wasted.</p>
+      <p class="sub"><span class="ph">Iterate without friction.</span> <span class="ph">What you draw is what the game uses.</span>
+        <span class="ph">No importing, no exporting.</span> <span class="ph">No time wasted.</span></p>
       <div class="editor">
         <div class="bar">
           <div class="tabs" role="tablist" id="tabs"></div>
