@@ -1,5 +1,5 @@
-// Builds the game's code: actors/*.ts, services/*.ts and code/ (TypeScript) → game.js
-// (JavaScript), in the game folder, then type-checks it.
+// Builds the game's code: actors/*.ts, services/*.ts, code/ and render.ts (TypeScript) →
+// game.js (JavaScript), in the game folder, then type-checks it.
 //
 // The browser cannot run TypeScript. `lucarne dev` rebuilds game.js whenever a TypeScript
 // file in actors/, services/ or code/ changes; game.js is committed with the game, and the
@@ -13,7 +13,8 @@
 //
 // The entry is made here, not written by the game: it imports the default export of every
 // actors/<name>.ts and services/<name>.ts and exports them by file name, `actors` and
-// `services`. The engine registers them once game.js is imported (runtime/engine.ts).
+// `services`, and the `render` of render.ts when the game has its own pipeline. The engine
+// registers them once game.js is imported (runtime/engine.ts).
 //
 // game.js contains only the game's code. `import … from 'lucarne'` reads the engine the editor
 // provides when it starts the game (globalThis.__lucarne), so a game always runs on the engine
@@ -25,7 +26,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
 import { shaderErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, isCodeSource } from './layout.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
@@ -72,6 +73,8 @@ function gameEntry(gameDir, actors, services) {
       const a = list(ACTORS_DIR, actors, 'a')
       const s = list(SERVICES_DIR, services, 's')
       lines.push(`export const actors = { ${a} }`, `export const services = { ${s} }`)
+      // The game's own pipeline, drawn with in place of the engine's (runtime/engine.ts).
+      if (fs.existsSync(path.join(gameDir, RENDER_FILE))) lines.push(`export { render } from ${JSON.stringify(path.join(gameDir, RENDER_FILE))}`)
       return `${lines.join('\n')}\n`
     },
   }

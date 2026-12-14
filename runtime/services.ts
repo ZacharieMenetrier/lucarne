@@ -20,7 +20,7 @@
 // ground under the maps, its `ui()` the one UI render. Other services expose their drawing as
 // ordinary methods that `ui()` calls, so the order of the UI is the order of the calls.
 
-import { blame, currentPhase } from './phase'
+import { blame, checkWorld, currentPhase } from './phase'
 import { asOwner, engineState, startScript, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { currentUpdate, time } from './time'
 
@@ -140,6 +140,7 @@ export function serviceNamed(name: string): Service | null {
 export function use<T extends Service>(Type: abstract new (...a: any) => T): T {
   const p = currentPhase()
   if (p === 'top-level') throw new Error('use() at the top of a file: call it in a field or a method.')
+  checkWorld('use()')
   const name = names.get(Type)
   if (!name) {
     throw new Error(`use(${Type?.name ?? Type}): not a service of the game. A service is services/<name>.ts, its default export extending Service.`)

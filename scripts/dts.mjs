@@ -45,6 +45,8 @@ export async function makeTypes() {
         isolatedModules: true,
         rootDir: path.join(root, 'runtime'),
         outDir: path.join(tmp, 'out'),
+        // runtime/render.ts imports its types as a game's copy does.
+        paths: { lucarne: [path.join(root, 'runtime', 'index.ts')] },
       },
       files: [path.join(root, 'runtime', 'index.ts')],
     }))

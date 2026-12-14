@@ -14,8 +14,8 @@ editor, the tests): change both together.
 - **`gametypes.mjs` writes into each game**, at every start and before each type check:
   `tsconfig.json`, `lucarne/lucarne.d.ts` (the engine's types, with the game's tags,
   layers, tilesets and shaders), `lucarne/docs/` (the guide, `docs/`), `lucarne/shaders/`
-  (`runtime/shaders/`, to read) and `.claude/rules/lucarne.md` (its index, which
-  Claude Code loads in the game folder). Nothing else of a game is ever written by the server
+  (`runtime/shaders/`, to read), `lucarne/render.ts` (`runtime/render.ts`, word for word)
+  and `.claude/rules/lucarne.md` (its index, which Claude Code loads in the game folder). Nothing else of a game is ever written by the server
   on its own.
 - **The file server is reachable from this computer only**, and guards it: paths stay inside
   the game folder, hidden entries (`.git`, `.env`) are refused, so are requests from another

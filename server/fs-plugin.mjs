@@ -9,7 +9,7 @@
 //   POST   /__lucarne/build             → rebuilds game.js from actors/, services/ and code/, and
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
-//   GET    /__lucarne/code              → the game's code files: every .ts of actors/, services/, code/
+//   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
 //   GET    /__lucarne/export            → { path, size, time } of the last web build, or null
 //   POST   /__lucarne/export            → builds the game and writes its web build (see export.mjs)
 //                                         → { ok, path?, size?, time?, error?, typeErrors? }
@@ -34,6 +34,7 @@ import path from 'node:path'
 import { gameBuilder } from './build.mjs'
 import { exportGame, lastBuild, revealBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
+import { SHADERS_DIR } from './layout.mjs'
 import { gameSources } from './rules.mjs'
 import { versionOf } from './version.mjs'
 
@@ -134,7 +135,9 @@ export function lucarneFs(gameDir) {
     }
 
     if (route === '/code' && req.method === 'GET') {
-      return sendJson(res, gameSources(root))
+      // The code, render.ts among it, then the shaders: what the Code page lists.
+      const shaders = (await fs.readdir(path.join(root, SHADERS_DIR)).catch(() => [])).filter((n) => n.endsWith('.glsl')).sort().map((n) => `${SHADERS_DIR}/${n}`)
+      return sendJson(res, [...gameSources(root), ...shaders])
     }
 
     if (route === '/build/map' && req.method === 'GET') {

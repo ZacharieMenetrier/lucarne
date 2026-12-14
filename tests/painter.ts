@@ -5,14 +5,14 @@
 
 import { VERTEX_FLOATS } from '../runtime/gpu/glsl'
 import { valuesOf, writeQuad } from '../runtime/gpu/webgl'
-import { layoutOf } from '../runtime/shader'
+import { layoutOf, packedValues } from '../runtime/shader'
 import type { Rgba } from '../runtime/colors'
 import type { Blend, Keep, Painter, PassInput, Quad, Surface } from '../runtime/paint'
 
 export type Op =
   | { op: 'clear'; into: string; color: Rgba }
   | { op: 'quads'; into: string; quads: Quad[]; blend: Blend; keep: Keep }
-  | { op: 'pass'; into: string; shader: string; width: number; height: number; inputs: { name: string; from: string; density: number }[] }
+  | { op: 'pass'; into: string; shader: string; values: Float32Array; width: number; height: number; inputs: { name: string; from: string; density: number }[] }
 
 export interface Recording extends Painter {
   /** What was done, surfaces named 'screen' or 'target 1', 'target 2'… in the order made. */
@@ -50,8 +50,11 @@ export function recordingPainter(width: number, height: number, { keep = true } 
       }
       if (keep) p.ops.push({ op: 'quads', into: name(into), quads: list.slice(0, count).map((q) => ({ ...q })), blend, keep: k })
     },
-    pass(into, shader, w, h, inputs: readonly PassInput[]) {
-      if (keep) p.ops.push({ op: 'pass', into: name(into), shader, width: w, height: h, inputs: inputs.map((i) => ({ name: i.name, from: name(i.from), density: i.density })) })
+    pass(into, shader, look, w, h, inputs: readonly PassInput[]) {
+      const layout = layoutOf(shader)
+      if (!layout) throw new Error(`There is no shader "${shader}".`)
+      const values = Float32Array.from(look ? packedValues(look) : layout.defaults)
+      if (keep) p.ops.push({ op: 'pass', into: name(into), shader, values, width: w, height: h, inputs: inputs.map((i) => ({ name: i.name, from: name(i.from), density: i.density })) })
     },
     read: (from) => new Uint8ClampedArray(from.width * from.height * 4) as Uint8ClampedArray<ArrayBuffer>,
     end() {},

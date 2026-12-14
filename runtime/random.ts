@@ -23,6 +23,8 @@ function checkPhase() {
   if (p === 'condition') throw new Error('random() in an until() condition: an until() condition only reads.')
   if (p === 'camera') throw new Error('random() in the look of camera.follow(actor, look): it only reads. Pick it in a script.')
   if (p === 'picture') throw new Error('random() while the editor draws actors: pick it in create().')
+  // Every machine renders its own frames, as often as its display: a pick there would differ.
+  if (p === 'render') throw new Error('random() in render.ts would differ from one machine to another: pick it in a script, or vary with time and at in a shader.')
 }
 
 function next(): number {

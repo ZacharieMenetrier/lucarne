@@ -1,8 +1,8 @@
 // The game folder: every file the engine and the editor know, at its fixed name and place,
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
-//   game.json  palette.json  board.json  game.js  tsconfig.json
-//   lucarne/ (lucarne.d.ts, docs/, shaders/)  .claude/rules/lucarne.md: the engine's, written by `lucarne dev`
+//   game.json  palette.json  board.json  game.js  tsconfig.json  render.ts
+//   lucarne/ (lucarne.d.ts, docs/, shaders/, render.ts)  .claude/rules/lucarne.md: the engine's, written by `lucarne dev`
 //   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)   shaders/<name>.glsl
 //   sprites/  tiles/  fonts/  maps/  instruments/  songs/  sounds/
 
@@ -25,6 +25,8 @@ export const TYPES_FILE = 'lucarne/lucarne.d.ts'
 export const GUIDE_DIR = 'lucarne/docs'
 /** The engine's shaders, readable: its prelude (lucarne.glsl) and its base shaders (sprite, fill, text). */
 export const ENGINE_SHADERS_DIR = 'lucarne/shaders'
+/** The engine's pipeline (runtime/render.ts), readable: a game copies it to RENDER_FILE to own it. */
+export const ENGINE_RENDER_FILE = 'lucarne/render.ts'
 /** The guide's index, where Claude Code loads it at the start of every session in the folder. */
 export const AGENT_RULES_FILE = '.claude/rules/lucarne.md'
 
@@ -33,6 +35,11 @@ export const SERVICES_DIR = 'services'
 export const CODE_DIR = 'code'
 /** The game's shaders, `<name>.glsl` (see shaders.mjs): written by hand, read by the editor. */
 export const SHADERS_DIR = 'shaders'
+/**
+ * The game's own pipeline, when it has one: a copy of lucarne/render.ts it owns, built into
+ * game.js with its code, drawing in place of the engine's (decisions/drawing.md).
+ */
+export const RENDER_FILE = 'render.ts'
 
 export const SPRITES_DIR = 'sprites'
 export const TILES_DIR = 'tiles'
@@ -68,7 +75,7 @@ export function isEditorFile(path) {
   return m !== null && (EDITOR_FOLDERS[m[1]]?.includes(m[2]) ?? false)
 }
 
-/** Is it a file the game's code is built from (actors/<name>.ts, services/<name>.ts, anything in code/)? */
+/** Is it a file the game's code is built from (actors/<name>.ts, services/<name>.ts, anything in code/, render.ts)? */
 export function isCodeSource(path) {
-  return path.startsWith(`${CODE_DIR}/`) || ((path.startsWith(`${ACTORS_DIR}/`) || path.startsWith(`${SERVICES_DIR}/`)) && path.endsWith('.ts'))
+  return path === RENDER_FILE || path.startsWith(`${CODE_DIR}/`) || ((path.startsWith(`${ACTORS_DIR}/`) || path.startsWith(`${SERVICES_DIR}/`)) && path.endsWith('.ts'))
 }

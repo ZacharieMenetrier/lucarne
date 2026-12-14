@@ -548,6 +548,9 @@ button.list-new svg {
 .image-list[hidden] {
   display: none;
 }
+button.list-new[hidden] {
+  display: none;
+}
 .image-list > .muted {
   margin: 0 6px;
   font-size: 12px;

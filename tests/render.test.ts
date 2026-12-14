@@ -5,7 +5,11 @@
 import { fakeCanvas } from './browser'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { recordingPainter, type Recording } from './painter'
-import { loadGame } from '../runtime/engine'
+import { importGame, loadGame } from '../runtime/engine'
+import { blameOf, currentPhase } from '../runtime/phase'
+import { random } from '../runtime/random'
+import { Service, use } from '../runtime/services'
+import { tileAt } from '../runtime/tiles'
 import { DEFAULT_SETTINGS } from '../runtime/game'
 import { attachScreen, useRender, writtenText, type Frame } from '../runtime/frame'
 import { colorOf } from '../runtime/colors'
@@ -19,7 +23,7 @@ import { drawWorld } from '../runtime/pictures'
 import { screen } from '../runtime/screen'
 import { shader } from '../runtime/shader'
 import { sprite } from '../runtime/sprites'
-import { Actor, camera, spawn } from '../runtime/world'
+import { Actor, camera, find, spawn } from '../runtime/world'
 import { number } from '../runtime/values'
 import type { Quad } from '../runtime/paint'
 
@@ -103,6 +107,7 @@ describe('the building blocks', () => {
   })
 
   it('make targets of their density, draw into them with blend and keep, and pass them on', () => {
+    loadGame({ settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10 }, shaders: [{ name: 'glow', source: 'uniform sampler2D world;\nuniform float strength = 0.5;\nvec4 draw(vec2 at) { return picture(world, at); }' }] })
     spawn(Dot, { x: 10, y: 10 })
     const p = renderWith((f) => {
       const t = f.target(f.width + 1, f.height + 1, 1)
@@ -114,8 +119,26 @@ describe('the building blocks', () => {
       { op: 'clear', into: 'target 1', color: [0, 0, 0, 0] },
       // At density 1, half a game pixel rounds: 10.5 lands on 11 (Math.round).
       { op: 'quads', into: 'target 1', quads: [expect.objectContaining({ shader: 'fill', dx: 11, dy: 10, dw: 1, dh: 1 })], blend: 'add', keep: 'opaque' },
-      { op: 'pass', into: 'screen', shader: 'glow', width: 100, height: 50, inputs: [{ name: 'world', from: 'target 1', density: 1 }] },
+      { op: 'pass', into: 'screen', shader: 'glow', values: expect.any(Float32Array), width: 100, height: 50, inputs: [{ name: 'world', from: 'target 1', density: 1 }] },
     ])
+    expect((p.ops[3] as { values: Float32Array }).values[0]).toBe(0.5)
+  })
+
+  it("pass a shader's values given, and refuse a sprite or anything but a target as a pass's input", () => {
+    loadGame({ settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10 }, sprites: [{ name: 'dot', frameWidth: 2, frameHeight: 2, durations: [100], sheet }], shaders: [{ name: 'present', source: 'uniform sampler2D world;\nuniform vec2 shift;\nvec4 draw(vec2 at) { return picture(world, at + shift); }' }] })
+    // The decision's game-pixel world: one pixel larger, from the camera's whole pixel, placed by its fraction.
+    camera.x = 3.25
+    const p = renderWith((f) => {
+      const fx = f.camera.x - Math.floor(f.camera.x)
+      const fy = f.camera.y - Math.floor(f.camera.y)
+      const world = f.target(f.width + 1, f.height + 1, 1)
+      world.draw(f.layers[0].things, { offset: { x: fx, y: fy } })
+      f.screen.pass(shader('present').with({ shift: { x: fx, y: fy } }), { world })
+    })
+    const pass = p.ops.find((o) => o.op === 'pass') as { values: Float32Array }
+    expect([...pass.values.slice(0, 2)]).toEqual([0.25, 0])
+    expect(() => renderWith((f) => f.screen.pass(shader('present').with({ world: sprite('dot') }), {}))).toThrow('give it in the inputs')
+    expect(() => renderWith((f) => f.screen.pass('present', { world: 3 as never }))).toThrow('an input is a target')
   })
 
   it('refuse a target without a size, and a color they cannot read', () => {
@@ -250,13 +273,21 @@ describe('shaders', () => {
     expect([...out.slice(8, 14)]).toEqual([0, 0, 1, 0, 0, Math.fround(128 / 255)])
   })
 
-  it("come from the engine and the game, the engine's drawing what it draws while the game does not own its pipeline", () => {
-    loadGame({ shaders: [{ name: 'smoke', source: 'vec4 draw(vec2 at) { return vec4(1.0); }' }, { name: 'fill', source: 'vec4 draw(vec2 at) { return vec4(0.0); }' }] })
+  it("come from the engine and the game, a game's file of the same name replacing the engine's", () => {
+    const fill = 'uniform vec4 color;\nuniform float glow = 1.0;\nvec4 draw(vec2 at) { return color * glow; }'
+    loadGame({ shaders: [{ name: 'smoke', source: 'vec4 draw(vec2 at) { return vec4(1.0); }' }, { name: 'fill', source: fill }] })
     expect(shaderSource('smoke')).toContain('vec4(1.0)')
-    expect(shaderSource('fill')).toBe(BASE_SHADERS.fill)
+    expect(shaderSource('fill')).toBe(fill)
     expect(shaderNames().sort()).toEqual(['fill', 'smoke', 'sprite', 'text'])
     loadGame()
     expect(shaderSource('smoke')).toBe(undefined)
+    expect(shaderSource('fill')).toBe(BASE_SHADERS.fill)
+  })
+
+  it("refuse a game's copy of an engine's shader that drops or changes a value the engine gives it", () => {
+    expect(() => assemble('fill', 'vec4 draw(vec2 at) { return vec4(0.0); }')).toThrow("shaders/fill.glsl:1:1 shaders/fill.glsl replaces the engine's fill shader, which is given color")
+    expect(() => assemble('text', 'uniform vec3 color;\nvec4 draw(vec2 at) { return vec4(color, 1.0); }')).toThrow('whose color is a vec4')
+    expect(() => assemble('sprite', 'uniform float extra = 1.0;\nvec4 draw(vec2 at) { return picture(at) * extra; }')).not.toThrow()
   })
 
   it("give the game's palette to the prelude, each color with its shadow, see-through ones too", () => {
@@ -283,5 +314,58 @@ describe('shaders', () => {
   it('say so where there is no WebGL2: no 2D fallback for the game', () => {
     const canvas = { getContext: () => null, addEventListener() {} } as unknown as HTMLCanvasElement
     expect(() => webglPainter(canvas)).toThrow('This browser cannot show the game: it has no WebGL2.')
+  })
+})
+
+describe("a game's own render.ts", () => {
+  /** A game whose game.js exports `render`, as the build makes it from render.ts. */
+  async function gameWith(render: unknown) {
+    await importGame(async () => ({ actors: { dot: Dot }, services: {}, render }))
+  }
+
+  it('draws in place of the engine\'s, until another game loads', async () => {
+    const p = painted()
+    spawn(Dot, { x: 5, y: 30 })
+    await gameWith((f: Frame) => {
+      const world = f.target(f.width, f.height, 1)
+      world.draw(f.layers[0].things)
+    })
+    drawWorld(1)
+    expect(p.ops.map((o) => `${o.op} ${o.into}`)).toEqual(['clear screen', 'quads target 1'])
+    loadGame()
+    const q = painted()
+    drawWorld(1)
+    expect(q.ops.filter((o) => o.into === 'screen').length).toBeGreaterThan(1)
+  })
+
+  it('must be a function', async () => {
+    await expect(gameWith(3)).rejects.toThrow('render.ts exports a render that is not a function')
+  })
+
+  it('sees the frame, never the world: random(), reading the world, drawing on the screen and changing the game throw, naming render.ts', async () => {
+    painted()
+    const tries: [string, () => unknown, string][] = [
+      ['random', () => random(), 'random() in render.ts'],
+      ['find', () => find(Dot), 'find() in render.ts: the pipeline sees the frame, never the world'],
+      ['use', () => use(Service), 'use() in render.ts'],
+      ['tileAt', () => tileAt(0, 0, 'main'), 'tileAt() in render.ts'],
+      ['screen', () => screen.rect(0, 0, 1, 1, '#fff'), 'screen drawing in render.ts'],
+      ['spawn', () => spawn(Dot, { x: 0, y: 0 }), 'spawn() in render.ts: the pipeline only places what the frame holds'],
+    ]
+    for (const [, run, message] of tries) {
+      loadGame({ settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10 } })
+      painted()
+      await gameWith(() => run())
+      let caught: unknown = null
+      try {
+        drawWorld(1)
+      } catch (err) {
+        caught = err
+      }
+      expect(String(caught)).toContain(message)
+      expect(blameOf(caught)).toBe('render.ts')
+    }
+    // Outside render.ts, all of it works again.
+    expect(currentPhase()).toBe('idle')
   })
 })

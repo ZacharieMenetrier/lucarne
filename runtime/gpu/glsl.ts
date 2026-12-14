@@ -9,15 +9,16 @@
 // (see the prelude).
 //
 // The shaders are the engine's (runtime/shaders/) and the game's (shaders/, given by
-// `loadGame`). For now the engine's own draw what the engine draws: a game's file of the same
-// name replaces it only once a game owns its pipeline (decisions/drawing.md).
+// `loadGame`). A game's file named like one of the engine's (sprite, fill, text) replaces it,
+// and must keep every value the engine gives it (`replacingErrors`), so that an old copy fails
+// rather than draws wrong (decisions/drawing.md).
 
 /// <reference path="./raw.d.ts" />
 import prelude from '../shaders/lucarne.glsl?raw'
 import fill from '../shaders/fill.glsl?raw'
 import sprite from '../shaders/sprite.glsl?raw'
 import text from '../shaders/text.glsl?raw'
-import { VALUE_FLOATS, VALUE_TYPES, parseShader, type ShaderValue } from '../../server/shaders.mjs'
+import { VALUE_FLOATS, VALUE_TYPES, parseShader, replacingErrors, type ShaderValue } from '../../server/shaders.mjs'
 import { gameShaders } from '../paint'
 
 export { VALUE_FLOATS }
@@ -35,9 +36,9 @@ export interface Assembled {
   inputs: string[]
 }
 
-/** The source of shader `name`: the engine's, else the game's; undefined when there is none. */
+/** The source of shader `name`: the game's, else the engine's; undefined when there is none. */
 export function shaderSource(name: string): string | undefined {
-  return BASE_SHADERS[name] ?? gameShaders().get(name)
+  return gameShaders().get(name) ?? BASE_SHADERS[name]
 }
 
 /** Every shader's name, the engine's and the game's. */
@@ -50,7 +51,10 @@ export function shaderNames(): string[] {
  * mistake server/shaders.mjs finds (the editor finds them before Play: see `shaderErrors`).
  */
 export function assemble(name: string, source: string): Assembled {
-  const { source: body, values, inputs, errors } = parseShader(name, source)
+  const parsed = parseShader(name, source)
+  const { source: body, values, inputs } = parsed
+  const base = BASE_SHADERS[name]
+  const errors = base !== undefined && source !== base ? [...parsed.errors, ...replacingErrors(name, parsed, parseShader(name, base))] : parsed.errors
   if (errors.length) throw new Error(`shaders/${name}.glsl:${errors[0].line}:${errors[0].col} ${errors[0].message}`)
   const withInputs = body.replace(/^([ \t]*)uniform[ \t]+(?:(?:lowp|mediump|highp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*;[ \t]*$/gm, (_line, indent: string, type: string, id: string) => {
     if (type === 'sampler2D') return `${indent}uniform Input ${id};`

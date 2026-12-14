@@ -157,9 +157,22 @@ lands, the guide describes the engine as it is.
   update costs ten times the animated sprites and two and a half times actors moving every
   update. Nothing in the wire changes for it: the pattern is the guide's to teach.
 
-- **Open:** the names in `frame` (one `things` list, or actors and placed sprites apart; what
-  a thing shows `render.ts`: position, layer, creation order, values, its class?), settled in
-  step 4's plan.
+- **The names in `frame`** (decided with the user at step 4): each layer gives one `things`
+  list, actors and placed sprites together, since the order a pipeline sorts them in needs them
+  together. A thing shows `x`, `y`, `order`, `layer` and (step 5) `values`, nothing more: not its
+  class nor whether it is an actor. `render.ts` tells things apart only by what `draw()` says
+  through values, so a pipeline never depends on the game's actor names.
+  **Rejected:** `layer.actors` and `layer.sprites` apart; `thing.actor` (its class name).
+  Decided while building step 4, reversible: `target.pass` takes a shader by name or a
+  `shader(…).with(…)`, the way a game-pixel world is placed by the camera's fraction (a pass's
+  values; a sampler2D there is a target given in the inputs, never a sprite); the `render`
+  phase refuses `random()`, `find`, `byId`, `actorsIn`, `use`, `map`, `mapAt`, `tileAt`, drawing
+  with `screen` and every change to the game, and an error in a game's `render.ts` is blamed on
+  it; `render.ts` is checked by the rules (it exports `render`) and `tsc`; a game's
+  `shaders/sprite.glsl` (fill, text) replaces the engine's whether or not the game owns its
+  pipeline, and must keep each value the engine's declares, with its type (else an error
+  blocks Play); the Code page lists `render.ts` and `shaders/` under a Drawing tab shown only
+  when the game has them, and makes neither.
 
 ## Steps
 

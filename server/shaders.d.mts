@@ -22,4 +22,5 @@ export interface ParsedShader {
   errors: ShaderError[]
 }
 export function parseShader(name: string, text: string): ParsedShader
+export function replacingErrors(name: string, own: ParsedShader, base: ParsedShader): ShaderError[]
 export function shadersType(shaders: [string, ParsedShader][]): string

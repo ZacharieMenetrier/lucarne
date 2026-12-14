@@ -190,6 +190,23 @@ describe('what lucarne dev writes into a game folder', () => {
     expect(fs.readFileSync(path.join(d, 'lucarne', 'shaders', 'lucarne.glsl'), 'utf8')).toContain('vec4 shadowOf(vec4 c)')
   })
 
+  it("copies the engine's pipeline into lucarne/render.ts, word for word, and types a game's own render.ts", async () => {
+    const d = await folder({})
+    const engine = fs.readFileSync(new URL('../runtime/render.ts', import.meta.url), 'utf8')
+    expect(fs.readFileSync(path.join(d, 'lucarne', 'render.ts'), 'utf8')).toBe(engine)
+    expect(JSON.parse(fs.readFileSync(path.join(d, 'tsconfig.json'), 'utf8')).include).toContain('render.ts')
+    fs.writeFileSync(path.join(d, 'render.ts'), `import type { Frame } from 'lucarne'
+export function render(frame: Frame) {
+  const world = frame.target(frame.width + 1, frame.height + 1, 1)
+  world.draw(frame.layers[0].things, { offset: { x: 0.5, y: 0 }, keep: 'opaque' })
+  frame.screen.pass('fill', {})
+  // @ts-expect-error: a thing shows no world
+  frame.layers[0].things[0].actor
+}
+`)
+    expect(await typeCheck(d)).toEqual([])
+  }, 60000)
+
   it('copies the guide, and gives Claude Code its index with links into lucarne/docs/ and the source of its version', async () => {
     const d = await folder({ 'lucarne/docs/gone.md': 'a page the engine no longer has\n' })
     await writeGameGuide(d)

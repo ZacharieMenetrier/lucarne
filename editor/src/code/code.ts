@@ -2,15 +2,40 @@
 // names, which files the page lists, and where an error of game.js happened in the game's
 // own files (its source map, which the server keeps in memory: GET /__lucarne/build/map).
 
-import { ACTORS_DIR, CODE_DIR, SERVICES_DIR } from '../../../server/layout.mjs'
+import { ACTORS_DIR, CODE_DIR, RENDER_FILE, SERVICES_DIR, SHADERS_DIR } from '../../../server/layout.mjs'
 import { className } from '../../../server/names.mjs'
 
-/** The groups of files the page lists, in its order. */
+/**
+ * The tab of how the game draws: its own pipeline (render.ts) and its shaders (shaders/). The
+ * page lists them when the game has them, and never makes one: a game starts its pipeline by
+ * copying lucarne/render.ts, and a shader is a file it writes (lucarne/docs/rendering.md).
+ */
+export const DRAWING = 'drawing'
+
+/** The groups of files the page lists, in its order: a folder each, then the drawing tab. */
 export const CODE_GROUPS = [
-  { dir: SERVICES_DIR, label: 'Services' },
-  { dir: ACTORS_DIR, label: 'Actors' },
-  { dir: CODE_DIR, label: 'Code' },
+  { id: SERVICES_DIR, label: 'Services' },
+  { id: ACTORS_DIR, label: 'Actors' },
+  { id: CODE_DIR, label: 'Code' },
+  { id: DRAWING, label: 'Drawing' },
 ] as const
+
+/** Is it one of the game's shaders (shaders/<name>.glsl)? */
+export function isShaderFile(path: string): boolean {
+  return path.startsWith(`${SHADERS_DIR}/`) && path.endsWith('.glsl') && path.split('/').length === 2
+}
+
+/** The group a file of the page is listed in. */
+export function groupOf(path: string): string | null {
+  if (path === RENDER_FILE || isShaderFile(path)) return DRAWING
+  return CODE_GROUPS.find((g) => path.startsWith(`${g.id}/`))?.id ?? null
+}
+
+/** A file's name in the list: its path in its folder without .ts; render.ts and a shader's file as they are. */
+export function fileLabel(path: string): string {
+  if (groupOf(path) === DRAWING) return path
+  return path.slice(path.indexOf('/') + 1, -3)
+}
 
 /**
  * What a new file holds: only what makes it valid. An actor or a service is its class, named
@@ -23,9 +48,9 @@ export function newFileText(path: string): string {
   return `import { ${base} } from 'lucarne'\n\nexport default class ${className(m[2])} extends ${base} {}\n`
 }
 
-/** Is it a file the page lists (a .ts of services/, actors/ or code/)? */
+/** Is it a file the page lists (a .ts of services/, actors/ or code/, render.ts, a shader)? */
 export function isCodeFile(path: string): boolean {
-  return /^(actors|services|code)\/.+\.ts$/.test(path) && !path.endsWith('.d.ts')
+  return (/^(actors|services|code)\/.+\.ts$/.test(path) && !path.endsWith('.d.ts')) || path === RENDER_FILE || isShaderFile(path)
 }
 
 /** The actor a file is (actors/<name>.ts), or null. */

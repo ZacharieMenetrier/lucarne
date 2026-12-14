@@ -30,7 +30,9 @@ import { render } from './render'
 import { screen as gameScreen, type Call } from './screen'
 import { sceneryNear, type Scenery } from './world'
 import { webglPainter } from './gpu/webgl'
-import type { Sprite } from './sprites'
+import { Shader } from './shader'
+import { Sprite } from './sprites'
+import { blame, inPhase } from './phase'
 import type { Turn } from './maps'
 import type { Picture } from './pictures'
 
@@ -101,10 +103,23 @@ export class Target {
     f.painter?.quads(this.surface, q.list, q.count, options.blend ?? 'normal', options.keep ?? 'all')
   }
 
-  /** Runs a shader once per pixel of the whole target, other targets as its inputs, by the names its shader gives them. */
-  pass(shader: string, inputs: Record<string, Target> = {}) {
-    const list = Object.entries(inputs).map(([name, t]) => ({ name, from: t.surface, density: t.density, width: t.width, height: t.height }))
-    this.frame.painter?.pass(this.surface, shader, this.width, this.height, list)
+  /**
+   * Runs a shader once per pixel of the whole target, other targets as its inputs, by the names
+   * its shader gives them (`uniform sampler2D world;`: `{ world: aTarget }`). Its other values
+   * are its defaults, or the ones given: `pass(shader('present').with({ shift }), { world })`.
+   */
+  pass(shader: string | Shader, inputs: Record<string, Target> = {}) {
+    const look = shader instanceof Shader ? shader : null
+    const name = look ? look.name : shader
+    if (typeof name !== 'string') throw new Error(`pass(${JSON.stringify(shader) ?? String(shader)}): give a shader by name, 'glow', or shader('glow').with({ … }).`)
+    if (look) {
+      for (const [k, v] of Object.entries(look.values)) if (v instanceof Sprite) throw new Error(`pass(shader('${name}')): ${k} is read from a target in a pass: give it in the inputs, pass(shader, { ${k}: aTarget }), not a sprite.`)
+    }
+    const list = Object.entries(inputs).map(([n, t]) => {
+      if (!(t instanceof Target)) throw new Error(`pass('${name}', { ${n} }): an input is a target, made with frame.target().`)
+      return { name: n, from: t.surface, density: t.density, width: t.width, height: t.height }
+    })
+    this.frame.painter?.pass(this.surface, name as string, look, this.width, this.height, list)
   }
 
   /** Fills the whole target with a color ("#00000000" empties it). */
@@ -172,8 +187,10 @@ function drawThing(f: FrameState, t: Thing, into: Target, ox: number, oy: number
 /** The screen's painter, and its display pixels per game pixel. */
 let painter: Painter | null = null
 let pixelScale = 1
-/** The pipeline: the engine's render.ts, unless another is given (`useRender`). */
+/** The pipeline: the engine's render.ts, unless the game has its own (`useRender`). */
 let pipeline: (frame: Frame) => void = render
+/** Whether it is the game's: then its errors are blamed on render.ts. */
+let gamePipeline = false
 /** The text written on the last frame shown: what `lucarne.ui()` reports. */
 let lastWritten: readonly { text: string; x: number; y: number }[] = []
 const quads = new Quads()
@@ -200,11 +217,24 @@ export function attachScreen(p: Painter | null, scale = 1) {
 }
 
 /**
- * @internal Renders frames with another pipeline (null: the engine's). Reset by `loadGame`:
- * the tests, and later a game's own render.ts.
+ * @internal Renders frames with another pipeline: a game's own render.ts (engine.ts), a
+ * test's; null for the engine's. Reset by `loadGame`.
  */
 export function useRender(fn: ((frame: Frame) => void) | null) {
   pipeline = fn ?? render
+  gamePipeline = fn !== null
+}
+
+/**
+ * Runs the pipeline on a frame, in the `render` phase (phase.ts): it sees the frame, never the
+ * world, and changes nothing. An error in a game's own is the game's: it names render.ts.
+ */
+function runPipeline(frame: Frame) {
+  try {
+    inPhase('render', () => pipeline(frame))
+  } catch (err) {
+    throw gamePipeline ? blame(err, 'render.ts') : err
+  }
 }
 
 /** Display pixels per game pixel. */
@@ -261,7 +291,7 @@ export function paintPicture(pic: Picture, alpha: number) {
   try {
     const frame = frameOf(pic, alpha, p, p?.screen ?? { width: 0, height: 0 }, pixelScale, written)
     p?.clear(frame.screen.surface, TRANSPARENT)
-    pipeline(frame)
+    runPipeline(frame)
   } finally {
     p?.end()
     lastWritten = written
@@ -278,7 +308,7 @@ export function pictureImage(pic: Picture): ImageData | null {
   if (!p || !p.begin(timeOf(pic, 1))) return null
   try {
     const into = p.target(gameScreen.width, gameScreen.height)
-    pipeline(frameOf(pic, 1, p, into, 1, null))
+    runPipeline(frameOf(pic, 1, p, into, 1, null))
     return new ImageData(p.read(into), gameScreen.width, gameScreen.height)
   } finally {
     p.end()

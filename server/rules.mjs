@@ -8,14 +8,15 @@
 // - No endless loop without a yield: it would freeze the game.
 // - Services are services/<name>.ts, actors actors/<name>.ts, each its default export.
 // - In actors/ and services/, the class is named after its file in PascalCase.
+// - render.ts, a game's own pipeline, exports `function render(frame: Frame)`.
 //
-// Every .ts file of actors/, services/ and code/ is read and parsed with rolldown's own parser
+// Every .ts file of actors/, services/ and code/, and render.ts, is read and parsed with rolldown's own parser
 // (the one the build uses), imported or not: tsc checks them all too.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseAst } from 'rolldown/parseAst'
-import { ACTORS_DIR, CODE_DIR, SERVICES_DIR } from './layout.mjs'
+import { ACTORS_DIR, CODE_DIR, ENGINE_RENDER_FILE, RENDER_FILE, SERVICES_DIR } from './layout.mjs'
 import { className } from './names.mjs'
 
 /** Names a game's code may not reach (unless the file declares its own): what each is instead. */
@@ -61,9 +62,11 @@ function tsFiles(gameDir, dir) {
   return out.sort()
 }
 
-/** Every source file the rules read: actors/, services/ and code/. */
+/** Every source file the rules read: actors/, services/ and code/, then render.ts when the game has its own pipeline. */
 export function gameSources(gameDir) {
-  return [ACTORS_DIR, SERVICES_DIR, CODE_DIR].flatMap((d) => tsFiles(gameDir, d))
+  const files = [ACTORS_DIR, SERVICES_DIR, CODE_DIR].flatMap((d) => tsFiles(gameDir, d))
+  if (fs.existsSync(path.join(gameDir, RENDER_FILE))) files.push(RENDER_FILE)
+  return files
 }
 
 /**
@@ -90,6 +93,10 @@ export function checkRules(gameDir) {
       continue
     }
     checkFile(ast, file, report)
+    if (file === RENDER_FILE) {
+      if (!exportsRender(ast)) report(0, `${RENDER_FILE} is the game's own pipeline: it exports \`function render(frame: Frame)\`, as ${ENGINE_RENDER_FILE} does (copy that file to start from it).`)
+      continue
+    }
     const top = file.split('/')[0]
     if (top !== ACTORS_DIR && top !== SERVICES_DIR) continue
     // Only files at the top of actors/ and services/ are actors and services.
@@ -113,6 +120,18 @@ export function checkRules(gameDir) {
     else classNames.set(`${top}/${want}`, file)
   }
   return errors.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.col - b.col))
+}
+
+/** Does the module export a function named render (`export function render`, or a const)? */
+function exportsRender(ast) {
+  for (const n of ast.body) {
+    if (n.type !== 'ExportNamedDeclaration') continue
+    const d = n.declaration
+    if (d?.type === 'FunctionDeclaration' && d.id?.name === 'render') return true
+    if (d?.type === 'VariableDeclaration' && d.declarations.some((v) => v.id.type === 'Identifier' && v.id.name === 'render')) return true
+    if (!d && !n.source && n.specifiers.some((s) => (s.exported.name ?? s.exported.value) === 'render')) return true
+  }
+  return false
 }
 
 /** The default-exported class of a module, or null. */

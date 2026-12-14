@@ -858,6 +858,83 @@ export declare abstract class Service {
  *   inventory = use(Inventory)
  */
 export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
+/** How what is drawn combines with what is there: over it, added to it, or multiplying it. */
+type Blend = 'normal' | 'add' | 'multiply';
+/** Which pixels drawing keeps: all, the opaque ones only, or the see-through ones only (an alpha test). */
+type Keep = 'all' | 'opaque' | 'see-through';
+/**
+ * Something a layer holds besides its tiles, the ground, the UI, or a layer's tiles: what
+ * `target.draw` takes. Each is drawn through its own shader.
+ */
+declare class Thing {
+  /** Where it is in the world, in game pixels: an actor's feet (between its last two places), a placed sprite's origin. */
+  readonly x: number;
+  readonly y: number;
+  /** Its creation order: an actor's, or a placed sprite's (behind the actors at the same y). */
+  readonly order: number;
+  /** Its layer, by its place from the bottom. */
+  readonly layer: number;
+}
+/** A layer of the frame, from the bottom: its tiles, and its things in no order. */
+interface FrameLayer {
+  readonly name: string;
+  readonly tiles: Thing;
+  readonly things: Thing[];
+}
+/** What `draw` takes besides the things. */
+interface DrawOptions {
+  /** Game pixels added to where every thing lands. */
+  offset?: {
+    x: number;
+    y: number;
+  };
+  /** 'normal' (over what is there), 'add' or 'multiply'. */
+  blend?: Blend;
+  /** Keeps only the 'opaque' or the 'see-through' pixels of what is drawn ('all' by default). */
+  keep?: Keep;
+}
+/** A texture a pipeline draws into, or the screen. */
+declare class Target {
+  private readonly frame;
+  /** Its area, in game pixels. */
+  readonly width: number;
+  readonly height: number;
+  /** Its pixels per game pixel. */
+  readonly density: number;
+  /** Draws things into the target, each through its own shader, in the order given. */
+  draw(things: Thing | readonly Thing[], options?: DrawOptions): void;
+  /**
+   * Runs a shader once per pixel of the whole target, other targets as its inputs, by the names
+   * its shader gives them (`uniform sampler2D world;`: `{ world: aTarget }`). Its other values
+   * are its defaults, or the ones given: `pass(shader('present').with({ shift }), { world })`.
+   */
+  pass(shader: string | Shader, inputs?: Record<string, Target>): void;
+  /** Fills the whole target with a color ("#00000000" empties it). */
+  clear(color: string): void;
+}
+/** What a pipeline gets for one displayed frame. */
+interface Frame {
+  /** What the player sees: `width` × `height` game pixels at `scale` display pixels each. */
+  readonly screen: Target;
+  readonly width: number;
+  readonly height: number;
+  readonly scale: number;
+  /** Where the camera's top left is in the world, in game pixels, between the last two updates. */
+  readonly camera: {
+    readonly x: number;
+    readonly y: number;
+  };
+  /** The game's clock, in seconds, between the last two updates. */
+  readonly time: number;
+  /** The game service's `draw()`: the ground, through the camera. */
+  readonly ground: Thing;
+  /** The layers, from the bottom. */
+  readonly layers: readonly FrameLayer[];
+  /** The game service's `ui()`, on the screen itself. */
+  readonly ui: Thing;
+  /** A texture for this frame, `width` × `height` game pixels, `density` of its pixels per game pixel, transparent. */
+  target(width: number, height: number, density: number): Target;
+}
 /**
  * A tileset's name, as in tiles/ (`tiles/farm.png`: `'farm'`). In a game folder, lucarne.d.ts
  * lists the game's own (see server/gametypes.mjs): `'farm' | 'house' | 'water'`.
@@ -965,4 +1042,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

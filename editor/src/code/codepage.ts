@@ -3,7 +3,9 @@
 // build never disagree.
 //
 // On the right, the files: services/, actors/ and code/, each group under its tab, with a New
-// button. In the middle, the open file (CodeMirror), above it how the build is (Building…,
+// button; and, when the game has them, its own pipeline (render.ts) and shaders (shaders/)
+// under Drawing, which makes none (code.ts says why). A shader is plain text here: the language
+// server reads TypeScript, and its errors are the build's (server/shaders.mjs) and Play's. In the middle, the open file (CodeMirror), above it how the build is (Building…,
 // Ready, or how many errors), under it the errors: the build's, the rules' (server/rules.mjs)
 // and tsc's, each a link to its place. Each file keeps its own undo while the editor is open;
 // creating, renaming and deleting files are undone from the list (⌘Z there).
@@ -23,7 +25,7 @@ import { linter, type Diagnostic } from '@codemirror/lint'
 import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
 import { className, NAME_RE, NAME_RULE } from '../../../server/names.mjs'
 import { versionOf } from '../../../server/version.mjs'
-import { actorOfFile, CODE_GROUPS, isCodeFile, newFileText } from './code'
+import { actorOfFile, CODE_GROUPS, DRAWING, fileLabel, groupOf, isCodeFile, isShaderFile, newFileText } from './code'
 import { setOpenCode } from './codelinks'
 import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
@@ -144,7 +146,7 @@ export class CodePage {
   readonly root: HTMLElement
   private readonly list = h('div', { className: 'image-list' })
   /** The tabs over the list, as the Pixels page's: one group of files at a time. */
-  private readonly tabs = CODE_GROUPS.map((g) => h('button', { type: 'button', role: 'tab', onclick: () => this.showTab(g.dir) }, g.label))
+  private readonly tabs = CODE_GROUPS.map((g) => h('button', { type: 'button', role: 'tab', onclick: () => this.showTab(g.id) }, g.label))
   private readonly newButton = h('button', { type: 'button', className: 'list-new', onclick: () => void this.create(this.tab) })
   /** How the build is, in the top bar where the other pages say "Saved". */
   private readonly status = h('span', { className: 'save-status', 'data-status': 'saving' }, 'Building…')
@@ -152,7 +154,7 @@ export class CodePage {
   private readonly host = h('div', { className: 'code-host', hidden: true })
   private readonly empty = h('div', { className: 'code-empty muted' }, 'Pick a file on the right, or make a new one under the list.')
   /** The group of files listed: it follows the file open. */
-  private tab: string = CODE_GROUPS[0].dir
+  private tab: string = CODE_GROUPS[0].id
   /** Every error, the build's and tsc's, with its place when it has one. */
   private problems: GameError[] = []
   private view: EditorView | null = null
@@ -288,16 +290,21 @@ export class CodePage {
   private showTab(dir: string) {
     this.tab = dir
     CODE_GROUPS.forEach((g, i) => {
-      this.tabs[i].classList.toggle('active', g.dir === dir)
-      this.tabs[i].setAttribute('aria-selected', String(g.dir === dir))
+      this.tabs[i].classList.toggle('active', g.id === dir)
+      this.tabs[i].setAttribute('aria-selected', String(g.id === dir))
     })
     const label = dir === 'code' ? 'New file in code/' : `New ${dir === 'actors' ? 'actor' : 'service'}`
     this.newButton.innerHTML = `${icon('add')}<span>${label}</span>`
+    this.newButton.hidden = dir === DRAWING
     this.renderList()
   }
 
   private renderList() {
-    const paths = [...this.files.keys()].filter((p) => p.startsWith(`${this.tab}/`)).sort()
+    // Drawing is there only when the game draws its own way.
+    const drawing = [...this.files.keys()].some((p) => groupOf(p) === DRAWING)
+    this.tabs[CODE_GROUPS.findIndex((g) => g.id === DRAWING)].hidden = !drawing
+    if (!drawing && this.tab === DRAWING) return this.showTab(CODE_GROUPS[0].id)
+    const paths = [...this.files.keys()].filter((p) => groupOf(p) === this.tab).sort()
     this.list.replaceChildren(...(paths.length
       ? paths.map((p) => this.row(p))
       : [h('p', { className: 'muted' }, 'None yet.')]))
@@ -305,9 +312,10 @@ export class CodePage {
 
   /** A file's row, as the Pixels page's: its name (without .ts), its errors, ⋮ on hover. */
   private row(path: string) {
-    const label = path.slice(this.tab.length + 1, -3)
+    const label = fileLabel(path)
     const menu = createActionsMenu(`Options for ${label}`, [
-      { label: 'Rename', run: () => void this.rename(path) },
+      // A pipeline or a shader is known by its file name alone: renaming is the file's own business.
+      ...(groupOf(path) === DRAWING ? [] : [{ label: 'Rename', run: () => void this.rename(path) }]),
       { label: 'Delete', run: () => void this.remove(path), danger: true },
     ])
     const errors = this.problems.filter((e) => e.file === path).length
@@ -345,8 +353,8 @@ export class CodePage {
     this.empty.hidden = true
     this.host.hidden = false
     // The list shows the file's group, as the Pixels list follows the image drawn.
-    const group = CODE_GROUPS.find((g) => path.startsWith(`${g.dir}/`))
-    if (group && group.dir !== this.tab) this.showTab(group.dir)
+    const group = groupOf(path)
+    if (group && group !== this.tab) this.showTab(group)
     else this.renderList()
     if (line) {
       const doc = this.view.state.doc
@@ -358,8 +366,14 @@ export class CodePage {
   }
 
   private extensionsFor(path: string, readOnly: boolean): Extension[] {
-    this.connect()
-    const out: Extension[] = [
+    const glsl = isShaderFile(path)
+    if (!glsl) this.connect()
+    const out: Extension[] = glsl ? [
+      basicSetup,
+      keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
+      EditorView.theme({}, { dark: true }),
+      syntaxHighlighting(DARK_CODE),
+    ] : [
       basicSetup,
       javascript({ typescript: true }),
       keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),

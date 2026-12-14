@@ -48,6 +48,7 @@
 import type { Rect, Rects } from './collision'
 import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type AutotileFormat } from './autotiles'
 import { artLayer } from './layers'
+import { checkWorld } from './phase'
 import { drawTile, drawTilePart } from './paint'
 
 /** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
@@ -873,6 +874,7 @@ export function solidsIn(left: number, top: number, right: number, bottom: numbe
 
 /** The map under a world point (game pixels), or null between maps. Maps never overlap. */
 export function mapAt(x: number, y: number): MapRect | null {
+  checkWorld('mapAt()')
   const m = mapOfCell(Math.floor(x / size), Math.floor(y / size))
   return m ? rectOf(m.data) : null
 }
@@ -882,6 +884,7 @@ export function mapAt(x: number, y: number): MapRect | null {
  * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
  */
 export function map(name: string): MapRect {
+  checkWorld('map()')
   const m = maybeMap(name)
   if (!m) throw new Error(`No map named "${name}" in maps/`)
   return m

@@ -34,7 +34,7 @@
 import { colorOf, type Rgba } from '../colors'
 import { MIRRORED } from '../maps'
 import { oklab } from '../palette'
-import { packedValues, spriteInputs } from '../shader'
+import { packedValues, spriteInputs, type Shader } from '../shader'
 import { artGeneration, gamePalette, type Blend, type Keep, type PassInput, type Painter, type Quad, type Surface } from '../paint'
 import { Atlas } from './atlas'
 import { VERTEX, VERTEX_FLOATS, assemble, shaderNames, shaderSource, type Value } from './glsl'
@@ -244,15 +244,15 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
         start = end
       }
     },
-    pass(into: Surface, shader: string, width: number, height: number, inputs: readonly PassInput[]) {
+    pass(into: Surface, shader: string, look: Shader | null, width: number, height: number, inputs: readonly PassInput[]) {
       const s = gpu()
       if (inputs.some((i) => i.from === into)) throw new Error(`pass('${shader}'): a pass cannot read the target it draws into. Draw into another target.`)
       const at = bind(into)
       const p = programOf(gl, s, shader)
       for (const i of inputs) if (!p.inputs.includes(i.name)) throw new Error(`pass('${shader}'): its shader reads no "${i.name}" (it reads: ${p.inputs.join(', ') || 'nothing'}).`)
       for (const name of p.inputs) if (!inputs.some((i) => i.name === name)) throw new Error(`pass('${shader}'): its shader reads "${name}": give it, pass('${shader}', { ${name}: aTarget }).`)
-      const q: Quad = { shader, look: null, sheet: null, sx: 0, sy: 0, sw: width, sh: height, w: width, h: height, dx: 0, dy: 0, dw: at.width, dh: at.height, turn: 0, color: '' }
-      writeQuad(vertices, 0, q, null, p.defaults)
+      const q: Quad = { shader, look, sheet: null, sx: 0, sy: 0, sw: width, sh: height, w: width, h: height, dx: 0, dy: 0, dw: at.width, dh: at.height, turn: 0, color: '' }
+      writeQuad(vertices, 0, q, null, valuesOf(p, q))
       upload(gl, s, vertices, 1)
       gl.enable(gl.BLEND)
       BLENDS.normal(gl)

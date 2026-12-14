@@ -82,8 +82,8 @@ export interface Painter {
   clear(into: Surface, color: Rgba): void
   /** Draws the first `count` quads of a list. */
   quads(into: Surface, list: readonly Quad[], count: number, blend: Blend, keep: Keep): void
-  /** Runs a shader over a whole surface, `width` × `height` game pixels at `density`, reading `inputs`. */
-  pass(into: Surface, shader: string, width: number, height: number, inputs: readonly PassInput[]): void
+  /** Runs a shader over a whole surface, `width` × `height` game pixels, with the values of `look` (null: its defaults), reading `inputs`. */
+  pass(into: Surface, shader: string, look: Shader | null, width: number, height: number, inputs: readonly PassInput[]): void
   /** The pixels of a surface, straight RGBA, rows from the top. */
   read(from: Surface): Uint8ClampedArray<ArrayBuffer>
   /** The frame is done. */

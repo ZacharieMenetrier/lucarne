@@ -379,7 +379,8 @@ export class Runner implements Watcher {
       if (shown) {
         // The maps it shows, and the changed cells, are made before it is painted, as the host had them.
         showWorld(shown.picture.world, shown.picture.cells)
-        paintPicture(shown.picture, shown.alpha)
+        // A game's own render.ts may throw: it stops the game here as on the host.
+        if (!this.guard(() => paintPicture(shown.picture, shown.alpha))) return false
       }
       average(this.timings, 'draw', performance.now() - start)
       return true

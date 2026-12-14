@@ -83,6 +83,37 @@ describe('building game.js', () => {
     expect(r).toEqual({ ok: true, typeErrors: [{ file: 'shaders/smoke.glsl', line: 2, col: 1, message: expect.stringContaining('One value per line') }] })
   })
 
+  it("puts the game's own render.ts in game.js, its pipeline once imported; checks it as code", async () => {
+    const hero = "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n"
+    // Without render.ts, the engine's: game.js exports no render.
+    expect(await build({ 'actors/hero.ts': hero })).toEqual({ ok: true, typeErrors: [] })
+    expect(fs.readFileSync(path.join(dir, 'game.js'), 'utf8')).not.toMatch(/export \{[^}]*render/)
+    fs.rmSync(dir, { recursive: true, force: true })
+    // The engine's own, copied: it builds and type-checks as it is.
+    const engineRender = fs.readFileSync(new URL('../runtime/render.ts', import.meta.url), 'utf8')
+    expect(await build({ 'actors/hero.ts': hero, 'render.ts': engineRender })).toEqual({ ok: true, typeErrors: [] })
+    const mod = await import(pathToFileURL(path.join(dir, 'game.js')).href)
+    expect(typeof mod.render).toBe('function')
+    fs.rmSync(dir, { recursive: true, force: true })
+    // Checked as the game's code: the rules, then tsc.
+    expect(await broken({ 'actors/hero.ts': hero, 'render.ts': "import type { Frame } from 'lucarne'\nexport function draw(frame: Frame) { Math.random() }\n" })).toEqual([
+      'render.ts:1:1 render.ts is the game\'s own pipeline: it exports `function render(frame: Frame)`, as lucarne/render.ts does (copy that file to start from it).',
+      'render.ts:2:38 Math.random breaks replays: use random() from lucarne.',
+    ])
+    fs.rmSync(dir, { recursive: true, force: true })
+    const r = await build({ 'actors/hero.ts': hero, 'render.ts': "import type { Frame } from 'lucarne'\nexport function render(frame: Frame) { frame.screen.draw(frame.ground, { blend: 'screen' }) }\n" })
+    expect(r.typeErrors).toEqual([expect.objectContaining({ file: 'render.ts', line: 2 })])
+  })
+
+  it("refuses a game's copy of an engine's shader that drops a value the engine gives it", async () => {
+    const r = await build({
+      'actors/hero.ts': "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n",
+      'shaders/fill.glsl': 'vec4 draw(vec2 at) { return vec4(1.0); }\n',
+      'shaders/text.glsl': 'uniform vec4 color;\nuniform float wave = 0.0;\nvec4 draw(vec2 at) { return color; }\n',
+    })
+    expect(r.typeErrors).toEqual([{ file: 'shaders/fill.glsl', line: 1, col: 1, message: expect.stringContaining("replaces the engine's fill shader, which is given color") }])
+  })
+
   it('keeps the source map in memory, its sources relative to the game folder', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-build-'))

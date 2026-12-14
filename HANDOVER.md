@@ -614,7 +614,63 @@ stayed within ±10% (±25% for animated sprites, whose frames change in bursts).
   says so); the user also sees these numbers in the session's report.
 
 ### 7. A game's own render.ts
-Status: todo
+Status: done
+
+- **Asked the user** the open question: one `things` list per layer (actors and placed sprites
+  together, as built), and a thing shows `x`, `y`, `order`, `layer` (+ `values` in section 8),
+  nothing more (no class name). Recorded in `decisions/drawing.md`, which no longer has an Open.
+- **Runtime.** `index.ts` exports the types `Frame`, `FrameLayer`, `Target`, `Thing`,
+  `DrawOptions`, `Blend`, `Keep` (no DOM leaked; `npm run dts`). `runtime/render.ts` now imports
+  `type { Frame } from 'lucarne'`, so it is copied word for word: the repo's `tsconfig.json` and
+  `scripts/dts.mjs` map `lucarne` to `runtime/index.ts` (type-only, Vite never resolves it).
+  `engine.ts`: `GameModule.render`, registered by `importGame` (`useRender`, reset by
+  `loadGame`); not a function → a clear error. `frame.ts`: `runPipeline` runs it in the new
+  `render` phase and blames errors on `render.ts` when it is the game's. The runner's guest
+  path now guards `paintPicture` (a game's pipeline can throw there too).
+- **Render phase** (`phase.ts`): `checkWorld(what)` throws in `render`, called by `find`,
+  `byId`, `actorsIn`, `use`, `map`, `mapAt`, `tileAt`; `random()` and `screen` drawing have their
+  own messages; `checkChange` refuses every change ("the pipeline only places what the frame
+  holds"). The objects `camera`, `time`, `players`, `input`, `game` are not guarded (getters
+  everywhere would cost a hot path): `render.ts` gets `frame.camera` and `frame.time`, and the
+  guide says what it sees.
+- **`pass` takes a Shader too** (`string | Shader`): the only way to place a game-pixel world by
+  the camera's fraction, which needs a value. `Painter.pass` gained `look`; WebGL2 fills its
+  values with `valuesOf`; a sprite value on a pass's sampler2D, or an input that is not a
+  Target, throws. Recorded in the decision as decided while building.
+- **Base shaders replaced**: `shaderSource` (runtime) and `gameShaders` (gametypes) now let the
+  game's `shaders/sprite.glsl` (fill, text) win, whether or not it owns `render.ts` (the
+  decision says "a game's file of the same name replaces the engine's"). `replacingErrors`
+  (`server/shaders.mjs`) makes a copy that drops or retypes a value the engine declares
+  (`color`) an error, in the build's type errors and in `assemble` (so Play and the OPFS
+  editor too): never draws wrong.
+- **Server.** `layout.mjs`: `RENDER_FILE`, `ENGINE_RENDER_FILE`; `isCodeSource` includes
+  `render.ts`. `build.mjs`: `export { render } from …` in the entry when it exists (rebuilds on
+  change through `isCodeSource`). `rules.mjs`: `gameSources` ends with `render.ts`, checked like
+  code, plus "exports `render`". `gametypes.mjs`: `render.ts` in the tsconfig's `include`,
+  `lucarne/render.ts` written. `/__lucarne/code` lists `shaders/*.glsl` after the code.
+- **Editor.** The Code page has a fourth tab, **Drawing** (`DRAWING`, `groupOf`, `fileLabel`
+  in `code/code.ts`): `render.ts` and `shaders/*.glsl`, shown only when the game has one, no New
+  button, Delete only (no Rename). A `.glsl` opens as plain text with no language server; its
+  parse errors show from the build. `button.list-new[hidden]` needed CSS to hide.
+- **Checked in the browser** (Chromium, scratch copy of the example game on 5177 from Bash):
+  a copy of `lucarne/render.ts` as `render.ts` gives pictures identical to the engine's (7 of
+  7); the guide's game-pixel pipeline (`present.glsl`) 0 differing pixels at scale 1, and a
+  shift of 1 moves the world one pixel (the UI not, as written); the guide's palette-shadows
+  example runs and turns the background under see-through rects into its shadow; `random()` in
+  `render.ts` stops the game with "render.ts: random() in render.ts…" linked to its line; the
+  Drawing tab lists the files, hides when there are none.
+- **Tests.** `render.test.ts` (a game's pipeline replacing the engine's and reset by
+  `loadGame`, the phase errors blamed on render.ts, pass values, the camera lines, base shaders
+  replaced and refused), `build.test.mjs` (render.ts in game.js, its rules, its types, a base
+  copy without `color`), `types.test.mjs` (`lucarne/render.ts` word for word, a game's own
+  type-checks), `code.test.mjs` (the Drawing group). `npm run bench`: 15,000-actor frame 0.76 ms.
+- **Not done.** Online with two pages and the web build were not run with a game's own
+  `render.ts` (both run the same `game.js` through the same `importGame`); Safari still
+  unchecked.
+- **For section 8.** `screen.set` belongs in `screen.ts` (`record()` already refuses drawing in
+  `render`), `Thing` gets `values` and `Frame` gets `values`; the `checkWorld` message says "a
+  shader's value can carry it": point it at `screen.set` then. `render.ts`'s `export const values`
+  needs the build's entry to export it too (`build.mjs`, next to `render`) and `GameModule`.
 
 ### 8. screen.set values
 Status: todo

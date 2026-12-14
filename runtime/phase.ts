@@ -2,14 +2,14 @@
 //
 // The engine sets one phase around every call into game code: importing game.js, the start
 // sequence, an update, an `until` condition, a camera's look (`camera.follow`), drawing the world or the UI, or the editor's
-// pictures of actors. Each operation that changes the game checks it here, so a misuse fails
+// pictures of actors, or a game's own pipeline (`render`, its render.ts). Each operation that changes the game checks it here, so a misuse fails
 // at the line that did it, with a message saying what to do instead, rather than as a game
 // that behaves differently depending on how often it is drawn.
 //
 // Outside every phase (`idle`) the engine itself is working: loading a game, a test, the AI
 // handle between steps. Nothing is refused then.
 
-export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'condition' | 'camera' | 'draw' | 'ui' | 'picture'
+export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'condition' | 'camera' | 'draw' | 'ui' | 'picture' | 'render'
 
 let phase: Phase = 'idle'
 
@@ -43,6 +43,15 @@ export function checkChange(what: string) {
   throw new Error(refusal(what))
 }
 
+/**
+ * Throws in render.ts, which sees the frame and never the world: it runs for every displayed
+ * frame, on every machine, so what it read there would differ from one display to another.
+ * `what` names the reading ("find()", "use()").
+ */
+export function checkWorld(what: string) {
+  if (phase === 'render') throw new Error(`${what} in render.ts: the pipeline sees the frame, never the world. Read it in draw(), where a shader's value can carry it.`)
+}
+
 /** Why `what` cannot run in this phase. */
 export function refusal(what: string): string {
   switch (phase) {
@@ -57,6 +66,8 @@ export function refusal(what: string): string {
       return `${what} in the look of camera.follow(actor, look): it only says where to look. Change the game in a script.`
     case 'picture':
       return `${what} while the editor draws actors: a field initializer only sets the actor's own state. Do it in create().`
+    case 'render':
+      return `${what} in render.ts: the pipeline only places what the frame holds. Change the game in a script.`
     default:
       return `${what} cannot run now.`
   }

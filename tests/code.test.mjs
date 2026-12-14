@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { mapStack, newFileText } from '../editor/src/code/code.ts'
+import { DRAWING, fileLabel, groupOf, isCodeFile, mapStack, newFileText } from '../editor/src/code/code.ts'
 import { className } from '../server/names.mjs'
 import { newMap } from '../editor/src/map.ts'
 import { World } from '../editor/src/world/world.ts'
@@ -19,6 +19,13 @@ describe('the Code page', () => {
     expect(newFileText('code/ai/path.ts')).toBe('')
     expect(className('big_slime')).toBe('BigSlime')
     expect(className('level2')).toBe('Level2')
+  })
+
+  it("lists the game's own pipeline and shaders under Drawing, the code under its folders", () => {
+    expect(['render.ts', 'shaders/smoke.glsl', 'actors/hero.ts', 'code/ai/path.ts', 'services/game.ts'].map(groupOf)).toEqual([DRAWING, DRAWING, 'actors', 'code', 'services'])
+    expect(['render.ts', 'shaders/smoke.glsl', 'actors/hero.ts', 'code/ai/path.ts'].map(fileLabel)).toEqual(['render.ts', 'shaders/smoke.glsl', 'hero', 'ai/path'])
+    expect(isCodeFile('render.ts') && isCodeFile('shaders/smoke.glsl')).toBe(true)
+    expect([isCodeFile('lucarne/render.ts'), isCodeFile('shaders/a/b.glsl'), isCodeFile('sprites/hero.png')]).toEqual([false, false, false])
   })
 
   it('renames an actor in every map that places it, undo included', () => {

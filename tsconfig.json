@@ -11,7 +11,10 @@
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // runtime/render.ts imports its types as a game's render.ts does: it is copied into every
+    // game as lucarne/render.ts, word for word (server/gametypes.mjs).
+    "paths": { "lucarne": ["./runtime/index.ts"] }
   },
   "include": ["editor/src", "runtime", "tests"],
   // A game of its own, checked against lucarne.d.ts with a game's tsconfig (tests/types.test.mjs).

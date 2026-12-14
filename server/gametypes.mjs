@@ -6,6 +6,8 @@
 //   lucarne/docs/             the guide (the engine's docs/)
 //   lucarne/shaders/          the engine's shaders (runtime/shaders/): its prelude, and the
 //                             sprite, fill and text shaders, to read
+//   lucarne/render.ts         the engine's pipeline (runtime/render.ts), to read, and to copy
+//                             to render.ts for the game to own it
 //   .claude/rules/lucarne.md  the guide's index, which Claude Code loads at the start of every
 //                             session in the game folder
 //
@@ -36,8 +38,8 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_RULES_FILE, ENGINE_SHADERS_DIR, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
-import { PRELUDE, parseShader, shadersType } from './shaders.mjs'
+import { AGENT_RULES_FILE, ENGINE_RENDER_FILE, ENGINE_SHADERS_DIR, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** The game-facing API's types, made from runtime/index.ts (see scripts/dts.mjs). */
@@ -46,6 +48,8 @@ export const ENGINE_TYPES = path.resolve(here, '../runtime/lucarne.d.ts')
 export const ENGINE_GUIDE = path.resolve(here, '../docs')
 /** The engine's shaders: its prelude and its base shaders, copied into every game folder. */
 export const ENGINE_SHADERS = path.resolve(here, '../runtime/shaders')
+/** The engine's pipeline, copied into every game folder to read, and to copy to own. */
+export const ENGINE_RENDER = path.resolve(here, '../runtime/render.ts')
 const ENGINE_PACKAGE = JSON.parse(fs.readFileSync(path.resolve(here, '../package.json'), 'utf8'))
 /**
  * The engine's source at the running version: the release's tag (`v0.1.0`). From a checkout of
@@ -72,7 +76,7 @@ export const TSCONFIG = {
     skipLibCheck: false,
     paths: { lucarne: ['./lucarne/lucarne.d.ts'] },
   },
-  include: ['actors', 'services', 'code', 'lucarne/lucarne.d.ts'],
+  include: ['actors', 'services', 'code', 'render.ts', 'lucarne/lucarne.d.ts'],
 }
 
 /** The lines of the engine's lucarne.d.ts that the game's tags, layers and tilesets replace. */
@@ -104,13 +108,13 @@ async function glslFiles(dir) {
 }
 
 /**
- * Every shader a game draws with, [name, parsed] sorted by name: the engine's base shaders,
- * then the game's own (shaders/). The engine's are drawn with while a game does not own its
- * pipeline, so a game's file of the same name does not replace one yet (decisions/drawing.md).
+ * Every shader a game draws with, [name, parsed] sorted by name: the game's own (shaders/),
+ * and the engine's base shaders it does not replace with a file of the same name
+ * (decisions/drawing.md).
  */
 export async function gameShaders(gameDir) {
-  const base = (await glslFiles(ENGINE_SHADERS)).filter(([name]) => name !== PRELUDE)
-  const own = (await glslFiles(path.join(gameDir, SHADERS_DIR))).filter(([name]) => !base.some(([b]) => b === name))
+  const own = await glslFiles(path.join(gameDir, SHADERS_DIR))
+  const base = (await glslFiles(ENGINE_SHADERS)).filter(([name]) => name !== PRELUDE && !own.some(([o]) => o === name))
   return [...base, ...own].map(([name, text]) => [name, parseShader(name, text)]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
@@ -121,8 +125,11 @@ export async function gameShaders(gameDir) {
  */
 export async function shaderErrors(gameDir) {
   const errors = []
+  const base = new Map(await glslFiles(ENGINE_SHADERS))
   for (const [name, text] of await glslFiles(path.join(gameDir, SHADERS_DIR))) {
-    for (const e of parseShader(name, text).errors) errors.push({ file: `${SHADERS_DIR}/${name}.glsl`, ...e })
+    const own = parseShader(name, text)
+    const replaced = name !== PRELUDE && base.has(name) ? replacingErrors(name, own, parseShader(name, base.get(name))) : []
+    for (const e of [...own.errors, ...replaced]) errors.push({ file: `${SHADERS_DIR}/${name}.glsl`, ...e })
   }
   return errors
 }
@@ -156,6 +163,8 @@ export async function writeGameTypes(gameDir) {
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
     [TYPES_FILE, await gameTypes(gameDir)],
     ...shaders.map(([name, text]) => [`${ENGINE_SHADERS_DIR}/${name}.glsl`, text]),
+    // Word for word: it imports its types from 'lucarne' as a game's copy does.
+    [ENGINE_RENDER_FILE, await fsp.readFile(ENGINE_RENDER, 'utf8')],
   ])
   // A shader the engine no longer has leaves the game's copy too.
   for (const n of await fsp.readdir(path.join(gameDir, ENGINE_SHADERS_DIR))) {

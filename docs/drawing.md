@@ -178,13 +178,14 @@ The engine draws the art exactly as saved: a see-through pixel (neither opaque n
 drawn see-through, on the board, on the World page and in the game. A shadow drawn on a
 sprite or a tile is a see-through color of the palette, such as black at half opacity
 (`#00000080`): it darkens what is under it, actors included, and two that overlap are darker
-still. The engine casts no shadow of its own yet; a game will draw its own, written in its
-code, once the drawing pipeline is the game's.
+still. The engine casts no shadow of its own: a game that wants others draws them in its own
+pipeline ([Rendering](rendering.md#example-palette-shadows)).
 
 Each color of the palette has a **shadow**: another color of the palette, see-through ones
 too, either way round (a see-through color may have an opaque shadow). It is art data: the
 pencil's **Darker** and **Lighter** follow it ([Editor](editor.md)), and a game may use it to
-draw its shadows (a shader's `shadowOf()`, see [Rendering](rendering.md#shaders)). A color's dialog (the pencil above the palette, then the color) picks it,
+draw its shadows (a shader's `shadowOf()`, see [Rendering](rendering.md#shaders)). A color's
+dialog (the pencil above the palette, then the color) picks it,
 among the palette's colors, the color itself to leave it as it is; a swatch's title names
 it. A new color starts with a guess, kept until another is picked: of the palette's colors
 of the same opacity darker than it, the closest to it (in a ramp, the one just below). The

@@ -18,7 +18,7 @@ it, the game says so and does not start; there is no other way to show it.
 ## The pipeline
 
 Each frame goes through a **pipeline**: a function that says where everything goes. The
-engine's is `runtime/render.ts`, in full:
+engine's is `lucarne/render.ts` in a game folder (`runtime/render.ts` in the engine), in full:
 
 ```ts
 export function render(frame: Frame) {
@@ -36,8 +36,9 @@ export function render(frame: Frame) {
 - `frame.ground` is what the game service's `draw()` drew, `frame.ui` its `ui()`, and each
   layer of the game ([Maps](maps.md#layers)) has its `tiles` and its `things`: the actors
   near the camera and the sprites the maps place on it, in no order. A thing has `x` and `y`
-  (where it is in the world, between its last two places) and `order` (when it was made; a
-  placed sprite goes behind an actor at the same y).
+  (where it is in the world, between its last two places), `order` (when it was made; a
+  placed sprite goes behind an actor at the same y) and `layer` (its place from the bottom).
+  That is all a pipeline knows of it: how a thing looks is its `draw()`'s.
 - `frame.screen` is what the player sees: `frame.width` × `frame.height` game pixels, each a
   square of `frame.scale` display pixels. `frame.camera` and `frame.time` (the game's clock,
   in seconds) are the frame's, between the last two updates.
@@ -49,7 +50,7 @@ export function render(frame: Frame) {
   go to the GPU together, whatever their values; a shader given a sprite as a value is drawn
   call by call.
 
-The pipeline is the engine's: a game does not change it.
+A game that wants another pipeline owns it: [Owning the pipeline](#owning-the-pipeline).
 
 ## Shaders
 
@@ -57,8 +58,14 @@ A shader says the color of each pixel of what it draws. A game writes its own in
 `shaders/<name>.glsl` (a [name](folder.md) like any other: `shaders/smoke.glsl` is `smoke`); the
 engine's are in `lucarne/shaders/`, to read. A game's shaders are checked, typed and loaded
 wherever the game runs, its web build and online too; drawing calls take them by name,
-`shader('smoke')`, where they take a color ([Drawing](drawing.md#shaders)). A game's file
-named like one of the engine's (`sprite`, `fill`, `text`) does not replace it.
+`shader('smoke')`, where they take a color ([Drawing](drawing.md#shaders)), and passes take
+them over whole targets ([Owning the pipeline](#owning-the-pipeline)).
+
+A game's file named like one of the engine's (`shaders/sprite.glsl`, `fill`, `text`) replaces
+it everywhere: every sprite, rectangle or text drawn without a shader of its own goes through
+the game's. Copy the engine's from `lucarne/shaders/` to start; it must keep each value the
+engine gives it (`uniform vec4 color;` for `fill` and `text`), with its type, or it is a
+mistake that blocks Play. From then on it is the game's, without the engine's later fixes.
 
 ```glsl
 // Smoke: the palette's colors in bands, each darkened by its shadow.
@@ -124,3 +131,129 @@ own copy of the shader.
 On the editor's own canvases (the pictures of actors on the World page) a call with a game's
 shader is drawn without it: its sprite as saved, a text's characters as the font has them, a
 rectangle not at all.
+
+## Owning the pipeline
+
+A game that copies `lucarne/render.ts` to `render.ts`, at the top of its folder, draws with its
+copy instead of the engine's. It is the game's code from then on: checked by the rules and
+`tsc` like the rest ([Checking the code](folder.md#checking-the-code)), built into `game.js`, run
+on every machine for every displayed frame, guests included, from the same pictures. It no
+longer follows the engine's changes; when what the engine gives it changes, an old copy fails
+as a type error, never draws wrong. Delete it to go back to the engine's.
+
+```ts
+import type { Frame } from 'lucarne'
+
+export function render(frame: Frame) {
+  // ...
+}
+```
+
+`render.ts` sees the frame, never the world: it only says where what `draw()` and `ui()` drew
+goes. `random()`, `find()`, `use()`, `tileAt()` and the rest of the world, drawing with
+`screen`, and changing the game throw there ([What may run where](scripts.md#what-may-run-where)):
+what it did would differ from one machine, or one display, to another. What it needs to
+know, a shader's value carries, set in `draw()`.
+
+### The building blocks
+
+| | |
+| --- | --- |
+| `frame.screen` | the target the player sees |
+| `frame.target(width, height, density)` | a texture for this frame: `width` × `height` game pixels, `density` of its pixels per game pixel, transparent |
+| `target.draw(things, { offset, blend, keep })` | things land in it, in the order given, each through its own shader |
+| `target.pass(shader, inputs)` | one shader over the whole target, other targets as its inputs |
+| `target.clear(color)` | fills it |
+
+- **Targets** are made in each frame and start it transparent; the engine reuses their memory,
+  so a pipeline keeps nothing from one frame to the next. A shader runs once per pixel of the
+  target it draws into: of `frame.scale` (the screen's) the display's pixels, of 1 game pixels,
+  of 2 half the display's.
+- **`draw`** places what the world holds through the camera, the UI on the target itself;
+  `offset` moves everything, in game pixels. A thing keeps its own shader: `render.ts` never
+  gives one to a thing.
+- **`blend`**: `'normal'` (over what is there), `'add'`, `'multiply'`. **`keep`**: `'opaque'`
+  or `'see-through'` keeps those pixels only of what is drawn (`'all'` by default).
+- **Sorting** is the pipeline's: a layer's things come in no order, and the engine's sorts them
+  by `y`, then `order`, in one line. Sort them otherwise, draw a layer's things apart, leave a
+  layer out: it is the game's.
+- **A pass** runs its shader once per pixel of the whole target. Its inputs are its
+  `uniform sampler2D` values, each given a target by name, read with `picture(name, at)` in
+  that target's game pixels; a pass cannot read the target it draws into. Its other values are
+  its defaults, or given: `pass(shader('present').with({ shift }), { world })`.
+
+### Game pixels and the camera
+
+A target of density 1 has the game's own pixels: a shader on it works on whole game pixels.
+The world in such a target starts at the camera's whole pixel, one pixel larger than the
+screen, and is placed on the screen shifted by the camera's fraction, so the view still
+scrolls smoothly:
+
+```ts
+import { shader, type Frame } from 'lucarne'
+
+export function render(frame: Frame) {
+  const fx = frame.camera.x - Math.floor(frame.camera.x)
+  const fy = frame.camera.y - Math.floor(frame.camera.y)
+  const world = frame.target(frame.width + 1, frame.height + 1, 1)
+  world.draw(frame.ground, { offset: { x: fx, y: fy } })
+  for (const layer of frame.layers) {
+    world.draw(layer.tiles, { offset: { x: fx, y: fy } })
+    world.draw(layer.things.sort((a, b) => a.y - b.y || a.order - b.order), { offset: { x: fx, y: fy } })
+  }
+  frame.screen.pass(shader('present').with({ shift: { x: fx, y: fy } }), { world })
+  frame.screen.draw(frame.ui)
+}
+```
+
+```glsl
+// shaders/present.glsl: the world of game pixels on the screen, shifted by the camera's fraction.
+uniform sampler2D world;
+uniform vec2 shift;
+
+vec4 draw(vec2 at) {
+  return picture(world, at + shift);
+}
+```
+
+What is drawn into a game-pixel target sits on whole game pixels: actors in it lose their
+smooth motion between them. That is the price of a game-pixel effect, paid where it is chosen.
+
+### Example: palette shadows
+
+The engine draws see-through pixels as saved. A game that wants them to darken what is under
+them into its palette's shadows ([Drawing](drawing.md#shadows)) keeps them apart, then passes:
+
+```ts
+import type { Frame } from 'lucarne'
+
+export function render(frame: Frame) {
+  const scene = frame.target(frame.width, frame.height, frame.scale)
+  const shade = frame.target(frame.width, frame.height, frame.scale)
+  scene.draw(frame.ground)
+  for (const layer of frame.layers) {
+    const things = layer.things.sort((a, b) => a.y - b.y || a.order - b.order)
+    // The opaque pixels make the scene; the see-through ones say where shadows fall.
+    for (const t of [layer.tiles, things]) {
+      scene.draw(t, { keep: 'opaque' })
+      shade.draw(t, { keep: 'see-through' })
+    }
+  }
+  frame.screen.pass('shadows', { scene, shade })
+  frame.screen.draw(frame.ui)
+}
+```
+
+```glsl
+// shaders/shadows.glsl: the scene, its palette's shadow wherever a see-through pixel was drawn.
+uniform sampler2D scene;
+uniform sampler2D shade;
+
+vec4 draw(vec2 at) {
+  vec4 c = picture(scene, at);
+  return picture(shade, at).a > 0.0 ? shadowOf(c) : c;
+}
+```
+
+Here a shadow darkens whatever ends up under it, an actor walking over it too; a pass per
+layer, into targets of their own, keeps shadows on what is below them. Each game decides.

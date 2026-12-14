@@ -30,7 +30,7 @@
 import { clearLine, collide, type Box, type Rect, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
 import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, turnedAround, type Home, type MapRect, type Placement, type Turn } from './maps'
-import { blame, checkChange, currentPhase, inPhase } from './phase'
+import { blame, checkChange, checkWorld, currentPhase, inPhase } from './phase'
 import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
@@ -1274,6 +1274,7 @@ export function worldActors(): readonly Actor[] {
  *   const hero = find(Hero)
  */
 export function find<T extends Actor>(Type: abstract new (...a: any) => T): T | null {
+  checkWorld('find()')
   let kinds = kindsOf.get(Type)
   if (!kinds) {
     kinds = [...byClass.keys()].filter((c) => c === Type || c.prototype instanceof Type)
@@ -1297,6 +1298,7 @@ export function find<T extends Actor>(Type: abstract new (...a: any) => T): T | 
 export function byId(id: string): Actor | null
 export function byId<T extends Actor>(id: string, Type: abstract new (...a: any) => T): T | null
 export function byId(id: string, Type?: abstract new (...a: any) => Actor): Actor | null {
+  checkWorld('byId()')
   if (currentPhase() === 'picture') return null
   const a = ids.get(id) ?? null
   if (a && Type && !(a instanceof Type)) throw new Error(`byId(${JSON.stringify(id)}, ${Type.name}): that is ${nameOf(a)}, no ${typeName(Type)}.`)
@@ -1334,6 +1336,7 @@ export function actorsIn(area: Area): Actor[]
 export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[]
 export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[]
 export function actorsIn(area: Area, Type?: ActorClass<Actor>, tag?: Tag): Actor[] {
+  checkWorld('actorsIn()')
   if (tag !== undefined) {
     const slot = tagSlot(tag, `actorsIn(area, ${Type?.name ?? 'Actor'}, ${JSON.stringify(tag)})`)
     return inOrder(areasIn(area.x, area.y, area.x + area.width, area.y + area.height, slot, Type ?? null, null, [], new Set()))

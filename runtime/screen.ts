@@ -14,6 +14,7 @@
 // and in the game service's `ui` (on the screen itself, over everything).
 
 import { checkColor } from './colors'
+import { currentPhase } from './phase'
 import { Font, font as gameFont, type TextOptions } from './fonts'
 import { Shader } from './shader'
 import { Sprite } from './sprites'
@@ -63,6 +64,7 @@ function checkShader(s: unknown, what: string) {
 }
 
 function record(): Call[] {
+  if (!calls && currentPhase() === 'render') throw new Error('screen drawing in render.ts: the pipeline places what draw() and ui() drew. Draw it there, or into a target with target.draw().')
   if (!calls) throw new Error("The screen can only be drawn on in an actor's draw(), or the game service's draw() and ui().")
   return calls
 }

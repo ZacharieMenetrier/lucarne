@@ -39,7 +39,7 @@ import { setSongs, type SongEntry } from './sound/music'
 import type { Instrument } from './sound/sound'
 import { mixSounds, resetHearing } from './sound/hearing'
 import { pictureOf, recordPictures, resetPictures } from './pictures'
-import { paintPicture, useRender } from './frame'
+import { paintPicture, useRender, type Frame } from './frame'
 import { newArt, type ShaderData } from './paint'
 import { players, seatPlayers } from './players'
 import { setSprites, type SpriteData } from './sprites'
@@ -68,10 +68,14 @@ export interface GameData {
   maps?: MapData[]
 }
 
-/** What game.js exports (see server/build.mjs): the default export of each file, by name. */
+/**
+ * What game.js exports (see server/build.mjs): the default export of each file, by name, and
+ * the `render` of the game's own render.ts, when it has one.
+ */
 export interface GameModule {
   actors?: Record<string, unknown>
   services?: Record<string, unknown>
+  render?: unknown
 }
 
 /**
@@ -120,6 +124,11 @@ export async function importGame(load: () => Promise<GameModule>): Promise<void>
   if (!mod || typeof mod !== 'object') throw new Error('game.js exports no game: build it again with `lucarne dev`.')
   registerActors(mod.actors ?? {})
   registerServices(mod.services ?? {})
+  // A game's own pipeline replaces the engine's (decisions/drawing.md).
+  if (mod.render !== undefined) {
+    if (typeof mod.render !== 'function') throw new Error('render.ts exports a render that is not a function: export function render(frame: Frame), as lucarne/render.ts does.')
+    useRender(mod.render as (frame: Frame) => void)
+  }
 }
 
 /** Steps 4 to 7: the services built and created, then the placed actors, in the `start` phase. */

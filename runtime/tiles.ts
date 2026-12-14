@@ -18,7 +18,7 @@
 
 import { cellAt, changeCell, layerOfTile, tilesIn, tilesetNamed, tilesetNames, TILESET_COLUMNS, type CellTile } from './maps'
 import { layerIndex, type Layer } from './layers'
-import { checkChange } from './phase'
+import { checkChange, checkWorld } from './phase'
 
 /**
  * A tileset's name, as in tiles/ (`tiles/farm.png`: `'farm'`). In a game folder, lucarne.d.ts
@@ -83,6 +83,7 @@ export function clearTile(x: number, y: number, layer: Layer): void {
  *   if (t && 'col' in t && t.tileset === 'farm' && t.col === 3) …   // hoed already
  */
 export function tileAt(x: number, y: number, layer: Layer): Tile | null {
+  checkWorld('tileAt()')
   const l = layerIndex(layer, call('tileAt', x, y, `, '${layer}'`))
   const cell = cellAt(x, y)
   if (!cell) return null

@@ -31,14 +31,17 @@ my-game/
   services/game.ts   the game service (optional): its draw() is the ground, its ui() the one UI render
   code/**/*.ts       plain helpers (functions, scripts, constants): nothing here is special
   shaders/smoke.glsl a shader: one function, `vec4 draw(vec2 at)`, its values as uniforms
-                     (rendering.md)
-  game.js            built from actors/, services/ and code/ by `lucarne dev`: commit it, never edit it
+                     (rendering.md); shaders/sprite.glsl (fill, text) replaces the engine's
+  render.ts          the game's own pipeline (optional): a copy of lucarne/render.ts it owns,
+                     drawing in place of the engine's (rendering.md)
+  game.js            built from actors/, services/, code/ and render.ts by `lucarne dev`: commit it, never edit it
   tsconfig.json      written by `lucarne dev`, never edited: how the code is type-checked
   lucarne/           written by `lucarne dev`, never edited: what the engine gives the game
     lucarne.d.ts       the types of what the game imports, each documented
     docs/              this guide, for the engine the game runs on
     shaders/           the engine's shaders, to read: lucarne.glsl (what every shader starts
                        with), sprite.glsl, fill.glsl, text.glsl
+    render.ts          the engine's pipeline, to read, and to copy to render.ts to own it
   .claude/rules/lucarne.md   written by `lucarne dev`: the guide's index and a link to the engine's
                              source at its version, which Claude Code reads at the start of every
                              session in the game folder
@@ -55,7 +58,8 @@ Every change is saved automatically, about 0.4 s after the last stroke.
 
 ## Checking the code
 
-`lucarne dev` builds `game.js` whenever a file of `actors/`, `services/` or `code/` changes,
+`lucarne dev` builds `game.js` whenever a file of `actors/`, `services/` or `code/`, or
+`render.ts`, changes,
 and again just before playing, then checks it, in three layers that each block:
 
 1. **The rules** (the engine's `server/rules.mjs`), with `file:line:col`: no `async`, `await` or
@@ -64,7 +68,8 @@ and again just before playing, then checks it, in three layers that each block:
    `WebSocket`, `window`, `document`, `globalThis`, `localStorage`, `sessionStorage` or
    `indexedDB` (unless the file declares its own); no endless loop (`for (;;)`, `while
    (true)`) whose body never yields, breaks out, returns or throws; services in
-   `services/`, actors in `actors/`, each its default export; classes named after their files.
+   `services/`, actors in `actors/`, each its default export; classes named after their files;
+   `render.ts`, when there is one, exporting `function render(frame: Frame)`.
 2. **The build** itself (imports that resolve, syntax).
 3. **`tsc`**, TypeScript 7, against `lucarne/lucarne.d.ts` and the game's `tsconfig.json` (no DOM: a
    game cannot reach the browser). A type error builds, but blocks Play: ▶ and ⌘↵ show the

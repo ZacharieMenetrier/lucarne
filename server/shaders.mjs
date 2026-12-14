@@ -129,6 +129,22 @@ function defaultOf(type, text) {
   return parts.length === 1 ? new Array(size).fill(Number(parts[0])) : parts.map(Number)
 }
 
+/**
+ * The mistakes of a game's shader that replaces one of the engine's (sprite, fill, text):
+ * the engine feeds every value of the engine's file (a fill's color), so the game's keeps each,
+ * with its type, or that value would be lost without a word. `own` and `base` are parsed.
+ */
+export function replacingErrors(name, own, base) {
+  const errors = []
+  for (const b of base.values) {
+    const v = own.values.find((x) => x.name === b.name)
+    if (!v) errors.push({ line: 1, col: 1, message: `shaders/${name}.glsl replaces the engine's ${name} shader, which is given ${b.name}: keep \`uniform ${b.type} ${b.name};\` (see lucarne/shaders/${name}.glsl).` })
+    else if (v.type !== b.type) errors.push({ line: 1, col: 1, message: `shaders/${name}.glsl replaces the engine's ${name} shader, whose ${b.name} is a ${b.type}: declare it \`uniform ${b.type} ${b.name};\` (see lucarne/shaders/${name}.glsl).` })
+  }
+  for (const i of base.inputs) if (!own.inputs.includes(i)) errors.push({ line: 1, col: 1, message: `shaders/${name}.glsl replaces the engine's ${name} shader, which is given ${i}: keep \`uniform sampler2D ${i};\` (see lucarne/shaders/${name}.glsl).` })
+  return errors
+}
+
 /** The text with its comments made spaces, every line and column where it was. */
 function withoutComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) => c.replace(/[^\n]/g, ' '))
