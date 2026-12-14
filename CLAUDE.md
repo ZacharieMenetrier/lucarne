@@ -50,7 +50,8 @@ the loop, time, input, drawing, the store, waiting.
 - Before adding something to the engine, ask whether a game could write it in its own code.
   If it could, and two games would want it differently, it is not the engine's.
 - Engine code or game code, nothing in between: no defaults meant to be overridden, no
-  templates copied into games.
+  templates copied into games. One exception: the drawing pipeline and its base shaders,
+  readable in `lucarne/` and replaced by a game's file of the same name (`decisions/drawing.md`).
 - Simple means minimal: the fewest controls, marks and settings, in the editor as in the API;
   never guides or safeguards that a beginner did not ask for.
 

@@ -1,0 +1,143 @@
+# Drawing
+
+Decided 2026-12-14, not built yet: the steps at the end say in which order. Until each step
+lands, the guide describes the engine as it is.
+
+- **WebGL2 draws the game's screen.** The editor's own canvases (the board, the World page,
+  thumbnails, the pictures of actors) stay on a 2D canvas and show the art as saved. A game
+  never touches WebGL: it gets building blocks. Without WebGL2 the game says so; there is no
+  2D fallback (two painters forever).
+  **Why:** a game cannot write a per-pixel effect on a 2D canvas (reading the screen back at
+  display resolution every frame), so effects are the engine's to make possible.
+  **Rejected:** Canvas 2D for the game; WebGPU for now (late 2025: missing on Linux, Firefox
+  on Android, older Android GPUs, iOS and macOS before 26; revisit if GPU compute becomes a
+  need, GLSL translates to WGSL); raw `gl` for games (game code has no DOM, tests run without
+  a GPU, and every game would be tied to WebGL).
+
+- **Drawing stays recorded, then painted.** `draw()` and `ui()` record calls once per update
+  and viewer, as now; painting is what changes. The host paints from the picture, as a guest
+  does, so both run the same code on the same data.
+
+- **The pipeline is code: `render.ts`.** A function of the frame, run for every displayed
+  frame on every machine. The engine's is `lucarne/render.ts`, short and readable; a game
+  copies it to `render.ts` in its folder and owns it. It sees only the frame, never the world:
+  there `random()`, the world and `screen.set` throw (a phase of its own in `runtime/phase.ts`).
+  - `frame`: `screen`, `width`, `height`, `scale`, `camera`, `time`, `values`, `ground`,
+    `layers` (each with its tiles and things), `ui`.
+  - `frame.target(width, height, density)`: a texture, its area in game pixels, `density` of
+    its pixels per game pixel.
+  - `target.draw(things, { offset, blend, keep })`: things land in a target, each through its
+    own shader. `blend`: normal, add, multiply. `keep`: opaque or see-through pixels only (an
+    alpha test; the engine's pipeline does not use it).
+  - `target.pass(shader, inputs)`: one shader over a whole target, other targets as inputs.
+  - `target.clear(color)`.
+
+  Targets are made in each frame; the engine reuses their memory, so `render.ts` keeps no
+  state. Order is the pipeline's: the engine gives each layer's visible things unsorted, and
+  `lucarne/render.ts` sorts them by y, then creation order, in one line.
+  **Why:** Unity's lesson both ways. A built-in renderer is a black box bent by flags; two
+  official pipelines made shaders that work in one and not the other. Here there is one
+  pipeline, written with the same blocks a game gets, and shaders never depend on it.
+
+- **A shader runs once per pixel of the target it draws into.** That is the whole of game
+  pixels and display pixels: a target of density 1 has game pixels, of `frame.scale` display
+  pixels, of 2 half the display's. The engine's pipeline draws into the screen, so display
+  pixels. A game-pixel target of the world is one pixel larger, starts at the camera's whole
+  pixel and is placed shifted by its fraction: those lines stay visible in `render.ts`, never
+  a building block. What is drawn into a game-pixel target sits on whole game pixels: actors
+  in it lose their smooth motion, the price written where it is chosen.
+  **Rejected:** a mode (in the shader file or at the call); detecting what a shader reads;
+  sprites computed by a shader; everything in game pixels (actors keep moving smoothly between
+  game pixels, always).
+
+- **`draw()` decides how a thing looks; `render.ts` where it goes and how targets combine.** A
+  thing has one shader, its call's or the base one; `render.ts` never puts one on a thing, it
+  only passes over whole targets. A shader goes wherever a color goes: `screen.rect`,
+  `screen.sprite`, `screen.text`, `screen.panel`; a color is the base fill shader with that
+  color. `shader('smoke').with({ density: 0.4 })`: by name, immutable like `sprite().at()`,
+  typed. The quad is always the call's: `screen.sprite` draws the frame; an outline beyond it is
+  a `screen.rect` with the sprite as an input. A panel's `at` is measured on the box drawn.
+  **Rejected:** a layer's shader set by the game (`screen.layer`: that is `render.ts`'s);
+  reading what is drawn below (`below()`: draw it into a target and pass it, its cost
+  visible); `render.ts` drawing things through its own shader (`drawArt`), and any second
+  verb: two shaders for one thing.
+
+- **A shader is a file**, `shaders/<name>.glsl`, GLSL ES 3.00, with one function,
+  `vec4 draw(vec2 at)`. The engine puts a readable prelude in front
+  (`lucarne/shaders/lucarne.glsl`); errors name the line of the game's file. Uniforms are its
+  values, their defaults in the header (`uniform float density = 0.5;`, desktop GLSL's
+  syntax): `float`/`int` a number, `bool` a boolean, `vec2` `{ x, y }`, `vec3`/`vec4` a
+  `'#rrggbb'` color, `sampler2D` a sprite (or, in `render.ts`, a target). They are typed in
+  `lucarne.d.ts`; a shader that does not compile blocks Play, as a type error does.
+  - Every shader gets `at`, `size` and `time`; palette blocks are there to call, never
+    applied: `palette`, `nearest()`, `shadowOf()`. Colors are straight alpha; the prelude does
+    the conversion blending needs.
+  - `at` is in game pixels from the quad's top left, y down, at the center of the pixel
+    computed (`floor(at)` is the pixel); with fractions on a display target. A sprite as an
+    input is read in its frame's pixels, from its top left, mirrored if it is. A target's
+    (0, 0) is its top left; where it lands is `draw`'s offset.
+  - `time` is the game's, one clock for every shader, moving between updates. A frozen
+    actor's shader keeps running (a shader is no script); a game that stops one passes a value.
+
+  **Rejected:** complete programs (`main`, `in`, `out`); vertex shaders and several outputs
+  (only rectangles are drawn; either can come later without breaking a shader); a clock per
+  actor (complexity, and one more thing online).
+
+- **Base files are readable and copyable**: `lucarne/render.ts` and `lucarne/shaders/` (the
+  sprite, fill and text shaders). A game's file of the same name, in its folder, replaces the
+  engine's and is game code from then on, without the engine's fixes. If what the engine
+  feeds one changes, an old copy fails loudly (a type error, a compile error), never draws
+  wrong; each release says what changed in them. This is the one exception to "no defaults
+  meant to be overridden".
+  **Why:** nothing about drawing is hidden; whoever wants to change it reads it, then owns it.
+
+- **Values for `render.ts`**: `screen.set({ night: 0.4 })` labels what is being drawn: in an
+  actor's `draw()`, that thing (`thing.values`: a sort key, a depth); in the game service's
+  `draw()` or `ui()`, the frame (`frame.values`). `render.ts` declares them with defaults,
+  `export const values = { night: number(0) }`, typed in `lucarne.d.ts`; only a game that owns
+  `render.ts` has any. Recorded each update like drawing: not set, the default; per viewer;
+  the last update's value, never interpolated (smooth motion is `time` in the shader).
+
+- **The engine draws the art as saved; shadows are the game's** (replacing the shadows the
+  engine drew from the palette, and the shade ink). A see-through pixel is drawn see-through
+  everywhere: the board (under the checkerboard), the World page, the game.
+  - A palette color's shadow stays as art data: any color of the palette, see-through ones
+    too, either way round; picked in the color dialog, used by the pencil's Darker and Lighter
+    and by `shadowOf()`. A new color's guessed shadow looks only among colors of its opacity.
+  - No shade ink: a see-through palette color does it. Art keeps its black-at-half pixels; the
+    editor adds `#00000080` once to a palette that lacks it while the art uses it. No shadow
+    band on the swatches.
+  - A game wanting palette shadows writes them in its `render.ts` (`keep` and `shadowOf()`);
+    the guide shows how, the engine ships nothing.
+
+  **Why:** every game wants shadows differently, and drawing them in the engine forced a
+  second verb on the pipeline.
+  **Rejected:** shadows falling on the ground and never on actors, as an engine rule.
+
+- **Online**: the wire does not change. A call may carry a shader, its name and values, and
+  `screen.set` is a call, so both travel and diff as calls do. `render.ts` and the shaders run
+  on each machine from its own copy; the version a guest must match includes `shaders/`. An
+  actor is sent again when its calls change: a value changing every update resends it every
+  update, so the guide's pattern is to pass when an effect started (`since: this.hitAt`) and
+  let the shader count from `time`. A heavy pipeline only slows its own machine.
+  **Open:** the bandwidth of many shaded things, measured after step 3 (the `online-test`
+  skill) against the same scene without shaders.
+
+- **Open:** the names in `frame` (one `things` list, or actors and placed sprites apart; what
+  a thing shows `render.ts`: position, layer, creation order, values, its class?), settled in
+  step 4's plan.
+
+## Steps
+
+Each ships on its own, with its docs (a guide page on rendering, `frame` documented in
+`lucarne.d.ts`), `npm test`, `npm run typecheck` and `npm run bench`; from step 2, images
+proving the engine's pipeline draws what the 2D canvas drew; from step 3, two pages playing
+online.
+
+1. Shadows out, on today's 2D canvas: the engine's shadow drawing, the shade ink (and
+   `#00000080` into palettes), see-through colors as shadows, the swatch band.
+2. The WebGL2 screen with `lucarne/render.ts`: the same picture as before. Maybe a throwaway
+   spike first, for parity and speed.
+3. Shaders wherever a color goes, sent online; then the bandwidth measured.
+4. Targets, passes, a game's own `render.ts`; the names in `frame`.
+5. `screen.set` values.
