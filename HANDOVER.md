@@ -333,7 +333,77 @@ Status: done
   `UNPACK_PREMULTIPLY_ALPHA_WEBGL` false and blend straight alpha as the decision says.
 
 ### 2. WebGL2 spike
-Status: todo
+Status: done
+
+Nothing committed but this block. The spike was a stand-in for the 2D context the painter
+uses (`drawImage`, `fillRect`, `clearRect`, `save`/`transform`/`restore`), backed by WebGL2
+and handed to `attachScreen` as a fake canvas, so `paintPicture`, `drawMaps` and
+`drawTurned` ran unchanged on it. One program: a vertex per corner (display-pixel position,
+texel uv, color, textured flag), fragment `texelFetch(sheet, ivec2(floor(uv)))` or the color,
+output premultiplied. Measured in the Browser pane (Chromium 156, ANGLE on Metal, this Mac).
+
+- **Parity: exact.** 0 differing pixels against the 2D painter on `tests/example-game/`
+  (title, walking both ways at fractional x, the dialogue panel and text) and on the fake
+  large game (four camera positions with tiles and placed sprites), at scales 1 to 6 and
+  `alpha` 0.25 to 1; and synthetic: all 8 turns of 5×3, 4×3, 16×9 and 7×2 sprites centered
+  as `drawPlacedSprite` does (half-pixel offsets at odd scales included), see-through
+  colored pixels (alpha 1 to 255) over opaque and transparent ground, a `#ff000080` fill.
+  What makes it exact, to keep in section 3:
+  - quads in display pixels from the same `px()` rounding (the GPU does no rounding of its
+    own: positions arrive whole, or half for turned sprites, and both painters sample at
+    pixel centers the same way);
+  - `texelFetch` at `floor(uv)`, uv interpolated across the quad (never normalized
+    coordinates or a sampler: no filtering question at all);
+  - textures uploaded with `UNPACK_PREMULTIPLY_ALPHA_WEBGL` false and
+    `UNPACK_COLORSPACE_CONVERSION_WEBGL` `NONE`; the context `premultipliedAlpha: true`,
+    `antialias: false`; the shader outputs `rgb * a, a`, blended `ONE, ONE_MINUS_SRC_ALPHA`;
+    readback unpremultiplied with `round(c * 255 / a)`, rows flipped.
+  - Sheets are canvases (`toCanvas` in `editor/src/play/gamedata.ts`): both painters read the
+    same premultiplied pixels, so section 1's PNG decoding risk does not break parity; it is
+    a question of exactness against the saved file only (uploading decoded bytes instead of
+    the canvas would settle it, if wanted).
+- **Speed: an atlas is needed; batching by texture is not enough.** A draw call costs about
+  12 µs here whatever the vertex upload (2000 `drawArrays` from one buffer: 24.9 ms). The
+  fake large game's screen is only ~259 quads from 5 sheets, so everything passes there
+  (per frame at scale 6: 2D 0.22 ms, one call per quad 3.9 ms, batched by texture 8 calls
+  0.14 ms, atlas 1 call 0.08 ms). But the y-sort interleaves sheets: 2000 quads from 40
+  sheets in turn, 1920×1056, cost 2D 1.4 ms, batched by texture 24.6 ms (2000 calls), atlas
+  1.16 ms (1 call); 5000 quads: 2D 4.0 ms, atlas 1.9 ms. **Recommendation:** every sheet
+  (sprites, tilesets, font sheets) shelf-packed into atlas pages of 4096² (the safe floor;
+  `MAX_TEXTURE_SIZE` is 16384 here), a sheet larger than a page in its own texture, fills in
+  the same program (no texture switch for a rect), one vertex upload per frame, a call only
+  when the page changes. Section 5's shaders break batches per program: that cost is the
+  game's, visible.
+- **Text.** The 2D painter draws text from tinted canvases that fill in glyph by glyph
+  (`Font.tinted`): a texture made once from one would miss glyphs added later. Section 3's
+  `text.glsl` tints the font sheet itself (glyph alpha × color) and never uses tint canvases.
+- **Comparing images: in the page, driven through the Browser pane.** No change to the repo
+  was needed: start `lucarne dev` with Bash on scratch copies (`cp -R tests/example-game`,
+  `node scripts/fake-game.mjs <dir>`) on free ports (5177, 5178), put the comparison script
+  in the game folder, load it as a module from a Blob after replacing an origin placeholder
+  (`fetch('/__lucarne/fs?path=spike.js')`), importing the engine's own module instances
+  from `/@fs/Users/…/runtime/*.ts` (same URL, same instance as the editor's). It paints
+  `pictureOf(players[0])` with both painters into `OffscreenCanvas`es at any scale and alpha
+  and diffs (`getImageData` vs `readPixels`). Recommended for sections 3 onward: the same
+  script, with the 2D painter the editor keeps on one side and the real WebGL2 painter on
+  the other. Add the paths to `.claude/launch.json` only if it is reused often.
+- **Context loss** (`WEBGL_lose_context`): `webglcontextlost` must be `preventDefault`ed for
+  `webglcontextrestored` to come. While lost, painting throws nothing (GL errors only:
+  37442 `CONTEXT_LOST_WEBGL`), so the game can keep updating. After restoring, every old
+  object is dead (`isTexture` false, drawing draws nothing, error 1282): rebuild the
+  program, buffers and atlas pages from the sheets, lazily on next use; it took 2.8 ms for
+  the fake game's screen. In a test, call `restoreContext()` only after the lost event has
+  come, or nothing is restored.
+- **`lucarne.picture()`**: painting at scale 1 into a 320×176 WebGL2 canvas and reading it
+  back matched the 2D picture exactly; `readPixels` of that size costs 0.35 ms. Section 3
+  can render it into a target of density 1 in the screen's own context and read that back,
+  instead of a second context (which would need its own textures).
+- **Risks for section 3.** Only Chromium was measured: the person plays in Safari (and
+  WebKit's WebGL2 is ANGLE on Metal too, but its rasterization of half-pixel quads is
+  unchecked): run the comparison in Safari once the real painter exists (the comparison
+  script works on any page with `/@fs`, so a Safari tab on the scratch server does it).
+  Firefox unmeasured. `npm run bench` runs in node without a GPU: its budget can cover the
+  CPU side only (building the vertex list through the recording backend), not GPU time.
 
 ### 3. The WebGL2 screen
 Status: todo
