@@ -1,0 +1,319 @@
+# Handover: the WebGL2 drawing pipeline
+
+A working document for the sessions that build `decisions/drawing.md`, one section each, in
+order, straight on `main`. It is deleted when the last section is done. The decision file is
+the contract (what and why); this file is the route (in which order, touching what, checked
+how) and the log of what each session did.
+
+## How every session works
+
+1. **Read first, in full:** `decisions/drawing.md`, this whole file (the log at the end
+   especially: what the sessions before you built and changed), `CLAUDE.md` and the CLAUDE.md
+   of each folder you touch (`runtime/`, `editor/`, `server/`, `tests/`).
+2. **Do your section only.** Find the first section whose status in the log is not `done`;
+   that is yours. If its "Depends on" is not done, stop and tell the user.
+3. **Never redesign.** What the decision file settles is settled. What it leaves open, or what
+   turns out impossible as written, you ask the user, then record the answer in the decision
+   file (it stays the contract) and in the log.
+4. **Straight on `main`, always green.** Commit only when your section works as a whole: every
+   commit on `main` must pass `npm test` and `npm run typecheck`, and play a game. A section may
+   be several commits, each green. Never push; never bump the version.
+5. **Never touch the user's game**: never start a server on 5173, never stop theirs, never edit
+   a real game's sprites, palette or board. Test the editor with the `test-editor` preview
+   config (a throwaway game on 5174, `editor/CLAUDE.md`), a web build with `web-build` (5175),
+   online play with the `online-test` skill.
+6. **Docs in the same change.** What a game or a person sees changes → its page of `docs/`
+   and the documentation comments in `runtime/` (`npm run dts` when `runtime/index.ts`'s
+   exports change). `tests/docs.test.mjs` checks every engine path the docs name: name only
+   paths that exist.
+7. **Before you finish:** `npm test`, `npm run typecheck`, `npm run bench` when a hot path
+   moved; then fill your block of the log (what you built, where, what you decided with the
+   user, what surprised you, what the next section must know), set its status to `done`, and
+   commit the log with your work.
+
+Commit messages end with the attribution line the session's instructions give.
+
+## The big picture
+
+**Today.** `draw()` and `ui()` run once per update and viewer and *record* calls
+(`runtime/screen.ts`: `clear`, `rect`, `sprite`, `panel`, `text`), kept as one picture per
+viewer (`runtime/pictures.ts`). Every displayed frame *paints* the last two pictures,
+interpolated (`paintPicture`): the ground, then each layer's tiles (`drawMaps`) and its actors
+and placed sprites sorted by y, then the UI, on a 2D canvas at display pixels. Shadows are a
+pass per layer (`endLayer`, `runtime/shade.ts`). Online, the host sends each guest its picture
+as text, diffed (`runtime/net/wire.ts`); the guest paints it from its own copy of the files,
+and so does the host for itself.
+
+**After.** Recording does not change. Painting becomes `render.ts`, a plain function of the
+frame, written with five building blocks over WebGL2, run on every machine from the picture
+only. The engine's own is `runtime/render.ts` (written into each game as `lucarne/render.ts`,
+readable); a game that copies it to `render.ts` owns its pipeline. Shaders are game files,
+`shaders/<name>.glsl`, a `draw(at)` function each; a shader goes wherever a color goes, and
+runs once per pixel of the target it draws into. The engine draws art exactly as saved:
+shadows become the game's.
+
+**Words.**
+- *thing*: what a layer holds besides its tiles: an actor's recorded calls, or a sprite a map
+  placed. It has one shader per call (its call's, or the base one).
+- *target*: a texture `render.ts` draws into; *density*: its pixels per game pixel (1 game
+  pixels, `frame.scale` display pixels). The screen is a target.
+- *pass*: one shader over a whole target.
+- *base files*: `lucarne/render.ts` and `lucarne/shaders/*.glsl` (sprite, fill, text), which a
+  game's file of the same name replaces.
+
+**Invariants every section keeps** (`runtime/CLAUDE.md`):
+- Same seed, same game: drawing never changes the game, however often it runs. `render.ts`
+  is a phase of its own where `random()`, the world and `screen.set` throw.
+- Everything drawn goes through `screen` by name; online travels as text, by names.
+- Game code has no DOM: no WebGL type ever reaches `lucarne.d.ts`.
+- Each runtime module's state is reset in `runtime/engine.ts`.
+- 150 maps and 15,000 actors stay within `npm run bench`'s budgets.
+- The editor's own canvases (board, World page, thumbnails, pictures of actors through
+  `drawActorOn`) stay on the 2D canvas and show art as saved, ignoring shaders.
+
+## Sections
+
+### 1. Shadows out, shade ink removed (2D canvas)
+
+**Goal.** Simplify before building: the engine stops drawing shadows; see-through pixels are
+drawn as saved everywhere; the shade ink disappears; palette shadows stay as art data and
+become general.
+
+**Runtime.**
+- `runtime/screen.ts`: remove the shadow machinery (`shadows`, `onGround`, `shaded`, the
+  `painted` list and `note`, `layersOf` and its canvases, `endLayer`'s pass, `stopShadows`).
+  `paint` and `fill` draw directly. Keep `beginLayer`/`beginLayerActors`/`endLayer` only if
+  something still needs them; otherwise remove them and their calls in `runtime/pictures.ts`.
+- `runtime/shade.ts`: remove the split, the darker copies, `darkOf`, `darkCss`, `setShade`,
+  `gameHasShade`, `SHADE_ALPHA`. Keep `shadowsOf`, `darkerIn`, `oklab` as palette data, in a
+  module whose name fits (for example `runtime/palette.ts`), and change them: every palette
+  color, see-through (`#rrggbbaa`) included, may be any color's shadow and have one; a new
+  color's guess looks only among colors of its own opacity. `runtime/engine.ts` no longer calls
+  `setShade`; the palette and shadows still reach the runtime (section 5 needs them for
+  `shadowOf()`), so keep `GameData`'s `palette` and `shadows`.
+
+**Editor.**
+- `editor/src/color.ts`: remove `SHADE` and `isShade`; `pixels/palettepanel.ts`: the shade
+  swatch; `pixels/app.ts`: the S key and the shade look of the shading swatch.
+- `pixels/editor.ts`: picking and importing keep a pixel's own color (the `isShade(c)` lines
+  snap any see-through pixel to shade today). The pencil's Darker and Lighter work on
+  see-through pixels too; only empty pixels stay.
+- `pixels/view.ts`: the checkerboard goes over every see-through pixel; the board no longer
+  shows shade in its color's shadow.
+- The color dialog offers every palette color as a shadow; no shadow band on swatches.
+- `editor/src/project.ts`: when a game's art uses `#00000080` and its palette lacks it, add it
+  once, writing over what is on disk now (`docs/README.md`).
+
+**Tests.** `tests/shade.test.ts` and `tests/palette.test.ts`: rewrite for the new rules
+(see-through shadows, the guess by opacity, the migration); the board's tests in
+`tests/core.test.ts` for picking and shading.
+
+**Docs.** `docs/drawing.md` (Shadows: palette shadows as art data, see-through pixels drawn as
+saved, no engine shadows yet: section 7 adds how a game writes them), `docs/editor.md` (the
+shade rows of the controls table, the checkerboard, Darker/Lighter), `docs/maps.md` and
+`docs/world.md` if they mention shade.
+
+**Done when** a test game with see-through pixels plays them see-through, the editor has no
+shade ink, and a palette with `#00000080` added keeps working with Darker/Lighter.
+
+### 2. WebGL2 spike (thrown away)
+
+**Goal.** Learn, before building, what the real painter needs. Nothing of it is committed but
+its findings, written into the log.
+
+**Prove or measure, in a scratch copy (the scratchpad or a stash, never `main`):**
+- *Parity*: a picture painted by today's 2D painter and by a minimal WebGL2 painter (sprite
+  quads with nearest sampling, rects, the same rounding as `px()` in `runtime/screen.ts`,
+  mirroring and the four turns of `drawTurned`) match pixel for pixel, on
+  `tests/example-game/` and on the fake large game (`scripts/fake-game.mjs`).
+- *Speed*: frame time at 15,000 actors (`tests/bench/biggame.ts`): one draw call per quad,
+  batched by texture, and with an atlas of all sheets. Which is needed?
+- *How to compare images automatically*: there is no headless browser in the repo. Find the
+  simplest dependable way (a dev page that paints both and diffs, driven through the Browser
+  pane; or another) and recommend it for sections 3 onward.
+- *Context loss* (`WEBGL_lose_context`): what rebuilding needs.
+- *`lucarne.picture()`*: rendering at one display pixel per game pixel and reading it back.
+
+**Done when** the log says: the batching strategy, the comparison method, the numbers, and any
+risk for section 3.
+
+### 3. The WebGL2 screen, with the engine's `render.ts`
+
+**Goal.** The game's screen is drawn by WebGL2 through `runtime/render.ts`, pixel for pixel as
+the 2D canvas drew it after section 1. Games see no change and no new API yet.
+
+**Build (internal, `@internal` or not exported from `runtime/index.ts`):**
+- A GPU layer under `runtime/` (one module or a small folder; every file starts with its
+  comment): the WebGL2 context, textures made once per sheet (sprites, tilesets, fonts), the
+  batching section 2 chose, context loss rebuilt silently, and a clear error when there is no
+  WebGL2 (no 2D fallback for the game).
+- The building blocks as `decisions/drawing.md` names them: `frame`, `target(w, h, density)`,
+  `draw(things, { offset, blend, keep })`, `pass(shader, inputs)`, `clear(color)`. Implement
+  `keep` now (an alpha test), even unused, so the API is whole.
+- The base shaders as files: `runtime/shaders/lucarne.glsl` (the prelude: `at`, `size`,
+  `time`, `picture()`, sampling a sprite or a target, y down, straight alpha in and the
+  conversion for blending), `sprite.glsl`, `fill.glsl` (a color), `text.glsl` (a tinted
+  glyph). Section 4 lets games add theirs; the format is already the final one.
+- `runtime/render.ts`: the engine's pipeline, short and readable: the ground, each layer's
+  tiles then its things sorted by y then creation order (one visible line), then the UI, into
+  `frame.screen`. This is the file games will read and copy: write it for them.
+- Building the frame from a picture (what `paintPicture` does today: interpolation, the
+  camera, the visible things per layer, `drawMaps`), then calling `render`.
+- `runtime/runner.ts` and `editor/src/play/play.ts` paint through it; `lucarne.picture()`
+  renders at one display pixel per game pixel and reads back.
+- The 2D painter stays for the editor (`drawActorOn`, the World page): keep it in
+  `runtime/screen.ts` or move it, but the game never uses it.
+
+**Tests.** Node tests use a recording backend (in `tests/browser.ts` or beside it) to check
+what `render` did; parity with the 2D painter checked as section 2 recommends; `npm run bench`
+with a budget for the frame.
+
+**Docs.** `docs/drawing.md` and `docs/game.md` where they say "canvas"; `docs/testing.md` for
+`picture()` if its meaning changes; a guide page `docs/rendering.md` (added to the topics of
+`docs/README.md`) that explains the pipeline as it is now: the engine's `render.ts`, read but
+not yet copyable.
+
+**Done when** the example game and the fake large game look identical to section 1's, Play
+and the web build run on WebGL2, the World page still shows actors, and the bench holds.
+
+### 4. Shader files
+
+**Goal.** Games can have `shaders/<name>.glsl`, checked and typed, loaded everywhere a game
+runs. Nothing draws with them yet.
+
+- `server/layout.mjs`: `SHADERS_DIR = 'shaders'` (and its ending, `glsl`), the engine's
+  copies `lucarne/shaders/` (and, for section 7, `lucarne/render.ts`); never a path string
+  elsewhere.
+- `server/gametypes.mjs`: write `runtime/shaders/*.glsl` into `lucarne/shaders/`, and the
+  game's shader names and uniforms into `lucarne.d.ts` (as it does for layers and tilesets):
+  `float`/`int` → number, `bool` → boolean, `vec2` → `{ x, y }`, `vec3`/`vec4` → `'#rrggbb'`,
+  `sampler2D` → a sprite.
+- Parsing a shader: its uniforms and their defaults (`uniform float density = 0.5;`, stripped
+  before compiling), `draw(vec2 at)` present. Compile errors block Play like a type error,
+  with the line in the game's file (the prelude's lines subtracted); where the compiling
+  happens (the editor's WebGL2, or a validator in the server) is this section's call.
+- Loading: the editor reads `shaders/` with the server and without it (OPFS,
+  `editor/CLAUDE.md`); `editor/src/play/gamedata.ts` puts them in `GameData` and in
+  `gameVersion` (guests must have the same shaders); the web build (`server/export.mjs`,
+  `editor/src/play/player.ts`) carries them.
+- The palette blocks in the prelude: `palette`, `nearest()`, `shadowOf()` (from the palette
+  shadows section 1 kept).
+
+**Tests.** Parsing and types (`tests/types.test.mjs`, a new test for the parser), the version
+changing with a shader, the web build containing `shaders/`.
+
+**Docs.** `docs/folder.md` (the `shaders/` folder, `lucarne/shaders/`), `docs/rendering.md`
+(the file format, `at`, coordinates, `time`, the palette blocks, straight alpha, the
+type mapping).
+
+### 5. Shaders wherever a color goes, online
+
+**Goal.** `shader('smoke').with({ … })` in `draw()` and `ui()`, drawn by the pipeline, sent to
+guests.
+
+- `runtime/index.ts`: `shader()`, typed by name and values from section 4's types; immutable
+  (`.with()` returns a new value), like `sprite().at()`.
+- `screen.rect`, `screen.sprite`, `screen.text`, `screen.panel` take a shader where they take a
+  color (and `screen.sprite` an optional one); a color is the base fill shader. A `Call`
+  carries the shader's name and values. A sprite passed as a value travels by name.
+- `time` in every shader is the game's, interpolated between updates; a shader on a sprite
+  gets `at` in its frame's pixels; on a panel, the box drawn.
+- `runtime/net/wire.ts`: calls with shaders encode as text like the others; nothing else in
+  the wire changes.
+- The editor's 2D painter draws such calls with their base look (no shader).
+
+**Tests.** `tests/runtime.test.ts` (calls recorded), `tests/net.test.ts` (a call with a shader
+round-trips the wire, diffs when its values change), two real pages with the `online-test`
+skill.
+
+**Docs.** `docs/rendering.md` and `docs/drawing.md` (with examples: a flash, smoke), the
+online pattern (`since: this.hitAt` and `time`, instead of a value changing every update) in
+`docs/players.md` or `docs/rendering.md`.
+
+### 6. Bandwidth, measured
+
+**Goal.** Numbers before building further. With the `online-test` skill, a host and a guest:
+the same scene with and without shaders (say 50 actors with an animated shader value, then
+with the `since` pattern), bytes per second sent. Record the numbers in the log and in
+`decisions/drawing.md`'s Online **Open**. If shaders cost much more than animated sprites
+already do, stop and show the user the numbers before section 7.
+
+### 7. A game's own `render.ts`
+
+**Goal.** The pipeline becomes the game's to own.
+
+- **Ask the user first** the one open question of `decisions/drawing.md`: the names in
+  `frame` (one `things` list, or actors and placed sprites apart; what a thing shows:
+  position, layer, creation order, values, its class?). Record the answer there.
+- Export the building blocks' types from `runtime/index.ts` (`Frame`, `Target`, the thing's
+  type), documented for someone writing a pipeline; `npm run dts`.
+- `server/layout.mjs`: `RENDER_FILE = 'render.ts'`; `server/build.mjs` puts it in game.js's
+  entry when it exists; `server/rules.mjs` checks it like the game's code;
+  `server/gametypes.mjs` writes `runtime/render.ts` into `lucarne/render.ts`.
+- A game's `render.ts` replaces the engine's; a game's `shaders/sprite.glsl` (fill, text)
+  replaces the base one. When what the engine feeds a base file changes, an old copy fails
+  with a type or compile error, never draws wrong.
+- `runtime/phase.ts`: a `render` phase; `random()`, the world and `screen.set` throw there,
+  naming the line and what to do instead (and the table of `docs/scripts.md`).
+- `targets` at game density and the camera-fraction lines work as the decision shows.
+- The Code page (`editor/src/code/`) lists and edits `render.ts` and `shaders/*.glsl` when the
+  game has them; it never creates them.
+- `docs/rendering.md`: copying and owning the pipeline, targets and density with the camera
+  lines, passes, blending, `keep`, sorting, and the palette-shadows example (`keep`
+  see-through into a mask, a pass with `shadowOf()`), shown in the guide, shipped nowhere.
+
+**Tests.** A game with its own `render.ts` (a game-pixel target, a pass) in the recording
+backend; the phase errors; the build with and without `render.ts`; types.
+
+### 8. `screen.set` values
+
+- `render.ts` declares `export const values = { night: number(0) }`; `server/gametypes.mjs`
+  types `screen.set` from it. A game without its own `render.ts` has no values (a type error
+  says why).
+- `screen.set()` records a call: in an actor's `draw()` it labels that thing
+  (`thing.values`), in the game service's `draw()`/`ui()` the frame (`frame.values`);
+  elsewhere it throws. Not set in an update: the default. Per viewer. Never interpolated.
+- It travels as a call (the wire does not change).
+
+**Tests.** Recording, defaults, per viewer, the wire, the phase errors. **Docs.**
+`docs/rendering.md`, `docs/services.md` (the game service sets frame values).
+
+### 9. Wrap-up
+
+- `decisions/drawing.md`: from "not built yet" to built, the steps removed, what changed
+  while building kept.
+- The guide read through as a person and an agent would: `docs/rendering.md` complete,
+  `docs/README.md`'s index and topics, every page that said "canvas" or "shade".
+- `npm run bench` budgets reviewed; the online numbers stated.
+- Tell the user this file can be deleted.
+
+## Log
+
+Each session fills its block when its section is done. Status: `todo`, `in progress`, `done`.
+
+### 1. Shadows out, shade ink removed
+Status: todo
+
+### 2. WebGL2 spike
+Status: todo
+
+### 3. The WebGL2 screen
+Status: todo
+
+### 4. Shader files
+Status: todo
+
+### 5. Shaders wherever a color goes
+Status: todo
+
+### 6. Bandwidth, measured
+Status: todo
+
+### 7. A game's own render.ts
+Status: todo
+
+### 8. screen.set values
+Status: todo
+
+### 9. Wrap-up
+Status: todo
