@@ -292,7 +292,45 @@ backend; the phase errors; the build with and without `render.ts`; types.
 Each session fills its block when its section is done. Status: `todo`, `in progress`, `done`.
 
 ### 1. Shadows out, shade ink removed
-Status: todo
+Status: done
+
+- **Runtime.** `runtime/shade.ts` became `runtime/palette.ts`: only `shadowsOf`, `darkerIn`,
+  `oklab`. `shadowsOf` now covers every palette color, `#rrggbbaa` included; a chosen shadow
+  may be any palette color; the guess runs `darkerIn` on the colors of the same opacity only
+  (alone at its opacity, a color is its own shadow). Nothing in the runtime calls it yet:
+  `GameData.palette`/`shadows` still arrive, unused, for section 4's `shadowOf()`.
+- `runtime/screen.ts`: the whole shadow section is gone; `paint` and `fill` draw directly.
+  `beginLayer`, `beginLayerActors`, `endLayer`, `beginGround` and the `phase` variable are
+  removed; `beginDraw()` takes no argument (it clears and resets the written text) and is
+  called once per frame by `paintPicture` and by `drawActorOn`. `paintPicture` is now plain:
+  ground, then per layer `drawMaps` and the sorted things, then the UI.
+- **Editor.** `SHADE`/`isShade` removed from `editor/src/color.ts`; the shade button
+  (`#palette-shade` in `editor/index.html`), its CSS and the S key are gone. Swatches show
+  their color over a checkerboard (`background: linear-gradient(var(--c), var(--c)), checker`),
+  no shadow band; the shadow is in the swatch's title. The color dialog accepts `#rrggbbaa`
+  (canonicalized through `colorToHex(hexToColor())`, so `ff` is dropped and `00` refused) and
+  offers every palette color as a shadow; the color picker keeps the typed opacity.
+  `pixels/view.ts` draws pixels as saved, the checkerboard over see-through ones
+  (`checkerSeeThrough`). Picking keeps a pixel's exact color; Darker/Lighter work on
+  see-through colors.
+- **Migration.** `HALF_BLACK` and `Project.addHalfBlack()` (`editor/src/project.ts`): re-reads
+  palette.json, appends `#00000080` if missing, saves. `pixels/app.ts` calls it after the
+  board loads when `Editor.uses(color)` finds a half-black pixel. It is condition-based, not
+  remembered: a person who removes `#00000080` while art still uses it gets it back at the
+  next load (matches "while the art uses it").
+- **Tests.** `tests/shade.test.ts` deleted (its canvas-recording shadow tests tested what is
+  gone); the shadow rules, the guess by opacity and the migration are at the top of
+  `tests/palette.test.ts`; picking in `tests/core.test.ts`; see-through shading in
+  `tests/brush.test.ts`.
+- **Checked** in the browser on a throwaway game with a `#00000080`/`#ff000080` sprite:
+  the board, the palette gaining `#00000080` once, the color dialog, and `?play` with
+  `lucarne.picture()` (half black over `#3355ff` reads `#192a7f`: blended, as saved).
+  `npm run bench` passes.
+- **For section 3.** The 2D painter is now trivially "drawImage with rounding": parity has no
+  shadow pass to match. A risk to keep in mind: `editor/src/png.ts` decodes through a 2D canvas
+  (premultiplied), so a colored see-through pixel at low opacity may not read back as exactly
+  the color saved (black is exact). WebGL textures should upload with
+  `UNPACK_PREMULTIPLY_ALPHA_WEBGL` false and blend straight alpha as the decision says.
 
 ### 2. WebGL2 spike
 Status: todo

@@ -17,10 +17,10 @@
 //
 // A color far from every other one (a highlight) stays, however few pixels it has. Distances
 // are measured in Oklab, where they match what the eye sees (as shadows are guessed,
-// runtime/shade.ts). Each step depends only on those before it, never on how many colors are
+// runtime/palette.ts). Each step depends only on those before it, never on how many colors are
 // wanted: `mergeOrder` is worked out once, and every count is how far along it to go.
 
-import { oklab } from '../../../runtime/shade'
+import { oklab } from '../../../runtime/palette'
 
 /** One step: `removed` turns into `into`, a color still in the palette then. */
 export interface Merge {

@@ -116,30 +116,27 @@ draw() {
 
 ## Shadows
 
-A shadow is drawn with the **shade** ink: the half dark swatch next to the palette, or S.
-It is saved as black at half opacity, so other tools show a shadow too (any pixel neither
-opaque nor empty is shade, as the game reads it). Sprites and tiles both cast them; nothing
-to write in the code.
+The engine draws the art exactly as saved: a see-through pixel (neither opaque nor empty) is
+drawn see-through, on the board, on the World page and in the game. A shadow drawn on a
+sprite or a tile is a see-through color of the palette, such as black at half opacity
+(`#00000080`): it darkens what is under it, actors included, and two that overlap are darker
+still. The engine casts no shadow of its own yet; a game will draw its own, written in its
+code, once the drawing pipeline is the game's.
 
-The game does not draw shade half black: what lies under it takes its color's **shadow**, a
-color of the palette picked for each color, so the screen keeps to the palette's colors and
-each hue darkens along its own ramp. Every swatch shows its shadow as a band along its
-bottom; a color's dialog (the pencil above the palette, then the color) picks it, among the
-palette's colors, the color itself to leave it as it is. A new color starts with a guess, kept
-until another is picked: of the palette's colors darker than it, the closest to it (in a
-ramp, the one just below). A color not in the palette (`screen.clear` with any hex color)
-gets that guess too. The shadows are saved in `palette.json`, by color; a plain list of
-colors, as other tools write it, has them all guessed. On the board, shade shows the board
-color's shadow, under the checkerboard of transparent pixels: it never passes for that color
-painted.
+Each color of the palette has a **shadow**: another color of the palette, see-through ones
+too, either way round (a see-through color may have an opaque shadow). It is art data: the
+pencil's **Darker** and **Lighter** follow it ([Editor](editor.md)), and a game may use it to
+draw its shadows. A color's dialog (the pencil above the palette, then the color) picks it,
+among the palette's colors, the color itself to leave it as it is; a swatch's title names
+it. A new color starts with a guess, kept until another is picked: of the palette's colors
+of the same opacity darker than it, the closest to it (in a ramp, the one just below). The
+shadows are saved in `palette.json`, by color; a plain list of colors, as other tools write
+it, has them all guessed.
 
-Shadows fall on the **ground**: what the game service's `draw` and the maps draw, the tiles of
-the shadow's own layer and the layers under it (see [Layers](maps.md#layers)). They never darken an actor, and two that overlap make one shadow, not a darker one. A tree's shadow is shade
-pixels on the tree's sprite, around its foot: the hero walks through it without being
-darkened. The ground is drawn again, darker, from the same pictures: `screen.clear` and
-`screen.rect` with a hex color are darkened too, any other CSS color stays as it is. In the
-game service's `ui`, and on the World page's pictures of actors, shade shows as saved, half black.
-(How it is drawn, on a 2D canvas, and what it costs: the engine's `runtime/shade.ts`.)
+A see-through color is written `#rrggbbaa` (`aa` its opacity) in the color's dialog and in
+`palette.json`; its swatch shows it over the checkerboard. When a game's art uses
+`#00000080` (what the editor's shade ink, now gone, saved) and its palette lacks it, the
+editor adds it to the palette once.
 
 ## Camera
 

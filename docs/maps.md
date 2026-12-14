@@ -155,8 +155,6 @@ the actors'. A game that made none has one, `main`, and everything is on it.
   is a type error; `lucarne.actors()` shows each actor's.
 - **Layers are only drawing.** A wall on any layer stops what its tag collides with (see
   [Boxes and tags](boxes.md#boxes-and-tags)): a walker under a bridge passes its railings by their tag, not their layer.
-- A **shadow** falls on the ground and on the tiles of its own layer and the layers under
-  it, never on an actor (see [Shadows](drawing.md#shadows)): a roof above the hero covers the hero's shadow.
 - `tiles/<name>.json` lists the tiles on a layer of their own (the others are on the default
   one): `"layers": [{ "column": 1, "row": 4, "layer": "roofs" }]`. An older tileset's tiles
   "above the actors" go on a layer `above`, which the editor adds to the game's, on top.

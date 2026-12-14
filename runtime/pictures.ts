@@ -21,7 +21,7 @@
 import { blame, inPhase } from './phase'
 import { layerCount } from './layers'
 import { drawMaps, editedCells, worldText } from './maps'
-import { beginDraw, beginGround, beginLayer, beginLayerActors, drawPlacedSprite, endLayer, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
+import { beginDraw, drawPlacedSprite, endDraw, paintCalls, reachOf, recordCalls, screen, screenScale, setOrigin, attachScreen, type Call } from './screen'
 import { currentUpdate, time } from './time'
 import { players } from './players'
 import { camera, drawMargin, noteReach, sceneryNear, shownAt, tracksNear, worldActors, trackOf, type Actor, type Camera, type Scenery, type Track } from './world'
@@ -251,8 +251,8 @@ const sceneryFound: Scenery[] = []
  * Paints a picture on the screen, `alpha` (0 to 1) of the way between the update before and
  * the one it shows: first the ground (through the camera), then each layer from the bottom
  * (see layers.ts): its tiles, then its actors and the sprites the maps place on it, from the
- * top of the world down; then the UI, on the screen itself. Shadows fall on the ground and on
- * the tiles of their own layer and under it (see shade.ts).
+ * top of the world down; then the UI, on the screen itself. The art is drawn as saved: its
+ * see-through pixels are see-through.
  *
  * Positions are rounded to display pixels only once, relative to the camera: an actor the
  * camera follows stays perfectly still on screen while the world scrolls behind it.
@@ -261,9 +261,8 @@ export function paintPicture(pic: Picture, alpha: number) {
   const scale = screenScale()
   const camX = lerp(pic.camera.fx, pic.camera.x, alpha)
   const camY = lerp(pic.camera.fy, pic.camera.y, alpha)
-  beginDraw('world')
+  beginDraw()
   try {
-    beginGround()
     setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
     paintCalls(pic.ground)
 
@@ -275,20 +274,16 @@ export function paintPicture(pic: Picture, alpha: number) {
     shownList.sort((a, b) => a.layer - b.layer || a.y - b.y || a.order - b.order)
     let next = 0
     for (let layer = 0, n = layerCount(); layer < n; layer++) {
-      beginLayer()
       setOrigin(Math.round(-camX * scale), Math.round(-camY * scale))
       drawMaps(camX, camY, screen.width, screen.height, layer, pic.ms)
-      beginLayerActors()
       for (; next < shownList.length && shownList[next].layer <= layer; next++) {
         const s = shownList[next]
         setOrigin(Math.round((s.x - camX) * scale), Math.round((s.y - camY) * scale))
         if (s.placed) drawPlacedSprite(s.placed.sprite, 0, 0, s.placed.turn, pic.ms)
         else paintCalls(s.drawn!.calls)
       }
-      endLayer()
     }
 
-    beginDraw('ui')
     setOrigin(0, 0)
     paintCalls(pic.ui)
   } finally {
@@ -321,7 +316,7 @@ export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenC
   const calls: Call[] = []
   recordCalls(calls, players[0] ?? null, () => actor.draw?.())
   attachScreen(canvas)
-  beginDraw('world')
+  beginDraw()
   try {
     setOrigin(x, y)
     paintCalls(calls)

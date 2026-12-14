@@ -14,8 +14,7 @@
 // Each layer is drawn in turn, from the bottom: first its tiles, then its actors and placed
 // sprites from the top of the world down (by their feet). A roof is a layer above the actors'.
 // Layers are only drawing: what stops an actor is its tags (see tags.ts), on whatever layer the
-// wall is. A shadow falls on the tiles of its own layer and the layers under it, never on an
-// actor (see screen.ts).
+// wall is.
 //
 // Code names layers by their names; `lucarne dev` writes the game's into its lucarne.d.ts, so
 // a misspelled one is a type error, and the engine checks them again as the game runs.

@@ -17,7 +17,7 @@ import { parseBoard, serializeBoard, type BoardFile } from './board'
 import { isHex } from './color'
 import { whiteInk } from './font'
 import { parseSettings, serializeSettings, type GameSettings } from '../../runtime/game'
-import { shadowsOf } from '../../runtime/shade'
+import { shadowsOf } from '../../runtime/palette'
 import { AUTOTILE_SIZE } from '../../runtime/autotiles'
 import { parseMap, serializeMap, type GameMap } from './map'
 import { decodeWav, encodeWav, parseInstrumentFile, parseSong, serializeInstrumentFile, serializeSong, type InstrumentFile, type Song } from '../../runtime/sound/sound'
@@ -67,6 +67,13 @@ export const DEFAULT_PALETTE = [
 export const PALETTE_WARNING = 32
 
 
+/**
+ * Black at half opacity: what the shade ink the editor once had saved. Art drawn with it keeps
+ * its pixels, drawn as saved; the editor adds the color to a palette that lacks it while the
+ * art uses it, so it can still be picked, drawn with and given a shadow.
+ */
+export const HALF_BLACK = '#00000080'
+
 /** The colors of a palette: a list of them, or palette.json's `colors`. */
 export function parsePalette(text: string): string[] {
   return parsePaletteFile(text).colors
@@ -74,7 +81,7 @@ export function parsePalette(text: string): string[] {
 
 /**
  * palette.json: `{ "colors": [...], "shadows": { "#ffd4a3": "#ffaa5e", ... } }`, each color's
- * shadow as picked in the editor (see runtime/shade.ts). A plain list of colors, as other
+ * shadow as picked in the editor (see runtime/palette.ts). A plain list of colors, as other
  * tools write it, has no shadows: they are guessed.
  */
 export function parsePaletteFile(text: string): PaletteFile {
@@ -350,6 +357,24 @@ export class Project {
   setPalette(colors: string[], shadows: Record<string, string> = this.shadows) {
     this.palette = colors
     this.shadows = shadowsOf(colors, shadows)
+  }
+
+  /**
+   * Adds `HALF_BLACK` to the palette, once its art is read and found to use it (see its
+   * comment): palette.json is read again and written over as it is on disk now, so a change
+   * made there meanwhile is kept. Whether it was added (not when the palette has it already,
+   * cannot be read, or the folder is read only).
+   */
+  async addHalfBlack(): Promise<boolean> {
+    if (this.storage.readOnly) return false
+    const loaded = await this.loadPalette()
+    if (loaded.value instanceof Error) return false
+    const now = loaded.value ?? { colors: this.palette, shadows: this.shadows }
+    if (now.colors.includes(HALF_BLACK)) return false
+    loaded.hold()
+    this.setPalette([...now.colors, HALF_BLACK], now.shadows)
+    await this.savePalette()
+    return true
   }
 
   /** game.json, as it is now (each page takes `settings`, which `load` reads). */

@@ -36,7 +36,7 @@ export default class Chest extends Actor {
   `wait(n)` counts every update. What should stop with the actors (a poison timer) belongs to
   an actor.
 - Only `services/game.ts` draws: its `draw()` is the ground, through the camera, under the
-  maps (shadows fall on it); its `ui()` the UI. Another service
+  maps; its `ui()` the UI. Another service
   that defines `draw()` or `ui()` is refused. Without `services/game.ts`, the ground is the
   maps alone and there is no UI.
 - A class in `code/` that extends `Service` is a build error: services live in `services/`.

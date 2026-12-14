@@ -183,7 +183,7 @@ let ids = new Map<string, Actor>()
 // is an actor, with its code.
 //
 // Placed sprites never move: each is listed once on its own grid, over its frame (which
-// holds its box and its shadow), and found there to draw and to stop moves.
+// holds its boxes), and found there to draw and to stop moves.
 
 /** @internal A sprite placed on a map, in the world. */
 export interface Scenery extends Listed {

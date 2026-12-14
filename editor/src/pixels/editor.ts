@@ -30,7 +30,7 @@ import {
 } from '../bitmap'
 import type { BoardFile, Placements } from '../board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from '../layout'
-import { SHADE, TRANSPARENT, colorToHex, hexToColor, isShade, type Color } from '../color'
+import { TRANSPARENT, colorToHex, hexToColor, type Color } from '../color'
 import { History } from '../history'
 import { MAX_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../../runtime/fonts'
@@ -39,7 +39,7 @@ import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../.
 import { DEFAULT_TAG, TAG_SLOTS, isTagName } from '../../../runtime/tags'
 import { fontCell, relayoutFont } from '../font'
 import { findCopies, whyNotLinkable } from './copies'
-import { oklab } from '../../../runtime/shade'
+import { oklab } from '../../../runtime/palette'
 
 export const MIN_FPS = 2
 export const MAX_FPS = 24
@@ -652,10 +652,10 @@ export class Editor extends Model {
   }
 
   /** The color shading turns a pixel into: its shadow, or the color it is the shadow of
-   * (the closest one, when several share it). Empty pixels and shade stay as they are, and so
-   * does a color with nothing darker (or lighter) in the palette. */
+   * (the closest one, when several share it), see-through colors as the others. Empty pixels
+   * stay empty, and a color with nothing darker (or lighter) in the palette stays as it is. */
   shadedColor(c: Color, lighter: boolean): Color {
-    if (c === TRANSPARENT || isShade(c)) return c
+    if (c === TRANSPARENT) return c
     const hex = colorToHex(c).toLowerCase()
     if (!lighter) {
       const s = this.shadows[hex]
@@ -663,7 +663,7 @@ export class Editor extends Model {
     }
     let best: string | null = null
     let bestDistance = Infinity
-    const lab = oklab(parseInt(hex.slice(1), 16))
+    const lab = oklab(parseInt(hex.slice(1, 7), 16))
     for (const p of this.palette) {
       const ph = p.toLowerCase()
       if (ph === hex || this.shadows[ph] !== hex) continue
@@ -726,7 +726,7 @@ export class Editor extends Model {
     return d?.kind === 'shape' && d.rect ? { w: d.rect.w, h: d.rect.h } : null
   }
 
-  /** Each color of the palette's shadow (see runtime/shade.ts): what the board shows shade in. */
+  /** Each color of the palette's shadow (see runtime/palette.ts): what Darker and Lighter follow. */
   shadows: Record<string, string> = {}
 
   setPalette(palette: string[], shadows: Record<string, string>) {
@@ -735,9 +735,8 @@ export class Editor extends Model {
     this.emit()
   }
 
-  /** Colors that can be drawn with: the palette's, and the shade ink. */
+  /** Colors that can be drawn with: the palette's. */
   private inPalette(c: Color) {
-    if (c === SHADE) return true
     const hex = colorToHex(c)
     return this.palette.some((p) => p === hex)
   }
@@ -1188,7 +1187,6 @@ export class Editor extends Model {
       c = this.shownFrame(hit).get(p.x - pl.x, p.y - pl.y)
     }
     if (c === TRANSPARENT) c = hexToColor(boardHex)
-    if (isShade(c)) c = SHADE
     const ok = this.inPalette(c)
     if (c === this.color) return { color: c, ok }
     if (ok) this.setColor(c)
@@ -1845,8 +1843,7 @@ export class Editor extends Model {
   }
 
   private pick(p: Point) {
-    let c = this.bmp!.get(p.x, p.y)
-    if (isShade(c)) c = SHADE
+    const c = this.bmp!.get(p.x, p.y)
     if (c === TRANSPARENT || c === this.color) return
     if (this.inPalette(c)) this.color = c
     else this.onMessage(`${colorToHex(c)} is not in the palette`)
@@ -2637,6 +2634,12 @@ export class Editor extends Model {
     for (const name of changed) this.onEdit(name)
     this.emit()
     return changed
+  }
+
+  /** Does any pixel of the sprites, tilesets or fonts have this color? */
+  uses(color: Color): boolean {
+    for (const pl of this.sprites.values()) for (const b of pl.sprite.frames) if (b.data.includes(color)) return true
+    return false
   }
 
   /** How many pixels of each color the sprites, tilesets and fonts hold, every frame counted. */

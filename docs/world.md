@@ -131,7 +131,7 @@ needs no code: everything it is belongs to its art, as a tile's does.
 
 - It is drawn among the actors, from the top of the world down by `y`, like them: the hero
   walks behind the bookshelf and in front of it. At the same `y`, the actor is in front. An
-  animated sprite plays, its shadow falls on the ground.
+  animated sprite plays.
 - Its **boxes**, drawn on the sprite's first frame (its card's **Boxes**), are walls, like a
   tile's: the actors whose tag collides with theirs stop against them (a pond's `water` box
   stops walkers, not flyers; see [Boxes and tags](boxes.md#boxes-and-tags)). A sprite without one (a rug) is walked

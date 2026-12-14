@@ -34,7 +34,6 @@ import { blameOf, inPhase, setPhase } from './phase'
 import { seedRandom } from './random'
 import { setScreenSize } from './screen'
 import { buildServices, createServices, gameService, registerServices, resetServices } from './services'
-import { setShade } from './shade'
 import { setSounds, type SoundData } from './sound/sounds'
 import { setSongs, type SongEntry } from './sound/music'
 import type { Instrument } from './sound/sound'
@@ -52,7 +51,8 @@ export interface GameData {
   settings?: GameSettings
   /** The palette's colors ("#1a1c2c"). */
   palette?: string[]
-  /** Each color's shadow, as chosen in the editor (palette.json's `shadows`, see shade.ts). */
+  /** Each color's shadow, as chosen in the editor (palette.json's `shadows`, see palette.ts):
+   * art data, which the engine itself does not draw with. */
   shadows?: Record<string, string>
   sprites?: SpriteData[]
   fonts?: FontData[]
@@ -97,7 +97,6 @@ export function loadGame(data: GameData = {}, seed = 0) {
   setSounds(data.sounds ?? [])
   setSongs(data.songs ?? [], data.instruments ?? (() => undefined))
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])
-  setShade(data.palette ?? [], data.shadows ?? {}, [...(data.sprites ?? []), ...(data.tilesets ?? [])].map((d) => d.sheet))
 }
 
 /**

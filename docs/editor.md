@@ -80,7 +80,7 @@ holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, 
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Move a sprite on the board | V, or drag its name with any tool | same |
 | Zoom in on a sprite | double-click its name (or the sprite, with V) | double tap |
-| Palette colors 1 to 9, shade (shadows) | 1 … 9, S | |
+| Palette colors 1 to 9 | 1 … 9 | |
 | Undo / redo | ⌘Z / ⇧⌘Z | two- / three-finger tap |
 | Copy, cut, paste, select all | ⌘C, ⌘X, ⌘V, ⌘A | selection bar |
 | Flip, rotate 90° clockwise | ⇧H, ⇧V, ⇧T (selection or whole image; a turned selection keeps its center, and floats until Done if it sticks out) | selection bar |
@@ -91,7 +91,8 @@ holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, 
 | Board color, saved with the game | swatch at the bottom left of the canvas | same |
 
 Transparent pixels show the board color under a faint checkerboard, so they never pass for
-pixels painted in that color; shade pixels show the checkerboard too, over their color.
+pixels painted in that color; see-through pixels are drawn as saved, the checkerboard over
+them too.
 
 With a pen, only the pen draws: fingers and the palm leave no marks.
 
@@ -119,9 +120,9 @@ hand can be set to, so most tools show none:
   corner pixel is taken back, so freehand lines stay one pixel thin. A click puts down any
   pixel.
 - The pencil puts down the **Color** (its dropdown, beside symmetry, says which), or shades: **Darker** changes each color it goes over
-  into its shadow (the palette's, as the shade ink uses), **Lighter** into the color it is
-  the shadow of (the closest, when several share it). A pixel changes once a stroke, however
-  often it is gone over; empty pixels and shade stay as they are. Shading is drawn as the
+  into its shadow (the palette's, see [Shadows](drawing.md#shadows)), **Lighter** into the
+  color it is the shadow of (the closest, when several share it); see-through colors too. A
+  pixel changes once a stroke, however often it is gone over; empty pixels stay empty. Shading is drawn as the
   pencil draws, at its size and mirrored with symmetry, so a broad shadow is one stroke.
   Picking a color puts the color down again.
 - The rectangle and the **ellipse** draw their outline or filled. While dragging, their

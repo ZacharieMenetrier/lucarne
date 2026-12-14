@@ -3,7 +3,7 @@ import { Bitmap, brushOffsets, drawEllipse } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
 import { Editor } from '../editor/src/pixels/editor'
 import { TILESET_COLUMNS, newSprite } from '../editor/src/sprite'
-import { shadowsOf } from '../runtime/shade'
+import { shadowsOf } from '../runtime/palette'
 
 const RED = hexToColor('#ff0000')
 const BLUE = hexToColor('#0000ff')
@@ -224,6 +224,25 @@ describe('the pencil shading', () => {
     drag(ed, [[3, 0]])
     // (3,0) is empty and stays so; its mirror (0,0) is shaded.
     expect(hexes(ed)).toEqual(['#400000', '#400000', '#400000', '-'])
+  })
+
+  it('shades see-through pixels by their shadows too', () => {
+    const glass = [...palette, '#ff000080', '#80000080']
+    const ed = new Editor(glass)
+    ed.setPalette(glass, shadowsOf(glass, { '#ff000080': '#80000080', '#80000080': '#800000' }))
+    ed.addSprite(newSprite('test', 2, 1), 0, 0)
+    ed.activate('test')
+    ed.setColor(hexToColor('#ff000080'))
+    drag(ed, [[0, 0]])
+    ed.setShading('darker')
+    drag(ed, [[0, 0], [1, 0]])
+    expect(ed.bmp!.get(0, 0)).toBe(hexToColor('#80000080'))
+    expect(ed.bmp!.get(1, 0)).toBe(0)
+    drag(ed, [[0, 0]])
+    expect(ed.bmp!.get(0, 0)).toBe(hexToColor('#800000'))
+    ed.setShading('lighter')
+    drag(ed, [[0, 0]])
+    expect(ed.bmp!.get(0, 0)).toBe(hexToColor('#80000080'))
   })
 
   it('takes the pencil, and leaves the eraser erasing', () => {

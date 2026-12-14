@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Bitmap, constrainLine, floodFill, flipH, linePoints, resized, rotateCW } from '../editor/src/bitmap'
-import { SHADE, colorToHex, hexToColor } from '../editor/src/color'
+import { colorToHex, hexToColor } from '../editor/src/color'
 import { Editor } from '../editor/src/pixels/editor'
 import { History, UNDO_BYTES } from '../editor/src/history'
 import { BOARD_GAP, parseBoard, serializeBoard, shelfLayout } from '../editor/src/board'
@@ -308,11 +308,18 @@ describe('board', () => {
     expect(ed.color).toBe(blue)
   })
 
-  it('picks shade like a palette color, whatever its opacity', () => {
+  it('picks a see-through pixel as its own color, a palette color like any other', () => {
     const ed = board()
-    ed.sprites.get('slime')!.sprite.frames[0].set(1, 1, hexToColor('#00000040'))
+    const ghost = hexToColor('#ff000080')
+    ed.sprites.get('slime')!.sprite.frames[0].set(1, 1, ghost)
+    ed.sprites.get('slime')!.sprite.frames[0].set(1, 3, hexToColor('#00000040'))
+    expect(ed.pickAt({ x: 21, y: 1 }, '#ff0000').ok).toBe(false)
+    ed.setPalette([...ed.palette, '#ff000080'], {})
     ed.pickAt({ x: 21, y: 1 }, '#ff0000')
-    expect(ed.color).toBe(SHADE)
+    expect(ed.color).toBe(ghost)
+    // Of another opacity, it is another color, not in the palette.
+    expect(ed.pickAt({ x: 21, y: 3 }, '#ff0000').ok).toBe(false)
+    expect(ed.color).toBe(ghost)
   })
 
   it('focuses another sprite on the first press, draws on the next', () => {

@@ -5,7 +5,7 @@
 import { BOARD_GAP, shelfLayout } from '../board'
 import { BRUSH_SIZES, brushOffsets } from '../bitmap'
 import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../../server/layout.mjs'
-import { SHADE, colorToCss, hexToColor, isHex } from '../color'
+import { colorToCss, hexToColor, isHex } from '../color'
 import { h, openDialog, textField, toast } from '../dialog'
 import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
@@ -14,7 +14,7 @@ import { icon } from '../icons'
 import { createEditorSwitch, createMenu, currentPage, goTo } from '../menu'
 import { attachInput } from './input'
 import { PalettePanel } from './palettepanel'
-import { normalizeHex, type Project } from '../project'
+import { HALF_BLACK, normalizeHex, type Project } from '../project'
 import { ChangedOnDisk } from '../storage'
 import { isPlaying } from '../play/play'
 import type { Session } from '../session'
@@ -307,6 +307,7 @@ export class App {
 
     this.palette.render()
     await this.loadBoard()
+    await this.keepHalfBlack()
     const last = this.lastSprite
     const names = this.list.names
     this.editor.activate(last && names.includes(last) ? last : (names[0] ?? null))
@@ -425,6 +426,19 @@ export class App {
     this.palette.render()
     this.render()
     return true
+  }
+
+  /** Art drawn with the shade ink the editor once had keeps its color in the palette (see `HALF_BLACK`). */
+  private async keepHalfBlack() {
+    if (this.project.palette.includes(HALF_BLACK) || !this.editor.uses(hexToColor(HALF_BLACK))) return
+    try {
+      if (!(await this.project.addHalfBlack())) return
+    } catch (err) {
+      toast(`Palette not saved: ${(err as Error).message}`)
+      return
+    }
+    this.editor.setPalette(this.project.palette, this.project.shadows)
+    this.palette.render()
   }
 
   /** Reads palette.json again: its colors replace the palette's. */
@@ -731,7 +745,7 @@ export class App {
     const shading = show('shading', !!sprite && tool === 'pencil')
     const now = SHADINGS.find((c) => c.value === ed.shading)!
     // The swatch is the color the pencil puts down: drawn again when it changes.
-    const swatch = ed.color === SHADE ? SWATCH.replace('shading-swatch', 'shading-swatch shade') : SWATCH.replace('>', ` style="background: ${colorToCss(ed.color)}">`)
+    const swatch = SWATCH.replace('>', ` style="--c: ${colorToCss(ed.color)}">`)
     choose(shading, now.value ?? '', now.value ? now.label : swatch + now.label, `${now.title} (D)`)
     const colorChoice = shading.querySelector<HTMLElement>('[data-menu] [data-value=""]')!
     if (colorChoice.dataset.shown !== swatch) {
@@ -1193,7 +1207,6 @@ export class App {
       else if (e.key === '#') this.toggleGrid()
       else if (e.key === '+' || e.key === '=') this.zoomStep(1)
       else if (e.key === '-') this.zoomStep(-1)
-      else if (k === 's' && !e.shiftKey) ed.setColor(SHADE)
       else if (/^[1-9]$/.test(e.key)) {
         const hex = this.project.palette[Number(e.key) - 1]
         if (hex) ed.setColor(hexToColor(hex))

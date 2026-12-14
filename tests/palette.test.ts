@@ -1,5 +1,82 @@
 import { describe, expect, it } from 'vitest'
 import { mergeOrder, simplify, simplifiedShadows } from '../editor/src/pixels/simplify'
+import { darkerIn, shadowsOf } from '../runtime/palette'
+import { HALF_BLACK, Project } from '../editor/src/project'
+import { MemoryStorage } from './memory'
+
+/** Lutin's palette: one ramp, from the darkest color to the lightest. */
+const RAMP = ['#0d2b45', '#203c56', '#544e68', '#8d697a', '#d08159', '#ffaa5e', '#ffd4a3', '#ffecd6']
+
+const rgb = (hex: string) => parseInt(hex.slice(1, 7), 16)
+const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
+
+describe('the next darker color', () => {
+  it('is the one just below in a ramp; the darkest stays', () => {
+    const darker = darkerIn(RAMP)
+    expect(RAMP.map((c) => hex(darker(rgb(c))))).toEqual([RAMP[0], ...RAMP.slice(0, -1)])
+  })
+
+  it('keeps the hue in a palette of several ramps', () => {
+    const darker = darkerIn(['#1a1c2c', '#b13e53', '#ef7d57', '#38b764', '#257179', '#a7f070'])
+    expect(hex(darker(rgb('#a7f070')))).toBe('#38b764')
+    expect(hex(darker(rgb('#ef7d57')))).toBe('#b13e53')
+  })
+
+  it('is half as bright without a palette', () => {
+    expect(hex(darkerIn([])(rgb('#80ff40')))).toBe('#407f20')
+  })
+})
+
+describe("each color's shadow", () => {
+  it('is the one chosen in the editor, else the guess', () => {
+    const shadows = shadowsOf(RAMP, { '#d08159': '#544e68', '#0d2b45': '#0d2b45' })
+    expect(shadows['#d08159']).toBe('#544e68')
+    expect(shadows['#ffd4a3']).toBe('#ffaa5e')
+    expect(Object.keys(shadows)).toEqual(RAMP)
+  })
+
+  it('is guessed when the chosen one is not in the palette', () => {
+    expect(shadowsOf(RAMP, { '#ffd4a3': '#123456' })['#ffd4a3']).toBe('#ffaa5e')
+  })
+
+  it('may be any color of the palette, see-through ones too, either way round', () => {
+    const palette = [...RAMP, '#0d2b4580', '#ffecd640']
+    const shadows = shadowsOf(palette, { '#ffd4a3': '#0d2b4580', '#0d2b4580': '#0d2b45', '#ffecd640': '#0d2b4580' })
+    expect(shadows['#ffd4a3']).toBe('#0d2b4580')
+    expect(shadows['#0d2b4580']).toBe('#0d2b45')
+    expect(shadows['#ffecd640']).toBe('#0d2b4580')
+  })
+
+  it("is guessed among the colors of the color's own opacity", () => {
+    const shadows = shadowsOf([...RAMP, '#ffecd680', '#544e6880', HALF_BLACK, '#ff000040'])
+    // Never an opaque color for a see-through one, nor the other way round.
+    expect(shadows['#ffecd680']).toBe('#544e6880')
+    expect(shadows['#544e6880']).toBe(HALF_BLACK)
+    expect(shadows[HALF_BLACK]).toBe(HALF_BLACK)
+    // Alone at its opacity: it is its own.
+    expect(shadows['#ff000040']).toBe('#ff000040')
+    expect(shadows['#0d2b45']).toBe('#0d2b45')
+  })
+})
+
+describe('the half black of the old shade ink', () => {
+  const palette = (storage: MemoryStorage) => JSON.parse(storage.text()['palette.json'])
+
+  it('is added to the palette once, over palette.json as it is on disk now', async () => {
+    const storage = new MemoryStorage({ 'palette.json': JSON.stringify({ colors: RAMP }) })
+    const project = new Project(storage)
+    await project.load()
+    // Another app adds a color meanwhile: it is kept.
+    storage.outside('palette.json', JSON.stringify({ colors: [...RAMP, '#ff0000'], shadows: { '#ff0000': '#0d2b45' } }))
+    expect(await project.addHalfBlack()).toBe(true)
+    expect(palette(storage).colors).toEqual([...RAMP, '#ff0000', HALF_BLACK])
+    expect(palette(storage).shadows['#ff0000']).toBe('#0d2b45')
+    expect(project.palette).toContain(HALF_BLACK)
+    expect(project.shadows[HALF_BLACK]).toBe(HALF_BLACK)
+    expect(await project.addHalfBlack()).toBe(false)
+    expect(palette(storage).colors.filter((c: string) => c === HALF_BLACK)).toHaveLength(1)
+  })
+})
 
 describe('simplifying a palette', () => {
   it('of two twins, removes the one no image uses, into the other', () => {
