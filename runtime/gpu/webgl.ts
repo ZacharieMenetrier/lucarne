@@ -216,7 +216,7 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
         const slot = q.sheet ? slotOf(gl, s, q.sheet) : null
         textures[i] = slot?.texture ?? null
         const p = programOf(gl, s, q.shader)
-        writeQuad(vertices, i, q, slot, valuesOf(p, q))
+        writeQuad(vertices, i, q, slot, quadValues(p, q))
         if (q.look && p.inputs.length) for (const [, sprite] of spriteInputs(q.look)) slotOf(gl, s, sprite.art.sheet)
       }
       upload(gl, s, vertices, count)
@@ -252,7 +252,7 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
       for (const i of inputs) if (!p.inputs.includes(i.name)) throw new Error(`pass('${shader}'): its shader reads no "${i.name}" (it reads: ${p.inputs.join(', ') || 'nothing'}).`)
       for (const name of p.inputs) if (!inputs.some((i) => i.name === name)) throw new Error(`pass('${shader}'): its shader reads "${name}": give it, pass('${shader}', { ${name}: aTarget }).`)
       const q: Quad = { shader, look, sheet: null, sx: 0, sy: 0, sw: width, sh: height, w: width, h: height, dx: 0, dy: 0, dw: at.width, dh: at.height, turn: 0, color: '' }
-      writeQuad(vertices, 0, q, null, valuesOf(p, q))
+      writeQuad(vertices, 0, q, null, quadValues(p, q))
       upload(gl, s, vertices, 1)
       gl.enable(gl.BLEND)
       BLENDS.normal(gl)
@@ -268,7 +268,10 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
         gl.uniform1i(uniform(gl, p, `${i.name}.premultiplied`), 1)
         gl.uniform1i(uniform(gl, p, `${i.name}.mirrored`), 0)
       })
+      // A pass has no art: unit 0 may still hold a target just made, perhaps this one, which
+      // WebGL refuses to read while drawing into it (the pass would draw nothing).
       gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, null)
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0)
     },
     read(from: Surface) {
@@ -355,7 +358,7 @@ function programOf(gl: GL, s: GpuState, name: string): Program {
 
 /** A quad's values for its program: its shader's, or the defaults with a base fill's or text's color. */
 const withColor = new Float32Array(16)
-export function valuesOf(p: { values: readonly Value[]; defaults: Float32Array }, q: Quad): Float32Array {
+export function quadValues(p: { values: readonly Value[]; defaults: Float32Array }, q: Quad): Float32Array {
   if (q.look) return packedValues(q.look)
   const at = q.color ? (p.values.find((v) => v.name === 'color')?.at ?? -1) : -1
   if (at < 0) return p.defaults

@@ -16,7 +16,7 @@ import { colorOf } from '../runtime/colors'
 import { canvasPainter } from '../runtime/canvas'
 import { Atlas } from '../runtime/gpu/atlas'
 import { assemble, BASE_SHADERS, VERTEX_FLOATS, shaderNames, shaderSource } from '../runtime/gpu/glsl'
-import { compileErrors, shaderErrors, valuesOf, webglPainter, writeQuad } from '../runtime/gpu/webgl'
+import { compileErrors, quadValues, shaderErrors, webglPainter, writeQuad } from '../runtime/gpu/webgl'
 import { gamePalette } from '../runtime/paint'
 import { MIRRORED } from '../runtime/maps'
 import { drawWorld, pictureOf, recordPictures } from '../runtime/pictures'
@@ -268,7 +268,7 @@ describe('shaders', () => {
     expect(corner(3)).toEqual([10, 24, 4, 2, 4, 2, 104, 50, 4, 2])
     const fill: Quad = { ...q, shader: 'fill', sheet: null, turn: 0, color: '#ff000080' }
     const { values } = assemble('fill', BASE_SHADERS.fill)
-    writeQuad(out, 0, fill, null, valuesOf({ values, defaults: new Float32Array(16) }, fill))
+    writeQuad(out, 0, fill, null, quadValues({ values, defaults: new Float32Array(16) }, fill))
     // No art: a frame of nothing, so `picture()` reads transparent.
     expect([...out.slice(8, 14)]).toEqual([0, 0, 1, 0, 0, Math.fround(128 / 255)])
   })

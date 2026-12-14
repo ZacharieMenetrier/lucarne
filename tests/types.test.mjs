@@ -200,6 +200,8 @@ export function render(frame: Frame) {
   const world = frame.target(frame.width + 1, frame.height + 1, 1)
   world.draw(frame.layers[0].things, { offset: { x: 0.5, y: 0 }, keep: 'opaque' })
   frame.screen.pass('fill', {})
+  // @ts-expect-error: no such shader
+  frame.screen.pass('fil', {})
   // @ts-expect-error: a thing shows no world
   frame.layers[0].things[0].actor
 }

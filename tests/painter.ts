@@ -4,7 +4,7 @@
 // painting.
 
 import { VERTEX_FLOATS } from '../runtime/gpu/glsl'
-import { valuesOf, writeQuad } from '../runtime/gpu/webgl'
+import { quadValues, writeQuad } from '../runtime/gpu/webgl'
 import { layoutOf, packedValues } from '../runtime/shader'
 import type { Rgba } from '../runtime/colors'
 import type { Blend, Keep, Painter, PassInput, Quad, Surface } from '../runtime/paint'
@@ -46,7 +46,7 @@ export function recordingPainter(width: number, height: number, { keep = true } 
         const q = list[i]
         const layout = layoutOf(q.shader)
         if (!layout) throw new Error(`There is no shader "${q.shader}".`)
-        writeQuad(p.vertices, i, q, q.sheet ? { x: 0, y: 0 } : null, valuesOf(layout, q))
+        writeQuad(p.vertices, i, q, q.sheet ? { x: 0, y: 0 } : null, quadValues(layout, q))
       }
       if (keep) p.ops.push({ op: 'quads', into: name(into), quads: list.slice(0, count).map((q) => ({ ...q })), blend, keep: k })
     },

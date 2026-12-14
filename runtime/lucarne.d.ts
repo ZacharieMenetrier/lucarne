@@ -931,7 +931,7 @@ declare class Target {
    * its shader gives them (`uniform sampler2D world;`: `{ world: aTarget }`). Its other values
    * are its defaults, or the ones given: `pass(shader('present').with({ shift }), { world })`.
    */
-  pass(shader: string | Shader, inputs?: Record<string, Target>): void;
+  pass(shader: keyof Shaders | Shader, inputs?: Record<string, Target>): void;
   /** Fills the whole target with a color ("#00000000" empties it). */
   clear(color: string): void;
 }

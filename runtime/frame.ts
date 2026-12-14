@@ -30,7 +30,7 @@ import { render } from './render'
 import { screen as gameScreen, valuesOf, type Call, type RenderValues } from './screen'
 import { sceneryNear, type Scenery } from './world'
 import { webglPainter } from './gpu/webgl'
-import { Shader } from './shader'
+import { Shader, type Shaders } from './shader'
 import { Sprite } from './sprites'
 import { blame, inPhase } from './phase'
 import type { Turn } from './maps'
@@ -118,7 +118,7 @@ export class Target {
    * its shader gives them (`uniform sampler2D world;`: `{ world: aTarget }`). Its other values
    * are its defaults, or the ones given: `pass(shader('present').with({ shift }), { world })`.
    */
-  pass(shader: string | Shader, inputs: Record<string, Target> = {}) {
+  pass(shader: keyof Shaders | Shader, inputs: Record<string, Target> = {}) {
     const look = shader instanceof Shader ? shader : null
     const name = look ? look.name : shader
     if (typeof name !== 'string') throw new Error(`pass(${JSON.stringify(shader) ?? String(shader)}): give a shader by name, 'glow', or shader('glow').with({ … }).`)
@@ -284,7 +284,7 @@ function frameOf(pic: Picture, alpha: number, p: Painter | null, screenSurface: 
     height,
     scale,
     camera: { x: camX, y: camY },
-    time: Math.max(0, pic.ms / 1000 + (alpha - 1) / TICK_RATE),
+    time: timeOf(pic, alpha),
     values: valuesOf(pic.ground, pic.ui),
     ground: new Thing(0, 0, 0, 0, { calls: pic.ground, onScreen: false }),
     layers,
@@ -302,8 +302,9 @@ function frameOf(pic: Picture, alpha: number, p: Painter | null, screenSurface: 
 /** Renders a picture on the screen, `alpha` (0 to 1) of the way between the update before and the one it shows. */
 export function paintPicture(pic: Picture, alpha: number) {
   const written: { text: string; x: number; y: number }[] = []
-  const p = painter
-  if (p && !p.begin(timeOf(pic, alpha))) return
+  // While the painter cannot paint (a lost context), the frame is still rendered without it:
+  // the text it writes is noted, and a game's render.ts fails as it would.
+  const p = painter?.begin(timeOf(pic, alpha)) ? painter : null
   try {
     const frame = frameOf(pic, alpha, p, p?.screen ?? { width: 0, height: 0 }, pixelScale, written)
     p?.clear(frame.screen.surface, TRANSPARENT)
