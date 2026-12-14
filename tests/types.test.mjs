@@ -142,6 +142,21 @@ export default class Field extends Service {
     expect((await typeCheck(d)).map((e) => e.line)).toEqual([5])
   }, 60000)
 
+  it("names the game's shaders with their values, the engine's too", async () => {
+    const d = await folder({
+      'shaders/smoke.glsl': 'uniform float density = 0.5;\nuniform vec4 tint;\nuniform vec2 wind;\nuniform sampler2D mask;\nvec4 draw(vec2 at) { return tint * density; }\n',
+      'code/a.ts': `import { sprite, type Shaders } from 'lucarne'
+export const smoke: Shaders['smoke'] = { density: 0.4, tint: '#ffffff', wind: { x: 1, y: 0 }, mask: sprite('cloud') }
+export const fill: Shaders['fill'] = { color: '#ff0000' }
+// @ts-expect-error: a value the shader does not have
+export const wrong: Shaders['smoke']['thickness'] = 1
+// @ts-expect-error: a shader the game does not have
+export const none: Shaders['fog'] = {}
+`,
+    })
+    expect(await typeCheck(d)).toEqual([])
+  }, 60000)
+
   it('has no DOM: a game cannot reach the browser', async () => {
     const d = await folder({ 'code/a.ts': 'export const w = document.title\n' })
     expect((await typeCheck(d)).map((e) => e.message)).toEqual([expect.stringContaining("Cannot find name 'document'")])
@@ -153,6 +168,13 @@ describe('what lucarne dev writes into a game folder', () => {
     const d = await folder({})
     expect(fs.existsSync(path.join(d, 'lucarne', 'lucarne.d.ts'))).toBe(true)
     expect(JSON.parse(fs.readFileSync(path.join(d, 'tsconfig.json'), 'utf8')).compilerOptions.paths.lucarne).toEqual(['./lucarne/lucarne.d.ts'])
+  })
+
+  it("copies the engine's shaders into lucarne/shaders/, to read, and lets one it no longer has go", async () => {
+    const d = await folder({ 'lucarne/shaders/gone.glsl': 'a shader the engine no longer has\n' })
+    await writeGameTypes(d)
+    expect(fs.readdirSync(path.join(d, 'lucarne', 'shaders')).sort()).toEqual(['fill.glsl', 'lucarne.glsl', 'sprite.glsl', 'text.glsl'])
+    expect(fs.readFileSync(path.join(d, 'lucarne', 'shaders', 'lucarne.glsl'), 'utf8')).toContain('vec4 shadowOf(vec4 c)')
   })
 
   it('copies the guide, and gives Claude Code its index with links into lucarne/docs/ and the source of its version', async () => {

@@ -46,4 +46,64 @@ export function render(frame: Frame) {
   engine's, in `runtime/shaders/`; the art is drawn exactly as saved, see-through pixels
   see-through, on the display's own pixels ([Drawing](drawing.md#sprites)).
 
-The pipeline and the shaders are the engine's: a game does not change them.
+The pipeline is the engine's: a game does not change it.
+
+## Shaders
+
+A shader says the color of each pixel of what it draws. A game writes its own in
+`shaders/<name>.glsl` (a [name](folder.md) like any other: `shaders/smoke.glsl` is `smoke`); the
+engine's are in `lucarne/shaders/`, to read. A game's shaders are checked, typed and loaded
+wherever the game runs, its web build and online too, but nothing draws with them yet: drawing
+calls take the engine's.
+
+```glsl
+// Smoke: the palette's colors in bands, each darkened by its shadow.
+uniform float density = 0.5;
+uniform vec4 tint = vec4(0.8, 0.8, 0.9, 1.0);
+
+vec4 draw(vec2 at) {
+  vec4 c = palette(int(at.x) % max(paletteSize, 1));
+  return mix(shadowOf(c), tint, density);
+}
+```
+
+A shader is GLSL ES 3.00 with one function, `vec4 draw(vec2 at)`: no `#version`, no `main`,
+no `in` or `out`. The engine puts its prelude in front (`lucarne/shaders/lucarne.glsl`) and
+runs `draw` once for every pixel of what is drawn. It returns that pixel's color with its
+opacity as is (straight, not multiplied by it): the engine does what blending needs.
+
+- `at` is where the pixel is, in game pixels from the top left of what is drawn, y down, at
+  the pixel's center: `floor(at)` is the pixel. On the screen, each game pixel is several
+  display pixels, so `at` has fractions in between.
+- `size` is the size of what is drawn, in game pixels.
+- `time` is the game's clock, in seconds, moving between updates: one clock for every shader.
+- `picture(at)` is the art drawn there (a sprite's frame, a tile, a glyph), transparent
+  outside it.
+
+**Values** are the shader's uniforms, one per line, each with its default after `=`; without
+one it is zero (`false`, transparent black). A shader has 16 numbers of values, a `vec3` or
+`vec4` taking a group of 4 of its own. In the game's code, `lucarne.d.ts` names each shader
+with its values (the type `Shaders`):
+
+| In the shader | Default | In the game's code |
+| --- | --- | --- |
+| `float`, `int` | `= 0.5`, `= 3` | a number |
+| `bool` | `= true` | a boolean |
+| `vec2` | `= vec2(1.0, 0.0)` | `{ x, y }` |
+| `vec3`, `vec4` | `= vec4(1.0, 0.5, 0.0, 1.0)` | a color, `'#rrggbb'` |
+| `sampler2D` | none | a sprite (an input, read with `picture(input, at)`) |
+
+**The palette** (`palette.json`) is there to call; the engine applies it to nothing:
+
+- `paletteSize`: how many colors it has; `palette(i)`: its color `i`, from 0.
+- `nearest(c)`: its color closest to `c`, as the eye sees colors, opacity counting too.
+- `shadowOf(c)`: the shadow of `nearest(c)`, the one picked in the color dialog, else guessed
+  ([Drawing](drawing.md#shadows)). A see-through color has one too.
+
+Without a palette, `nearest(c)` and `shadowOf(c)` give `c`. Names starting with `lucarne_` are
+the engine's.
+
+A mistake blocks Play as a type error does, with the line of the game's file
+([Checking the code](folder.md#checking-the-code)): `lucarne dev` reads each shader as it
+changes, and the browser compiles them before the game starts. The version guests must have
+to play online includes the shaders ([Players](players.md)).

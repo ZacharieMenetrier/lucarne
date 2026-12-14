@@ -894,3 +894,14 @@ describe('a guest\'s sounds', () => {
     }
   })
 })
+
+describe('the version guests must have', () => {
+  it('changes with a shader: guests draw with their own copy', async () => {
+    const { gameVersion } = await import('../editor/src/play/gamedata')
+    const data = (source: string): GameData => ({ settings: DEFAULT_SETTINGS, shaders: [{ name: 'smoke', source }] })
+    const a = await gameVersion('code', data('vec4 draw(vec2 at) { return vec4(1.0); }'))
+    expect(await gameVersion('code', data('vec4 draw(vec2 at) { return vec4(1.0); }'))).toBe(a)
+    expect(await gameVersion('code', data('vec4 draw(vec2 at) { return vec4(0.5); }'))).not.toBe(a)
+    expect(await gameVersion('code', { settings: DEFAULT_SETTINGS })).not.toBe(a)
+  })
+})

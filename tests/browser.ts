@@ -44,14 +44,14 @@ export function fakeCanvas(width: number, height: number, calls?: unknown[][]) {
   return { canvas: canvas as unknown as HTMLCanvasElement, ctx, send }
 }
 
-// Fonts tint their sheet on small canvases of their own: those draw nothing here.
+// Fonts tint their sheet on small canvases of their own: those draw nothing here. No WebGL2.
 g.OffscreenCanvas = class {
   constructor(
     public width: number,
     public height: number,
   ) {}
-  getContext() {
-    return fakeContext()
+  getContext(kind: string) {
+    return kind === '2d' ? fakeContext() : null
   }
 }
 

@@ -10,8 +10,9 @@ import { DEFAULT_SETTINGS } from '../runtime/game'
 import { attachScreen, useRender, writtenText, type Frame } from '../runtime/frame'
 import { colorOf } from '../runtime/colors'
 import { Atlas } from '../runtime/gpu/atlas'
-import { assemble, BASE_SHADERS, VERTEX_FLOATS } from '../runtime/gpu/glsl'
-import { webglPainter, writeQuad } from '../runtime/gpu/webgl'
+import { assemble, BASE_SHADERS, VERTEX_FLOATS, shaderNames, shaderSource } from '../runtime/gpu/glsl'
+import { compileErrors, shaderErrors, webglPainter, writeQuad } from '../runtime/gpu/webgl'
+import { gamePalette } from '../runtime/paint'
 import { MIRRORED } from '../runtime/maps'
 import { drawWorld } from '../runtime/pictures'
 import { screen } from '../runtime/screen'
@@ -157,10 +158,10 @@ describe('shaders', () => {
   it('put the prelude in front and carry their values in the vertices, a vec4 never across two', () => {
     const s = assemble('t', 'uniform float a;\nuniform vec4 color;\nuniform vec2 b;\nuniform bool on;\nuniform sampler2D world;\nvec4 draw(vec2 at) { return color; }\n')
     expect(s.values).toEqual([
-      { name: 'a', type: 'float', at: 0 },
-      { name: 'color', type: 'vec4', at: 4 },
-      { name: 'b', type: 'vec2', at: 8 },
-      { name: 'on', type: 'bool', at: 10 },
+      { name: 'a', type: 'float', at: 0, value: [0] },
+      { name: 'color', type: 'vec4', at: 4, value: [0, 0, 0, 0] },
+      { name: 'b', type: 'vec2', at: 8, value: [0, 0] },
+      { name: 'on', type: 'bool', at: 10, value: [0] },
     ])
     expect(s.inputs).toEqual(['world'])
     expect(s.fragment).toMatch(/^#version 300 es\n/)
@@ -169,7 +170,9 @@ describe('shaders', () => {
     expect(s.fragment).toContain('  on = lucarne_values[2].z != 0.0;')
     // The file's own lines are numbered from 1 in errors.
     expect(s.fragment).toContain('#line 1\nfloat a;')
-    expect(() => assemble('t', 'uniform mat4 m;')).toThrow('shaders/t.glsl: a value is a float')
+    expect(() => assemble('t', 'uniform mat4 m;\nvec4 draw(vec2 at) { return vec4(0.0); }')).toThrow('shaders/t.glsl:1:1 A value is a float')
+    // Defaults are stripped, every line kept where it was.
+    expect(assemble('t', 'uniform float d = 0.5;\nvec4 draw(vec2 at) { return vec4(d); }').fragment).toContain('#line 1\nfloat d;\nvec4 draw')
     expect(Object.keys(BASE_SHADERS).sort()).toEqual(['fill', 'sprite', 'text'])
   })
 
@@ -185,6 +188,36 @@ describe('shaders', () => {
     const fill: Quad = { ...q, shader: 'fill', sheet: null, turn: 0, color: '#ff000080' }
     writeQuad(out, 0, fill, null, assemble('fill', BASE_SHADERS.fill).values)
     expect([...out.slice(8, 12)]).toEqual([1, 0, 0, Math.fround(128 / 255)])
+  })
+
+  it("come from the engine and the game, the engine's drawing what it draws while the game does not own its pipeline", () => {
+    loadGame({ shaders: [{ name: 'smoke', source: 'vec4 draw(vec2 at) { return vec4(1.0); }' }, { name: 'fill', source: 'vec4 draw(vec2 at) { return vec4(0.0); }' }] })
+    expect(shaderSource('smoke')).toContain('vec4(1.0)')
+    expect(shaderSource('fill')).toBe(BASE_SHADERS.fill)
+    expect(shaderNames().sort()).toEqual(['fill', 'smoke', 'sprite', 'text'])
+    loadGame()
+    expect(shaderSource('smoke')).toBe(undefined)
+  })
+
+  it("give the game's palette to the prelude, each color with its shadow, see-through ones too", () => {
+    loadGame({ palette: ['#FFFFFF', '#808080', '#000000', '#00000080', 'red'], shadows: { '#ffffff': '#000000' } })
+    expect(gamePalette()).toEqual({
+      colors: ['#ffffff', '#808080', '#000000', '#00000080'],
+      shadows: { '#ffffff': '#000000', '#808080': '#000000', '#000000': '#000000', '#00000080': '#00000080' },
+    })
+    expect(assemble('t', 'vec4 draw(vec2 at) { return shadowOf(nearest(palette(0))); }').fragment).toContain('  paletteSize = lucarne_paletteSize;')
+  })
+
+  it("are checked before Play: the parser's mistakes, then the compiler's, at the file's lines", () => {
+    // Node has no WebGL2: only what reading the file finds.
+    expect(shaderErrors([{ name: 'smoke', source: 'uniform mat3 m;\nvec4 draw(vec2 at) { return vec4(1.0); }' }, { name: 'ok', source: 'vec4 draw(vec2 at) { return vec4(1.0); }' }])).toEqual([
+      { file: 'shaders/smoke.glsl', line: 1, col: 1, message: expect.stringContaining('not a mat3') },
+    ])
+    // A line past the file is the engine's main: said at the file's last line.
+    expect(compileErrors("ERROR: 0:3: 'x' : undeclared identifier\nERROR: 0:40: 'draw' : no matching overloaded function found\nERROR: 2 compilation errors.", 5)).toEqual([
+      { line: 3, col: 1, message: "'x' : undeclared identifier" },
+      { line: 5, col: 1, message: "'draw' : no matching overloaded function found" },
+    ])
   })
 
   it('say so where there is no WebGL2: no 2D fallback for the game', () => {

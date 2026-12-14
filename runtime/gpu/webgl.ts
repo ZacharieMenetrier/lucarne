@@ -20,6 +20,11 @@
 // with one call per run of the same shader and atlas page (a fill needs no page, and never
 // breaks a run).
 //
+// Programs are compiled the first time a shader is drawn with, the engine's or the game's (see
+// glsl.ts); the palette goes to every shader as a texture of its own (`paletteTexture`). Both
+// belong to the game loaded, and go with its art. `shaderErrors` compiles a game's shaders
+// before it plays, so that a mistake blocks Play, with its file and line, as a type error does.
+//
 // The context may be lost (the GPU reset, too many contexts): painting then does nothing, and
 // the game goes on. When it comes back, everything made on the GPU is made again as it is
 // needed (programs, buffers, the atlas from the sheets themselves). Without WebGL2 the game
@@ -27,9 +32,11 @@
 
 import { colorOf, type Rgba } from '../colors'
 import { MIRRORED } from '../maps'
-import { artGeneration, type Blend, type Keep, type PassInput, type Painter, type Quad, type Surface } from '../paint'
+import { oklab } from '../palette'
+import { artGeneration, gamePalette, type Blend, type Keep, type PassInput, type Painter, type Quad, type Surface } from '../paint'
 import { Atlas } from './atlas'
-import { BASE_SHADERS, VERTEX, VERTEX_FLOATS, assemble, type Value } from './glsl'
+import { VERTEX, VERTEX_FLOATS, assemble, shaderNames, shaderSource, type Value } from './glsl'
+import type { ShaderData } from '../paint'
 
 type GL = WebGL2RenderingContext
 
@@ -73,6 +80,8 @@ interface GpuState {
   pages: Texture[]
   slots: Map<CanvasImageSource, Slot>
   targets: TargetTexture[]
+  /** The game's palette, for the prelude's palette blocks (see `paletteTexture`). */
+  palette: { texture: WebGLTexture; size: number } | null
   /** The art the atlas holds (paint.ts's `artGeneration`). */
   art: number
 }
@@ -125,6 +134,7 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
     if (state) dropArt(gl, state)
     state ??= makeState(gl)
     state.art = artGeneration()
+    state.palette = paletteTexture(gl)
     return state
   }
 
@@ -149,6 +159,11 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
     gl.uniform1f(uniform(gl, p, 'time'), time)
     gl.uniform1i(uniform(gl, p, 'lucarne_keep'), KEEPS[keep])
     gl.uniform1i(uniform(gl, p, 'lucarne_page'), 0)
+    gl.uniform1i(uniform(gl, p, 'lucarne_palette'), 1)
+    gl.uniform1i(uniform(gl, p, 'lucarne_paletteSize'), s.palette!.size)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, s.palette!.texture)
+    gl.activeTexture(gl.TEXTURE0)
     return p
   }
 
@@ -232,9 +247,10 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
       BLENDS.normal(gl)
       use(s, shader, at, 'all')
       inputs.forEach((i, k) => {
-        gl.activeTexture(gl.TEXTURE1 + k)
+        // Unit 0 is the art, 1 the palette.
+        gl.activeTexture(gl.TEXTURE2 + k)
         gl.bindTexture(gl.TEXTURE_2D, (i.from as TargetTexture).texture)
-        gl.uniform1i(uniform(gl, p, `${i.name}.image`), 1 + k)
+        gl.uniform1i(uniform(gl, p, `${i.name}.image`), 2 + k)
         gl.uniform2f(uniform(gl, p, `${i.name}.origin`), 0, 0)
         gl.uniform2f(uniform(gl, p, `${i.name}.size`), i.width, i.height)
         gl.uniform1f(uniform(gl, p, `${i.name}.density`), i.density)
@@ -290,11 +306,15 @@ function makeState(gl: GL): GpuState {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-  return { programs: new Map(), buffer, indices, indexCount: 0, vao, atlas: new Atlas(), pages: [], slots: new Map(), targets: [], art: 0 }
+  return { programs: new Map(), buffer, indices, indexCount: 0, vao, atlas: new Atlas(), pages: [], slots: new Map(), targets: [], palette: null, art: 0 }
 }
 
-/** Lets the art of an older game go: its pages, and where its sheets were. */
+/** Lets the art of an older game go: its pages, where its sheets were, its shaders and its palette. */
 function dropArt(gl: GL, s: GpuState) {
+  for (const p of s.programs.values()) gl.deleteProgram(p.program)
+  s.programs = new Map()
+  if (s.palette) gl.deleteTexture(s.palette.texture)
+  s.palette = null
   for (const p of s.pages) gl.deleteTexture(p.texture)
   for (const slot of s.slots.values()) if (!s.pages.includes(slot.texture)) gl.deleteTexture(slot.texture.texture)
   s.pages = []
@@ -308,26 +328,112 @@ const ATTRIBUTES = ['a_pos', 'a_at', 'a_size', 'a_art', 'a_v0', 'a_v1', 'a_v2', 
 function programOf(gl: GL, s: GpuState, name: string): Program {
   const known = s.programs.get(name)
   if (known) return known
-  const source = BASE_SHADERS[name]
-  if (source === undefined) throw new Error(`There is no shader "${name}" (there are: ${Object.keys(BASE_SHADERS).join(', ')}).`)
+  const source = shaderSource(name)
+  if (source === undefined) throw new Error(`There is no shader "${name}" (there are: ${shaderNames().join(', ')}).`)
   const { fragment, values, inputs } = assemble(name, source)
-  const program = gl.createProgram()!
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX, 'the engine\'s vertex shader'))
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment, `shaders/${name}.glsl`))
-  ATTRIBUTES.forEach((a, i) => gl.bindAttribLocation(program, i, a))
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`shaders/${name}.glsl does not link: ${gl.getProgramInfoLog(program)}`)
+  const program = link(gl, fragment)
+  const error = programError(gl, program)
+  if (error && !gl.isContextLost()) throw new Error(`shaders/${name}.glsl does not compile:\n${compileErrors(error).map((e) => `shaders/${name}.glsl:${e.line}:${e.col} ${e.message}`).join('\n')}`)
   const p = { program, values, inputs, uniforms: new Map() }
   s.programs.set(name, p)
   return p
 }
 
-function compile(gl: GL, type: number, source: string, what: string): WebGLShader {
-  const shader = gl.createShader(type)!
-  gl.shaderSource(shader, source)
-  gl.compileShader(shader)
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`${what} does not compile: ${gl.getShaderInfoLog(shader)}`)
-  return shader
+/** A program of the engine's vertex shader and a fragment shader, compiled and linked: see `programError`. */
+function link(gl: GL, fragment: string): WebGLProgram {
+  const program = gl.createProgram()!
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    const shader = gl.createShader(type)!
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    gl.attachShader(program, shader)
+  }
+  ATTRIBUTES.forEach((a, i) => gl.bindAttribLocation(program, i, a))
+  gl.linkProgram(program)
+  return program
+}
+
+/** What the compiler said of a program that does not work (its fragment shader's log, else the link's), or null. */
+function programError(gl: GL, program: WebGLProgram): string | null {
+  if (gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+  for (const shader of gl.getAttachedShaders(program) ?? []) {
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return gl.getShaderInfoLog(shader) || 'it does not compile.'
+  }
+  return gl.getProgramInfoLog(program) || 'it does not link.'
+}
+
+/**
+ * A compiler's log as errors in the shader's file: `ERROR: 0:12: 'x' : undeclared identifier`
+ * is line 12 of the file (glsl.ts puts `#line 1` before it). A line past the file's end is in
+ * the `main` the engine adds: said at the file's last line.
+ */
+export function compileErrors(log: string, lines = Infinity): { line: number; col: number; message: string }[] {
+  const out: { line: number; col: number; message: string }[] = []
+  for (const row of log.split('\n')) {
+    const m = /^\s*ERROR:\s*\d+:(\d+):\s*(.*)$/.exec(row)
+    if (m) out.push({ line: Math.max(1, Math.min(Number(m[1]), lines)), col: 1, message: m[2].trim() })
+  }
+  if (!out.length && log.trim()) out.push({ line: 1, col: 1, message: log.trim() })
+  return out
+}
+
+/**
+ * The mistakes in a game's shaders, as a compiler finds them: each `{ file, line, col,
+ * message }`, none when they all compile (what server/shaders.mjs finds first, then WebGL2's
+ * own). Compiled once, in a context of their own, let go after. Without WebGL2 there is
+ * nothing to find: the game says so when it starts.
+ */
+export function shaderErrors(shaders: readonly ShaderData[]): { file: string; line: number; col: number; message: string }[] {
+  const errors: { file: string; line: number; col: number; message: string }[] = []
+  let gl: GL | null = null
+  try {
+    gl = new OffscreenCanvas(1, 1).getContext('webgl2')
+  } catch {}
+  for (const { name, source } of shaders) {
+    const file = `shaders/${name}.glsl`
+    let fragment: string
+    try {
+      fragment = assemble(name, source).fragment
+    } catch (err) {
+      const m = /^shaders\/[^:]+:(\d+):(\d+) ([\s\S]*)$/.exec((err as Error).message)
+      errors.push({ file, line: m ? Number(m[1]) : 1, col: m ? Number(m[2]) : 1, message: m ? m[3] : (err as Error).message })
+      continue
+    }
+    if (!gl) continue
+    const program = link(gl, fragment)
+    const error = programError(gl, program)
+    for (const s of gl.getAttachedShaders(program) ?? []) gl.deleteShader(s)
+    gl.deleteProgram(program)
+    if (error) errors.push(...compileErrors(error, source.split('\n').length).map((e) => ({ file, ...e })))
+  }
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return errors
+}
+
+/**
+ * The game's palette as a texture of floats, a column per color: the color (row 0), the color
+ * in Oklab and its opacity (row 1, what `nearest` measures), its shadow (row 2).
+ */
+function paletteTexture(gl: GL): { texture: WebGLTexture; size: number } {
+  const { colors, shadows } = gamePalette()
+  const width = Math.max(1, colors.length)
+  const data = new Float32Array(width * 3 * 4)
+  colors.forEach((c, i) => {
+    const [r, g, b, a] = colorOf(c)!
+    const [l, la, lb] = oklab(parseInt(c.slice(1, 7), 16))
+    data.set([r, g, b, a], i * 4)
+    data.set([l, la, lb, a], (width + i) * 4)
+    data.set(colorOf(shadows[c] ?? c)!, (2 * width + i) * 4)
+  })
+  const texture = gl.createTexture()!
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  // Numbers as they are: the art's premultiplying is for pictures.
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, 3, 0, gl.RGBA, gl.FLOAT, data)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+  return { texture, size: colors.length }
 }
 
 function uniform(gl: GL, p: Program, name: string) {

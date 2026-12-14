@@ -36,6 +36,7 @@ import { tagColor, tagFill } from '../tagcolors'
 import { currentPage, dropdown } from '../menu'
 import type { Project } from '../project'
 import { gameDataFrom, gameVersion, importGame, localPlayerId, meetingPoint } from './gamedata'
+import { shaderErrors } from '../../../runtime/gpu/webgl'
 import { IndexedSaves } from './saves'
 import { mapStack, type CodePlace, type SourceMap } from '../code/code'
 import { openCode } from '../code/codelinks'
@@ -43,7 +44,7 @@ import { describeActors, describeBoxes, describeServices } from './handle'
 import { readText, type Storage } from '../storage'
 import { ACTORS_DIR, GAME_CODE_FILE } from '../../../server/layout.mjs'
 
-/** A type error found by `tsc` in the game's code (see server/build.mjs). */
+/** A type error found by `tsc` in the game's code (see server/build.mjs), or a mistake in a shader (shaders/<name>.glsl). */
 export interface TypeError {
   file: string
   line: number
@@ -247,6 +248,13 @@ export class Player {
         const code = await this.loadCode()
         if (code === null) return
         const data = await gameDataFrom(this.project)
+        // A shader that does not compile blocks Play as a type error does, listed with them.
+        const broken = shaderErrors(data.shaders ?? [])
+        if (broken.length) {
+          this.typeErrors = broken
+          this.sayErrors()
+          return
+        }
         // A new Play: nobody is online, and this machine is player 1, with its own id.
         setLocalId(localPlayerId())
         resetSeats()
@@ -281,6 +289,12 @@ export class Player {
     this.fit()
     await runner.start()
     this.renderBar()
+  }
+
+  /** Says what blocks Play: type errors, and mistakes in the shaders. */
+  private sayErrors() {
+    const n = this.typeErrors.length
+    this.say(`The game has ${n} error${n === 1 ? '' : 's'} to fix (its code's types, its shaders): it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
   }
 
   /** The game has no code yet: says so, and how to start one. */
@@ -339,8 +353,7 @@ export class Player {
       return null
     }
     if (this.typeErrors.length) {
-      const n = this.typeErrors.length
-      this.say(`The game's code has ${n} type error${n === 1 ? '' : 's'}: it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
+      this.sayErrors()
       return null
     }
     if ('code' in got) return got.code
@@ -633,7 +646,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  *   lucarne.saves()               // { slot1: { … } }; lucarne.saves.set(key, value), .remove(key), .clear()
  *   lucarne.seed()                // the seed of this Play
  *   await lucarne.play({ seed })  // the game again from scratch (?play&seed=42 too)
- *   lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check
+ *   lucarne.typeErrors()          // [{ file, line, col, message }] from the last type check, and the shaders'
  *   lucarne.ui()                  // the text on player 1's screen: ['♥ 3', 'Want a sword?']
  *   lucarne.camera()              // { x, y, map }: where player 1's camera is, and in which map
  *   lucarne.picture()             // the frame at game resolution, as a PNG data URL ({ player: 2 }: theirs)
@@ -647,7 +660,7 @@ function installHandle(player: Player) {
   }
   /** Play is refused while the code has type errors: step and play say why. */
   const checkTypes = () => {
-    if (player.typeErrors.length) throw new Error(`The game's code has type errors:\n${formatTypeErrors(player.typeErrors)}`)
+    if (player.typeErrors.length) throw new Error(`The game has errors to fix (its code's types, its shaders):\n${formatTypeErrors(player.typeErrors)}`)
   }
   const saves = Object.assign(() => allSaves(), {
     set: (key: string, value: unknown) => savesFromOutside.set(key, value),

@@ -72,6 +72,7 @@ describe('the web build', () => {
       'sprites/hero.json': '{ "version": 1 }',
       'sprites/notes.txt': 'not a sprite',
       'maps/town.json': '{}',
+      'shaders/smoke.glsl': 'vec4 draw(vec2 at) { return vec4(1.0); }\n',
     })
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result).toMatchObject({ ok: true, path: 'build/my-game.zip' })
@@ -88,12 +89,12 @@ describe('the web build', () => {
     expect([...files.keys()].some((f) => /^assets\/snare-.+\.wav$/.test(f))).toBe(true)
 
     const inGame = [...files.keys()].filter((f) => f.startsWith('game/')).sort()
-    expect(inGame).toEqual(['game/files.json', 'game/game.js', 'game/game.json', 'game/maps/town.json', 'game/palette.json', 'game/sprites/hero.json', 'game/sprites/hero.png'])
+    expect(inGame).toEqual(['game/files.json', 'game/game.js', 'game/game.json', 'game/maps/town.json', 'game/palette.json', 'game/shaders/smoke.glsl', 'game/sprites/hero.json', 'game/sprites/hero.png'])
     expect(files.get('game/sprites/hero.png').equals(PNG)).toBe(true)
     expect(files.get('game/game.js').toString('utf8')).toBe(fs.readFileSync(path.join(dir, 'game.js'), 'utf8'))
     expect(JSON.parse(files.get('game/files.json').toString('utf8'))).toEqual({
       name: 'my-game',
-      files: { '': ['game.json', 'palette.json', 'game.js'], sprites: ['hero.json', 'hero.png'], maps: ['town.json'] },
+      files: { '': ['game.json', 'palette.json', 'game.js'], shaders: ['smoke.glsl'], sprites: ['hero.json', 'hero.png'], maps: ['town.json'] },
     })
   })
 

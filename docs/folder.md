@@ -30,11 +30,15 @@ my-game/
   services/menus.ts  a service: default export extends Service; the name is the file's (services.md)
   services/game.ts   the game service (optional): its draw() is the ground, its ui() the one UI render
   code/**/*.ts       plain helpers (functions, scripts, constants): nothing here is special
+  shaders/smoke.glsl a shader: one function, `vec4 draw(vec2 at)`, its values as uniforms
+                     (rendering.md)
   game.js            built from actors/, services/ and code/ by `lucarne dev`: commit it, never edit it
   tsconfig.json      written by `lucarne dev`, never edited: how the code is type-checked
   lucarne/           written by `lucarne dev`, never edited: what the engine gives the game
     lucarne.d.ts       the types of what the game imports, each documented
     docs/              this guide, for the engine the game runs on
+    shaders/           the engine's shaders, to read: lucarne.glsl (what every shader starts
+                       with), sprite.glsl, fill.glsl, text.glsl
   .claude/rules/lucarne.md   written by `lucarne dev`: the guide's index and a link to the engine's
                              source at its version, which Claude Code reads at the start of every
                              session in the game folder
@@ -66,6 +70,11 @@ and again just before playing, then checks it, in three layers that each block:
    game cannot reach the browser). A type error builds, but blocks Play: ▶ and ⌘↵ show the
    errors instead, and so do `?play`, `lucarne.play()` and `lucarne.step()`.
 
+The shaders (`shaders/`) are checked with them, and a mistake blocks Play the same way, listed
+with the type errors (`lucarne.typeErrors()` too) at its file's line: `lucarne dev` reads each
+file whenever one changes (its values, their defaults, `draw`), and Play compiles them with the
+browser's WebGL2 before the game starts.
+
 Errors show in the editor (the Code page's panel, the play screen) and in the terminal. Without
-the local server, the editor plays the committed `game.js` and checks nothing: a game with type
-errors never plays with `lucarne dev`, so it is never committed that way.
+the local server, the editor plays the committed `game.js` and checks its types not, only its
+shaders: a game with type errors never plays with `lucarne dev`, so it is never committed that way.

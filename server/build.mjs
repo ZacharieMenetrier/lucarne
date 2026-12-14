@@ -8,7 +8,8 @@
 // A build has three layers of checks, each blocking:
 //   1. the rules of rules.mjs (no async, no Math.random, no endless loop without a yield…),
 //   2. the bundle itself (rolldown: imports that resolve, syntax),
-//   3. tsc (gametypes.mjs): a game with a type error is built, but never plays.
+//   3. tsc (gametypes.mjs): a game with a type error is built, but never plays; so is a game
+//      whose shaders (shaders/) have a mistake, listed with the type errors (shaders.mjs).
 //
 // The entry is made here, not written by the game: it imports the default export of every
 // actors/<name>.ts and services/<name>.ts and exports them by file name, `actors` and
@@ -23,8 +24,8 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
-import { typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, SETTINGS_FILE, TILES_DIR, isCodeSource } from './layout.mjs'
+import { shaderErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
@@ -130,11 +131,11 @@ export function gameBuilder(folder, logger) {
       // Every time: the game's tags (game.json) and tilesets are in its types.
       tilesets = await tilesetList()
       await writeGameTypes(gameDir)
-      const typeErrors = await typeCheck(gameDir)
+      const typeErrors = [...(await shaderErrors(gameDir)), ...(await typeCheck(gameDir))]
       const types = formatErrors(typeErrors)
       if (types !== lastTypes) {
-        if (typeErrors.length) logger.error(`[lucarne] the game's code has ${typeErrors.length} type error${typeErrors.length === 1 ? '' : 's'} (it plays once there are none):\n${types}`)
-        else if (lastTypes) logger.info('[lucarne] type errors fixed')
+        if (typeErrors.length) logger.error(`[lucarne] the game has ${typeErrors.length} error${typeErrors.length === 1 ? '' : 's'} to fix, in its code's types or its shaders (it plays once there are none):\n${types}`)
+        else if (lastTypes) logger.info('[lucarne] errors fixed')
       }
       lastTypes = types
       return { ok: true, typeErrors }
@@ -176,8 +177,8 @@ export function gameBuilder(folder, logger) {
   }
 
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
-   * when it is code, game.json (its tags are in the game's types), or a tileset that came or
-   * went (their names are too; one drawn on changes nothing there). */
+   * when it is code, game.json (its tags are in the game's types), a shader (its values are
+   * too), or a tileset that came or went (their names are too; one drawn on changes nothing there). */
   function changed(rel) {
     if (rel.startsWith(`${TILES_DIR}/`) && rel.endsWith('.png')) {
       void tilesetList().then((list) => {
@@ -187,7 +188,7 @@ export function gameBuilder(folder, logger) {
       })
       return
     }
-    if (!isCodeSource(rel) && rel !== SETTINGS_FILE) return
+    if (!isCodeSource(rel) && rel !== SETTINGS_FILE && !(rel.startsWith(`${SHADERS_DIR}/`) && rel.endsWith('.glsl'))) return
     soon()
   }
 

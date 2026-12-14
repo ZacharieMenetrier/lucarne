@@ -2,8 +2,8 @@
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
 //   game.json  palette.json  board.json  game.js  tsconfig.json
-//   lucarne/ (lucarne.d.ts, docs/)  .claude/rules/lucarne.md: the engine's, written by `lucarne dev`
-//   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)
+//   lucarne/ (lucarne.d.ts, docs/, shaders/)  .claude/rules/lucarne.md: the engine's, written by `lucarne dev`
+//   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)   shaders/<name>.glsl
 //   sprites/  tiles/  fonts/  maps/  instruments/  songs/  sounds/
 
 export const SETTINGS_FILE = 'game.json'
@@ -23,12 +23,16 @@ export const ENGINE_DIR = 'lucarne'
 export const TYPES_FILE = 'lucarne/lucarne.d.ts'
 /** The guide (the engine's docs/). */
 export const GUIDE_DIR = 'lucarne/docs'
+/** The engine's shaders, readable: its prelude (lucarne.glsl) and its base shaders (sprite, fill, text). */
+export const ENGINE_SHADERS_DIR = 'lucarne/shaders'
 /** The guide's index, where Claude Code loads it at the start of every session in the folder. */
 export const AGENT_RULES_FILE = '.claude/rules/lucarne.md'
 
 export const ACTORS_DIR = 'actors'
 export const SERVICES_DIR = 'services'
 export const CODE_DIR = 'code'
+/** The game's shaders, `<name>.glsl` (see shaders.mjs): written by hand, read by the editor. */
+export const SHADERS_DIR = 'shaders'
 
 export const SPRITES_DIR = 'sprites'
 export const TILES_DIR = 'tiles'
@@ -38,8 +42,13 @@ export const INSTRUMENTS_DIR = 'instruments'
 export const SONGS_DIR = 'songs'
 export const SOUNDS_DIR = 'sounds'
 
-/** The editor's folders, each with the endings of its files: `<name>.<ending>`. */
+/**
+ * The folders the editor reads, each with the endings of its files: `<name>.<ending>`. Its
+ * pages write them all but shaders/, which is written by hand, as code is; the editor reads it
+ * to play the game, and syncs it with GitHub.
+ */
 export const EDITOR_FOLDERS = {
+  [SHADERS_DIR]: ['glsl'],
   [SPRITES_DIR]: ['png', 'json'],
   [TILES_DIR]: ['png', 'json'],
   [FONTS_DIR]: ['png', 'license.txt'],

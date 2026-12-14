@@ -1,5 +1,5 @@
-// The game as the engine plays it, read from the game folder: its data (settings, sprites,
-// fonts, tilesets, maps, sounds, songs and instruments) and its code (game.js). Shared by Play
+// The game as the engine plays it, read from the game folder: its data (settings, palette,
+// shaders, sprites, fonts, tilesets, maps, sounds, songs and instruments) and its code (game.js). Shared by Play
 // in the editor (play.ts), the world editor (actortypes.ts), and a game's web build
 // (player.ts), which reads the same files from the build instead of the game folder.
 
@@ -22,7 +22,7 @@ const describe = (err: unknown) => describeGameError(err)
  * sound, tileset and map, as saved, before its code runs. */
 export async function gameDataFrom(project: Project): Promise<GameData> {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
-  const [{ value: settings }, board, sounds, songs, maps, instruments] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project)])
+  const [{ value: settings }, board, sounds, songs, maps, instruments, shaders] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project), project.loadShaders()])
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
   const [sprites, fonts, tilesets] = await Promise.all([
     loadSprites(project, items((name) => !isTileset(name) && !isFont(name))),
@@ -33,6 +33,7 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
     settings,
     palette: project.palette,
     shadows: project.shadows,
+    shaders,
     sprites,
     fonts,
     sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),
@@ -62,12 +63,12 @@ export function meetingPoint(): string {
 
 /**
  * The version of a game, to play together: guests must have the same code and the same files
- * (sprites, maps, sounds, songs, instruments), since they paint and play from their own copy.
+ * (sprites, maps, sounds, songs, instruments, shaders), since they paint and play from their own copy.
  * From the files' bytes, never from decoded pictures: two browsers may decode a PNG to colors
  * a hair apart, and would see two versions of one game.
  */
 export async function gameVersion(code: string, data: GameData): Promise<string> {
-  const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.sounds, data.songs])]
+  const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.shaders, data.sounds, data.songs])]
   for (const m of data.maps ?? []) parts.push(JSON.stringify({ ...m, planes: m.planes.map((p) => Array.from(p)) }))
   const sources = sourcesOf.get(data)
   for (const [name, f] of sources?.files ?? []) parts.push(JSON.stringify([name, f.json, f.png?.length ?? -1]), ...(f.png ? [f.png as BlobPart] : []))

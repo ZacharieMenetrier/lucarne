@@ -480,7 +480,61 @@ Status: done
   yet `palette`, `nearest()`, `shadowOf()`.
 
 ### 4. Shader files
-Status: todo
+Status: done
+
+- **The one reader** is `server/shaders.mjs` (+ `.d.mts`): `parseShader(name, text)` →
+  `{ source, values: [{ name, type, at, value }], inputs, errors: [{ line, col, message }] }`,
+  and `shadersType()` for lucarne.d.ts. Comments are blanked before reading; defaults are
+  stripped in place (lines kept, so compiler lines are the file's); `value` is the default as
+  numbers (zeros without one), ready for section 5. Values pack sequentially (no back-filling).
+  It refuses: types other than float/int/bool/vec2/vec3/vec4/sampler2D, two uniforms on a line,
+  bad defaults, a default on a sampler2D, `lucarne_` names, duplicates, more than 16 numbers,
+  `#version`, `main`, a missing `vec4 draw(vec2 …)`, a bad file name, and the name `lucarne`
+  (the prelude). **The runtime imports it** (`runtime/gpu/glsl.ts`'s `assemble`): the first
+  runtime → server import, so the layout of values is computed in one place.
+- **Layout.** `SHADERS_DIR`, `ENGINE_SHADERS_DIR` (`lucarne/shaders`), and `shaders: ['glsl']`
+  in `EDITOR_FOLDERS`: that alone gives the web build (`export.mjs`), GitHub sync (`github.ts`,
+  kind "Shader") and the file watcher. `RENDER_FILE` is not added yet (section 7).
+- **Server.** `gametypes.mjs`: `gameShaders()` (base then the game's, base winning a same name
+  for now), `shaderErrors()`, the `type Shaders = …` line replaced like Tag/Layer/Tileset,
+  `runtime/shaders/*.glsl` copied into `lucarne/shaders/` (stale ones removed). `build.mjs`
+  puts the parse errors first in `typeErrors` and rebuilds when a `.glsl` changes; its log and
+  Play's message now say "errors to fix (its code's types, its shaders)".
+- **Runtime.** `GameData.shaders` (`{ name, source }` as saved) → `newArt(data)` in `paint.ts`
+  keeps the game's shaders and palette (`gameShaders()`, `gamePalette()`, shadows completed by
+  `shadowsOf`). `glsl.ts`: `shaderSource(name)` (base first), `shaderNames()`. `webgl.ts`:
+  programs and the palette texture are dropped with the art at each `loadGame`; the palette is
+  an RGBA32F texture on unit 1 (rows: color, Oklab+alpha, shadow), so pass inputs moved to units
+  2+; `shaderErrors(shaders)` compiles in an `OffscreenCanvas` context of its own (lost after);
+  `compileErrors(log)` maps `ERROR: 0:N:` to file lines. `runtime/shader.ts` holds the
+  game-facing `Shaders` type (exported, so it lands in lucarne.d.ts).
+- **Prelude palette blocks** (recorded in `decisions/drawing.md`): `paletteSize` (a global set
+  in `main`, like `size`), `palette(i)`, `nearest(c)` (Oklab distance + alpha², over all colors),
+  `shadowOf(c)`; without a palette both give `c`.
+- **Editor.** `Project.loadShaders()`; `gameDataFrom` reads them; `gameVersion` includes them.
+  Play compiles them after the code check and blocks like type errors (`this.typeErrors`, so
+  `lucarne.typeErrors()` lists them); the web build's player throws at start on a compile error.
+  The OPFS editor gets the same check (no server: compile only, which includes the parse).
+- **Decided without asking** (the section's call, reversible): compiling in the browser, not
+  the server; parse errors in the server's typeErrors; a float default may be written `1`;
+  game shaders named like a base one are typed and checked, but the base one draws until
+  section 7.
+- **Checked in the browser** (Chromium, scratch copy of the example game on 5177 from Bash):
+  real compile errors land on the file's lines (`#line 1` holds); Play blocked by a compile
+  error and by a parse error (from the server), with the message and `typeErrors()`; palette
+  blocks give exactly the expected colors (`palette`, `nearest` of a shifted color, `shadowOf`,
+  see-through ones, `paletteSize`); 0 differing pixels 2D vs WebGL2 at scales 1/3/6, alpha
+  0.25/1; the web build (`web-build`, 5175) contains `game/shaders/` and plays. Bench holds.
+- **Tests.** `tests/shaders.test.mjs` (the reader), `types.test.mjs` (typed values, copies),
+  `build.test.mjs`, `export.test.mjs`, `render.test.ts` (game shaders reach the painter, the
+  palette, `shaderErrors`/`compileErrors`), `net.test.ts` (the version changes with a shader).
+  `tests/browser.ts`'s `OffscreenCanvas` now has no `webgl2` context (it answered 2D before).
+- **For section 5.** Values have defaults (`value`) but `writeQuad` still fills only `color`:
+  a call's shader values, and defaults for the ones not given, go there. `Shaders` in
+  lucarne.d.ts is the type `shader()` and `.with()` take (Partial of it). A sampler2D value is
+  typed `Sprite`; the painter binds inputs only in `pass` so far. Safari still unchecked.
+- **For section 7.** `shaderSource` and `gameShaders()` (gametypes) let the base win a same
+  name: flip both when a game owns its pipeline; the Code page does not list `.glsl` yet.
 
 ### 5. Shaders wherever a color goes
 Status: todo

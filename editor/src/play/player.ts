@@ -16,6 +16,7 @@ import { freshSeed } from '../../../runtime/random'
 import { openSaves } from '../../../runtime/saves'
 import { resetSeats, setLocalId } from '../../../runtime/players'
 import { resetNet, setNetwork } from '../../../runtime/net/net'
+import { shaderErrors } from '../../../runtime/gpu/webgl'
 import { gameDataFrom, gameVersion, importGame, localPlayerId, meetingPoint } from './gamedata'
 import { WebNetwork } from '../../../runtime/net/webrtc'
 import { Project } from '../project'
@@ -96,6 +97,9 @@ async function main() {
   const code = await readText(storage, GAME_CODE_FILE)
   if (code === null) throw new Error(`${GAME_CODE_FILE} is missing from the build.`)
   const data = await gameDataFrom(project)
+  // A build is made from a game whose shaders were read, not compiled: a compiler says the rest here.
+  const broken = shaderErrors(data.shaders ?? [])
+  if (broken.length) throw new Error(`The game's shaders do not compile:\n${broken.map((e) => `${e.file}:${e.line}:${e.col} ${e.message}`).join('\n')}`)
 
   setLocalId(localPlayerId())
   resetSeats()

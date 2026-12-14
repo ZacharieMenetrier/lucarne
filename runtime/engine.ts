@@ -6,7 +6,7 @@
 //
 // A game starts in this order (`playGame`), and `game.restart()` does it all again:
 //
-//   1. loadGame: settings, palette, sprites, tiles, fonts, sounds and maps; the clocks at 0,
+//   1. loadGame: settings, palette, shaders, sprites, tiles, fonts, sounds and maps; the clocks at 0,
 //      the camera, `random` seeded. (The saves are loaded before, once per Play: see
 //      saves.ts.)
 //   2. game.js is imported: the modules' top-level code runs, and may not change the world.
@@ -40,7 +40,7 @@ import type { Instrument } from './sound/sound'
 import { mixSounds, resetHearing } from './sound/hearing'
 import { pictureOf, recordPictures, resetPictures } from './pictures'
 import { paintPicture, useRender } from './frame'
-import { newArt } from './paint'
+import { newArt, type ShaderData } from './paint'
 import { players, seatPlayers } from './players'
 import { setSprites, type SpriteData } from './sprites'
 import { setTags } from './tags'
@@ -54,8 +54,10 @@ export interface GameData {
   /** The palette's colors ("#1a1c2c"). */
   palette?: string[]
   /** Each color's shadow, as chosen in the editor (palette.json's `shadows`, see palette.ts):
-   * art data, which the engine itself does not draw with. */
+   * art data, which the engine itself does not draw with; shaders read it (`shadowOf()`). */
   shadows?: Record<string, string>
+  /** The game's shaders, as saved (shaders/<name>.glsl). */
+  shaders?: ShaderData[]
   sprites?: SpriteData[]
   fonts?: FontData[]
   sounds?: SoundData[]
@@ -94,7 +96,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   setScreenSize(screenSize(settings))
   setTags(settings)
   setLayers(settings)
-  newArt()
+  newArt(data)
   useRender(null)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])

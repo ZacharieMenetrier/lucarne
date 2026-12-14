@@ -70,8 +70,8 @@ export function normalizeFolder(folder: string) {
   return parts.length ? parts.join('/') + '/' : ''
 }
 
-/** The files the editor reads and writes, plus game.js (the code it plays): the only ones that
- * sync. The code it is built from is the Mac's, in git. */
+/** The files the editor reads and writes, plus game.js (the code it plays) and the shaders
+ * (which it plays too): the only ones that sync. The code game.js is built from is the Mac's, in git. */
 export function isSyncedFile(path: string) {
   return path === GAME_CODE_FILE || isEditorFile(path)
 }
@@ -87,6 +87,7 @@ export function groupOf(path: string) {
 
 /** What each folder holds, for a person reading a conflict. */
 const KINDS: Record<EditorFolder, string> = {
+  shaders: 'Shader',
   sprites: 'Sprite',
   tiles: 'Tileset',
   fonts: 'Font',

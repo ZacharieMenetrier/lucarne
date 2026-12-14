@@ -4,6 +4,8 @@
 //   tsconfig.json             how the code is type-checked
 //   lucarne/lucarne.d.ts      the types of what a game imports, each documented
 //   lucarne/docs/             the guide (the engine's docs/)
+//   lucarne/shaders/          the engine's shaders (runtime/shaders/): its prelude, and the
+//                             sprite, fill and text shaders, to read
 //   .claude/rules/lucarne.md  the guide's index, which Claude Code loads at the start of every
 //                             session in the game folder
 //
@@ -20,10 +22,10 @@
 // and a question only the source answers is a page the guide is missing. A local copy
 // (lucarne/source/) waits until AIs are seen needing it (decisions/platforms.md).
 //
-// lucarne.d.ts is the engine's, with three things of the game's own: its tags and its layers
-// (game.json, named in the image card's Boxes and Layers) and its tilesets (tiles/), so that
-// `box('hrut')`, `layer: 'roof'` or `setTile(x, y, { tileset: 'frm', … })` is a type error
-// naming the ones there are.
+// lucarne.d.ts is the engine's, with four things of the game's own: its tags and its layers
+// (game.json, named in the image card's Boxes and Layers), its tilesets (tiles/) and its
+// shaders with their values (shaders/, see shaders.mjs), so that `box('hrut')`, `layer: 'roof'`
+// or `setTile(x, y, { tileset: 'frm', … })` is a type error naming the ones there are.
 //
 // Then, after each build, `tsc` checks the game (TypeScript 7, the engine's own dependency): a
 // game with a type error never plays (see build.mjs).
@@ -34,13 +36,16 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_RULES_FILE, GUIDE_DIR, SETTINGS_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { AGENT_RULES_FILE, ENGINE_SHADERS_DIR, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { PRELUDE, parseShader, shadersType } from './shaders.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** The game-facing API's types, made from runtime/index.ts (see scripts/dts.mjs). */
 export const ENGINE_TYPES = path.resolve(here, '../runtime/lucarne.d.ts')
 /** The guide, for whoever makes a game: copied into every game folder. */
 export const ENGINE_GUIDE = path.resolve(here, '../docs')
+/** The engine's shaders: its prelude and its base shaders, copied into every game folder. */
+export const ENGINE_SHADERS = path.resolve(here, '../runtime/shaders')
 const ENGINE_PACKAGE = JSON.parse(fs.readFileSync(path.resolve(here, '../package.json'), 'utf8'))
 /**
  * The engine's source at the running version: the release's tag (`v0.1.0`). From a checkout of
@@ -74,6 +79,7 @@ export const TSCONFIG = {
 const TAG_TYPE = 'type Tag = string;'
 const LAYER_TYPE = 'type Layer = string;'
 const TILESET_TYPE = 'type Tileset = string;'
+const SHADERS_TYPE = 'type Shaders = Record<string, Record<string, unknown>>;'
 
 /**
  * The names of a list of game.json (its tags, its layers) as runtime/tags.ts and layers.ts read
@@ -91,10 +97,40 @@ async function tilesetsOf(gameDir) {
   return names.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)).filter((n) => !n.includes("'")).sort()
 }
 
-/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer` and `Tileset` the game's names. */
+/** The .glsl files of a folder, [name, text], sorted by name. */
+async function glslFiles(dir) {
+  const names = (await fsp.readdir(dir).catch(() => [])).filter((n) => n.endsWith('.glsl')).sort()
+  return Promise.all(names.map(async (n) => [n.slice(0, -5), await fsp.readFile(path.join(dir, n), 'utf8')]))
+}
+
+/**
+ * Every shader a game draws with, [name, parsed] sorted by name: the engine's base shaders,
+ * then the game's own (shaders/). The engine's are drawn with while a game does not own its
+ * pipeline, so a game's file of the same name does not replace one yet (decisions/drawing.md).
+ */
+export async function gameShaders(gameDir) {
+  const base = (await glslFiles(ENGINE_SHADERS)).filter(([name]) => name !== PRELUDE)
+  const own = (await glslFiles(path.join(gameDir, SHADERS_DIR))).filter(([name]) => !base.some(([b]) => b === name))
+  return [...base, ...own].map(([name, text]) => [name, parseShader(name, text)]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/**
+ * The mistakes in the game's shaders that reading them finds (shaders.mjs), as tsc's errors
+ * are: `{ file, line, col, message }`. They block Play as type errors do; what only a GLSL
+ * compiler finds, the editor finds before Play.
+ */
+export async function shaderErrors(gameDir) {
+  const errors = []
+  for (const [name, text] of await glslFiles(path.join(gameDir, SHADERS_DIR))) {
+    for (const e of parseShader(name, text).errors) errors.push({ file: `${SHADERS_DIR}/${name}.glsl`, ...e })
+  }
+  return errors
+}
+
+/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer`, `Tileset` and `Shaders` the game's. */
 export async function gameTypes(gameDir) {
   const engine = await fsp.readFile(ENGINE_TYPES, 'utf8')
-  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
+  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE, SHADERS_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
   let raw = {}
   try {
     raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
@@ -107,14 +143,24 @@ export async function gameTypes(gameDir) {
     .replace(LAYER_TYPE, `type Layer = ${union(namesOf(raw, 'layers', 16, 'main'))};`)
     // A game with no tileset has no tile to set.
     .replace(TILESET_TYPE, `type Tileset = ${union(await tilesetsOf(gameDir)) || 'never'};`)
+    .replace(SHADERS_TYPE, shadersType(await gameShaders(gameDir)))
 }
 
-/** Writes tsconfig.json and lucarne/lucarne.d.ts into the game folder, when they differ from what they should be. */
+/**
+ * Writes tsconfig.json, lucarne/lucarne.d.ts and lucarne/shaders/ into the game folder, when
+ * they differ from what they should be.
+ */
 export async function writeGameTypes(gameDir) {
+  const shaders = await glslFiles(ENGINE_SHADERS)
   await writeFiles(gameDir, [
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
     [TYPES_FILE, await gameTypes(gameDir)],
+    ...shaders.map(([name, text]) => [`${ENGINE_SHADERS_DIR}/${name}.glsl`, text]),
   ])
+  // A shader the engine no longer has leaves the game's copy too.
+  for (const n of await fsp.readdir(path.join(gameDir, ENGINE_SHADERS_DIR))) {
+    if (!shaders.some(([name]) => `${name}.glsl` === n)) await fsp.rm(path.join(gameDir, ENGINE_SHADERS_DIR, n), { recursive: true })
+  }
 }
 
 /**

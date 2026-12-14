@@ -819,6 +819,13 @@ export declare abstract class Service {
  */
 export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
 /**
+ * Every shader the game can draw with, by name, with its values: the engine's (sprite, fill,
+ * text) and the game's own (shaders/<name>.glsl). In a game folder, lucarne.d.ts lists them
+ * (see server/gametypes.mjs): a `float` or `int` is a number, a `bool` a boolean, a `vec2`
+ * `{ x, y }`, a `vec3` or `vec4` a color ('#rrggbb'), a `sampler2D` a sprite.
+ */
+type Shaders = Record<string, Record<string, unknown>>;
+/**
  * A tileset's name, as in tiles/ (`tiles/farm.png`: `'farm'`). In a game folder, lucarne.d.ts
  * lists the game's own (see server/gametypes.mjs): `'farm' | 'house' | 'water'`.
  */
@@ -925,4 +932,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, Tile, Tileset, ValuesOf, Volume, Waitable };

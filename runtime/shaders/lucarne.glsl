@@ -9,8 +9,15 @@
 //   picture(at)         the art drawn (a sprite's frame, a tile, a glyph) at `at`.
 //   picture(input, at)  another target (in a pass), at `at` in its game pixels.
 //
-// A shader's values are its uniforms (`uniform vec4 color;`). Everything named `lucarne_` is
-// the engine's plumbing: never use it.
+// The palette (palette.json), to call, never applied by the engine:
+//   paletteSize         how many colors it has.
+//   palette(i)          its color i, from 0.
+//   nearest(c)          its color closest to c, as the eye sees colors (opacity counts too).
+//   shadowOf(c)         the shadow of nearest(c): the one picked in the color dialog, else guessed.
+//
+// A shader's values are its uniforms, one per line, a default after `=`:
+// `uniform float density = 0.5;` (float, int, bool, vec2, vec3, vec4; a sampler2D is an input).
+// Everything named `lucarne_` is the engine's plumbing: never use it.
 
 precision highp float;
 precision highp int;
@@ -20,6 +27,8 @@ precision highp sampler2D;
 uniform float time;
 /** The size of what is drawn, in game pixels. */
 vec2 size;
+/** How many colors the palette has. */
+int paletteSize;
 
 /** Another target read by a pass (`uniform sampler2D name;` in a shader). */
 struct Input {
@@ -33,6 +42,9 @@ struct Input {
 // --- The engine's plumbing ---
 
 uniform sampler2D lucarne_page;
+// The palette, one column per color: its color (row 0), in Oklab with its opacity (row 1), its shadow (row 2).
+uniform sampler2D lucarne_palette;
+uniform int lucarne_paletteSize;
 uniform int lucarne_keep;
 in vec2 lucarne_at;
 flat in vec2 lucarne_size;
@@ -53,6 +65,53 @@ vec4 picture(Input from, vec2 at) {
   vec4 c = texelFetch(from.image, ivec2(from.origin) + ivec2(floor(at * from.density)), 0);
   if (!from.premultiplied) return c;
   return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
+}
+
+/** The palette's color `i` (0 to paletteSize - 1). */
+vec4 palette(int i) {
+  return texelFetch(lucarne_palette, ivec2(i, 0), 0);
+}
+
+/** A color in Oklab: lightness, then two axes of hue, where distances match what the eye sees. */
+vec3 lucarne_oklab(vec3 c) {
+  vec3 lin = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+  vec3 lms = vec3(
+    dot(lin, vec3(0.4122214708, 0.5363325363, 0.0514459929)),
+    dot(lin, vec3(0.2119034982, 0.6806995451, 0.1073969566)),
+    dot(lin, vec3(0.0883024619, 0.2817188376, 0.6299787005)));
+  lms = pow(lms, vec3(1.0 / 3.0));
+  return vec3(
+    dot(lms, vec3(0.2104542553, 0.793617785, -0.0040720468)),
+    dot(lms, vec3(1.9779984951, -2.428592205, 0.4505937099)),
+    dot(lms, vec3(0.0259040371, 0.7827717662, -0.808675766)));
+}
+
+/** The place in the palette of the color closest to `c`; -1 without a palette. */
+int lucarne_nearest(vec4 c) {
+  vec4 lab = vec4(lucarne_oklab(c.rgb), c.a);
+  int best = -1;
+  float distance = 1e30;
+  for (int i = 0; i < lucarne_paletteSize; i++) {
+    vec4 d = texelFetch(lucarne_palette, ivec2(i, 1), 0) - lab;
+    float dd = dot(d, d);
+    if (dd < distance) {
+      distance = dd;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** The palette's color closest to `c`, as the eye sees colors, opacity counting too (`c` itself without a palette). */
+vec4 nearest(vec4 c) {
+  int i = lucarne_nearest(c);
+  return i < 0 ? c : palette(i);
+}
+
+/** The shadow of the palette's color closest to `c` (`c` itself without a palette). */
+vec4 shadowOf(vec4 c) {
+  int i = lucarne_nearest(c);
+  return i < 0 ? c : texelFetch(lucarne_palette, ivec2(i, 2), 0);
 }
 
 /** Keeps the pixel or not (keep: 1 opaque only, 2 see-through only), then blends it premultiplied. */

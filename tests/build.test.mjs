@@ -74,6 +74,15 @@ describe('building game.js', () => {
     expect(r.typeErrors).toEqual([expect.objectContaining({ file: 'actors/hero.ts', line: 3, col: 3, message: expect.stringContaining('TS2610') })])
   })
 
+  it("lists the mistakes in the game's shaders with the type errors: they block Play too", async () => {
+    const r = await build({
+      'actors/hero.ts': "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n",
+      'shaders/smoke.glsl': 'uniform float density = 0.5;\nuniform float a = 1.0; uniform float b;\nvec4 draw(vec2 at) { return vec4(density); }\n',
+      'shaders/fine.glsl': 'vec4 draw(vec2 at) { return vec4(1.0); }\n',
+    })
+    expect(r).toEqual({ ok: true, typeErrors: [{ file: 'shaders/smoke.glsl', line: 2, col: 1, message: expect.stringContaining('One value per line') }] })
+  })
+
   it('keeps the source map in memory, its sources relative to the game folder', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-build-'))

@@ -14,6 +14,7 @@ import { MIRRORED, turnedAround, type Turn } from './maps'
 import type { Call } from './screen'
 import type { Rgba } from './colors'
 import type { Sprite } from './sprites'
+import { shadowsOf } from './palette'
 
 /** One rectangle of a target's pixels, through a shader. */
 export interface Quad {
@@ -107,17 +108,47 @@ export class Quads {
 
 // --- The art ------------------------------------------------------------------------
 
-/** Counts the games loaded: a painter that keeps the art (the atlas) lets an older game's go. */
+/** A shader of the game, as saved (shaders/<name>.glsl). */
+export interface ShaderData {
+  name: string
+  source: string
+}
+
+/** What a game draws with besides its sprites: its shaders, and its palette for theirs. */
+export interface DrawingData {
+  shaders?: readonly ShaderData[]
+  /** The palette's colors ("#1a1c2c", "#00000080"). */
+  palette?: readonly string[]
+  /** Each color's shadow, as chosen (see palette.ts: every color gets one). */
+  shadows?: Readonly<Record<string, string>>
+}
+
+/** Counts the games loaded: a painter that keeps the art (the atlas, the programs) lets an older game's go. */
 let art = 0
+let shaders = new Map<string, string>()
+let palette: { colors: string[]; shadows: Record<string, string> } = { colors: [], shadows: {} }
 
 /** The art of the game loaded now: changes with each `loadGame`. */
 export function artGeneration() {
   return art
 }
 
-/** Called by `loadGame`: new sprites, tilesets and fonts. */
-export function newArt() {
+/** Called by `loadGame`: new sprites, tilesets and fonts, and the game's shaders and palette. */
+export function newArt(data: DrawingData = {}) {
   art++
+  shaders = new Map((data.shaders ?? []).map((s) => [s.name, s.source]))
+  const colors = (data.palette ?? []).map((c) => c.toLowerCase()).filter((c) => /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(c))
+  palette = { colors, shadows: shadowsOf(colors, data.shadows) }
+}
+
+/** The game's shaders, by name: their files as saved. */
+export function gameShaders(): ReadonlyMap<string, string> {
+  return shaders
+}
+
+/** The game's palette, each color with its shadow, for the prelude's palette blocks. */
+export function gamePalette(): { readonly colors: readonly string[]; readonly shadows: Readonly<Record<string, string>> } {
+  return palette
 }
 
 // --- Expanding ----------------------------------------------------------------------

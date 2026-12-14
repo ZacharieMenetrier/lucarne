@@ -73,8 +73,17 @@ lands, the guide describes the engine as it is.
   `'#rrggbb'` color, `sampler2D` a sprite (or, in `render.ts`, a target). They are typed in
   `lucarne.d.ts`; a shader that does not compile blocks Play, as a type error does.
   - Every shader gets `at`, `size` and `time`; palette blocks are there to call, never
-    applied: `palette`, `nearest()`, `shadowOf()`. Colors are straight alpha; the prelude does
-    the conversion blending needs.
+    applied: `paletteSize`, `palette(i)`, `nearest(c)` (the closest palette color in Oklab,
+    opacity counting too), `shadowOf(c)` (the shadow of `nearest(c)`); without a palette both
+    give `c`. Colors are straight alpha; the prelude does the conversion blending needs.
+    (The signatures were decided while building step 3: functions over a texture, so a palette
+    of any size needs no array bound.)
+  - Checked in two places (decided while building step 3): `server/shaders.mjs` reads a file
+    (its values, defaults, `draw`, one value per line) for the types and on every build, with
+    the type errors; the editor compiles every shader with WebGL2 before Play, there being no
+    GLSL compiler in Node worth its weight. Both list errors as tsc does, so Play,
+    `lucarne.typeErrors()` and the Code page show them alike. A web build is checked by its
+    reading only; a compile error there stops the game at its start.
   - `at` is in game pixels from the quad's top left, y down, at the center of the pixel
     computed (`floor(at)` is the pixel); with fractions on a display target. A sprite as an
     input is read in its frame's pixels, from its top left, mirrored if it is. A target's

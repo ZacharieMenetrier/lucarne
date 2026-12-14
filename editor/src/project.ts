@@ -50,6 +50,7 @@ import {
   MAPS_DIR,
   PALETTE_FILE,
   SETTINGS_FILE,
+  SHADERS_DIR,
   SONGS_DIR,
   SOUNDS_DIR,
   SPRITES_DIR,
@@ -675,6 +676,18 @@ export class Project {
 
   async deleteSong(name: string) {
     await this.drop(`${SONGS_DIR}/${name}.json`)
+  }
+
+  /**
+   * The game's shaders, shaders/<name>.glsl as saved, sorted by name. A file named as no
+   * shader may be is read too: the engine says what is wrong with it (server/shaders.mjs).
+   */
+  async loadShaders(): Promise<{ name: string; source: string }[]> {
+    const files = await this.storage.readAll(SHADERS_DIR)
+    return [...files]
+      .filter(([file]) => file.endsWith('.glsl'))
+      .map(([file, data]) => ({ name: file.slice(0, -5), source: decoder.decode(data) }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   }
 
   /** Sound names: sounds/<name>.json (the game's own). */

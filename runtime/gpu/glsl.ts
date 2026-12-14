@@ -1,31 +1,32 @@
 // A shader file made into what WebGL2 compiles: `#version 300 es`, the prelude
-// (shaders/lucarne.glsl), the file, then a `main` that calls its `draw(at)`.
+// (shaders/lucarne.glsl), the file as server/shaders.mjs reads it (its defaults stripped), then
+// a `main` that calls its `draw(at)`.
 //
 // A shader's uniforms are its values. So that things drawn through the same shader with
 // different values still go in one draw call, values are not GL uniforms: each is carried by
 // the quad's vertices, in four vec4s (16 numbers, a vec3 or vec4 never across two), and `main`
 // copies them into globals of the same names. A `sampler2D` stays a uniform, as an `Input`
-// (see the prelude). `uniform <type> <name>;` is all that is read of a file here; defaults and
-// a game's own shaders come later (decisions/drawing.md).
+// (see the prelude).
+//
+// The shaders are the engine's (runtime/shaders/) and the game's (shaders/, given by
+// `loadGame`). For now the engine's own draw what the engine draws: a game's file of the same
+// name replaces it only once a game owns its pipeline (decisions/drawing.md).
 
 /// <reference path="./raw.d.ts" />
 import prelude from '../shaders/lucarne.glsl?raw'
 import fill from '../shaders/fill.glsl?raw'
 import sprite from '../shaders/sprite.glsl?raw'
 import text from '../shaders/text.glsl?raw'
+import { VALUE_FLOATS, VALUE_TYPES, parseShader, type ShaderValue } from '../../server/shaders.mjs'
+import { gameShaders } from '../paint'
+
+export { VALUE_FLOATS }
 
 /** The engine's own shaders, by name (runtime/shaders/). */
 export const BASE_SHADERS: Readonly<Record<string, string>> = { sprite, fill, text }
 
-/** A value's type, and how many numbers it takes. */
-const SIZES: Record<string, number> = { float: 1, int: 1, bool: 1, vec2: 2, vec3: 3, vec4: 4 }
-
 /** A shader's value: its name, type, and where its numbers are among the quad's 16 (`at` the first). */
-export interface Value {
-  name: string
-  type: string
-  at: number
-}
+export type Value = ShaderValue
 
 export interface Assembled {
   fragment: string
@@ -34,38 +35,35 @@ export interface Assembled {
   inputs: string[]
 }
 
-/** How many numbers a quad carries for its shader's values. */
-export const VALUE_FLOATS = 16
+/** The source of shader `name`: the engine's, else the game's; undefined when there is none. */
+export function shaderSource(name: string): string | undefined {
+  return BASE_SHADERS[name] ?? gameShaders().get(name)
+}
 
-const UNIFORM = /^[ \t]*uniform[ \t]+(?:(?:lowp|mediump|highp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*;[ \t]*$/gm
+/** Every shader's name, the engine's and the game's. */
+export function shaderNames(): string[] {
+  return [...new Set([...Object.keys(BASE_SHADERS), ...gameShaders().keys()])]
+}
 
-/** Assembles shader `name` from its file's source. Throws, naming it, on a value it cannot carry. */
+/**
+ * Assembles shader `name` from its file's source. Throws, naming its file and line, on a
+ * mistake server/shaders.mjs finds (the editor finds them before Play: see `shaderErrors`).
+ */
 export function assemble(name: string, source: string): Assembled {
-  const values: Value[] = []
-  const inputs: string[] = []
-  let next = 0
-  const body = source.replace(UNIFORM, (_line, type: string, id: string) => {
-    if (type === 'sampler2D') {
-      inputs.push(id)
-      return `uniform Input ${id};`
-    }
-    const n = SIZES[type]
-    if (!n) throw new Error(`shaders/${name}.glsl: a value is a float, int, bool, vec2, vec3, vec4 or sampler2D, not ${type} (uniform ${type} ${id}).`)
-    // A vec3 or vec4 starts a vec4 of its own when it would not fit in what is left of one.
-    if ((next % 4) + n > 4) next = Math.ceil(next / 4) * 4
-    if (next + n > VALUE_FLOATS) throw new Error(`shaders/${name}.glsl: its values take more than ${VALUE_FLOATS} numbers.`)
-    values.push({ name: id, type, at: next })
-    next += n
-    return `${type} ${id};`
+  const { source: body, values, inputs, errors } = parseShader(name, source)
+  if (errors.length) throw new Error(`shaders/${name}.glsl:${errors[0].line}:${errors[0].col} ${errors[0].message}`)
+  const withInputs = body.replace(/^([ \t]*)uniform[ \t]+(?:(?:lowp|mediump|highp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*;[ \t]*$/gm, (_line, indent: string, type: string, id: string) => {
+    if (type === 'sampler2D') return `${indent}uniform Input ${id};`
+    return `${indent}${type} ${id};`
   })
   const copies = values.map((v) => {
-    const n = SIZES[v.type]
+    const n = VALUE_TYPES[v.type].size
     const parts = `lucarne_values[${v.at >> 2}].${'xyzw'.slice(v.at & 3, (v.at & 3) + n)}`
     if (v.type === 'int') return `  ${v.name} = int(${parts});`
     if (v.type === 'bool') return `  ${v.name} = ${parts} != 0.0;`
     return `  ${v.name} = ${parts};`
   })
-  const fragment = `#version 300 es\n${prelude}\n#line 1\n${body}\nvoid main() {\n  size = lucarne_size;\n${copies.join('\n')}\n  lucarne_finish(draw(lucarne_at));\n}\n`
+  const fragment = `#version 300 es\n${prelude}\n#line 1\n${withInputs}\nvoid main() {\n  size = lucarne_size;\n  paletteSize = lucarne_paletteSize;\n${copies.join('\n')}\n  lucarne_finish(draw(lucarne_at));\n}\n`
   return { fragment, values, inputs }
 }
 

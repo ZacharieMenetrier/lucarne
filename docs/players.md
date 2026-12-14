@@ -90,7 +90,7 @@ code, on these building blocks:
 - `yield* net.join(code)` joins the game hosted under that code: this machine's own game stops,
   and the script never goes on. It throws when it cannot, saying why for a person to read: no
   game with that code, another version of the game (both copies must be the same: code, sprites,
-  maps, sounds, songs and instruments, compared by their files when going online), full (8
+  maps, sounds, songs, instruments and shaders, compared by their files when going online), full (8
   players), or no connection (the host's game did not answer, or the two networks do not let
   the machines connect directly: nothing relays a game). Stopping the script that joins (a
   "cancel" in the game's menu) cancels the join, as does a restart: this machine keeps its game.
