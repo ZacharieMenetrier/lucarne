@@ -4,7 +4,9 @@
 // A picture is sent by names, never by pixels: a sprite by its name and frame, text by its
 // font's name. The guest has its own copy of the game (joining checks they are the same), and
 // paints from it. Each actor's calls are kept as one piece of text: an actor that drew the
-// same as before is not sent again, only where it is.
+// same as before is not sent again, only where it is. A shader goes by its name and the values
+// given (a sprite among them by name, frame and mirroring): one whose values change every
+// update has its actor sent every update.
 //
 // Packets are lost or come out of order (the play channel never resends: an old picture is
 // worth nothing). So each packet is the difference from a picture the guest said it has (its
@@ -13,8 +15,9 @@
 
 import { font, type Font } from '../fonts'
 import type { Drawn, Picture } from '../pictures'
-import type { Call } from '../screen'
-import { findSprite } from '../sprites'
+import type { Call, Paint } from '../screen'
+import { Shader, shaderFrom } from '../shader'
+import { Sprite, findSprite } from '../sprites'
 
 /** A picture as text, by part: what two pictures are compared by. */
 export interface Wire {
@@ -71,19 +74,58 @@ export function callsText(calls: readonly Call[]): string {
   return text
 }
 
+/** Six significant digits: a shader's value as the GPU reads it (a float), shorter. */
+const digits = (v: number) => Number(v.toPrecision(6))
+
+/** A shader as text: [name, values], a sprite among them as [name, frame] or [name, frame, 1] mirrored. */
+function writeShader(s: Shader): unknown[] {
+  const values: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(s.values)) {
+    if (v instanceof Sprite) values[k] = v.flipX ? [v.name, v.frame, 1] : [v.name, v.frame]
+    else if (typeof v === 'number') values[k] = digits(v)
+    else if (typeof v === 'object' && v) values[k] = { x: digits((v as { x: number }).x), y: digits((v as { y: number }).y) }
+    else values[k] = v
+  }
+  return [s.name, values]
+}
+
+/** A shader from text, with this machine's shaders and sprites: null when it has not that shader. */
+function readShader(w: unknown): Shader | null {
+  if (!Array.isArray(w)) return null
+  const values: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries((w[1] ?? {}) as Record<string, unknown>)) {
+    if (!Array.isArray(v)) {
+      values[k] = v
+      continue
+    }
+    const s = findSprite(v[0] as string)
+    if (s) values[k] = s.art.stills[Math.min(v[1] as number, s.frames - 1)].at(0, 0, v[2] === 1)
+  }
+  return shaderFrom(w[0] as string, values)
+}
+
+const paintText = (p: Paint) => (typeof p === 'string' ? p : writeShader(p))
+/** A color as sent, or a shader: null when this machine has not that shader. */
+const readPaint = (p: unknown): Paint | null => (typeof p === 'string' ? p : readShader(p))
+
 function writeCalls(calls: readonly Call[]): string {
   return JSON.stringify(calls.map((c) => {
     switch (c.op) {
       case 'clear':
-        return ['c', c.color]
+        return ['c', paintText(c.color)]
       case 'rect':
-        return ['r', r(c.x), r(c.y), r(c.w), r(c.h), c.color]
-      case 'sprite':
-        return c.flip ? ['s', c.sprite.name, c.frame, r(c.x), r(c.y), 1] : ['s', c.sprite.name, c.frame, r(c.x), r(c.y)]
-      case 'panel':
-        return ['p', c.sprite.name, c.frame, r(c.x), r(c.y), r(c.w), r(c.h)]
+        return ['r', r(c.x), r(c.y), r(c.w), r(c.h), paintText(c.color)]
+      case 'sprite': {
+        const s = ['s', c.sprite.name, c.frame, r(c.x), r(c.y)]
+        if (c.shader) return [...s, c.flip ? 1 : 0, writeShader(c.shader)]
+        return c.flip ? [...s, 1] : s
+      }
+      case 'panel': {
+        const p = ['p', c.sprite.name, c.frame, r(c.x), r(c.y), r(c.w), r(c.h)]
+        return c.shader ? [...p, writeShader(c.shader)] : p
+      }
       case 'text':
-        return c.width === undefined ? ['t', c.text, r(c.x), r(c.y), c.color, c.font.name] : ['t', c.text, r(c.x), r(c.y), c.color, c.font.name, c.width]
+        return c.width === undefined ? ['t', c.text, r(c.x), r(c.y), paintText(c.color), c.font.name] : ['t', c.text, r(c.x), r(c.y), paintText(c.color), c.font.name, c.width]
     }
   }))
 }
@@ -93,25 +135,36 @@ export function readCalls(text: string): Call[] {
   const out: Call[] = []
   for (const c of JSON.parse(text) as unknown[][]) {
     switch (c[0]) {
-      case 'c':
-        out.push({ op: 'clear', color: c[1] as string })
+      case 'c': {
+        const color = readPaint(c[1])
+        if (color) out.push({ op: 'clear', color })
         break
-      case 'r':
-        out.push({ op: 'rect', x: c[1] as number, y: c[2] as number, w: c[3] as number, h: c[4] as number, color: c[5] as string })
+      }
+      case 'r': {
+        const color = readPaint(c[5])
+        if (color) out.push({ op: 'rect', x: c[1] as number, y: c[2] as number, w: c[3] as number, h: c[4] as number, color })
         break
+      }
       case 's': {
         const s = findSprite(c[1] as string)
-        if (s) out.push({ op: 'sprite', sprite: s, frame: Math.min(c[2] as number, s.frames - 1), x: c[3] as number, y: c[4] as number, flip: c[5] === 1 })
+        if (!s) break
+        const call: Call = { op: 'sprite', sprite: s, frame: Math.min(c[2] as number, s.frames - 1), x: c[3] as number, y: c[4] as number, flip: c[5] === 1 }
+        const shader = c[6] === undefined ? null : readShader(c[6])
+        out.push(shader ? { ...call, shader } : call)
         break
       }
       case 'p': {
         const s = findSprite(c[1] as string)
-        if (s) out.push({ op: 'panel', sprite: s, frame: Math.min(c[2] as number, s.frames - 1), x: c[3] as number, y: c[4] as number, w: c[5] as number, h: c[6] as number })
+        if (!s) break
+        const call: Call = { op: 'panel', sprite: s, frame: Math.min(c[2] as number, s.frames - 1), x: c[3] as number, y: c[4] as number, w: c[5] as number, h: c[6] as number }
+        const shader = c[7] === undefined ? null : readShader(c[7])
+        out.push(shader ? { ...call, shader } : call)
         break
       }
       case 't': {
         const f = fontNamed(c[5] as string)
-        if (f) out.push(c[6] === undefined ? { op: 'text', text: c[1] as string, x: c[2] as number, y: c[3] as number, color: c[4] as string, font: f } : { op: 'text', text: c[1] as string, x: c[2] as number, y: c[3] as number, color: c[4] as string, font: f, width: c[6] as number })
+        const color = readPaint(c[4])
+        if (f && color) out.push(c[6] === undefined ? { op: 'text', text: c[1] as string, x: c[2] as number, y: c[3] as number, color, font: f } : { op: 'text', text: c[1] as string, x: c[2] as number, y: c[3] as number, color, font: f, width: c[6] as number })
         break
       }
     }

@@ -11,22 +11,32 @@
 // origin in the target's pixels (`setOrigin`): where (0, 0) of what is expanded lands.
 
 import { MIRRORED, turnedAround, type Turn } from './maps'
-import type { Call } from './screen'
+import type { Call, Paint } from './screen'
+import type { Shader } from './shader'
 import type { Rgba } from './colors'
 import type { Sprite } from './sprites'
 import { shadowsOf } from './palette'
 
 /** One rectangle of a target's pixels, through a shader. */
 export interface Quad {
-  /** The shader it is drawn through: 'sprite', 'fill' or 'text' (see runtime/shaders/). */
+  /** The shader it is drawn through: the call's, else the base one, 'sprite', 'fill' or 'text' (see runtime/shaders/). */
   shader: string
+  /** The call's shader with its values, null for a base one (`color` is then a fill's or a text's). */
+  look: Shader | null
   /** The art it shows (a sprite's, a tileset's, a font's sheet), null for a fill. */
   sheet: CanvasImageSource | null
-  /** The part of the sheet shown, in its pixels; for a fill, its size in game pixels. */
+  /** The part of the sheet shown, in its pixels (a sprite's frame, a tile, a glyph); for a fill, its size in game pixels. */
   sx: number
   sy: number
   sw: number
   sh: number
+  /**
+   * Its size in game pixels: the shader's `size`, `at` going from (0, 0) to it across the quad.
+   * The art's own size but for a panel, whose frame is stretched over it: its middle row and
+   * column fill what the edges leave.
+   */
+  w: number
+  h: number
   /** Where it goes, in the target's pixels, before it is turned (within that rectangle). */
   dx: number
   dy: number
@@ -34,7 +44,7 @@ export interface Quad {
   dh: number
   /** Mirrored and turned, as tiles are (see `Turn` in maps.ts): around the middle of where it goes. */
   turn: Turn
-  /** A fill's or a text's color, as the game wrote it ('' for a sprite). */
+  /** A base fill's or text's color, as the game wrote it ('' otherwise). */
   color: string
 }
 
@@ -85,16 +95,19 @@ export class Quads {
   readonly list: Quad[] = []
   count = 0
 
-  add(shader: string, sheet: CanvasImageSource | null, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, turn: Turn, color: string) {
+  add(shader: string, look: Shader | null, sheet: CanvasImageSource | null, sx: number, sy: number, sw: number, sh: number, w: number, h: number, dx: number, dy: number, dw: number, dh: number, turn: Turn, color: string) {
     let q = this.list[this.count]
-    if (!q) q = this.list[this.count] = { shader, sheet, sx, sy, sw, sh, dx, dy, dw, dh, turn, color }
+    if (!q) q = this.list[this.count] = { shader, look, sheet, sx, sy, sw, sh, w, h, dx, dy, dw, dh, turn, color }
     else {
       q.shader = shader
+      q.look = look
       q.sheet = sheet
       q.sx = sx
       q.sy = sy
       q.sw = sw
       q.sh = sh
+      q.w = w
+      q.h = h
       q.dx = dx
       q.dy = dy
       q.dw = dw
@@ -181,31 +194,42 @@ export function setOrigin(x: number, y: number) {
   originY = y
 }
 
+/** The shader a fill or a text is drawn through, by name: the call's, or the base one with its color. */
+function shaderOf(p: Paint, base: string): string {
+  return typeof p === 'string' ? base : String(p.name)
+}
+
 /** Expands recorded calls, around the origin. */
 export function expandCalls(list: readonly Call[]) {
   if (!out) return
   for (const c of list) {
     switch (c.op) {
-      case 'clear':
-        out.add('fill', null, 0, 0, clipWidth / density, clipHeight / density, 0, 0, clipWidth, clipHeight, 0, c.color)
+      case 'clear': {
+        const w = clipWidth / density
+        const h = clipHeight / density
+        out.add(shaderOf(c.color, 'fill'), typeof c.color === 'string' ? null : c.color, null, 0, 0, w, h, w, h, 0, 0, clipWidth, clipHeight, 0, typeof c.color === 'string' ? c.color : '')
         break
+      }
       case 'rect': {
         const left = px(c.x, originX)
         const top = px(c.y, originY)
         const w = px(c.x + c.w, originX) - left
         const h = px(c.y + c.h, originY) - top
-        if (!outside(left, top, w, h)) out.add('fill', null, 0, 0, c.w, c.h, left, top, w, h, 0, c.color)
+        if (!outside(left, top, w, h)) out.add(shaderOf(c.color, 'fill'), typeof c.color === 'string' ? null : c.color, null, 0, 0, c.w, c.h, c.w, c.h, left, top, w, h, 0, typeof c.color === 'string' ? c.color : '')
         break
       }
       case 'sprite':
-        expandSprite(c.sprite, c.frame, c.x, c.y, c.flip)
+        expandSprite(c.sprite, c.frame, c.x, c.y, c.flip, c.shader ?? null)
         break
       case 'panel':
-        expandPanel(c.sprite, c.frame, c.x, c.y, c.w, c.h)
+        expandPanel(c.sprite, c.frame, c.x, c.y, c.w, c.h, c.shader ?? null)
         break
       case 'text': {
         const f = c.font
         const h = f.cellHeight
+        const shader = shaderOf(c.color, 'text')
+        const look = typeof c.color === 'string' ? null : c.color
+        const color = typeof c.color === 'string' ? c.color : ''
         let line = 0
         for (const content of f.lines(c.text, c.width)) {
           let cx = c.x
@@ -214,7 +238,7 @@ export function expandCalls(list: readonly Call[]) {
             // A space is blank: nothing to stamp.
             const g = f.glyph(ch)
             const left = px(cx, originX)
-            if (g && !outside(left, top, g.width * density, h * density)) out.add('text', f.sheet, g.x, g.y, g.width, h, left, top, g.width * density, h * density, 0, c.color)
+            if (g && !outside(left, top, g.width * density, h * density)) out.add(shader, look, f.sheet, g.x, g.y, g.width, h, g.width, h, left, top, g.width * density, h * density, 0, color)
             cx += f.advance(ch)
           }
           line++
@@ -225,37 +249,27 @@ export function expandCalls(list: readonly Call[]) {
   }
 }
 
-function expandSprite(s: Sprite, frame: number, x: number, y: number, flipX: boolean) {
+function expandSprite(s: Sprite, frame: number, x: number, y: number, flipX: boolean, look: Shader | null) {
   const { width: w, height: h } = s
   const ox = flipX ? w - 1 - s.origin.x : s.origin.x
   const left = px(x, originX) - ox * density
   const top = px(y, originY) - s.origin.y * density
   if (outside(left, top, w * density, h * density)) return
-  out!.add('sprite', s.art.sheet, frame * w, 0, w, h, left, top, w * density, h * density, flipX ? MIRRORED : 0, '')
+  out!.add(look ? String(look.name) : 'sprite', look, s.art.sheet, frame * w, 0, w, h, w, h, left, top, w * density, h * density, flipX ? MIRRORED : 0, '')
 }
 
-function expandPanel(s: Sprite, frame: number, x: number, y: number, width: number, height: number) {
-  if (outside(px(x, originX), px(y, originY), width * density, height * density)) return
-  const sx = frame * s.width
-  // The middle pixel stretches; what is before and after it stays.
-  const cx = Math.floor(s.width / 2)
-  const cy = Math.floor(s.height / 2)
-  const xs = [0, cx, cx + 1, s.width]
-  const ys = [0, cy, cy + 1, s.height]
-  const right = s.width - cx - 1
-  const bottom = s.height - cy - 1
-  const dx = [x, x + cx, x + width - right, x + width]
-  const dy = [y, y + cy, y + height - bottom, y + height]
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const left = px(dx[col], originX)
-      const top = px(dy[row], originY)
-      const w = px(dx[col + 1], originX) - left
-      const h = px(dy[row + 1], originY) - top
-      if (w <= 0 || h <= 0 || xs[col + 1] === xs[col] || ys[row + 1] === ys[row]) continue
-      out!.add('sprite', s.art.sheet, sx + xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], left, top, w, h, 0, '')
-    }
-  }
+/**
+ * A panel is one quad, its frame stretched over the box: each painter stretches its middle row
+ * and column (the WebGL2 painter in the prelude's `picture`, so a shader's `at` runs over the
+ * box; the 2D painter in pieces).
+ */
+function expandPanel(s: Sprite, frame: number, x: number, y: number, width: number, height: number, look: Shader | null) {
+  const left = px(x, originX)
+  const top = px(y, originY)
+  const w = px(x + width, originX) - left
+  const h = px(y + height, originY) - top
+  if (w <= 0 || h <= 0 || outside(left, top, w, h)) return
+  out!.add(look ? String(look.name) : 'sprite', look, s.art.sheet, frame * s.width, 0, s.width, s.height, width, height, left, top, w, h, 0, '')
 }
 
 /**
@@ -274,7 +288,7 @@ export function expandPlaced(s: Sprite, turn: Turn, ms: number) {
   // centered where the turned frame goes.
   const dw = s.width * density
   const dh = s.height * density
-  out.add('sprite', s.art.sheet, s.art.frameAt(ms) * s.width, 0, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn, '')
+  out.add('sprite', null, s.art.sheet, s.art.frameAt(ms) * s.width, 0, s.width, s.height, s.width, s.height, left + (w - dw) / 2, top + (h - dh) / 2, dw, dh, turn, '')
 }
 
 /**
@@ -284,7 +298,7 @@ export function expandPlaced(s: Sprite, turn: Turn, ms: number) {
  */
 export function drawTile(sheet: CanvasImageSource, sx: number, sy: number, size: number, x: number, y: number, turn: Turn = 0) {
   if (!out) return
-  out.add('sprite', sheet, sx, sy, size, size, px(x, originX), px(y, originY), size * density, size * density, turn, '')
+  out.add('sprite', null, sheet, sx, sy, size, size, size, size, px(x, originX), px(y, originY), size * density, size * density, turn, '')
 }
 
 /**
@@ -297,7 +311,7 @@ export function drawTilePart(sheet: CanvasImageSource, sx: number, sy: number, w
   const top = px(y, originY)
   const dw = px(x + w, originX) - left
   const dh = px(y + h, originY) - top
-  out.add('sprite', sheet, sx, sy, w, h, left, top, dw, dh, 0, '')
+  out.add('sprite', null, sheet, sx, sy, w, h, w, h, left, top, dw, dh, 0, '')
 }
 
 /** Is a rectangle of the target's pixels off it? */

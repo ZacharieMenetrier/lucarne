@@ -537,7 +537,51 @@ Status: done
   name: flip both when a game owns its pipeline; the Code page does not list `.glsl` yet.
 
 ### 5. Shaders wherever a color goes
-Status: todo
+Status: done
+
+- **API.** `runtime/shader.ts`: `shader(name)` and the immutable `Shader` (`name`, `.with()`;
+  `values` @internal), exported with its type from `runtime/index.ts`. `.with()` checks each value
+  against the file (`layoutOf`, `parseShader` cached per `artGeneration`), so a wrong name or
+  type throws at the game's line. `screen.clear/rect/text` take `string | Shader`
+  (`Paint` in `screen.ts`); `screen.sprite(s, shader?)` and `screen.panel(…, shader?)` a shader
+  after (`panel` now also refuses a non-sprite). `Call` carries `color: Paint` or `shader?`.
+- **Quads** (`paint.ts`) gained `look` (the call's `Shader`, null for a base one) and `w`, `h`
+  (the size in game pixels, `at` going 0 → w across the quad). **A panel is now one quad**
+  (`sw`×`sh` the frame, `w`×`h` the box): the prelude's `picture(at)` stretches the middle
+  row/column itself (a vertex attribute `a_frame`, the art's own size, zero for a fill so
+  `picture()` reads nothing; VERTEX_FLOATS 24 → 26), the 2D painter cuts it into nine pieces
+  (`paintPanel` in `canvas.ts`, clipped when the box is smaller than the frame: both painters
+  used to draw edges outside such a box). A shader's `at` on a panel is the box.
+- **WebGL2** (`gpu/webgl.ts`): `valuesOf(program, quad)` gives the 16 numbers (`packedValues` of
+  the look, cached per Shader; else the defaults, with a base fill's/text's color); `writeQuad`
+  takes them. A `sampler2D` value is a sprite: bound per run on units 2+ (`bindSprites`), the
+  run broken when the look changes for a shader with inputs; `Input` got `mirrored`.
+- **2D painter**: a call with a game's shader draws its base look without it (sprite as saved,
+  glyph untinted, rect nothing).
+- **Wire**: a paint is a color string or `[name, values]`, a sprite value `[name, frame(, 1)]`,
+  numbers `toPrecision(6)`; sprite/panel calls append the shader (sprite: the flip slot is then
+  always written). A guest without the shader drops the call (cannot happen: versions match).
+- **Decided without asking** (recorded in `decisions/drawing.md`, reversible): `clear` takes a
+  shader; text runs it per character; six significant digits online; the 2D base look.
+- **Checked in the browser** (Chromium, scratch copy of the example game on 5177 from Bash, the
+  same module-import comparison as section 3): 0 differing pixels at scales 1/2/3/5/6 between the
+  2D and WebGL2 painters on panels of every shape (fractional, 2×12, 3×3 smaller than the 9×9
+  frame), the example game's picture, an identity shader on sprites/panels (= base), a red
+  `picture(at).a` text shader (= red text), a flat shader rect (= the color, see-through), a
+  sprite input read by a rect (= the sprite, mirrored too). `time` in a game's own flash shader
+  (white for 0.5 s after each second) shows on exactly the expected updates.
+- **Online, two headless Chromes** (the `online-test` skill, on the scratch game, a service that
+  hosts on north and joins from a field set by the page): the guest joined, showed the host's
+  flashing hero and a sprite-input rect; `lucarne.picture()` on host and guest byte-identical.
+- **Tests.** `render.test.ts` ("shaders on calls": making/checking, quads and vertices, a panel
+  as one quad, the 2D base look), `net.test.ts` (a call with every kind of value round-trips,
+  diffs when a value changes), `types.test.mjs` (`shader()` typed by name and values).
+  `npm run bench`: a 15,000-actor frame 0.73 ms.
+- **For section 6.** The scratch driver that worked: Chrome headless with the skill's flags,
+  `Page.navigate`, `Runtime.evaluate`; host/join through a game service, since `net.host()` is
+  a script. Resume the play bar's pause after `lucarne.step`, or nothing is sent. Node 22's
+  global `WebSocket` is enough for CDP. `lucarne.online().bytes` is the per-update figure.
+- **Not done.** Safari and Firefox still unchecked (the person plays in Safari).
 
 ### 6. Bandwidth, measured
 Status: todo

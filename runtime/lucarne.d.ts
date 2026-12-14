@@ -719,6 +719,35 @@ declare class Font {
  * in fonts/ (with several, name the one you want).
  */
 export declare function font(name?: string): Font;
+/**
+ * Every shader the game can draw with, by name, with its values: the engine's (sprite, fill,
+ * text) and the game's own (shaders/<name>.glsl). In a game folder, lucarne.d.ts lists them
+ * (see server/gametypes.mjs): a `float` or `int` is a number, a `bool` a boolean, a `vec2`
+ * `{ x, y }`, a `vec3` or `vec4` a color ('#rrggbb'), a `sampler2D` a sprite.
+ */
+type Shaders = Record<string, Record<string, unknown>>;
+/**
+ * A shader to draw with, by name, and its values: what `shader()` gives. It never changes:
+ * `with()` gives another.
+ */
+declare class Shader<N extends keyof Shaders = keyof Shaders> {
+  /** Its name: shaders/<name>.glsl, or one of the engine's (sprite, fill, text). */
+  readonly name: N;
+  /**
+   * The same shader with these values, the others as they were: `shader('smoke').with({
+   * density: 0.4 })`. A number for a `float` or `int` (a whole one), a boolean for a `bool`,
+   * `{ x, y }` for a `vec2`, a color ('#rrggbb', '#rrggbbaa') for a `vec3` or `vec4`, a sprite
+   * for a `sampler2D` (read in the shader with `picture(name, at)`).
+   */
+  with(values: Partial<Shaders[N]>): Shader<N>;
+}
+/**
+ * The shader named `name` (shaders/<name>.glsl, or one of the engine's: sprite, fill, text),
+ * its values the file's defaults: draw with it where a color goes, `screen.rect(0, 0, 8, 8,
+ * shader('smoke'))`, or after a sprite, `screen.sprite(sprite('hero'), shader('flash'))`.
+ * `with()` gives it other values.
+ */
+export declare function shader<N extends keyof Shaders>(name: N): Shader<N>;
 export declare const screen: {
   /** Width of the screen, in game pixels. */
   width: number;
@@ -733,30 +762,41 @@ export declare const screen: {
   readonly viewer: Player;
   /**
    * Fills the whole screen with a color: "#rrggbb", "#rrggbbaa" (see-through), or
-   * "rgba(r, g, b, a)" with `a` from 0 to 1. Any other color throws.
+   * "rgba(r, g, b, a)" with `a` from 0 to 1. Any other color throws. A shader goes wherever a
+   * color goes: `shader('fog')` draws every pixel through it.
    */
-  clear(color: string): void;
-  /** Fills a rectangle with a color ("#1a1c2c", see `clear`). */
-  rect(x: number, y: number, width: number, height: number, color: string): void;
+  clear(color: string | Shader): void;
+  /**
+   * Fills a rectangle with a color ("#1a1c2c", see `clear`), or draws it through a shader
+   * (`shader('smoke')`): its `at` runs over the rectangle, in game pixels.
+   */
+  rect(x: number, y: number, width: number, height: number, color: string | Shader): void;
   /**
    * Draws a sprite: its frame, its origin pixel where it is placed (`sprite('chest').at(0, -4)`),
    * around the actor drawing it in its `draw()`, on the world in the ground's, on the screen in
    * `ui()`. An animation's is `anim.sprite`, the frame it shows where it is.
+   *
+   * Through a shader when one is given (`shader('flash')`): it runs over the frame, its `at`
+   * in the frame's pixels (mirrored when the sprite is), `picture(at)` the sprite's art.
    */
-  sprite(s: Sprite): void;
+  sprite(s: Sprite, shader?: Shader): void;
   /**
    * Draws a sprite's frame as a box of any size, its top left on (x, y): its middle row and
    * middle column stretch, its edges and corners stay as drawn. A window frame is drawn once
    * and fits any text.
+   *
+   * Through a shader when one is given: its `at` runs over the box drawn, `size` is the box,
+   * `picture(at)` the panel's art stretched as it is drawn.
    */
-  panel(s: Sprite, x: number, y: number, width: number, height: number): void;
+  panel(s: Sprite, x: number, y: number, width: number, height: number, shader?: Shader): void;
   /**
    * Writes text with the top of its capitals on y, its first character at x, in the game's
    * font (see fonts.ts): accents rise above y, descenders (g, p) hang below. Lines break at
    * "\n", and between words to fit `options.width`, `font().lineHeight` apart. In a color,
-   * as `clear` takes it.
+   * as `clear` takes it, or through a shader: each character is drawn through it, its `at` in
+   * the character's pixels, `picture(at)` its glyph.
    */
-  text(text: string, x: number, y: number, color: string, options?: TextOptions): void;
+  text(text: string, x: number, y: number, color: string | Shader, options?: TextOptions): void;
 };
 /** Why the last session of this machine as a guest ended, for the game to say. */
 type Ended = 'closed' | 'lost';
@@ -818,13 +858,6 @@ export declare abstract class Service {
  *   inventory = use(Inventory)
  */
 export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
-/**
- * Every shader the game can draw with, by name, with its values: the engine's (sprite, fill,
- * text) and the game's own (shaders/<name>.glsl). In a game folder, lucarne.d.ts lists them
- * (see server/gametypes.mjs): a `float` or `int` is a number, a `bool` a boolean, a `vec2`
- * `{ x, y }`, a `vec3` or `vec4` a color ('#rrggbb'), a `sampler2D` a sprite.
- */
-type Shaders = Record<string, Record<string, unknown>>;
 /**
  * A tileset's name, as in tiles/ (`tiles/farm.png`: `'farm'`). In a game folder, lucarne.d.ts
  * lists the game's own (see server/gametypes.mjs): `'farm' | 'house' | 'water'`.
@@ -932,4 +965,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Box, BoxInit, Button, Camera, Decl, Device, Ended, Font, Game, Input, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, TextOptions, Tile, Tileset, ValuesOf, Volume, Waitable };

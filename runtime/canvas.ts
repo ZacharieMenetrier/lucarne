@@ -2,7 +2,9 @@
 // WebGL2 (gpu/webgl.ts); this one paints the editor's own pictures of actors (`drawActorOn`
 // in pictures.ts), and the tests' screens, whose fake canvases record what is drawn. It draws
 // the art as saved, and every quad through its base look: a sprite's pixels, a fill's color, a
-// text's glyphs in its color. It has no targets and no passes: those need WebGL2.
+// text's glyphs in its color. A call with a shader of the game's gets its base look without it:
+// its art as saved (a glyph untinted), nothing for a fill. It has no targets and no passes:
+// those need WebGL2.
 
 import type { Rgba } from './colors'
 import { MIRRORED, type Turn } from './maps'
@@ -52,14 +54,50 @@ export function canvasPainter(canvas: HTMLCanvasElement | OffscreenCanvas): Pain
 }
 
 function paintQuad(ctx: Context, q: Quad) {
-  if (q.shader === 'fill') {
+  if (!q.sheet) {
+    if (q.look) return
     ctx.fillStyle = q.color
     ctx.fillRect(q.dx, q.dy, q.dw, q.dh)
-  } else if (q.shader === 'text') {
-    ctx.drawImage(tinted(q.sheet!, q.color, q.sx, q.sy, q.sw, q.sh), q.sx, q.sy, q.sw, q.sh, q.dx, q.dy, q.dw, q.dh)
+  } else if (q.shader === 'text' && !q.look) {
+    ctx.drawImage(tinted(q.sheet, q.color, q.sx, q.sy, q.sw, q.sh), q.sx, q.sy, q.sw, q.sh, q.dx, q.dy, q.dw, q.dh)
+  } else if (q.w !== q.sw || q.h !== q.sh) {
+    paintPanel(ctx, q)
   } else {
-    drawTurned(ctx, q.sheet!, q.sx, q.sy, q.sw, q.sh, q.dx, q.dy, q.dw, q.dh, q.turn)
+    drawTurned(ctx, q.sheet, q.sx, q.sy, q.sw, q.sh, q.dx, q.dy, q.dw, q.dh, q.turn)
   }
+}
+
+/**
+ * A panel: its frame in nine pieces, the middle row and column stretched over what the edges
+ * leave of the box (as the prelude's `picture` reads it). Where the box is narrower than the
+ * frame, the right and bottom edges are drawn over the left and top ones, inside the box.
+ */
+function paintPanel(ctx: Context, q: Quad) {
+  const dx = q.dw / q.w
+  const dy = q.dh / q.h
+  const cx = Math.floor(q.sw / 2)
+  const cy = Math.floor(q.sh / 2)
+  const xs = [0, cx, cx + 1, q.sw]
+  const ys = [0, cy, cy + 1, q.sh]
+  const tx = [0, Math.round(cx * dx), q.dw - Math.round((q.sw - cx - 1) * dx), q.dw]
+  const ty = [0, Math.round(cy * dy), q.dh - Math.round((q.sh - cy - 1) * dy), q.dh]
+  // A box smaller than the frame: its edges, drawn over each other, stay inside it.
+  const clip = tx[2] < tx[1] || ty[2] < ty[1]
+  if (clip) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(q.dx, q.dy, q.dw, q.dh)
+    ctx.clip()
+  }
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const w = tx[col + 1] - tx[col]
+      const h = ty[row + 1] - ty[row]
+      if (w <= 0 || h <= 0 || xs[col + 1] === xs[col] || ys[row + 1] === ys[row]) continue
+      ctx.drawImage(q.sheet!, q.sx + xs[col], q.sy + ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row], q.dx + tx[col], q.dy + ty[row], w, h)
+    }
+  }
+  if (clip) ctx.restore()
 }
 
 function css([r, g, b, a]: Rgba) {

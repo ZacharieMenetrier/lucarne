@@ -64,6 +64,13 @@ lands, the guide describes the engine as it is.
   reading what is drawn below (`below()`: draw it into a target and pass it, its cost
   visible); `render.ts` drawing things through its own shader (`drawArt`), and any second
   verb: two shaders for one thing.
+  Decided while building step 3 (shaders on calls), reversible: `screen.clear` takes a shader
+  too (a color does); on a text, the shader runs per character, `at` and `picture(at)` the
+  glyph's; a panel is one quad, its frame stretched in the prelude's `picture(at)`, and a box
+  smaller than its frame keeps its edges inside it on both painters; a value is checked at
+  `.with()`, at the game's line; online, numbers travel with six significant digits. The
+  editor's 2D canvas draws a call with a game's shader without it: the art as saved, a glyph
+  untinted, a rectangle not at all.
 
 - **A shader is a file**, `shaders/<name>.glsl`, GLSL ES 3.00, with one function,
   `vec4 draw(vec2 at)`. The engine puts a readable prelude in front

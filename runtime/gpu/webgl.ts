@@ -18,7 +18,8 @@
 //
 // Batching: the quads of one `draw` are written into one vertex buffer, uploaded once, and drawn
 // with one call per run of the same shader and atlas page (a fill needs no page, and never
-// breaks a run).
+// breaks a run). A shader's values ride on the vertices, so different values never break a run;
+// sprites given as inputs are uniforms, so a shader that reads one breaks it for each call.
 //
 // Programs are compiled the first time a shader is drawn with, the engine's or the game's (see
 // glsl.ts); the palette goes to every shader as a texture of its own (`paletteTexture`). Both
@@ -33,6 +34,7 @@
 import { colorOf, type Rgba } from '../colors'
 import { MIRRORED } from '../maps'
 import { oklab } from '../palette'
+import { packedValues, spriteInputs } from '../shader'
 import { artGeneration, gamePalette, type Blend, type Keep, type PassInput, type Painter, type Quad, type Surface } from '../paint'
 import { Atlas } from './atlas'
 import { VERTEX, VERTEX_FLOATS, assemble, shaderNames, shaderSource, type Value } from './glsl'
@@ -43,6 +45,8 @@ type GL = WebGL2RenderingContext
 interface Program {
   program: WebGLProgram
   values: Value[]
+  /** Its values' defaults, as a quad carries them. */
+  defaults: Float32Array
   inputs: string[]
   uniforms: Map<string, WebGLUniformLocation | null>
 }
@@ -204,13 +208,16 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
       const s = gpu()
       const at = bind(into)
       if (vertices.length < count * 4 * VERTEX_FLOATS) vertices = new Float32Array(nextPowerOfTwo(count) * 4 * VERTEX_FLOATS)
-      // Each quad's texture, and its program's values, as its vertices are written.
+      // Each quad's texture, and its shader's values, as its vertices are written; the sprites
+      // its shader reads placed on the atlas before anything is drawn.
       const textures: (Texture | null)[] = new Array(count)
       for (let i = 0; i < count; i++) {
         const q = list[i]
         const slot = q.sheet ? slotOf(gl, s, q.sheet) : null
         textures[i] = slot?.texture ?? null
-        writeQuad(vertices, i, q, slot, programOf(gl, s, q.shader).values)
+        const p = programOf(gl, s, q.shader)
+        writeQuad(vertices, i, q, slot, valuesOf(p, q))
+        if (q.look && p.inputs.length) for (const [, sprite] of spriteInputs(q.look)) slotOf(gl, s, sprite.art.sheet)
       }
       upload(gl, s, vertices, count)
       gl.enable(gl.BLEND)
@@ -218,15 +225,19 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
       let start = 0
       while (start < count) {
         const shader = list[start].shader
+        const look = list[start].look
+        const p = use(s, shader, at, keep)
         let texture = textures[start]
         let end = start + 1
         for (; end < count && list[end].shader === shader; end++) {
+          // Inputs are uniforms: another call's sprites are another run.
+          if (p.inputs.length && list[end].look !== look) break
           const t = textures[end]
           if (!t) continue
           if (!texture) texture = t
           else if (t !== texture) break
         }
-        use(s, shader, at, keep)
+        if (p.inputs.length) bindSprites(gl, s, p, look)
         gl.activeTexture(gl.TEXTURE0)
         gl.bindTexture(gl.TEXTURE_2D, texture?.texture ?? null)
         gl.drawElements(gl.TRIANGLES, (end - start) * 6, gl.UNSIGNED_INT, start * 6 * 4)
@@ -240,8 +251,8 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
       const p = programOf(gl, s, shader)
       for (const i of inputs) if (!p.inputs.includes(i.name)) throw new Error(`pass('${shader}'): its shader reads no "${i.name}" (it reads: ${p.inputs.join(', ') || 'nothing'}).`)
       for (const name of p.inputs) if (!inputs.some((i) => i.name === name)) throw new Error(`pass('${shader}'): its shader reads "${name}": give it, pass('${shader}', { ${name}: aTarget }).`)
-      const q: Quad = { shader, sheet: null, sx: 0, sy: 0, sw: width, sh: height, dx: 0, dy: 0, dw: at.width, dh: at.height, turn: 0, color: '' }
-      writeQuad(vertices, 0, q, null, [])
+      const q: Quad = { shader, look: null, sheet: null, sx: 0, sy: 0, sw: width, sh: height, w: width, h: height, dx: 0, dy: 0, dw: at.width, dh: at.height, turn: 0, color: '' }
+      writeQuad(vertices, 0, q, null, p.defaults)
       upload(gl, s, vertices, 1)
       gl.enable(gl.BLEND)
       BLENDS.normal(gl)
@@ -255,6 +266,7 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
         gl.uniform2f(uniform(gl, p, `${i.name}.size`), i.width, i.height)
         gl.uniform1f(uniform(gl, p, `${i.name}.density`), i.density)
         gl.uniform1i(uniform(gl, p, `${i.name}.premultiplied`), 1)
+        gl.uniform1i(uniform(gl, p, `${i.name}.mirrored`), 0)
       })
       gl.activeTexture(gl.TEXTURE0)
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0)
@@ -294,7 +306,7 @@ function makeState(gl: GL): GpuState {
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   const stride = VERTEX_FLOATS * 4
   // The attributes' places are fixed (bindAttribLocation in `programOf`): every program reads the same buffer.
-  const sizes = [2, 2, 2, 2, 4, 4, 4, 4]
+  const sizes = [2, 2, 2, 2, 2, 4, 4, 4, 4]
   let offset = 0
   sizes.forEach((n, i) => {
     gl.enableVertexAttribArray(i)
@@ -322,7 +334,7 @@ function dropArt(gl: GL, s: GpuState) {
   s.atlas = new Atlas()
 }
 
-const ATTRIBUTES = ['a_pos', 'a_at', 'a_size', 'a_art', 'a_v0', 'a_v1', 'a_v2', 'a_v3']
+const ATTRIBUTES = ['a_pos', 'a_at', 'a_size', 'a_art', 'a_frame', 'a_v0', 'a_v1', 'a_v2', 'a_v3']
 
 /** The program of a shader, compiled the first time it is drawn with. */
 function programOf(gl: GL, s: GpuState, name: string): Program {
@@ -334,9 +346,42 @@ function programOf(gl: GL, s: GpuState, name: string): Program {
   const program = link(gl, fragment)
   const error = programError(gl, program)
   if (error && !gl.isContextLost()) throw new Error(`shaders/${name}.glsl does not compile:\n${compileErrors(error).map((e) => `shaders/${name}.glsl:${e.line}:${e.col} ${e.message}`).join('\n')}`)
-  const p = { program, values, inputs, uniforms: new Map() }
+  const defaults = new Float32Array(16)
+  for (const v of values) defaults.set(v.value, v.at)
+  const p = { program, values, defaults, inputs, uniforms: new Map() }
   s.programs.set(name, p)
   return p
+}
+
+/** A quad's values for its program: its shader's, or the defaults with a base fill's or text's color. */
+const withColor = new Float32Array(16)
+export function valuesOf(p: { values: readonly Value[]; defaults: Float32Array }, q: Quad): Float32Array {
+  if (q.look) return packedValues(q.look)
+  const at = q.color ? (p.values.find((v) => v.name === 'color')?.at ?? -1) : -1
+  if (at < 0) return p.defaults
+  withColor.set(p.defaults)
+  withColor.set(colorOf(q.color)!, at)
+  return withColor
+}
+
+/**
+ * Binds the sprites a run's shader is given as inputs (units 2 and up: 0 is the art, 1 the
+ * palette), each its frame on the atlas; an input not given reads as nothing.
+ */
+function bindSprites(gl: GL, s: GpuState, p: Program, look: Quad['look']) {
+  const given = look ? spriteInputs(look) : []
+  p.inputs.forEach((name, k) => {
+    const sprite = given.find(([n]) => n === name)?.[1]
+    const slot = sprite ? slotOf(gl, s, sprite.art.sheet) : null
+    gl.activeTexture(gl.TEXTURE2 + k)
+    gl.bindTexture(gl.TEXTURE_2D, slot?.texture.texture ?? null)
+    gl.uniform1i(uniform(gl, p, `${name}.image`), 2 + k)
+    gl.uniform2f(uniform(gl, p, `${name}.origin`), (slot?.x ?? 0) + (sprite ? sprite.frame * sprite.width : 0), slot?.y ?? 0)
+    gl.uniform2f(uniform(gl, p, `${name}.size`), sprite?.width ?? 0, sprite?.height ?? 0)
+    gl.uniform1f(uniform(gl, p, `${name}.density`), 1)
+    gl.uniform1i(uniform(gl, p, `${name}.premultiplied`), 1)
+    gl.uniform1i(uniform(gl, p, `${name}.mirrored`), sprite?.flipX ? 1 : 0)
+  })
 }
 
 /** A program of the engine's vertex shader and a fragment shader, compiled and linked: see `programError`. */
@@ -488,7 +533,7 @@ function makeTexture(gl: GL, size: number): WebGLTexture {
  * placed where they land once turned (as a canvas's transform turns a picture around the
  * middle of where it goes).
  */
-export function writeQuad(out: Float32Array, i: number, q: Quad, slot: { x: number; y: number } | null, values: readonly Value[]) {
+export function writeQuad(out: Float32Array, i: number, q: Quad, slot: { x: number; y: number } | null, values: Float32Array) {
   const q4 = q.turn & 3
   const m = q.turn & MIRRORED ? -1 : 1
   const a = m * COS[q4]
@@ -499,25 +544,26 @@ export function writeQuad(out: Float32Array, i: number, q: Quad, slot: { x: numb
   const cy = q.dy + q.dh / 2
   const artX = slot ? slot.x + q.sx : 0
   const artY = slot ? slot.y + q.sy : 0
-  // Its values: a quad's color goes to its shader's `color` (fill, text).
-  const color = q.color ? colorOf(q.color) : null
-  const colorAt = color ? (values.find((v) => v.name === 'color')?.at ?? -1) : -1
+  // Without art, a frame of nothing: `picture()` reads transparent.
+  const fw = slot ? q.sw : 0
+  const fh = slot ? q.sh : 0
   let o = i * 4 * VERTEX_FLOATS
   for (let k = 0; k < 4; k++) {
-    const u = k & 1 ? q.sw : 0
-    const v = k & 2 ? q.sh : 0
+    const u = k & 1 ? q.w : 0
+    const v = k & 2 ? q.h : 0
     const lx = k & 1 ? q.dw / 2 : -q.dw / 2
     const ly = k & 2 ? q.dh / 2 : -q.dh / 2
     out[o] = a * lx + c * ly + cx
     out[o + 1] = b * lx + d * ly + cy
     out[o + 2] = u
     out[o + 3] = v
-    out[o + 4] = q.sw
-    out[o + 5] = q.sh
+    out[o + 4] = q.w
+    out[o + 5] = q.h
     out[o + 6] = artX
     out[o + 7] = artY
-    out.fill(0, o + 8, o + VERTEX_FLOATS)
-    if (colorAt >= 0) out.set(color!, o + 8 + colorAt)
+    out[o + 8] = fw
+    out[o + 9] = fh
+    out.set(values, o + 10)
     o += VERTEX_FLOATS
   }
 }

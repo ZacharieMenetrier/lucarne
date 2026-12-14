@@ -153,6 +153,19 @@ export const wrong: Shaders['smoke']['thickness'] = 1
 // @ts-expect-error: a shader the game does not have
 export const none: Shaders['fog'] = {}
 `,
+      'code/b.ts': `import { screen, shader, sprite } from 'lucarne'
+export function draw() {
+  const smoke = shader('smoke').with({ density: 0.4, wind: { x: 1, y: 0 } })
+  screen.rect(0, 0, 8, 8, smoke)
+  screen.text('hi', 0, 0, shader('fill').with({ color: '#ff0000' }))
+  screen.sprite(sprite('cloud'), smoke.with({ mask: sprite('cloud') }))
+  screen.panel(sprite('cloud'), 0, 0, 20, 10, shader('sprite'))
+  // @ts-expect-error: density is a number
+  shader('smoke').with({ density: 'thick' })
+  // @ts-expect-error: a shader the game does not have
+  shader('fog')
+}
+`,
     })
     expect(await typeCheck(d)).toEqual([])
   }, 60000)

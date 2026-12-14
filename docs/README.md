@@ -54,7 +54,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [actors.md](actors.md) | Actors, construction order, header declarations, places and links |
 | [scripts.md](scripts.md) | Scripts and their waits, exact timing, freezing, what may run where |
 | [services.md](services.md) | Services, text and fonts, the UI |
-| [drawing.md](drawing.md) | Sprites, animations, points, shadows, the camera |
+| [drawing.md](drawing.md) | Sprites, animations, points, shaders on what is drawn, shadows, the camera |
 | [rendering.md](rendering.md) | How a frame reaches the screen: the pipeline, things and layers, shaders, WebGL2 |
 | [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, animated tiles, autotiles, and their files |
 | [world.md](world.md) | The World page, placing actors and sprites on maps, ids |

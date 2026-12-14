@@ -38,6 +38,58 @@ Colors (`screen.clear`, `screen.rect`, `screen.text`) are written `'#rrggbb'`, `
 `'rgba(r, g, b, a)'` (`r`, `g`, `b` from 0 to 255, `a` from 0 to 1: a fade computed in code).
 Anything else (`'red'`, `'hsl(…)'`) throws at the line that draws it.
 
+## Shaders
+
+A **shader** goes wherever a color goes: it says the color of each pixel of what is drawn
+([Rendering](rendering.md#shaders) says how to write one, `shaders/<name>.glsl`). `shader(name)`
+is one by name, its values as its file sets them; `.with({ … })` gives the same shader with
+other values, typed by its file, and never changes the one it was called on (as `sprite().at()`).
+
+```ts
+// actors/hero.ts: white for a moment when hit (shaders/flash.glsl, below)
+draw() {
+  screen.sprite(this.body.sprite, shader('flash').with({ since: this.hitAt }))
+}
+
+// services/game.ts: a cloud of smoke over the ground (shaders/smoke.glsl)
+draw() {
+  screen.rect(40, 60, 32, 16, shader('smoke').with({ density: 0.4 }))
+}
+```
+
+```glsl
+// shaders/flash.glsl: the art in white for a quarter of a second after `since`.
+uniform float since = -1000.0;
+
+vec4 draw(vec2 at) {
+  vec4 c = picture(at);
+  return time - since < 0.25 ? vec4(1.0, 1.0, 1.0, c.a) : c;
+}
+```
+
+```ts
+hit() {
+  this.hitAt = time.ms / 1000   // the shader's `time` is in seconds
+}
+```
+
+- `screen.rect(x, y, w, h, shader)` and `screen.clear(shader)` run it over the rectangle (or
+  the screen): `picture(at)` is nothing there.
+- `screen.sprite(s, shader)` runs it over the sprite's frame: `at` in the frame's pixels,
+  mirrored when the sprite is, `picture(at)` its art.
+- `screen.panel(s, x, y, w, h, shader)` runs it over the box drawn: `at` and `size` are the
+  box's, `picture(at)` the panel as it is stretched.
+- `screen.text(text, x, y, shader)` runs it over each character: `at` in that character's
+  pixels, `picture(at)` its glyph (the font's ink as saved).
+
+A value of type `sampler2D` takes a sprite, read in the shader with `picture(name, at)` in
+that sprite's frame pixels: an outline around the hero is a `screen.rect` a pixel larger than
+its frame, with the hero's sprite given. The game's `time`, the same for every shader, moves
+between updates: an effect that plays over time is a value saying when it started (`since`),
+never one the code changes at every update (online, that sends the actor again at each update:
+[Players](players.md#online)). A frozen actor's shader keeps running; to stop one, give it a
+value.
+
 Before the game's code runs, the editor saves what is not saved yet and loads every sprite
 and font of the game folder, so `sprite()` and `font()` work anywhere, even at the top of
 a file (and in an actor's header).

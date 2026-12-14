@@ -15,17 +15,24 @@
 
 import { checkColor } from './colors'
 import { Font, font as gameFont, type TextOptions } from './fonts'
+import { Shader } from './shader'
 import { Sprite } from './sprites'
 
 import type { Player } from './players'
 
-/** One drawing call, as recorded: what a guest is sent, and what the screen paints. */
+/** What a fill or a text is drawn with: a color (the base shader, fill or text, in it), or a shader. */
+export type Paint = string | Shader
+
+/**
+ * One drawing call, as recorded: what a guest is sent, and what the screen paints. A sprite or
+ * a panel without a shader is drawn through the base one, its art as saved.
+ */
 export type Call =
-  | { op: 'clear'; color: string }
-  | { op: 'rect'; x: number; y: number; w: number; h: number; color: string }
-  | { op: 'sprite'; sprite: Sprite; frame: number; x: number; y: number; flip: boolean }
-  | { op: 'panel'; sprite: Sprite; frame: number; x: number; y: number; w: number; h: number }
-  | { op: 'text'; text: string; x: number; y: number; color: string; font: Font; width?: number }
+  | { op: 'clear'; color: Paint }
+  | { op: 'rect'; x: number; y: number; w: number; h: number; color: Paint }
+  | { op: 'sprite'; sprite: Sprite; frame: number; x: number; y: number; flip: boolean; shader?: Shader }
+  | { op: 'panel'; sprite: Sprite; frame: number; x: number; y: number; w: number; h: number; shader?: Shader }
+  | { op: 'text'; text: string; x: number; y: number; color: Paint; font: Font; width?: number }
 
 /** Where the calls go now, or null outside recording (the screen cannot be used then). */
 let calls: Call[] | null = null
@@ -43,6 +50,16 @@ export interface SpriteFrame {
   y: number
   width: number
   height: number
+}
+
+/** Throws unless `p` is a color the engine draws, or a shader: `what` names the call. */
+function checkPaint(p: unknown, what: string) {
+  if (!(p instanceof Shader)) checkColor(p, what)
+}
+
+/** Throws unless `s` is a shader or left out. */
+function checkShader(s: unknown, what: string) {
+  if (s !== undefined && !(s instanceof Shader)) throw new Error(`${what}: ${JSON.stringify(s) ?? String(s)} is not a shader. Give one by name, shader('flash'), or leave it out.`)
 }
 
 function record(): Call[] {
@@ -93,18 +110,22 @@ export const screen = {
 
   /**
    * Fills the whole screen with a color: "#rrggbb", "#rrggbbaa" (see-through), or
-   * "rgba(r, g, b, a)" with `a` from 0 to 1. Any other color throws.
+   * "rgba(r, g, b, a)" with `a` from 0 to 1. Any other color throws. A shader goes wherever a
+   * color goes: `shader('fog')` draws every pixel through it.
    */
-  clear(color: string) {
+  clear(color: string | Shader) {
     const c = record()
-    checkColor(color, 'screen.clear')
+    checkPaint(color, 'screen.clear')
     c.push({ op: 'clear', color })
   },
 
-  /** Fills a rectangle with a color ("#1a1c2c", see `clear`). */
-  rect(x: number, y: number, width: number, height: number, color: string) {
+  /**
+   * Fills a rectangle with a color ("#1a1c2c", see `clear`), or draws it through a shader
+   * (`shader('smoke')`): its `at` runs over the rectangle, in game pixels.
+   */
+  rect(x: number, y: number, width: number, height: number, color: string | Shader) {
     const c = record()
-    checkColor(color, 'screen.rect')
+    checkPaint(color, 'screen.rect')
     reach(x, y, width, height)
     c.push({ op: 'rect', x, y, w: width, h: height, color })
   },
@@ -113,37 +134,47 @@ export const screen = {
    * Draws a sprite: its frame, its origin pixel where it is placed (`sprite('chest').at(0, -4)`),
    * around the actor drawing it in its `draw()`, on the world in the ground's, on the screen in
    * `ui()`. An animation's is `anim.sprite`, the frame it shows where it is.
+   *
+   * Through a shader when one is given (`shader('flash')`): it runs over the frame, its `at`
+   * in the frame's pixels (mirrored when the sprite is), `picture(at)` the sprite's art.
    */
-  sprite(s: Sprite) {
+  sprite(s: Sprite, shader?: Shader) {
     const c = record()
     if (!(s instanceof Sprite)) throw new Error(`screen.sprite() takes a sprite: screen.sprite(sprite('hero')), or an animation's, screen.sprite(this.body.sprite).`)
+    checkShader(shader, 'screen.sprite')
     // Mirrored, the origin pixel stays under (x, y): it moves to the other side of the frame.
     const ox = s.flipX ? s.width - 1 - s.origin.x : s.origin.x
     frames?.push({ x: s.x - ox, y: s.y - s.origin.y, width: s.width, height: s.height })
     reach(s.x - ox, s.y - s.origin.y, s.width, s.height)
-    c.push({ op: 'sprite', sprite: s, frame: s.frame, x: s.x, y: s.y, flip: s.flipX })
+    c.push(shader ? { op: 'sprite', sprite: s, frame: s.frame, x: s.x, y: s.y, flip: s.flipX, shader } : { op: 'sprite', sprite: s, frame: s.frame, x: s.x, y: s.y, flip: s.flipX })
   },
 
   /**
    * Draws a sprite's frame as a box of any size, its top left on (x, y): its middle row and
    * middle column stretch, its edges and corners stay as drawn. A window frame is drawn once
    * and fits any text.
+   *
+   * Through a shader when one is given: its `at` runs over the box drawn, `size` is the box,
+   * `picture(at)` the panel's art stretched as it is drawn.
    */
-  panel(s: Sprite, x: number, y: number, width: number, height: number) {
+  panel(s: Sprite, x: number, y: number, width: number, height: number, shader?: Shader) {
     const c = record()
+    if (!(s instanceof Sprite)) throw new Error(`screen.panel() takes a sprite: screen.panel(sprite('window'), x, y, width, height).`)
+    checkShader(shader, 'screen.panel')
     reach(x, y, width, height)
-    c.push({ op: 'panel', sprite: s, frame: s.frame, x, y, w: width, h: height })
+    c.push(shader ? { op: 'panel', sprite: s, frame: s.frame, x, y, w: width, h: height, shader } : { op: 'panel', sprite: s, frame: s.frame, x, y, w: width, h: height })
   },
 
   /**
    * Writes text with the top of its capitals on y, its first character at x, in the game's
    * font (see fonts.ts): accents rise above y, descenders (g, p) hang below. Lines break at
    * "\n", and between words to fit `options.width`, `font().lineHeight` apart. In a color,
-   * as `clear` takes it.
+   * as `clear` takes it, or through a shader: each character is drawn through it, its `at` in
+   * the character's pixels, `picture(at)` its glyph.
    */
-  text(text: string, x: number, y: number, color: string, options: TextOptions = {}) {
+  text(text: string, x: number, y: number, color: string | Shader, options: TextOptions = {}) {
     const c = record()
-    checkColor(color, 'screen.text')
+    checkPaint(color, 'screen.text')
     const f = options.font ?? gameFont()
     const size = f.measure(text, options.width)
     // Whole cells: what rises above the capitals and hangs below them is drawn too.

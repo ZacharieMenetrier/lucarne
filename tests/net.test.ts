@@ -17,6 +17,8 @@ import { type Script, type ScriptHandle } from '../runtime/scripts'
 import { emptySound } from '../runtime/sound/sfx'
 import { sound } from '../runtime/sound/sounds'
 import { sprite } from '../runtime/sprites'
+import { shader } from '../runtime/shader'
+import { number } from '../runtime/values'
 import { apply, diff, fromWire, toWire, type Delta } from '../runtime/net/wire'
 import { Actor, spawn } from '../runtime/world'
 import { WebNetwork } from '../runtime/net/webrtc'
@@ -220,6 +222,37 @@ describe('pictures on the wire', () => {
     expect([d2.cells, d2.plain]).toEqual([[['room 3', '[["farm",4,0]]']], ['room 4']])
     expect(apply(dug, JSON.parse(JSON.stringify(d2)) as Delta)).toEqual(later)
     expect(fromWire(later, 4, new Map()).cells).toEqual(later.cells)
+  })
+  it('send a shader by name and the values given, a sprite among them by name, and the actor again when they change', async () => {
+    const flash = 'uniform float since;\nuniform vec4 tint = vec4(1.0);\nuniform vec2 wind;\nuniform bool on;\nuniform sampler2D mask;\nvec4 draw(vec2 at) { return tint; }\n'
+    class Hero extends Actor.with({ hitAt: number(0) }) {
+      draw() {
+        const s = shader('flash').with({ since: this.hitAt, wind: { x: 0.5, y: -1 }, on: true, mask: sprite('hero', 1).at(0, 0, true) })
+        screen.sprite(sprite('hero'), s)
+        screen.panel(sprite('hero'), 0, 0, 20, 10, s)
+        screen.rect(0, 0, 4, 4, s.with({ tint: '#ff000080' }))
+        screen.text('hi', 0, -8, s)
+        screen.clear(s)
+      }
+    }
+    await playGame({ ...data, shaders: [{ name: 'flash', source: flash }] }, async () => ({ actors: { hero: Hero } }), 1)
+    const a = spawn(Hero, { x: 10, y: 20, hitAt: 1 / 3 })
+    updateGame()
+    const first = toWire(pictureOf(players[0])!)
+    expect(JSON.parse(first.calls.get(0)!)[0]).toEqual(['s', 'hero', 0, 0, 0, 0, ['flash', { since: 0.333333, wind: { x: 0.5, y: -1 }, on: true, mask: ['hero', 1, 1] }]])
+    const calls = fromWire(first, 1, new Map()).actors[0].calls
+    expect(calls.map((c) => c.op)).toEqual(['sprite', 'panel', 'rect', 'text', 'clear'])
+    const back = calls[0].op === 'sprite' ? calls[0].shader! : null
+    expect(back?.name).toBe('flash')
+    expect(back?.values).toMatchObject({ since: 0.333333, on: true, wind: { x: 0.5, y: -1 } })
+    expect(back?.values.mask).toMatchObject({ name: 'hero', frame: 1, flipX: true })
+    expect(calls[2].op === 'rect' && typeof calls[2].color !== 'string' && calls[2].color.values.tint).toBe('#ff000080')
+    // Drawn the same: not sent again. Another value: the actor's calls go again.
+    updateGame()
+    expect(diff(first, toWire(pictureOf(players[0])!)).calls).toEqual([])
+    a.hitAt = 2
+    updateGame()
+    expect(diff(first, toWire(pictureOf(players[0])!)).calls.map(([order]) => order)).toEqual([0])
   })
 })
 

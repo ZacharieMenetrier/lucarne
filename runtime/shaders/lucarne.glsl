@@ -6,8 +6,10 @@
 //             (floor(at) is the pixel): a sprite's frame pixels, mirrored when it is.
 //   size      the size of what is drawn, in game pixels.
 //   time      the game's clock, in seconds, moving between updates: one for every shader.
-//   picture(at)         the art drawn (a sprite's frame, a tile, a glyph) at `at`.
-//   picture(input, at)  another target (in a pass), at `at` in its game pixels.
+//   picture(at)         the art drawn (a sprite's frame, a tile, a glyph) at `at`; a panel's
+//                       frame stretched over its box, as it is drawn; nothing for a rectangle.
+//   picture(input, at)  an input: a sprite given as a value, in its frame's pixels (mirrored
+//                       when it is), or in a pass another target, in its game pixels.
 //
 // The palette (palette.json), to call, never applied by the engine:
 //   paletteSize         how many colors it has.
@@ -30,13 +32,14 @@ vec2 size;
 /** How many colors the palette has. */
 int paletteSize;
 
-/** Another target read by a pass (`uniform sampler2D name;` in a shader). */
+/** An input (`uniform sampler2D name;` in a shader): a sprite given as a value, or another target in a pass. */
 struct Input {
   sampler2D image;
   vec2 origin;
   vec2 size;
   float density;
   bool premultiplied;
+  bool mirrored;
 };
 
 // --- The engine's plumbing ---
@@ -49,20 +52,29 @@ uniform int lucarne_keep;
 in vec2 lucarne_at;
 flat in vec2 lucarne_size;
 flat in vec2 lucarne_art;
+// The art's own size (zero without art): `size` but for a panel, whose frame is stretched over it.
+flat in vec2 lucarne_frame;
 flat in vec4 lucarne_values[4];
 out vec4 lucarne_color;
 
-/** The art drawn, at `at` in its own pixels: transparent outside it. */
+/** The art drawn, at `at`: transparent outside it, and for a rectangle. */
 vec4 picture(vec2 at) {
-  if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, lucarne_size))) return vec4(0.0);
-  vec4 c = texelFetch(lucarne_page, ivec2(lucarne_art) + ivec2(floor(at)), 0);
+  if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, lucarne_size)) || lucarne_frame.x <= 0.0) return vec4(0.0);
+  // A panel's frame stretched over its box: what is past its middle pixel keeps to the far
+  // edge, the middle pixel fills between (for anything else, size and frame are the same).
+  vec2 middle = floor(lucarne_frame / 2.0);
+  vec2 far = lucarne_size - (lucarne_frame - middle - 1.0);
+  vec2 p = mix(min(floor(at), middle), floor(at - lucarne_size + lucarne_frame), greaterThanEqual(at, far));
+  vec4 c = texelFetch(lucarne_page, ivec2(lucarne_art) + ivec2(p), 0);
   return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }
 
-/** Another target at `at`, in its game pixels: transparent outside it. */
+/** An input at `at`, in its game pixels: transparent outside it. */
 vec4 picture(Input from, vec2 at) {
   if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, from.size))) return vec4(0.0);
-  vec4 c = texelFetch(from.image, ivec2(from.origin) + ivec2(floor(at * from.density)), 0);
+  vec2 p = floor(at * from.density);
+  if (from.mirrored) p.x = from.size.x * from.density - 1.0 - p.x;
+  vec4 c = texelFetch(from.image, ivec2(from.origin) + ivec2(p), 0);
   if (!from.premultiplied) return c;
   return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }

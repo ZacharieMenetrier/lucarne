@@ -73,6 +73,7 @@ in vec2 a_pos;
 in vec2 a_at;
 in vec2 a_size;
 in vec2 a_art;
+in vec2 a_frame;
 in vec4 a_v0;
 in vec4 a_v1;
 in vec4 a_v2;
@@ -82,6 +83,7 @@ uniform float lucarne_flip;
 out vec2 lucarne_at;
 flat out vec2 lucarne_size;
 flat out vec2 lucarne_art;
+flat out vec2 lucarne_frame;
 flat out vec4 lucarne_values[4];
 void main() {
   vec2 c = a_pos / lucarne_target * 2.0 - 1.0;
@@ -89,6 +91,7 @@ void main() {
   lucarne_at = a_at;
   lucarne_size = a_size;
   lucarne_art = a_art;
+  lucarne_frame = a_frame;
   lucarne_values[0] = a_v0;
   lucarne_values[1] = a_v1;
   lucarne_values[2] = a_v2;
@@ -96,5 +99,5 @@ void main() {
 }
 `
 
-/** The numbers of a vertex: position 2, at 2, size 2, art 2, values 16. */
-export const VERTEX_FLOATS = 8 + VALUE_FLOATS
+/** The numbers of a vertex: position 2, at 2, size 2, art 2, frame 2, values 16. */
+export const VERTEX_FLOATS = 10 + VALUE_FLOATS

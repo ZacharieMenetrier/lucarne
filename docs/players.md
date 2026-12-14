@@ -116,6 +116,10 @@ The game goes straight between the two browsers (WebRTC: a reliable channel for 
 and whole pictures, one that never resends for the rest of the pictures and the buttons). Each
 picture is sent as text, sprites by name, and only what changed since the last one the guest
 confirmed (or the last whole one): a few hundred bytes per update for a room with a few actors.
+An actor is sent again only when what it draws changes; a shader's values are part of that, so
+an effect that plays over time passes when it started and lets the shader count from its `time`
+(`shader('flash').with({ since: this.hitAt })`, [Drawing](drawing.md#shaders)), rather than a
+value that changes at every update.
 A guest paints the pictures on a steady clock of its own, a little behind them, so that motion
 stays smooth when they arrive unevenly (in the engine, `runtime/net/playout.ts`). The play bar shows the code,
 the guests and the bytes sent per update; on a guest, how far behind it paints.

@@ -3,8 +3,9 @@
 // (`writeQuad`), so a test sees what render.ts drew and the bench measures the CPU side of
 // painting.
 
-import { assemble, BASE_SHADERS, VERTEX_FLOATS, type Value } from '../runtime/gpu/glsl'
-import { writeQuad } from '../runtime/gpu/webgl'
+import { VERTEX_FLOATS } from '../runtime/gpu/glsl'
+import { valuesOf, writeQuad } from '../runtime/gpu/webgl'
+import { layoutOf } from '../runtime/shader'
 import type { Rgba } from '../runtime/colors'
 import type { Blend, Keep, Painter, PassInput, Quad, Surface } from '../runtime/paint'
 
@@ -19,8 +20,6 @@ export interface Recording extends Painter {
   /** The vertices of the last quads drawn. */
   vertices: Float32Array
 }
-
-const valuesOf = new Map<string, Value[]>()
 
 /** A screen of `width` × `height` pixels. With `keep` false, only vertices are written (the bench). */
 export function recordingPainter(width: number, height: number, { keep = true } = {}): Recording {
@@ -45,9 +44,9 @@ export function recordingPainter(width: number, height: number, { keep = true } 
       if (p.vertices.length < count * 4 * VERTEX_FLOATS) p.vertices = new Float32Array(count * 8 * VERTEX_FLOATS)
       for (let i = 0; i < count; i++) {
         const q = list[i]
-        let values = valuesOf.get(q.shader)
-        if (!values) valuesOf.set(q.shader, (values = assemble(q.shader, BASE_SHADERS[q.shader]).values))
-        writeQuad(p.vertices, i, q, q.sheet ? { x: 0, y: 0 } : null, values)
+        const layout = layoutOf(q.shader)
+        if (!layout) throw new Error(`There is no shader "${q.shader}".`)
+        writeQuad(p.vertices, i, q, q.sheet ? { x: 0, y: 0 } : null, valuesOf(layout, q))
       }
       if (keep) p.ops.push({ op: 'quads', into: name(into), quads: list.slice(0, count).map((q) => ({ ...q })), blend, keep: k })
     },

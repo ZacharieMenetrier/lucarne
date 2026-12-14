@@ -2,20 +2,23 @@
 // the CPU side of the WebGL2 painter (atlas, shader assembly, vertices). What the GPU itself
 // draws is checked in a browser, against the 2D canvas (see the log of HANDOVER.md).
 
-import './browser'
+import { fakeCanvas } from './browser'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { recordingPainter, type Recording } from './painter'
 import { loadGame } from '../runtime/engine'
 import { DEFAULT_SETTINGS } from '../runtime/game'
 import { attachScreen, useRender, writtenText, type Frame } from '../runtime/frame'
 import { colorOf } from '../runtime/colors'
+import { canvasPainter } from '../runtime/canvas'
 import { Atlas } from '../runtime/gpu/atlas'
 import { assemble, BASE_SHADERS, VERTEX_FLOATS, shaderNames, shaderSource } from '../runtime/gpu/glsl'
-import { compileErrors, shaderErrors, webglPainter, writeQuad } from '../runtime/gpu/webgl'
+import { compileErrors, shaderErrors, valuesOf, webglPainter, writeQuad } from '../runtime/gpu/webgl'
 import { gamePalette } from '../runtime/paint'
 import { MIRRORED } from '../runtime/maps'
 import { drawWorld } from '../runtime/pictures'
 import { screen } from '../runtime/screen'
+import { shader } from '../runtime/shader'
+import { sprite } from '../runtime/sprites'
 import { Actor, camera, spawn } from '../runtime/world'
 import { number } from '../runtime/values'
 import type { Quad } from '../runtime/paint'
@@ -121,6 +124,61 @@ describe('the building blocks', () => {
   })
 })
 
+describe('shaders on calls', () => {
+  const flash = 'uniform float since;\nuniform vec4 tint = vec4(1.0, 0.5, 0.0, 1.0);\nuniform sampler2D mask;\nvec4 draw(vec2 at) { return tint; }\n'
+  const game = () => loadGame({ settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10 }, shaders: [{ name: 'flash', source: flash }], sprites: [{ name: 'dot', frameWidth: 2, frameHeight: 2, durations: [100], sheet }, { name: 'box', frameWidth: 5, frameHeight: 5, durations: [100], sheet }] })
+
+  it('are made by name, never change, and check their values where they are given', () => {
+    game()
+    const s = shader('flash')
+    const t = s.with({ since: 1.5 })
+    expect([s.values, t.values, t.with({ tint: '#ff0000' }).values]).toEqual([{}, { since: 1.5 }, { since: 1.5, tint: '#ff0000' }])
+    expect(Object.isFrozen(t)).toBe(true)
+    expect(() => shader('fog')).toThrow('There is no shader "fog" (there are: sprite, fill, text, flash)')
+    expect(() => s.with({ sinse: 1 } as never)).toThrow("shader('flash').with({ sinse: … }): shaders/flash.glsl has no value named sinse (it has: since, tint, mask)")
+    expect(() => s.with({ since: 'now' } as never)).toThrow('it is a float, so a number; not "now"')
+    expect(() => s.with({ tint: 'red' })).toThrow('it is a vec4, so a color')
+    expect(() => s.with({ mask: '#fff' } as never)).toThrow('mask is a sampler2D, an input: give it a sprite')
+    expect(() => drawWorld(1, () => screen.sprite(sprite('dot'), 'flash' as never))).toThrow("screen.sprite: \"flash\" is not a shader. Give one by name, shader('flash')")
+  })
+
+  it('go wherever a color goes, each quad carrying its values, the defaults for the others', () => {
+    game()
+    const p = painted(2)
+    const s = shader('flash').with({ since: 1.5 })
+    drawWorld(1, undefined, () => {
+      screen.rect(1, 1, 2, 2, s)
+      screen.sprite(sprite('dot'), s)
+      screen.rect(0, 0, 1, 1, '#fff')
+    })
+    const ui = p.ops.filter((o) => o.op === 'quads').at(-1)
+    expect(ui?.op === 'quads' && ui.quads.map((q) => [q.shader, q.look === s, q.color])).toEqual([['flash', true, ''], ['flash', true, ''], ['fill', false, '#fff']])
+    // The sprite's vertices: its values after position, at, size, art and frame; the defaults where none was given.
+    expect([...p.vertices.slice(VERTEX_FLOATS * 4 + 10, VERTEX_FLOATS * 4 + 18)]).toEqual([1.5, 0, 0, 0, 1, 0.5, 0, 1])
+    expect([...p.vertices.slice(VERTEX_FLOATS * 4 + 4, VERTEX_FLOATS * 4 + 10)]).toEqual([2, 2, 0, 0, 2, 2])
+  })
+
+  it('see a panel as one quad: `at` on the box drawn, its frame stretched over it', () => {
+    game()
+    const p = painted(2)
+    drawWorld(1, undefined, () => screen.panel(sprite('box'), 1, 1, 30, 12, shader('flash')))
+    const ui = p.ops.filter((o) => o.op === 'quads').at(-1)
+    expect(ui?.op === 'quads' && ui.quads.map((q) => [q.sw, q.sh, q.w, q.h, q.dx, q.dy, q.dw, q.dh])).toEqual([[5, 5, 30, 12, 2, 2, 60, 24]])
+    expect([...p.vertices.slice(4, 10)]).toEqual([30, 12, 0, 0, 5, 5])
+  })
+
+  it('are drawn without their shader on a 2D canvas: the art as saved, nothing for a fill', () => {
+    game()
+    const calls: unknown[][] = []
+    attachScreen(canvasPainter(fakeCanvas(100, 50, calls).canvas), 1)
+    drawWorld(1, undefined, () => {
+      screen.rect(0, 0, 4, 4, shader('flash'))
+      screen.sprite(sprite('dot').at(3, 4), shader('flash'))
+    })
+    expect(calls).toEqual([['image', 0, 0, 2, 2, 3, 4, 2, 2]])
+  })
+})
+
 describe('colors', () => {
   it('read hex and rgb()/rgba(), straight, opacity on 8 bits as a canvas keeps it', () => {
     expect(colorOf('#ff000080')).toEqual([1, 0, 0, 128 / 255])
@@ -178,16 +236,18 @@ describe('shaders', () => {
 
   it('give a quad\'s corners where a canvas turns it, its art\'s pixels in `at`, and its color as a value', () => {
     const out = new Float32Array(VERTEX_FLOATS * 4)
-    const corner = (k: number) => [...out.slice(k * VERTEX_FLOATS, k * VERTEX_FLOATS + 8)]
+    const corner = (k: number) => [...out.slice(k * VERTEX_FLOATS, k * VERTEX_FLOATS + 10)]
     // A 4 × 2 frame mirrored, at (10, 20), 8 × 4 display pixels.
-    const q: Quad = { shader: 'sprite', sheet, sx: 4, sy: 0, sw: 4, sh: 2, dx: 10, dy: 20, dw: 8, dh: 4, turn: MIRRORED, color: '' }
-    writeQuad(out, 0, q, { x: 100, y: 50 }, [])
+    const q: Quad = { shader: 'sprite', look: null, sheet, sx: 4, sy: 0, sw: 4, sh: 2, w: 4, h: 2, dx: 10, dy: 20, dw: 8, dh: 4, turn: MIRRORED, color: '' }
+    writeQuad(out, 0, q, { x: 100, y: 50 }, new Float32Array(16))
     // The frame's top left lands on the right: mirrored.
-    expect(corner(0)).toEqual([18, 20, 0, 0, 4, 2, 104, 50])
-    expect(corner(3)).toEqual([10, 24, 4, 2, 4, 2, 104, 50])
+    expect(corner(0)).toEqual([18, 20, 0, 0, 4, 2, 104, 50, 4, 2])
+    expect(corner(3)).toEqual([10, 24, 4, 2, 4, 2, 104, 50, 4, 2])
     const fill: Quad = { ...q, shader: 'fill', sheet: null, turn: 0, color: '#ff000080' }
-    writeQuad(out, 0, fill, null, assemble('fill', BASE_SHADERS.fill).values)
-    expect([...out.slice(8, 12)]).toEqual([1, 0, 0, Math.fround(128 / 255)])
+    const { values } = assemble('fill', BASE_SHADERS.fill)
+    writeQuad(out, 0, fill, null, valuesOf({ values, defaults: new Float32Array(16) }, fill))
+    // No art: a frame of nothing, so `picture()` reads transparent.
+    expect([...out.slice(8, 14)]).toEqual([0, 0, 1, 0, 0, Math.fround(128 / 255)])
   })
 
   it("come from the engine and the game, the engine's drawing what it draws while the game does not own its pipeline", () => {
