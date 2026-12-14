@@ -1,7 +1,7 @@
 # Drawing
 
-Decided 2026-12-14, not built yet: the steps at the end say in which order. Until each step
-lands, the guide describes the engine as it is.
+Decided and built 2026-12-14. What was settled while building, without the user, says so: it
+is reversible.
 
 - **WebGL2 draws the game's screen.** The editor's own canvases (the board, the World page,
   thumbnails, the pictures of actors) stay on a 2D canvas and show the art as saved. A game
@@ -13,10 +13,14 @@ lands, the guide describes the engine as it is.
   on Android, older Android GPUs, iOS and macOS before 26; revisit if GPU compute becomes a
   need, GLSL translates to WGSL); raw `gl` for games (game code has no DOM, tests run without
   a GPU, and every game would be tied to WebGL).
+  **Open:** parity with the 2D canvas (0 differing pixels), shaders and online play were
+  checked in Chromium only. Safari's WebGL2 is ANGLE on Metal too, but how it rasterizes
+  half-pixel quads (turned sprites at odd scales) is unchecked: run the same comparison there
+  (a page importing the engine's modules, painting one picture with both painters, diffing).
 
 - **Drawing stays recorded, then painted.** `draw()` and `ui()` record calls once per update
-  and viewer, as now; painting is what changes. The host paints from the picture, as a guest
-  does, so both run the same code on the same data.
+  and viewer, as before the pipeline; painting is what changed. The host paints from the
+  picture, as a guest does, so both run the same code on the same data.
 
 - **The pipeline is code: `render.ts`.** A function of the frame, run for every displayed
   frame on every machine. The engine's is `lucarne/render.ts`, short and readable; a game
@@ -59,12 +63,12 @@ lands, the guide describes the engine as it is.
   a `screen.rect` with the sprite as an input. A panel's `at` is measured on the box drawn.
   A color is `'#rrggbb'`, `'#rrggbbaa'` (or their short forms) or `'rgba(r, g, b, a)'`, checked
   at the call: WebGL reads no CSS, and the user's games use these two forms only (decided
-  while building step 2; `'red'` and `hsl()` throw).
+  while building; `'red'` and `hsl()` throw).
   **Rejected:** a layer's shader set by the game (`screen.layer`: that is `render.ts`'s);
   reading what is drawn below (`below()`: draw it into a target and pass it, its cost
   visible); `render.ts` drawing things through its own shader (`drawArt`), and any second
   verb: two shaders for one thing.
-  Decided while building step 3 (shaders on calls), reversible: `screen.clear` takes a shader
+  Decided while building (shaders on calls), reversible: `screen.clear` takes a shader
   too (a color does); on a text, the shader runs per character, `at` and `picture(at)` the
   glyph's; a panel is one quad, its frame stretched in the prelude's `picture(at)`, and a box
   smaller than its frame keeps its edges inside it on both painters; a value is checked at
@@ -83,9 +87,9 @@ lands, the guide describes the engine as it is.
     applied: `paletteSize`, `palette(i)`, `nearest(c)` (the closest palette color in Oklab,
     opacity counting too), `shadowOf(c)` (the shadow of `nearest(c)`); without a palette both
     give `c`. Colors are straight alpha; the prelude does the conversion blending needs.
-    (The signatures were decided while building step 3: functions over a texture, so a palette
+    (The signatures were decided while building: functions over a texture, so a palette
     of any size needs no array bound.)
-  - Checked in two places (decided while building step 3): `server/shaders.mjs` reads a file
+  - Checked in two places (decided while building): `server/shaders.mjs` reads a file
     (its values, defaults, `draw`, one value per line) for the types and on every build, with
     the type errors; the editor compiles every shader with WebGL2 before Play, there being no
     GLSL compiler in Node worth its weight. Both list errors as tsc does, so Play,
@@ -116,7 +120,7 @@ lands, the guide describes the engine as it is.
   `export const values = { night: number(0) }`, typed in `lucarne.d.ts`; only a game that owns
   `render.ts` has any. Recorded each update like drawing: not set, the default; per viewer;
   the last update's value, never interpolated (smooth motion is `time` in the shader).
-  Decided while building step 5, reversible: a value is a `number()`, `flag()`, `text()` or
+  Decided while building (values), reversible: a value is a `number()`, `flag()`, `text()` or
   `oneOf()` (what a pipeline compares, sorts or gives a shader), checked when render.ts is
   imported and at each `screen.set`; `frame.values` is the game service's `draw()` then its
   `ui()`, and a placed sprite and a layer's tiles hold the defaults; online a value travels
@@ -146,8 +150,8 @@ lands, the guide describes the engine as it is.
   actor is sent again when its calls change: a value changing every update resends it every
   update, so the guide's pattern is to pass when an effect started (`since: this.hitAt`) and
   let the shader count from `time`. A heavy pipeline only slows its own machine.
-  **Measured** after step 3 (the `online-test` skill, two headless Chromes, 50 actors on one
-  screen, host to one guest, 60 updates a second):
+  **Measured** once shaders went online (the `online-test` skill, two headless Chromes, 50
+  actors on one screen, host to one guest, 60 updates a second):
 
   | 50 actors | bytes per update | kB/s |
   | --- | --- | --- |
@@ -164,14 +168,14 @@ lands, the guide describes the engine as it is.
   update costs ten times the animated sprites and two and a half times actors moving every
   update. Nothing in the wire changes for it: the pattern is the guide's to teach.
 
-- **The names in `frame`** (decided with the user at step 4): each layer gives one `things`
+- **The names in `frame`** (decided with the user while building): each layer gives one `things`
   list, actors and placed sprites together, since the order a pipeline sorts them in needs them
-  together. A thing shows `x`, `y`, `order`, `layer` and (step 5) `values`, nothing more: not its
+  together. A thing shows `x`, `y`, `order`, `layer` and `values`, nothing more: not its
   class nor whether it is an actor. `render.ts` tells things apart only by what `draw()` says
   through values, so a pipeline never depends on the game's actor names.
   **Rejected:** `layer.actors` and `layer.sprites` apart; `thing.actor` (its class name).
-  Decided while building step 4, reversible: `target.pass` takes a shader by name or a
-  `shader(…).with(…)`, the way a game-pixel world is placed by the camera's fraction (a pass's
+  Decided while building (a game's pipeline), reversible: `target.pass` takes a shader by name
+  or a `shader(…).with(…)`, the way a game-pixel world is placed by the camera's fraction (a pass's
   values; a sampler2D there is a target given in the inputs, never a sprite); the `render`
   phase refuses `random()`, `find`, `byId`, `actorsIn`, `use`, `map`, `mapAt`, `tileAt`, drawing
   with `screen` and every change to the game, and an error in a game's `render.ts` is blamed on
@@ -180,18 +184,3 @@ lands, the guide describes the engine as it is.
   pipeline, and must keep each value the engine's declares, with its type (else an error
   blocks Play); the Code page lists `render.ts` and `shaders/` under a Drawing tab shown only
   when the game has them, and makes neither.
-
-## Steps
-
-Each ships on its own, with its docs (a guide page on rendering, `frame` documented in
-`lucarne.d.ts`), `npm test`, `npm run typecheck` and `npm run bench`; from step 2, images
-proving the engine's pipeline draws what the 2D canvas drew; from step 3, two pages playing
-online.
-
-1. Shadows out, on today's 2D canvas: the engine's shadow drawing, the shade ink (and
-   `#00000080` into palettes), see-through colors as shadows, the swatch band.
-2. The WebGL2 screen with `lucarne/render.ts`: the same picture as before. Maybe a throwaway
-   spike first, for parity and speed.
-3. Shaders wherever a color goes, sent online; then the bandwidth measured.
-4. Targets, passes, a game's own `render.ts`; the names in `frame`.
-5. `screen.set` values.

@@ -16,11 +16,16 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   state, never shown. A value is the header's default, then the map's, then `spawn`'s: the last
   set wins. So a default in the header may not be what the game uses: check the maps, or
   `lucarne.actors()`, before reasoning from it.
-- Nothing runs because of its name but `create()`, `draw()` and the game service's `ui()`.
+- Nothing runs because of its name but `create()`, `draw()`, the game service's `ui()` and
+  `render.ts`'s `render()`.
   There is no `update()`: what runs over time is a script, a `function*` started with
   `this.start()`, which yields what it waits for (`wait()`, `press('south')`, `until(…)`).
 - An actor draws only itself; only `services/game.ts` draws the ground (`draw()`) and the UI
   (`ui()`). The engine has no dialogue box, menu or HUD: they are the game's own code.
+- `draw()` says how a thing looks: a color, or a shader (`shaders/<name>.glsl`) wherever a
+  color goes. Where things go and how they combine is the pipeline, the engine's
+  `lucarne/render.ts` until the game copies it to `render.ts` and owns it. The engine draws
+  the art as saved: shadows and effects are the game's.
 - What only stands there (a table, a tree) is no actor: the map places its sprite, solid by
   its drawn boxes. Write an actor only for something with behavior.
 - Whoever moves does the checking: the hero finds the coins it touches and calls

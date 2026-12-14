@@ -185,17 +185,17 @@ Each color of the palette has a **shadow**: another color of the palette, see-th
 too, either way round (a see-through color may have an opaque shadow). It is art data: the
 pencil's **Darker** and **Lighter** follow it ([Editor](editor.md)), and a game may use it to
 draw its shadows (a shader's `shadowOf()`, see [Rendering](rendering.md#shaders)). A color's
-dialog (the pencil above the palette, then the color) picks it,
-among the palette's colors, the color itself to leave it as it is; a swatch's title names
-it. A new color starts with a guess, kept until another is picked: of the palette's colors
-of the same opacity darker than it, the closest to it (in a ramp, the one just below). The
-shadows are saved in `palette.json`, by color; a plain list of colors, as other tools write
-it, has them all guessed.
+dialog (the pencil above the palette, then the color) picks it, among the palette's colors,
+the color itself to leave it as it is; a swatch's title names it. A new color starts with a
+guess, kept until another is picked: of the palette's colors of the same opacity darker than
+it, the closest to it (in a ramp, the one just below). The shadows are saved in
+`palette.json`, by color; a plain list of colors, as other tools write it, has them all
+guessed.
 
 A see-through color is written `#rrggbbaa` (`aa` its opacity) in the color's dialog and in
 `palette.json`; its swatch shows it over the checkerboard. When a game's art uses
-`#00000080` (what the editor's shade ink, now gone, saved) and its palette lacks it, the
-editor adds it to the palette once.
+`#00000080` (half black, which older art has) and its palette lacks it, the editor adds it
+to the palette once.
 
 ## Camera
 

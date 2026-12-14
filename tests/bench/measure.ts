@@ -5,13 +5,24 @@
 
 import { it } from 'vitest'
 
+/**
+ * A displayed frame's CPU side (building the frame, sorting, writing the vertices). It shares
+ * one display frame (16.7 ms at 60 Hz) with the update that came before and with the GPU, which
+ * node cannot measure: 4 ms leaves both their room. Measured 0.06 ms (the big game) to 0.8 ms
+ * (15,000 actors on one screen's maps) when the WebGL2 pipeline was built.
+ */
+export const FRAME_BUDGET = 4
+
 export interface Measure {
   /** Runs once before the first run, not timed: what every run shares. */
   prepare?: () => void | Promise<void>
   /** Runs before every run, not timed. */
   setup?: () => void | Promise<void>
   runs?: number
-  /** What it should take at most, in milliseconds (16.7: an update, or a frame). */
+  /**
+   * What it should take at most, in milliseconds: 16.7 for an update; FRAME_BUDGET for a
+   * frame's CPU side.
+   */
   budget?: number
 }
 

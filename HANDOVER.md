@@ -709,4 +709,20 @@ Status: done
   `screen.set`; `docs/services.md` a line. The decision's Values bullet is built.
 
 ### 9. Wrap-up
-Status: todo
+Status: done
+
+- **Decision.** `decisions/drawing.md` says "Decided and built 2026-12-14"; the Steps list is
+  gone, and the step numbers in "decided while building" became what was being built. The one
+  thing left open is under the first bullet: Safari and Firefox were never checked (parity,
+  shaders, online: Chromium only).
+- **Guide read through.** `docs/README.md`: `render()` joins what runs by its name, and a bullet
+  says how a thing looks (`draw()`, a color or a shader) versus where it goes (the pipeline),
+  with shadows the game's. `docs/players.md`: a guest paints with its copy of the shaders and
+  `render.ts` too. `docs/drawing.md`: the shade ink's history dropped from the `#00000080`
+  line, a paragraph rewrapped. `docs/rendering.md` was complete as section 8 left it. No
+  "canvas" or "shade" left that means the old painter (the editor's canvas is the board's).
+- **Bench.** The frame budgets were 16.7 ms, a whole display frame, though a frame's CPU side
+  shares it with the update and the GPU: now `FRAME_BUDGET`, 4 ms (`tests/bench/measure.ts`),
+  for #1 and #4. Measured: the big game's frame 0.06 ms, 15,000 actors on one screen's maps
+  0.78 ms, an update 5.2 ms. Online numbers: section 6's table, kept in the decision.
+- **This file can be deleted.**

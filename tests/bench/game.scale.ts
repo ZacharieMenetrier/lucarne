@@ -3,7 +3,7 @@
 // cost. `npm run bench`.
 
 import { describe } from 'vitest'
-import { measure } from './measure'
+import { FRAME_BUDGET, measure } from './measure'
 import { draw, loadBigGame, update } from './biggame'
 
 describe('#1 the big game, frame by frame', () => {
@@ -16,5 +16,5 @@ describe('#1 the big game, frame by frame', () => {
     }
   }
   measure('one update', update, { prepare, runs: 300, budget: 16.7 })
-  measure('one frame', draw, { runs: 300, budget: 16.7 })
+  measure('one frame', draw, { runs: 300, budget: FRAME_BUDGET })
 })

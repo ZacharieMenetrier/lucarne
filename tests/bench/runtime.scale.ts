@@ -3,7 +3,7 @@
 // engine's own work, up to the vertices the WebGL2 painter uploads (tests/painter.ts).
 
 import { describe } from 'vitest'
-import { measure } from './measure'
+import { FRAME_BUDGET, measure } from './measure'
 import '../browser'
 import { loadGame } from '../../runtime/engine'
 import { Rects } from '../../runtime/collision'
@@ -134,7 +134,7 @@ describe('#4 drawing 15,000 actors over 150 maps, the camera on one', () => {
       camera.x = 200
       camera.y = 200
     },
-    budget: 16.7,
+    budget: FRAME_BUDGET,
   })
 })
 
