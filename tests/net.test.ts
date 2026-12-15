@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Meeting } from '../server/meet.mjs'
 import handler, { Rooms, STUN } from '../server/worker.mjs'
 import { playGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
-import { sampleInput } from '../runtime/input'
+import { BUTTONS, listenInput, sampleInput } from '../runtime/input'
 import { inPhase } from '../runtime/phase'
 import { net, sendPictures, setNetwork, setWatcher, shutdownNet, type Network, type Peer } from '../runtime/net/net'
 import { pictureOf } from '../runtime/pictures'
@@ -417,7 +417,9 @@ describe('hosting', () => {
     step(1)
     expect(players[1].input.x).toBe(1)
     const third = JSON.parse(guestEnd.played[1])
-    expect(third).toMatchObject({ u: 3, b: 1 })
+    // It says which of their messages it was made with: the guest knows how long its buttons took.
+    expect(second.i).toBe(-1)
+    expect(third).toMatchObject({ u: 3, b: 1, i: 1 })
     expect(toWire(pictureOf(players[1])!)).toEqual(apply(w, third.d))
     // The sound heard in picture 1 is acknowledged: it is not sent again.
     expect(third.s).toEqual([])
@@ -757,6 +759,65 @@ describe('the guest\'s clock', () => {
     expect(o.behind).toBeLessThan(40)
   })
 
+  it('shows each picture whole on a 60 Hz display, one per frame, as soon as it is due, whatever the frames\' phase', () => {
+    let seed = 3
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+    const averages: number[] = []
+    for (const whole of [true, false]) {
+      const ages: number[] = []
+      for (let phase = 0; phase < STEP; phase += 1) {
+        const o = new Playout()
+        const arrival = (u: number) => u * STEP + 20 + ((u * 7919) % 13) / 6.5 - 1
+        let u = 0
+        let before = -1
+        for (let frame = 0; frame < 600; frame++) {
+          // Frame times jitter by up to a millisecond.
+          const now = phase + frame * STEP + (rand() - 0.5) * 1.6
+          while (arrival(u + 1) <= now) o.add(u + 1, pic(u + 1), arrival(++u))
+          if (!u) continue
+          const shown = o.at(now, whole ? STEP : undefined)!
+          if (frame < 120) continue
+          if (whole) {
+            // Never twice, never skipped.
+            expect(shown.alpha).toBe(1)
+            if (before >= 0) expect(shown.picture.update).toBe(before + 1)
+            before = shown.picture.update
+            ages.push(now - arrival(shown.picture.update))
+          } else ages.push(now - arrival(shown.picture.update) + (1 - shown.alpha) * STEP)
+        }
+      }
+      averages.push(ages.reduce((a, b) => a + b) / ages.length)
+    }
+    // How old what is seen is, after the picture came: whole, a few milliseconds of margin and
+    // half a frame until the next one, on average; between two pictures, half an update more.
+    expect(averages[0]).toBeLessThan(12)
+    expect(averages[1] - averages[0]).toBeGreaterThan(6)
+  })
+
+  it('is not held back by a stall of the connection, but by pictures often late', () => {
+    const o = new Playout()
+    let u = 0
+    // Steady, then a Wi-Fi stall: six pictures come together, 100 ms late.
+    const arrival = (n: number) => (n >= 300 && n < 306 ? 306 * STEP + 100 : n * STEP + 20)
+    for (let frame = 0; frame < 480; frame++) {
+      const now = frame * STEP + 5
+      while (u < 480 && arrival(u + 1) <= now) {
+        const next = [...Array(6).keys()].map((k) => u + 1 + k).filter((n) => arrival(n) <= now)
+        for (const n of next) o.add(n, pic(n), arrival(n))
+        u = next.at(-1)!
+      }
+      if (u) o.at(now, STEP)
+      if (frame > 330) expect(o.behind).toBeLessThan(6)
+    }
+    // Late often (one in five, by 30 ms): it waits for them.
+    const late = new Playout()
+    for (let n = 1; n <= 300; n++) {
+      late.add(n, pic(n), n * STEP + 20 + (n % 5 ? 0 : 30))
+      late.at(n * STEP + 20, STEP)
+    }
+    expect(late.behind).toBeGreaterThan(30)
+  })
+
   it('starts over after a pause of the host', () => {
     const o = new Playout()
     for (let u = 1; u <= 60; u++) o.add(u, pic(u), u * STEP + 5)
@@ -816,6 +877,43 @@ describe('a guest', () => {
     vi.advanceTimersByTime(1000)
     expect(why).toBe('lost')
     expect(hostHeard).toBe(true)
+  })
+
+  it('sends a press at once, and knows how long its buttons take to be seen', async () => {
+    await playGame(data, async () => ({}), 1)
+    const listeners = new Map<string, (e: unknown) => void>()
+    const w = window as unknown as { addEventListener: unknown }
+    const before = w.addEventListener
+    w.addEventListener = (type: string, fn: (e: unknown) => void) => listeners.set(type, fn)
+    const key = (type: string) => listeners.get(type)!({ code: 'KeyZ', key: 'z', target: null, preventDefault() {} })
+    try {
+      listenInput({ canvas: fakeCanvas(10, 10).canvas, width: 10, height: 10 })
+      const [hostEnd, guestEnd] = pair()
+      const view = new Guesting(guestEnd, 2)
+      const sent = () => hostEnd.played.map((p) => JSON.parse(p) as { n: number; b: number })
+      now = 1000
+      view.sendInput(now)
+      // A press between two frames leaves now, not at the next frame; held, it repeats nothing.
+      now = 1003
+      key('keydown')
+      key('keydown')
+      now = 1005
+      key('keyup')
+      expect(sent().map((m) => [m.n, m.b])).toEqual([[1, 0], [2, 1 << BUTTONS.indexOf('south')], [3, 0]])
+      // The host's picture made with the press comes back 40 ms after it left, and is shown.
+      const pic = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
+      now = 1043
+      guestEnd.onControl(JSON.stringify({ t: 'pic', u: 1, b: -1, i: 2, d: diff(null, pic), s: [], m: null }))
+      view.shownAt(now, 1000 / 60)
+      expect(view.delay).toBe(40)
+      view.leave()
+      // Gone, it sends nothing more.
+      key('keydown')
+      expect(sent()).toHaveLength(3)
+    } finally {
+      w.addEventListener = before
+      listenInput(null)
+    }
   })
 
   it('closes at once when the host says goodbye', async () => {

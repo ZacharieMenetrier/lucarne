@@ -35,7 +35,7 @@ lucarne.join()                // a player joins, as a guest online would: their 
 lucarne.leave(2)              // player 2 leaves
 lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
-lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind }: bytes per update, a guest's buffer (ms)
+lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen (ms)
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
                               //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { …, tag: 'solid' }, … }]
 lucarne.boxes()               // [{ actor: 'slime', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]:

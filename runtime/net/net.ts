@@ -24,11 +24,12 @@
 // When the host stops, or sends a guest away (`net.leave(player)`), or the connection is
 // lost, the guest's game starts again from scratch, and `net.ended` says why.
 
-import { BUTTONS, DEVICES, LETTER_BUTTONS, readLocal, type Button, type Held, type PointerAt } from '../input'
+import { BUTTONS, DEVICES, LETTER_BUTTONS, readLocal, whenInputChanges, type Button, type Held, type PointerAt } from '../input'
 import { hearVolumes, type Volumes } from '../sound/audio'
 import { heardBy } from '../sound/hearing'
 import { hearMusic, stopMusic } from '../sound/music'
 import { checkChange } from '../phase'
+import { TICK_RATE } from '../game'
 import { pictureOf, type Picture } from '../pictures'
 import { Playout } from './playout'
 import { Player, addPlayer, localId, playerNumbered, removePlayer } from '../players'
@@ -59,6 +60,8 @@ export interface Peer {
    */
   close(lastWord?: string): void
 }
+
+const STEP = 1000 / TICK_RATE
 
 /** The goodbye: the visit ends, and the side that hears it closes the connection. */
 const BYE = JSON.stringify({ t: 'bye' })
@@ -257,6 +260,8 @@ class Guest {
   private touched = new Map<number, PointerAt>()
   /** The number of their last message of buttons, and when it came. */
   private lastInput = -1
+  /** The number of the message of buttons the last update took: each picture says it, and the guest knows how long its buttons took to be seen. */
+  used = -1
   private heardAt = 0
   /** When anything came from them last (a guest silent for GONE_MS is gone). */
   aliveAt = performance.now()
@@ -281,6 +286,7 @@ class Guest {
     // Gone quiet (their page hidden, the connection failing): they hold nothing any more. The
     // last message before the silence may be lost, and a held button would stay held for good.
     if (now - this.heardAt > SILENT_MS) this.held = { buttons: [], device: this.held.device, keys: this.held.keys }
+    this.used = this.lastInput
     const buttons = new Set(this.held.buttons)
     for (const b of this.pressed) buttons.add(b)
     this.pressed.clear()
@@ -441,7 +447,7 @@ export function sendPictures() {
       while (g.sounds.length && (g.sounds[0][0] <= g.ack || g.sounds.length > 120)) g.sounds.shift()
       const v = p.volume
       const volume = v.all === 1 && v.music === 1 && v.sounds === 1 ? undefined : [v.all, v.music, v.sounds].map((x) => Math.round(x * 100) / 100)
-      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null, v: volume })
+      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, i: g.used, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null, v: volume })
       if (base) g.peer.sendPlay(packet)
       else {
         g.peer.sendControl(packet)
@@ -480,8 +486,8 @@ export function shutdownNet() {
 }
 
 /** How the connection is doing, for the play bar. */
-export function netStats(): { role: 'host' | 'guest' | null; code: string | null; guests: number; bytes: number; behind: number } {
-  return { role: hosting ? 'host' : watching ? 'guest' : null, code: net.code, guests: guests.size, bytes: Math.round(bytesPerUpdate), behind: watching?.behind ?? 0 }
+export function netStats(): { role: 'host' | 'guest' | null; code: string | null; guests: number; bytes: number; behind: number; delay: number } {
+  return { role: hosting ? 'host' : watching ? 'guest' : null, code: net.code, guests: guests.size, bytes: Math.round(bytesPerUpdate), behind: watching?.behind ?? 0, delay: watching?.delay ?? 0 }
 }
 
 // --- Joining -----------------------------------------------------------------------------
@@ -551,6 +557,12 @@ export class Guesting {
   private readonly sounds = new Map<number, [string, number, number, number][]>()
   private readonly songs = new Map<number, [string | null, Volumes]>()
   private lastSent = 0
+  /** When each recent message of buttons left, by number; and the message each picture was made with, by update. */
+  private readonly sentAt = new Map<number, number>()
+  private readonly madeWith = new Map<number, number>()
+  /** The picture shown last, and how long buttons take to be seen (averaged, in milliseconds). */
+  private shownUpdate = -1
+  private seen = 0
   /** When anything came from the host last: silence for LOST_MS ends the visit. */
   private heardAt = performance.now()
   private readonly beat: ReturnType<typeof setInterval>
@@ -566,6 +578,8 @@ export class Guesting {
     peer.onPlay = (text) => this.hear(text)
     peer.onControl = (text) => this.hear(text)
     peer.onClose = () => this.end('lost')
+    // A press leaves at once: waiting for the next frame would add half a frame, on average.
+    whenInputChanges(() => this.sendInput(performance.now(), true))
     // Also while this page is hidden (no frames then, but timers, slowed): the host hears this
     // machine is still there, and this machine notices a host gone quiet.
     this.beat = setInterval(() => {
@@ -602,6 +616,7 @@ export class Guesting {
     if (this.known.size > 4000) this.known.clear()
     this.picture = fromWire(w, msg.u, this.known)
     this.playout.add(msg.u, this.picture, performance.now())
+    if (msg.i !== undefined) this.madeWith.set(msg.u, msg.i)
     bytesPerUpdate = bytesPerUpdate * 0.95 + size * 0.05
     for (const [seq, list] of msg.s) {
       if (seq <= this.soundsDone) continue
@@ -613,13 +628,25 @@ export class Guesting {
     // Not shown for long (this page hidden): what was not heard by then never will be.
     for (const k of this.sounds.keys()) if (k < msg.u - 120) this.sounds.delete(k)
     for (const k of this.songs.keys()) if (k < msg.u - 120) this.songs.delete(k)
+    for (const k of this.madeWith.keys()) if (k < msg.u - 120) this.madeWith.delete(k)
   }
 
-  /** The picture to paint at `now` (a frame's time), and how far between its updates; what goes with it is heard. */
-  shownAt(now: number) {
-    const shown = this.playout.at(now)
+  /**
+   * The picture to paint at `now`, and how far between its updates; what goes with it is
+   * heard. `period`: the display's, when updates fall on it evenly (see playout.ts).
+   */
+  shownAt(now: number, period?: number) {
+    const shown = this.playout.at(now, period)
     if (!shown) return null
     const u = shown.picture.update
+    if (u !== this.shownUpdate) {
+      // A new picture: the buttons it was made with left this long ago, until it is shown
+      // whole (painted between two updates, it is whole one update later).
+      this.shownUpdate = u
+      const left = this.sentAt.get(this.madeWith.get(u) ?? -1)
+      const seen = performance.now() + (1 - shown.alpha) * STEP - (left ?? 0)
+      if (left !== undefined) this.seen = this.seen ? this.seen * 0.95 + seen * 0.05 : seen
+    }
     // In update order (the order they came). Half a second late is too late: they are dropped.
     for (const [seq, list] of this.sounds) {
       if (seq > u) break
@@ -645,22 +672,30 @@ export class Guesting {
     return shown
   }
 
-  /** How far behind the host this machine paints, in milliseconds. */
+  /** How far behind the quickest pictures this machine paints, in milliseconds. */
   get behind() {
     return this.playout.behind
   }
 
+  /** How long this machine's buttons take to be seen, in milliseconds: to the host, its next update, back, and waiting to be shown. */
+  get delay() {
+    return Math.round(this.seen)
+  }
+
   /**
    * Sends this machine's buttons, pointers, the device it uses and what its keys print, and the last picture it has
-   * (at most once per update's time).
+   * (at most once per update's time, unless a key or a pointer was just pressed or let go).
    */
-  sendInput(now: number) {
-    if (this.over || now - this.lastSent < 1000 / 60 - 1) return
+  sendInput(now: number, changed = false) {
+    if (this.over || (!changed && now - this.lastSent < 1000 / 60 - 1)) return
     this.lastSent = now
     const held = readLocal()
     let bits = 0
     for (const b of held.buttons) bits |= 1 << BUTTONS.indexOf(b)
-    const msg: Record<string, unknown> = { n: ++this.inputs, b: bits, d: DEVICES.indexOf(held.device!), k: held.keys, ack: this.latest }
+    // The time it really leaves (`now` may be when the frame began): `delay` counts from it.
+    this.sentAt.set(++this.inputs, performance.now())
+    this.sentAt.delete(this.inputs - 240)
+    const msg: Record<string, unknown> = { n: this.inputs, b: bits, d: DEVICES.indexOf(held.device!), k: held.keys, ack: this.latest }
     if (held.pointers?.length) msg.p = held.pointers.map((p) => [p.id, p.x, p.y, p.down ? 1 : 0])
     try {
       this.peer.sendPlay(JSON.stringify({ t: 'in', ...msg }))
@@ -680,6 +715,7 @@ export class Guesting {
     if (this.over) return
     this.over = true
     clearInterval(this.beat)
+    whenInputChanges(null)
     if (watching === this) watching = null
     stopMusic()
     ended = why
@@ -695,6 +731,8 @@ interface Packet {
   t: 'pic'
   u: number
   b: number
+  /** The guest's message of buttons the update took (left out by an older host). */
+  i?: number
   d: Delta
   s: [number, [string, number, number, number][]][]
   m: string | null

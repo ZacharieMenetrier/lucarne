@@ -404,7 +404,7 @@ export class Player {
     const net = netStats()
     this.online.hidden = net.role === null
     if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${net.guests} guest${net.guests === 1 ? '' : 's'} · ${net.bytes} B/update`
-    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.bytes} B/update · ${net.behind} ms buffered`
+    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.delay} ms delay · ${net.behind} ms buffered · ${net.bytes} B/update`
     const t = this.runner?.timings
     if (!t || this.runner?.paused) return
     if (t.frame > 0) this.hz.textContent = `${Math.round(1000 / t.frame)} Hz`
@@ -638,7 +638,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  *   lucarne.leave(2)              // player 2 leaves
  *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
- *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind }: bytes per update, a guest's buffer in ms
+ *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen, in ms
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.boxes()               // [{ actor: 'hero', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]: physics boxes, and the areas the last update occupied
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }

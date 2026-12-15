@@ -203,10 +203,14 @@ export class Runner implements Watcher {
       if (!this.stopped) this.restart()
     }
     const generation = this.generation
+    let last = 0
     const frame = (time: number) => {
       if (generation !== this.generation || this.guesting !== view) return
+      // The display's period too: on one that updates fall on evenly, a guest shows whole pictures.
+      if (last) this.measure(time - last)
+      last = time
       view.sendInput(time)
-      this.present(time)
+      this.present()
       this.frame = requestAnimationFrame(frame)
     }
     this.frame = requestAnimationFrame(frame)
@@ -369,13 +373,14 @@ export class Runner implements Watcher {
     return true
   }
 
-  /** Draws the world as it is shown on this frame (`time`: the frame's). False if the game failed. */
-  private present(time = performance.now()) {
+  /** Draws the world as it is shown on this frame. False if the game failed. */
+  private present() {
     const start = performance.now()
     const view = this.guesting
     if (view) {
-      // The host's pictures, on this machine's own steady clock (see playout.ts).
-      const shown = view.shownAt(time)
+      // The host's pictures, on this machine's own steady clock (see playout.ts). Now, not
+      // when the frame began: a picture that came in between is shown on this frame.
+      const shown = view.shownAt(performance.now(), this.period)
       if (shown) {
         // The maps it shows, and the changed cells, are made before it is painted, as the host had them.
         showWorld(shown.picture.world, shown.picture.cells)
@@ -401,6 +406,14 @@ export class Runner implements Watcher {
    * steady beat. At other rates (144 Hz) no beat is steady, and the measured time is used.
    */
   private pace(lag: number, delta: number) {
+    const period = this.measure(delta)
+    if (period === undefined) return lag + delta
+    // Whole periods only, the lag included, so rounding errors never shift the beat.
+    return Math.round((lag + Math.round(delta / period) * period) / period) * period
+  }
+
+  /** Counts a frame that took `delta` milliseconds: the display's period, when updates fall on it evenly (see `pace`). */
+  private measure(delta: number) {
     const times = this.frameTimes
     times.push(delta)
     if (times.length > PERIOD_FRAMES) times.shift()
@@ -422,9 +435,7 @@ export class Runner implements Watcher {
     const measured = sum / usual
     const period = EVEN_PERIODS.find((p) => Math.abs(measured - p) < p * PERIOD_TOLERANCE)
     this.period = period
-    if (period === undefined) return lag + delta
-    // Whole periods only, the lag included, so rounding errors never shift the beat.
-    return Math.round((lag + Math.round(delta / period) * period) / period) * period
+    return period
   }
 
   /** Runs a piece of the game's code; on error, stops the game and reports it. */

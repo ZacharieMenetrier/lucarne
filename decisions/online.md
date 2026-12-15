@@ -36,6 +36,16 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09.
   visible cell, changed or not (cheap with diffs, but a screenful each time a map is entered).
   Revisit if guests ever simulate (prediction needs the whole world).
 
+- **Guests wait for nothing they need not** (2026-12-14). A key or a touch leaves the moment
+  it changes (gamepads, only read, at each frame). The guest's clock waits for 97% of recent
+  pictures, not the slowest (a Wi-Fi stall would keep every picture 50 to 100 ms late for
+  seconds), and on a display whose frames fall evenly on updates (60, 120 Hz) shows each
+  picture whole, as the host does, instead of between two (half an update sooner on average).
+  Each picture says which of the guest's messages of buttons it was made with: the play bar
+  shows the delay a guest feels, measured.
+  **Rejected:** prediction on guests (a guest runs no code: it cannot know what a button does);
+  a low-latency canvas (`desynchronized`: ignored on macOS and by Safari, tearing on Windows).
+
 **Why:** elegance and low friction over the best possible feel; Lucarne is not for fighting
 games. A guaranteed zero bill matters more than reaching every network.
 

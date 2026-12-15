@@ -366,6 +366,18 @@ interface Surface {
 }
 let surface: Surface | null = null
 
+/**
+ * Called the moment a key or a pointer of this machine is pressed or let go, before any frame:
+ * a guest online sends its buttons at once (see net.ts), not at its next frame. Gamepads are
+ * only read, at each frame.
+ */
+let changed: (() => void) | null = null
+
+/** Calls `fn` whenever this machine's keys or pointers are pressed or let go (null: no more). */
+export function whenInputChanges(fn: (() => void) | null) {
+  changed = fn
+}
+
 /** What this machine used last (see `Device`); its first guess is the screen's (see `firstDevice`). */
 let device: Device = 'keyboard'
 /** What this machine's keys print, by code (`KeyZ`: 'W'), from the browser's layout. */
@@ -517,14 +529,17 @@ function onKeyDown(e: KeyboardEvent) {
   const p = printed(e.key)
   if (p && e.code) pressedKeys.set(e.code, p)
   if (!(e.code in KEYS)) return
+  e.preventDefault()
+  // A key held down repeats: nothing changed.
+  if (held.has(e.code)) return
   held.add(e.code)
   tapped.add(e.code)
   device = 'keyboard'
-  e.preventDefault()
+  changed?.()
 }
 
 function onKeyUp(e: KeyboardEvent) {
-  held.delete(e.code)
+  if (held.delete(e.code) && e.code in KEYS) changed?.()
 }
 
 function onBlur() {
@@ -554,6 +569,7 @@ function onPointerDown(e: PointerEvent) {
   // turn a game's prompts into mouse ones).
   device = mouse ? 'mouse' : 'touch'
   e.preventDefault()
+  changed?.()
   // Cancelled, the press no longer moves the focus: a game in an iframe (a web build on
   // itch.io) whose page took the keys would never get them back. A press on the game gives
   // them to it.
@@ -571,6 +587,7 @@ function onPointerUp(e: PointerEvent) {
   if (!c) return
   Object.assign(c, placeOf(e))
   c.down = false
+  changed?.()
 }
 
 function onPointerLeave(e: PointerEvent) {
@@ -581,7 +598,9 @@ function onPointerLeave(e: PointerEvent) {
 
 function onPointerCancel(e: PointerEvent) {
   const c = contacts.get(e.pointerId)
-  if (c) c.down = false
+  if (!c) return
+  c.down = false
+  changed?.()
 }
 
 /** A long press on a phone would open the browser's menu over the game. */

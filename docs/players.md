@@ -120,9 +120,14 @@ An actor is sent again only when what it draws changes; a shader's values are pa
 an effect that plays over time passes when it started and lets the shader count from its `time`
 (`shader('flash').with({ since: this.hitAt })`, [Drawing](drawing.md#shaders)), rather than a
 value that changes at every update.
-A guest paints the pictures on a steady clock of its own, a little behind them, so that motion
-stays smooth when they arrive unevenly (in the engine, `runtime/net/playout.ts`). The play bar shows the code,
-the guests and the bytes sent per update; on a guest, how far behind it paints.
+A guest feels the time its buttons take to reach the host and the picture to come back. It
+sends a key or a touch the moment it is pressed or let go, and paints the pictures on a
+steady clock of its own, just late enough for nearly all of them to be there, so that motion
+stays smooth when they arrive unevenly (in the engine, `runtime/net/playout.ts`). A stall of
+the connection (Wi-Fi has them every few seconds) is not waited for: the picture before stays
+a frame or two longer. The play bar shows the code, the guests and the bytes sent per update;
+on a guest, its delay (from its buttons leaving to the picture they made being shown) and
+how much of it is waiting for pictures that come unevenly.
 
 The **meeting point** is where a host gets its code and a guest finds the host
 (`server/meet.mjs`): only the first messages go through it. There is one, online
