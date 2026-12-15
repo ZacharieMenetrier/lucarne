@@ -1,8 +1,13 @@
 export const ITEMS_DIR: 'items'
+export const SUBMISSIONS_DIR: 'submissions'
 export const ITEM_FILE: 'item.json'
 export const ITEM_FOLDERS: string[]
 export type License = 'CC0-1.0' | 'CC-BY-4.0'
-export const LICENSES: Record<License, { name: string; url: string }>
+export const LICENSES: Record<License, { name: string; about: string; url: string }>
+export const MAX_LINE: number
+export const MAX_FILES: number
+export const MAX_BYTES: number
+export const MAX_PACKED: number
 /** An item as the store's index lists it. */
 export interface StoreItem {
   name: string
@@ -11,3 +16,6 @@ export interface StoreItem {
   license: License
   files: string[]
 }
+export function checkItem(name: string, files: ReadonlyMap<string, Uint8Array>): StoreItem
+export function packItem(files: ReadonlyMap<string, Uint8Array>): string
+export function unpackItem(text: string): Map<string, Uint8Array>

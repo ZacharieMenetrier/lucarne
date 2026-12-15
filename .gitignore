@@ -3,3 +3,5 @@ dist/
 .DS_Store
 .wrangler/
 release/
+# What was submitted to the sample store, trying it (server/store.mjs).
+tests/example-store/submissions/

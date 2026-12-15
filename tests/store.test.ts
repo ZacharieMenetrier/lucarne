@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { Bitmap } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
 import { Project, boardBase, soundBase } from '../editor/src/project'
-import { defaultMeta, type Sprite } from '../editor/src/sprite'
-import { fitSprite, fitTags, freeNames, licenseText, matchColors, namesIn, parseIndex, readItem, recolored, type StoreItem } from '../editor/src/store/store'
+import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
+import { fitSprite, fitTags, freeNames, isFound, itemFiles, licenseText, matchColors, namesIn, parseIndex, readItem, recolored, type StoreItem } from '../editor/src/store/store'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
 import { MemoryStorage } from './memory'
 
@@ -110,6 +110,36 @@ describe('the tags of an item', () => {
   it('do not fit in a game with every slot used', () => {
     const game = { tags: Array.from({ length: 32 }, (_, i) => `t${i}`), collide: [] }
     expect(() => fitTags([sprite('slime', ['#ffffff'], [1])], item, game)).toThrow('32 tags at most')
+  })
+})
+
+it('an item is found by every word of a search', () => {
+  for (const words of ['', ' ', 'slime', 'ANA', 'hop ana']) expect(isFound(ITEM, words), words).toBe(true)
+  expect(isFound(ITEM, 'slime bob')).toBe(false)
+  const sounds = { ...ITEM, files: ['sounds/hop.json'] }
+  expect([isFound(sounds, '', 'sounds'), isFound(sounds, '', 'sprites'), isFound(sounds, 'bob', 'sounds')]).toEqual([true, false, false])
+})
+
+describe("an item made of the game's own", () => {
+  const about = { title: 'Slime', author: 'Ana', license: 'CC0-1.0' as const }
+  const files: Record<string, string> = {
+    'sprites/slime.png': 'png',
+    'sprites/slime.json': serializeMeta(sprite('slime', ['#ffffff'], [2]).meta),
+    'sounds/hop.json': '{}',
+  }
+  const read = async (path: string) => (files[path] === undefined ? null : new TextEncoder().encode(files[path]))
+  const game = { tags: ['wall', 'secret', 'hurt'], collide: [[0, 0], [1, 2], [2, 2]] as [number, number][] }
+
+  it('holds the files chosen, and only the tags of their boxes', async () => {
+    const made = await itemFiles(about, ['sprites/slime', 'sounds/hop'], game, read)
+    expect([...made.keys()]).toEqual(['item.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png', 'game.json'])
+    expect(JSON.parse(new TextDecoder().decode(made.get('item.json')))).toEqual(about)
+    expect(JSON.parse(new TextDecoder().decode(made.get('game.json')))).toEqual({ tags: ['wall', '', 'hurt'], collide: [[2, 2]] })
+    expect([...(await itemFiles(about, ['sounds/hop'], game, read)).keys()]).toEqual(['item.json', 'sounds/hop.json'])
+  })
+
+  it('cannot hold a file that is gone', async () => {
+    await expect(itemFiles(about, ['sounds/gone'], game, read)).rejects.toThrow('sounds/gone.json is not in the game folder')
   })
 })
 

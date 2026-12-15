@@ -4,14 +4,14 @@
 
 import { replaceColors } from '../bitmap'
 import { colorToHex, hexToColor, type Color } from '../color'
-import { MAX_SIZE, type Sprite } from '../sprite'
+import { MAX_SIZE, boxTags, parseMeta, type Sprite } from '../sprite'
 import { parseSettings } from '../../../runtime/game'
 import { oklab } from '../../../runtime/palette'
 import { parseSound, type Sound } from '../../../runtime/sound/sfx'
 import { TAG_SLOTS, normalCollide, type TagSettings } from '../../../runtime/tags'
 import { SETTINGS_FILE, SOUNDS_DIR, SPRITES_DIR } from '../../../server/layout.mjs'
 import { NAME_RE } from '../../../server/names.mjs'
-import { ITEMS_DIR, LICENSES, type StoreItem } from '../../../server/storeformat.mjs'
+import { ITEMS_DIR, ITEM_FILE, LICENSES, type License, type StoreItem } from '../../../server/storeformat.mjs'
 
 export type { StoreItem }
 
@@ -69,6 +69,45 @@ export async function readItem(
   ])
   const { tags, collide } = parseSettings(settings)
   return { sprites, sounds: new Map(sounds), tags: { tags, collide } }
+}
+
+/** Is this item one that `words` look for: every one of them in its title, its author or its
+ * files' names? With a `folder` (`sounds`), it must hold something of that kind too. */
+export function isFound(item: StoreItem, words: string, folder = ''): boolean {
+  if (folder && !item.files.some((f) => f.startsWith(`${folder}/`))) return false
+  const text = [item.title, item.author, item.name, ...item.files].join(' ').toLowerCase()
+  return words.toLowerCase().split(/\s+/).every((w) => text.includes(w))
+}
+
+/**
+ * The files of an item made of the game's own: `chosen` (`sprites/<name>`, `sounds/<name>`) as
+ * `read` gives them, its item.json, and a game.json with the tags its boxes have, when they have some.
+ */
+export async function itemFiles(
+  about: { title: string; author: string; license: License },
+  chosen: readonly string[],
+  game: TagSettings,
+  read: (path: string) => Promise<Uint8Array | null>,
+): Promise<Map<string, Uint8Array>> {
+  const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n')
+  const files = new Map<string, Uint8Array>([[ITEM_FILE, text(about)]])
+  const used = new Set<number>()
+  for (const base of [...chosen].sort()) {
+    for (const ext of base.startsWith(`${SPRITES_DIR}/`) ? ['json', 'png'] : ['json']) {
+      const data = await read(`${base}.${ext}`)
+      if (!data) throw new Error(`${base}.${ext} is not in the game folder any more`)
+      files.set(`${base}.${ext}`, data)
+    }
+    if (base.startsWith(`${SPRITES_DIR}/`)) for (const tag of boxTags(parseMeta(new TextDecoder().decode(files.get(`${base}.json`)!)))) used.add(tag)
+  }
+  if (used.size) {
+    files.set(SETTINGS_FILE, text({
+      // The first slot always has a name; the others only when a box has their tag.
+      tags: game.tags.map((name, i) => (i === 0 || used.has(i) ? name : '')),
+      collide: game.collide.filter(([a, b]) => used.has(a) && used.has(b)),
+    }))
+  }
+  return files
 }
 
 /**

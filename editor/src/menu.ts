@@ -18,6 +18,8 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'music', label: 'Music', title: 'Music: songs, played by instruments' },
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
   { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
+  // Not an editor, but where much of a game may come from: one click away from each of them.
+  { page: 'store', label: 'Store', title: 'Store: art and sounds to add to the game' },
 ]
 
 /**
@@ -111,7 +113,6 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
       }, a.label),
     ),
     ...(actions.length ? [h('hr')] : []),
-    ...(storePage ? [item('store', 'Store')] : []),
     // Only in this menu: building is done once in a while, never next to the editors.
     ...(serverPages ? [item('build', 'Build')] : []),
     item('settings', 'Settings'),
@@ -129,12 +130,12 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu: going from one to the
- * other is what is done most, so it is always in view. On another page (store, build, settings), neither
- * is lit, and either one goes back.
+ * The switch between the editors (Pixels | World | Music | Sounds | Code) and the store, next to
+ * the menu: going from one to the other is what is done most, so it is always in view (on a
+ * phone, it scrolls). On another page (build, settings), none is lit, and any goes back.
  */
 export function createEditorSwitch(): HTMLElement {
-  const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>
+  const buttons = EDITORS.filter((e) => (e.page !== 'code' || serverPages) && (e.page !== 'store' || storePage)).map((e) =>
     h('button', {
       type: 'button',
       role: 'radio',
@@ -150,6 +151,8 @@ export function createEditorSwitch(): HTMLElement {
       b.setAttribute('aria-checked', String(on))
     }
   })
+  // The lit one is in view whenever the bar shows or changes size (its page opens, a phone turns).
+  new ResizeObserver(() => el.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })).observe(el)
   return el
 }
 

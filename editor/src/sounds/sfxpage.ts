@@ -24,6 +24,7 @@ import { dockNew } from '../listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { isPlaying } from '../play/play'
 import { soundBase, type Project } from '../project'
+import { storeUrl, submitToStore } from '../store/submit'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { RATE } from '../../../runtime/sound/sound'
@@ -97,7 +98,7 @@ const levelName = (v: number) => (v === LOUDEST ? 'Loudest' : `−${Math.round((
 const opacity = (v: number) => 0.3 + (0.7 * v) / LOUDEST
 
 /** A sound drawn small, for the list. */
-export function thumbnail(s: Sound): string {
+function thumbnail(s: Sound): string {
   let r = ''
   for (let c = 0; c < COLUMNS; c++) {
     const p = s.pitch[c]
@@ -333,6 +334,11 @@ export class SoundsPage {
     return nameError(name, 'sound', 'jump', (n) => this.own.has(n), current)
   }
 
+
+  /** A sound drawn small, as in the list. */
+  picture(sound: Sound) {
+    return h('span', { className: 'sound-thumb-box', html: thumbnail(sound) })
+  }
 
   /** Is this sound's name free? */
   isFree(name: string) {
@@ -733,6 +739,7 @@ export class SoundsPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.rename(name) },
         { label: 'Duplicate', run: () => void this.duplicate(name) },
+        ...(storeUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(soundBase(name)) }] : []),
         { label: 'Delete', run: () => void this.remove(name), danger: true },
       ])
       this.list.append(

@@ -1,21 +1,24 @@
-// The store: items anyone can add to their game, each a small game folder of its own
-// (decisions/store.md). `readStore` reads a store's folder and says what is wrong with each
-// item: the same check for a store on this computer and for the one online, once there is one.
+// A store's folder: items anyone can add to their game, each a small game folder of its own
+// (decisions/store.md), and those submitted, which wait for approval.
 //
 //   items/<name>/item.json         { "title": "Slime", "author": "…", "license": "CC0-1.0" }
 //   items/<name>/sprites/…, sounds/…   as in a game
 //   items/<name>/game.json         the names of the tags of its boxes, when it has some
+//   submissions/<name>/            the same, not in the store yet: moved to items/, it is
 //
-// `lucarne dev --local-store <folder>` serves one on this computer, to try items (`lucarneStore`):
+// What is wrong with an item is said by `checkItem` (storeformat.mjs), the same for all.
+// `lucarne dev --local-store <folder>` serves one on this computer (`lucarneStore`):
 //
-//   GET /__lucarne/store/index.json            → { items: [{ name, title, author, license, files }] }
-//   GET /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
+//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, license, files }] }
+//   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
+//   POST /__lucarne/store/submit                → { name }: the item sent (see `packItem`) waits
+//                                                  in submissions/<name>/ (400: what is wrong with it)
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { BOARD_FILE, EDITOR_FOLDERS, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, SETTINGS_FILE, SOUNDS_DIR, SPRITES_DIR, TSCONFIG_FILE } from './layout.mjs'
-import { NAME_RE, NAME_RULE } from './names.mjs'
-import { ITEMS_DIR, ITEM_FILE, ITEM_FOLDERS, LICENSES } from './storeformat.mjs'
+import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
+import { nameFromFile, uniqueName } from './names.mjs'
+import { ITEMS_DIR, ITEM_FILE, MAX_PACKED, SUBMISSIONS_DIR, checkItem, unpackItem } from './storeformat.mjs'
 
 /** What the editor and `lucarne dev` write in any game folder: no part of the item. */
 const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, ENGINE_DIR]
@@ -25,14 +28,11 @@ const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, 
  * others ("slime: …"), which are left out.
  */
 export async function readStore(root) {
-  const entries = await fs.readdir(path.join(root, ITEMS_DIR), { withFileTypes: true }).catch((err) => {
-    throw new Error(err.code === 'ENOENT' ? `No ${ITEMS_DIR}/ folder in ${root}: it is no store.` : err.message)
-  })
   const items = []
   const errors = []
-  for (const name of entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort()) {
+  for (const name of await folders(root, ITEMS_DIR)) {
     try {
-      items.push(await readItem(path.join(root, ITEMS_DIR, name), name))
+      items.push(checkItem(name, await readFiles(path.join(root, ITEMS_DIR, name))))
     } catch (err) {
       errors.push(`${name}: ${err.message}`)
     }
@@ -40,66 +40,48 @@ export async function readStore(root) {
   return { items, errors }
 }
 
-async function readItem(dir, name) {
-  if (!NAME_RE.test(name)) throw new Error(`the name of an item is ${NAME_RULE}.`)
-  const about = await readJson(dir, ITEM_FILE)
-  for (const key of ['title', 'author', 'license']) {
-    // One line each: they are written in the license that goes with the files.
-    if (typeof about?.[key] !== 'string' || !about[key].trim() || /[\r\n]/.test(about[key])) throw new Error(`${ITEM_FILE} needs its "${key}", a line of text.`)
-  }
-  if (!Object.hasOwn(LICENSES, about.license)) throw new Error(`the license is ${Object.keys(LICENSES).join(' or ')}, not ${about.license}.`)
-
-  const files = []
-  for (const entry of (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    if (entry.name.startsWith('.') || entry.name === ITEM_FILE || NOT_THE_ITEMS.includes(entry.name)) continue
-    if (entry.name === SETTINGS_FILE && entry.isFile()) {
-      await readJson(dir, SETTINGS_FILE)
-      files.push(SETTINGS_FILE)
-    } else if (entry.isDirectory() && ITEM_FOLDERS.includes(entry.name)) {
-      for (const file of (await fs.readdir(path.join(dir, entry.name))).filter((f) => !f.startsWith('.')).sort()) {
-        const rel = `${entry.name}/${file}`
-        const [, base, ext] = /^([^.]*)\.(.+)$/.exec(file) ?? []
-        if (!NAME_RE.test(base ?? '') || !EDITOR_FOLDERS[entry.name].includes(ext) || ext === 'license.txt') throw new Error(`${rel} is no file of an item.`)
-        files.push(rel)
-      }
-    } else throw new Error(`${entry.name} is no file of an item: it holds ${ITEM_FOLDERS.map((d) => `${d}/`).join(' and ')} only.`)
-  }
-  if (!files.some((f) => f.includes('/'))) throw new Error('there is nothing in it.')
-  for (const file of files) {
-    const [folder] = file.split('/')
-    if (folder === SOUNDS_DIR) await readJson(dir, file)
-    if (folder === SPRITES_DIR) await checkSprite(dir, file, files)
-  }
-  return { name, title: about.title.trim(), author: about.author.trim(), license: about.license, files }
+/** The folders in items/ (there must be one) or submissions/, sorted. */
+async function folders(root, dir) {
+  const entries = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch((err) => {
+    if (err.code !== 'ENOENT') throw err
+    if (dir === ITEMS_DIR) throw new Error(`No ${ITEMS_DIR}/ folder in ${root}: it is no store.`)
+    return []
+  })
+  return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort()
 }
 
-/** A sprite is its two files, and its sheet holds its frames exactly. */
-async function checkSprite(dir, file, files) {
-  const base = file.replace(/\.[^.]+$/, '')
-  const other = `${base}.${file.endsWith('.png') ? 'json' : 'png'}`
-  if (!files.includes(other)) throw new Error(`${file} comes without ${other}.`)
-  if (!file.endsWith('.png')) return
-  const png = await fs.readFile(path.join(dir, file))
-  if (png.length < 24 || png.readUInt32BE(0) !== 0x89504e47) throw new Error(`${file} is no PNG.`)
-  const { frameWidth, frameHeight, frames } = await readJson(dir, `${base}.json`)
-  const width = frameWidth * (frames?.length ?? 1)
-  if (png.readUInt32BE(16) !== width || png.readUInt32BE(20) !== frameHeight) {
-    throw new Error(`${file} is ${png.readUInt32BE(16)} × ${png.readUInt32BE(20)}, its frames make ${width} × ${frameHeight}.`)
+/** The files of an item's folder, by path, without those the editor writes in any game. */
+async function readFiles(dir, under = '') {
+  const files = new Map()
+  for (const e of await fs.readdir(path.join(dir, under), { withFileTypes: true })) {
+    if (e.name.startsWith('.') || (!under && NOT_THE_ITEMS.includes(e.name))) continue
+    const rel = under + e.name
+    if (e.isDirectory()) for (const [file, data] of await readFiles(dir, `${rel}/`)) files.set(file, data)
+    else files.set(rel, await fs.readFile(path.join(dir, rel)))
   }
+  return files
 }
 
-async function readJson(dir, file) {
-  let text
-  try {
-    text = await fs.readFile(path.join(dir, file), 'utf8')
-  } catch {
-    throw new Error(`no ${file}.`)
+/**
+ * Takes an item submitted into submissions/, under a name made from its title that neither the
+ * store nor another submission has, and gives that name. Throws what is wrong with it: nothing
+ * is written then.
+ */
+export async function takeSubmission(root, files) {
+  // Checked under any name first: its title is what its own is made from.
+  const { title } = checkItem('item', files)
+  const taken = [...await folders(root, ITEMS_DIR), ...await folders(root, SUBMISSIONS_DIR)]
+  const name = uniqueName(nameFromFile(title, 'item'), (n) => taken.includes(n))
+  const dir = path.join(root, SUBMISSIONS_DIR, name)
+  await fs.mkdir(path.dirname(dir), { recursive: true })
+  // Not `recursive`: of two sent at once under one name, the second fails rather than mixing in.
+  await fs.mkdir(dir)
+  // `checkItem` knows every path: none leads out of the folder.
+  for (const [file, data] of files) {
+    await fs.mkdir(path.dirname(path.join(dir, file)), { recursive: true })
+    await fs.writeFile(path.join(dir, file), data)
   }
-  try {
-    return JSON.parse(text)
-  } catch (err) {
-    throw new Error(`${file} could not be read: ${err.message}`)
-  }
+  return name
 }
 
 /**
@@ -109,37 +91,72 @@ async function readJson(dir, file) {
  */
 export function lucarneStore(folder) {
   const root = path.resolve(folder)
+  const handle = async (req, res, logger) => {
+    const rel = new URL(req.url ?? '/', 'http://local').pathname.slice(1)
+    if (rel === 'submit') {
+      // Another site open in the browser cannot send JSON here without asking first, and is
+      // never answered yes.
+      if (req.method !== 'POST' || !/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw failure(405, 'A submission is a POST of JSON.')
+      let name
+      try {
+        name = await takeSubmission(root, unpackItem(await readBody(req)))
+      } catch (err) {
+        throw err.code ? err : failure(400, err.message)
+      }
+      logger.info(`[lucarne] store: “${name}” waits in ${SUBMISSIONS_DIR}/${name}. Move it to ${ITEMS_DIR}/ to approve it, delete it to refuse it.`)
+      return sendJson(res, { name })
+    }
+    if (rel === 'index.json') {
+      const { items, errors } = await readStore(root)
+      for (const error of errors) logger.error(`[lucarne] store item ${error}`)
+      return sendJson(res, { items })
+    }
+    // Only what the index would list is served: no path leads out of an item.
+    const [, name, file] = /^items\/([^/]+)\/(.+)$/.exec(rel) ?? []
+    if (!name || !(await folders(root, ITEMS_DIR)).includes(name)) throw failure(404, 'Not found')
+    const files = await readFiles(path.join(root, ITEMS_DIR, name))
+    if (file === ITEM_FILE || !files.has(file)) throw failure(404, 'Not found')
+    res.setHeader('Content-Type', 'application/octet-stream')
+    res.end(files.get(file))
+  }
   return {
     name: 'lucarne-store',
     transformIndexHtml() {
       return [{ tag: 'meta', attrs: { name: 'lucarne-store', content: '/__lucarne/store' }, injectTo: 'head' }]
     },
     configureServer(server) {
+      const { logger } = server.config
       server.middlewares.use('/__lucarne/store', async (req, res) => {
         res.setHeader('Cache-Control', 'no-store')
         try {
-          const rel = new URL(req.url ?? '/', 'http://local').pathname.slice(1)
-          const { items, errors } = await readStore(root)
-          if (rel === 'index.json') {
-            for (const error of errors) server.config.logger.error(`[lucarne] store item ${error}`)
-            res.setHeader('Content-Type', 'application/json; charset=utf-8')
-            return res.end(JSON.stringify({ items }))
-          }
-          // Only what the index lists is served: no path leads out of an item.
-          const item = items.find((i) => rel.startsWith(`${ITEMS_DIR}/${i.name}/`))
-          const file = item && rel.slice(`${ITEMS_DIR}/${item.name}/`.length)
-          if (!item || !item.files.includes(file)) {
-            res.statusCode = 404
-            return res.end('Not found')
-          }
-          res.setHeader('Content-Type', 'application/octet-stream')
-          res.end(await fs.readFile(path.join(root, ITEMS_DIR, item.name, file)))
+          await handle(req, res, logger)
         } catch (err) {
-          res.statusCode = 500
+          res.statusCode = err.status ?? 500
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
           res.end(err.message)
         }
       })
     },
   }
+}
+
+function failure(status, message) {
+  return Object.assign(new Error(message), { status })
+}
+
+function sendJson(res, value) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.end(JSON.stringify(value))
+}
+
+async function readBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    // Past the limit the rest is not kept: it is refused once it ends.
+    if (size <= MAX_PACKED) chunks.push(chunk)
+  }
+  if (size > MAX_PACKED) throw new Error('it is too large.')
+  return Buffer.concat(chunks).toString('utf8')
 }

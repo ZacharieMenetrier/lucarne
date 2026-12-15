@@ -29,6 +29,15 @@ Nothing is online yet: until it is, the editor shows no Store.
 - **Art and sounds only, no code.** A game's code runs in the editor's own page, next to the
   GitHub token, and `server/rules.mjs` catches mistakes, not attacks. Code waits for Play to
   run where it cannot reach the editor.
+- **Taking from the store is one click from every page, and one more to add** (2026-12-15): it
+  is in the switch between the editors, not in the menu, and Add asks nothing (names, colors and
+  tags have one right answer each). What is wrong can be changed after, as the files are the game's.
+- **Submitting is done in the editor, without an account** (2026-12-15): Submit, on the page or
+  in the ⋮ of a sprite or a sound, sends the files as they are. `checkItem`
+  (`server/storeformat.mjs`) is the one check, run before sending, on arrival and when the store
+  is read. What was submitted is never in the store before a person approves it. Files with a
+  license beside them are not offered: they are someone else's.
+  **Rejected:** asking for a GitHub account, which most who draw do not have.
 - **One store, at one address in the engine**, like the meeting point (`decisions/online.md`):
   never a setting.
 
@@ -39,6 +48,12 @@ Nothing is online yet: until it is, the editor shows no Store.
   bill possible for serving them; R2 if uploads or large files ever need it). It must allow other origins
   (CORS), for the editor online. Then the editor gets its address, and `--local-store` stays to
   try an item.
-- Who reviews, and how an item is taken down.
-- Tilesets, fonts, songs and instruments. A tileset fits only a game of its tile size.
+- Submissions online: a Worker route next to the static files runs `checkItem`, then opens a
+  pull request on the store's repo, with a token of its own for that repo only. Merging approves.
+  Nothing is stored at Cloudflare, so nothing can be billed on the Workers Free plan. Open to
+  anyone, it needs limits per address and per day, as the meeting point has, and to say in the
+  dialog that a pull request is public at once. On this computer, approving is moving a folder.
+- Who reviews, and how an item is taken down. Someone submitting hears nothing back.
+- Tilesets, fonts, songs and instruments. A tileset fits only a game of its tile size. A new kind
+  gets its filter on the page by being in `ITEM_FOLDERS`.
 - The page reads every item as it opens: fine for tens, not for thousands.

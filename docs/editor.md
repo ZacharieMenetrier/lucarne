@@ -66,12 +66,20 @@ holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, 
 ## The store
 
 Not online yet: for now, `lucarne dev my-game --local-store <folder>` shows the store in a
-folder of this computer, as **Store** in the menu. Each card is an item, art and sounds made by
+folder of this computer, as **Store** at the end of the top bar's switch. Each card is an item, art and sounds made by
 someone, in the game's own colors (each color is the nearest of the palette's; **As drawn** shows
-it before, when that changes something). Its sounds play when pressed. **Add** copies it into the
+it before, when that changes something), found by its title, its author or its files' names;
+**Sprites** and **Sounds** show only the items that hold some. Its sounds play when pressed. **Add** copies it into the
 game: its sprites on the board, its sounds in the list, yours to change. Names already taken get
 a number (`slime2`), and nothing is replaced. Tags of its boxes that the game lacks are added. Its
 license goes with each file (`sprites/slime.license.txt`): keep it.
+
+**Submit…** sends the game's own art and sounds to the store, from its page or from the ⋮ of a
+sprite or a sound: a title, an author, what goes in it, and a license (CC0, anyone may use it,
+or CC BY, they must credit you). Only submit what you made; what has a license file came from
+someone else, and is not offered. It then waits for approval. In a store on this computer, it
+waits in the store's `submissions/`: moving its folder to `items/` approves it, deleting it
+refuses it.
 
 An item is a small game folder in the store's `items/`, with its `item.json`:
 

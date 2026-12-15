@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { lucarneStore, readStore } from '../server/store.mjs'
+import { Readable } from 'node:stream'
+import { lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
+import { MAX_BYTES, MAX_PACKED, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
 afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
@@ -57,7 +59,7 @@ describe('a store', () => {
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
     expect(await wrong({ 'item.json': ABOUT })).toContain('nothing in it')
-    expect(await wrong({ 'item.json': ABOUT, ...sound, 'actors/slime.ts': '' })).toContain('actors is no file of an item')
+    expect(await wrong({ 'item.json': ABOUT, ...sound, 'actors/slime.ts': '' })).toContain('actors/slime.ts is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/hop.json': '{' })).toContain('could not be read')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/My Hop.json': '{}' })).toContain('is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE })).toContain('comes without sprites/slime.png')
@@ -83,6 +85,51 @@ describe('a store', () => {
     expect(JSON.parse((await get('/index.json'))[1]).items[0].name).toBe('slime')
     expect(await get('/items/slime/sounds/hop.json')).toEqual([200, '{"a":1}'])
     for (const url of ['/secret', '/items/slime/item.json', '/items/slime/../../secret', '/items/slime/..%2f..%2fsecret']) expect((await get(url))[0]).toBe(404)
+  })
+})
+
+describe('a submission', () => {
+  const bytes = (text) => new TextEncoder().encode(text)
+  const item = (more = {}) => new Map(Object.entries({ 'item.json': ABOUT, 'sounds/hop.json': '{}', ...more }).map(([f, d]) => [f, typeof d === 'string' ? bytes(d) : d]))
+
+  it('travels as text, byte for byte', () => {
+    const files = new Map([['a', Uint8Array.from({ length: 256 }, (_, i) => i)], ['b', new Uint8Array()]])
+    expect(unpackItem(packItem(files))).toEqual(files)
+    for (const text of ['', 'null', '{}', '{"files":{"a":"é"}}']) expect(() => unpackItem(text)).toThrow('could not be read')
+  })
+
+  it('waits under a free name, and is in the store once moved to items/', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    expect(await takeSubmission(dir, item())).toBe('slime2')
+    expect(await takeSubmission(dir, item())).toBe('slime3')
+    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime'])
+    fs.renameSync(path.join(dir, 'submissions/slime2'), path.join(dir, 'items/slime2'))
+    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime', 'slime2'])
+  })
+
+  it('that is no item writes nothing', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    for (const bad of [{ '../../out.json': '{}' }, { 'sounds/../../out.json': '{}' }, { 'sounds\\\\out.json': '{}' }, { 'actors/a.ts': '' }, { 'sounds/hop.json': '{' }, { 'sounds/hop.license.txt': '' }, { 'sounds/big.json': new Uint8Array(MAX_BYTES) }]) {
+      await expect(takeSubmission(dir, item(bad)), Object.keys(bad)[0]).rejects.toThrow()
+    }
+    expect(fs.readdirSync(dir)).toEqual(['items'])
+  })
+
+  it('is taken as JSON only, which another site cannot send, and not too large', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    let handler
+    lucarneStore(dir).configureServer({ middlewares: { use: (_, fn) => (handler = fn) }, config: { logger: { error() {}, info() {} } } })
+    const post = async (body, type = 'application/json', method = 'POST') => {
+      const res = { statusCode: 200, setHeader() {}, end(text) { this.body = String(text) } }
+      await handler(Object.assign(Readable.from([Buffer.from(body)]), { url: '/submit', method, headers: { 'content-type': type } }), res)
+      return [res.statusCode, res.body]
+    }
+    expect(await post(packItem(item()), 'text/plain')).toEqual([405, 'A submission is a POST of JSON.'])
+    expect((await post('', 'application/json', 'GET'))[0]).toBe(405)
+    expect(await post('x'.repeat(MAX_PACKED + 1))).toEqual([400, 'it is too large.'])
+    expect((await post(packItem(new Map())))[1]).toBe('no item.json.')
+    expect(fs.existsSync(path.join(dir, 'submissions'))).toBe(false)
+    expect(await post(packItem(item()))).toEqual([200, '{"name":"slime2"}'])
   })
 })
 

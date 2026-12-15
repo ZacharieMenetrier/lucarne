@@ -14,7 +14,8 @@ import { Session } from './session'
 import { isTileset } from './sprite'
 import { buildSettingsPage } from './settings'
 import { SoundsPage } from './sounds/sfxpage'
-import { buildStorePage, storeUrl } from './store/storepage'
+import { buildStorePage } from './store/storepage'
+import { enableSubmit, storeUrl } from './store/submit'
 import { openStorage, playOnly } from './storage'
 import { WorldPage } from './world/worldpage'
 import { CodePage } from './code/codepage'
@@ -41,7 +42,10 @@ async function main() {
   await new MusicPage(project, session).load()
   const sounds = new SoundsPage(project, session)
   await sounds.load()
-  if (store !== null) buildStorePage(store, project, app, sounds)
+  if (store !== null) {
+    enableSubmit(store, project, session, app, sounds)
+    buildStorePage(store, project, app, sounds)
+  }
   if (storage.kind === 'server') {
     await new CodePage(project, session, world).load()
     buildBuildPage(project, session)

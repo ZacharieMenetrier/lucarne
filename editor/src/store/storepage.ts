@@ -1,9 +1,10 @@
-// The Store page (#store, in the menu): art and sounds made by others, each item a card with
-// what it holds, shown in the game's own colors, and Add, which copies it into the game
-// (store.ts, decisions/store.md). It exists only where a store is: `lucarne dev --local-store`
-// says where in the page (server/store.mjs), until there is one online.
+// The Store page (#store): art and sounds made by others, each item a card with what it holds,
+// shown in the game's own colors, and Add, which copies it into the game (store.ts,
+// decisions/store.md). Submit sends the game's own there (submit.ts). It exists only where a
+// store is: `lucarne dev --local-store` says where in the page (server/store.mjs), until there
+// is one online.
 
-import { h, toast } from '../dialog'
+import { h, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { createEditorSwitch, createMenu, onPage } from '../menu'
 import type { App } from '../pixels/app'
@@ -11,13 +12,9 @@ import type { Project } from '../project'
 import type { SoundsPage } from '../sounds/sfxpage'
 import type { Sprite } from '../sprite'
 import { makeThumb } from '../thumbs'
-import { LICENSES } from '../../../server/storeformat.mjs'
-import { fitSprite, fitTags, freeNames, licenseText, matchColors, parseIndex, readItem, recolored, type ItemContents, type StoreItem } from './store'
-
-/** Where the store is, or null when there is none: the Store page is not there then. */
-export function storeUrl(): string | null {
-  return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store"]')?.content ?? null
-}
+import { ITEM_FOLDERS, LICENSES } from '../../../server/storeformat.mjs'
+import { fitSprite, fitTags, freeNames, licenseText, isFound, matchColors, parseIndex, readItem, recolored, type ItemContents, type StoreItem } from './store'
+import { submitToStore } from './submit'
 
 export function buildStorePage(url: string, project: Project, app: App, sounds: SoundsPage) {
   const read = async (path: string) => {
@@ -28,9 +25,34 @@ export function buildStorePage(url: string, project: Project, app: App, sounds: 
   const makeSprite = (name: string, png: Uint8Array, json: string) => project.spriteFrom(name, { png, json })
 
   const list = h('div', { className: 'store-items' })
+  const none = h('p', { className: 'muted store-none', hidden: true }, 'Nothing found.')
+  /** The cards shown, with their items: the search and the kind hide some. */
+  let cards: { item: StoreItem; el: HTMLElement }[] = []
+  const search = textField({ type: 'search', placeholder: 'Search', 'aria-label': 'Search the store', oninput: () => find() })
+  const find = () => {
+    for (const { item, el } of cards) el.hidden = !isFound(item, search.value, kind)
+    none.hidden = !cards.length || cards.some(({ el }) => !el.hidden)
+  }
+  /** The kind of things shown, a folder of the items, or all of them (''). An item that holds
+   *  several kinds is under each. */
+  let kind = ''
+  const kinds = ['', ...ITEM_FOLDERS].map((folder) => h('button', {
+    type: 'button',
+    'aria-pressed': String(folder === kind),
+    onclick: () => {
+      kind = folder
+      for (const b of kinds) b.setAttribute('aria-pressed', String(b.dataset.kind === kind))
+      find()
+    },
+    'data-kind': folder,
+  }, folder ? folder.replace(/^./, (c) => c.toUpperCase()) : 'All'))
   document.body.append(h('div', { id: 'store-page' },
-    h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Store')),
-    h('div', { className: 'page-body' }, list)))
+    h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch()),
+    h('div', { className: 'page-body' },
+      h('div', { className: 'store-bar' }, search,
+        h('div', { className: 'sound-segment store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds),
+        h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit…')),
+      list, none)))
 
   /** Copies an item into the game, its names made free and its tags the game's. */
   const add = async (item: StoreItem, contents: ItemContents) => {
@@ -90,13 +112,16 @@ export function buildStorePage(url: string, project: Project, app: App, sounds: 
   onPage(async (page) => {
     if (page !== 'store') return
     const now = ++opened
-    let shown: Node[]
+    let items: StoreItem[] = []
+    let message = 'The store is empty.'
     try {
-      const items = parseIndex(new TextDecoder().decode(await read('index.json')))
-      shown = items.length ? items.map(card) : [h('p', { className: 'muted' }, 'The store is empty.')]
+      items = parseIndex(new TextDecoder().decode(await read('index.json')))
     } catch (err) {
-      shown = [h('p', { className: 'muted' }, `The store could not be read: ${(err as Error).message}`)]
+      message = `The store could not be read: ${(err as Error).message}`
     }
-    if (now === opened) list.replaceChildren(...shown)
+    if (now !== opened) return
+    cards = items.map((item) => ({ item, el: card(item) }))
+    list.replaceChildren(...(cards.length ? cards.map((c) => c.el) : [h('p', { className: 'muted' }, message)]))
+    find()
   })
 }
