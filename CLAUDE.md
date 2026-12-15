@@ -19,7 +19,7 @@ npm run typecheck   # ~1 s
 npm run dts         # after changing what runtime/index.ts exports (a test fails until then)
 npm run bench       # what the engine and the editor cost at the size of a large game
 npm run icons       # after changing the logo: scripts/icons.mjs draws every icon and favicon
-npm run og          # after changing the landing page's title or town: draws site/og.png
+npm run og          # after changing the landing page's title: draws site/og.png
 npm run app         # the desktop app from this checkout (installs Electron in app/ only)
 npm run release     # bumps the version and commits it: pushing it releases (release.yml)
 ```

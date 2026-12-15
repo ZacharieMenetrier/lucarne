@@ -3,10 +3,10 @@
      editor online, which is built into editor/). The download links name the newest release's
      files, which keep the same names (app/electron-builder.config.cjs): this page never
      changes for a release.
-     The pictures are drawn by this page's script on canvases, at a whole-number scale, from
-     the tiles of art/ (Tiny Town and Tiny Dungeon by Kenney, CC0: their .license.txt there):
-     each page of the editor has a small drawing, and its Play button plays a little town
-     (the arrows walk).
+     The pictures are drawn by this page's script on canvases, at a whole-number scale
+     (but while the world zooms), from the tiles of art/ (Tiny Town and Tiny Dungeon by Kenney,
+     CC0: their .license.txt there):
+     each page of the editor has a section: what it does, beside a small drawing of it.
      The page is for getting Lucarne: the editor online is for people who already have it,
      so it is named here only by an iPad link beside the other systems, to the README's
      steps for working from a tablet.
@@ -185,54 +185,68 @@
   .tree i { font-style: normal; color: #707070; }
 
   .alt { background: var(--cream-2); }
-  /* The editor: its top bar's pages, each with a drawing of what it does. */
+  /* The editor, a section for each of its pages: what it does on the left, centered on a drawing
+     of it on the right. Where both don't fit, one column: the drawing comes before the points. */
+  .pages { padding: 104px 0; }
+  .pages .wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 112px; }
+  .pages section { padding: 0; scroll-margin-top: 48px; display: grid; column-gap: 56px;
+    grid-template-columns: minmax(0, 1fr) minmax(684px, 1.85fr); grid-template-rows: 1fr auto auto auto 1fr; }
+  .pages h2 { grid-row: 2; font-size: 38px; }
+  .pages .sub { grid-row: 3; margin-bottom: 24px; }
+  .points { grid-row: 4; }
+  .editor { grid-column: 2; grid-row: 1 / -1; }
   .editor { background: #161616; border-radius: 24px; color: #ededed; overflow: hidden;
     box-shadow: 0 1px 0 rgba(0, 0, 0, .04), 0 30px 60px -20px rgba(22, 22, 22, .45); }
-  .bar { display: flex; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid rgba(255, 255, 255, .09); }
-  /* The pages: buttons that ask to be pressed. */
-  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
-  .tabs button { font: inherit; font-size: 15.5px; font-weight: 650; color: #d0d0d0; background: #232323; border: 1px solid #2f2f2f;
-    padding: 8px 16px; border-radius: 10px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, transform .15s; }
-  .tabs button:hover { background: #2e2e2e; color: #fff; transform: translateY(-1px); }
-  .tabs button[aria-selected='true'] { background: #ededed; border-color: #ededed; color: #161616; transform: none; }
-  .bar .play { margin-left: auto; display: flex; align-items: center; gap: 8px; background: #ededed; color: #161616; border: 0;
-    font: inherit; font-weight: 700; font-size: 15px; padding: 8px 16px; border-radius: 10px; cursor: pointer; }
-  .bar .play:hover { background: #fff; }
-  .bar .play i { width: 9px; height: 9px; border-radius: 50%; background: var(--flame); }
-  .bar .play.on i { border-radius: 1px; background: #161616; }
-  .page { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); min-height: 440px; }
-  .game { display: none; grid-column: 1 / -1; background: #000; place-items: center; outline: none; padding: 24px; }
-  .page.playing .stage, .page.playing .about { display: none; }
-  .page.playing .game { display: grid; }
+  .points { margin: 0; padding: 0; list-style: none; font-size: 17.5px; font-weight: 600; }
+  .points li { padding: 6px 0 6px 24px; position: relative; }
+  .points li::before { content: ''; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; background: var(--flame); }
+  /* Its title bar, a window's: the buttons of the visitor's own system, left on a Mac and right on
+     a PC, and on the left the editor's pages, this one lit, the others a click away. */
+  .titlebar { display: flex; align-items: center; gap: 28px; height: 48px; padding: 0 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, .09); }
+  .window { display: flex; align-items: center; gap: 8px; }
+  .window i { width: 13px; height: 13px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+  .window.pc { order: 1; margin-left: auto; gap: 24px; }
+  .window svg { width: 11px; height: 11px; fill: none; stroke: #a8a8a8; stroke-width: 1.1; }
+  .tabs { display: flex; gap: 26px; height: 100%; }
+  .tabs a { position: relative; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: #7d7d7d;
+    text-decoration: none; transition: color .15s; }
+  .tabs a:hover { color: #d0d0d0; }
+  .tabs a[aria-current] { color: #fff; }
+  .tabs a[aria-current]::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--flame); }
   /* A page of the editor, simplified: its tools on the left, its panel on the right. */
   .mock { display: flex; align-items: center; gap: 18px; width: 100%; }
-  .mock .board { flex: 1; min-width: 0; display: grid; place-items: center; }
+  .mock .board { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
   .tools { display: grid; gap: 4px; padding: 5px; background: #1e1e1e; border-radius: 12px; flex: none; }
   .tools span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: #8f8f8f; }
   .tools span.on { background: #2e2e2e; color: #fff; }
   .tools svg { width: 18px; height: 18px; fill: currentColor; }
   /* The Pixels page's board, under everything: the sprites, the tools, the palette. Its squares
-     are the canvas's 4 pixels at its scale of 3. */
-  .stage.checks { background: repeating-conic-gradient(#5d5d5d 0 25%, #686868 0 50%) 0 0 / 24px 24px; }
+     are 4 of the canvas's pixels (--px, set with its scale). */
+  .stage.checks { background: repeating-conic-gradient(#5d5d5d 0 25%, #686868 0 50%) 0 0 / calc(8 * var(--px)) calc(8 * var(--px)); }
   .swatches { display: grid; grid-template-columns: repeat(2, 18px); gap: 5px; flex: none; padding: 8px;
     background: #1e1e1e; border-radius: 12px; }
-  .swatches i { width: 18px; height: 18px; border-radius: 4px; }
-  .swatches i.on { box-shadow: 0 0 0 2px #161616, 0 0 0 3.5px #fff; }
-  .textures { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; flex: none; align-content: center; }
-  .textures small { grid-column: 1 / -1; color: #8f8f8f; font-size: 13px; margin-bottom: 4px; }
-  .textures button { font: inherit; font-size: 13.5px; color: #a8a8a8; background: #1e1e1e; border: 0; border-radius: 8px;
-    padding: 6px 12px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
-  .textures button i { width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+  .swatches i { width: 18px; height: 18px; border-radius: 4px; transition: transform .15s; }
+  .swatches i.on { box-shadow: 0 0 0 2px #161616, 0 0 0 3.5px #fff; transform: scale(1.12); }
+  /* The mouse that clicks a color there. */
+  .hand { position: absolute; left: 0; top: 0; width: 34px; height: 34px; pointer-events: none;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .35)); }
+  .hand path { fill: #fff; stroke: #161616; stroke-width: 1.6; stroke-linejoin: round; }
+  /* The Sounds page's toolbar, under its grid: the tools, then the textures. Its
+     height makes the panel as tall as the others. */
+  .bar { display: flex; align-items: center; gap: 12px; min-height: 74px; padding: 12px; border-top: 1px solid rgba(255, 255, 255, .09); }
+  .bar .tools { grid-auto-flow: column; }
+  .textures { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  .textures button { font: inherit; font-size: 15.5px; font-weight: 650; color: #a8a8a8; background: #232323; border: 0; border-radius: 10px;
+    padding: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .textures button i { width: 9px; height: 9px; background: var(--c); }
   .textures button:hover { color: #fff; }
-  .textures button.on { background: #2e2e2e; color: #fff; }
-  .stage { background: #1a1a1a; display: grid; place-items: center; padding: 28px; border-right: 1px solid rgba(255, 255, 255, .09); }
-  .stage pre { margin: 0; width: 100%; }
-  .about { padding: 40px; display: flex; flex-direction: column; justify-content: center; }
-  .about h3 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 14px; line-height: 1.15; }
-  .about p { color: #a8a8a8; margin: 0 0 14px; font-size: 17.5px; }
-  .about ul { margin: 6px 0 0; padding: 0; list-style: none; color: #cfcfcf; font-size: 16px; }
-  .about li { padding: 9px 0 9px 22px; border-top: 1px solid rgba(255, 255, 255, .07); position: relative; }
-  .about li::before { content: ''; position: absolute; left: 2px; top: 18px; width: 6px; height: 6px; background: var(--flame); }
+  .textures button.on { background: #3a3a3a; color: #fff; }
+  .stage { position: relative; background: #1a1a1a; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 429px; padding: 22px 28px; }
+  .stage pre { margin: 0; width: 100%; font-size: 16px; }
+  /* The world, and the Music and Sounds pages' grids, run from edge to edge. */
+  .stage.filled { padding: 0; justify-items: start; }
+  .stage.filled:has(+ .bar) { min-height: 0; }
 
   pre, code { font-family: var(--mono); }
   pre { font-size: 14px; line-height: 1.65; color: #d8d8d8; overflow-x: auto; }
@@ -292,11 +306,16 @@
   footer .credit { flex-basis: 100%; font-size: 13.5px; color: #707070; }
   footer .credit a { color: #a8a8a8; }
 
+  @media (max-width: 1100px) {
+    .pages section { display: block; }
+    .pages h2 { font-size: clamp(32px, 4vw, 46px); }
+    .pages .sub { margin-bottom: 40px; }
+    .points { margin-top: 36px; }
+    .stage, .bar { min-height: 0; }
+  }
   @media (max-width: 960px) {
     h1 { font-size: 80px; }
     .top { padding-top: 24px; }
-    .page { grid-template-columns: minmax(0, 1fr); }
-    .stage { border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, .09); }
     .why .claim { grid-template-columns: 1fr; gap: 24px; padding: 36px 0; }
     .files-grid { grid-template-columns: 1fr; gap: 40px; }
     .source { grid-template-columns: 1fr; gap: 40px; }
@@ -307,21 +326,38 @@
     nav a.discord span { display: none; }   /* the logo alone, so the header fits */
     h1 { font-size: 48px; }
     .hero { padding-bottom: 72px; }
-    section { padding: 72px 0; }
-    .about { padding: 28px 24px; }
-    .stage { padding: 20px 12px; }
+    section, .pages { padding: 72px 0; }
+    .pages .wrap { gap: 88px; }
+    .sub, .pages .sub { margin-bottom: 32px; }
+    .points { margin-top: 28px; }
+    .titlebar { height: 40px; padding: 0 16px; }
+    .stage:not(.filled) { padding: 20px 12px; }
+    .stage pre { font-size: 13px; }
     .tools { display: none; }
     .mock { flex-direction: column; gap: 14px; }
     .mock .board { width: 100%; }
     .swatches { grid-template-columns: repeat(6, 18px); }
-    .textures { grid-template-columns: repeat(3, auto); }
+    .bar { padding: 8px; }
+    .textures { grid-template-columns: repeat(3, 1fr); }
+    .textures button { font-size: 14.5px; }
     .button { height: 52px; font-size: 17px; }
     .term { font-size: 13px; }
     .why pre, .tree { font-size: 12.5px; padding: 18px; }
     .term .lines { padding: 18px 16px 22px; }
     .repo small { display: none; }
   }
-  @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+  /* On a phone, the pages and the window's buttons just fit; on the smallest, only the pages. */
+  @media (max-width: 520px) {
+    .titlebar { gap: 14px; padding: 0 12px; }
+    .window { gap: 6px; }
+    .window i { width: 10px; height: 10px; }
+    .window.pc { gap: 12px; }
+    .window svg { width: 10px; height: 10px; }
+    .tabs { gap: clamp(9px, 2.6vw, 20px); }
+    .tabs a { font-size: 13px; }
+  }
+  @media (max-width: 350px) { .window { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .button { transition: none; } .hand { display: none; } }
 </style>
 </head>
 <body>
@@ -352,24 +388,92 @@
 </header>
 
 <main>
-  <section id="editor">
+  <!-- The editor, a section for each of its pages. -->
+  <div class="pages">
     <div class="wrap">
-      <h2>Draw, compose, code and play, in one place.</h2>
-      <p class="sub"><span class="ph">Iterate without friction.</span> <span class="ph">What you draw is what the game uses.</span>
-        <span class="ph">No importing, no exporting.</span> <span class="ph">No time wasted.</span></p>
-      <div class="editor">
-        <div class="bar">
-          <div class="tabs" role="tablist" id="tabs"></div>
-          <button type="button" class="play" id="play"><i></i><span>Play</span></button>
+      <section id="pixels">
+        <h2>All your sprites in one place.</h2>
+        <p class="sub">See all your sprites side by side, for true creative consistency. Draw directly in the editor. No importing, no exporting. No time wasted.</p>
+        <div class="editor">
+          <div class="stage checks">
+            <div class="mock"><div class="tools" data-tools="pencil eraser fill picker select"></div><div class="board"><canvas></canvas></div><div class="swatches"></div></div>
+            <svg class="hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2l7 19 2.6-7.6L20 11z"/></svg>
+          </div>
         </div>
-        <div class="page" id="page">
-          <div class="stage" id="stage"></div>
-          <div class="about" id="about"></div>
-          <div class="game" id="game" tabindex="0" aria-label="The little town: walk with the arrows"><canvas id="game-canvas"></canvas></div>
+        <ul class="points">
+          <li>Native support for dual-grid autotiling</li>
+          <li>Copy paste between different assets</li>
+          <li>Draw hitboxes directly on the sprites</li>
+        </ul>
+      </section>
+
+      <section id="world">
+        <h2>No more scenes to manage.</h2>
+        <p class="sub">From the first room to the last dungeon, every map is at its place. No scenes to load, no levels to open.</p>
+        <div class="editor">
+          <div class="stage filled"><canvas></canvas></div>
         </div>
-      </div>
+        <ul class="points">
+          <li>Reference any actor everywhere</li>
+          <li>Control off-screen NPCs</li>
+          <li>Tweak tiles and maps at runtime</li>
+        </ul>
+      </section>
+
+      <section id="music">
+        <h2>Music as text files.</h2>
+        <p class="sub">SNES-inspired sampling: one instrument, one note. Your songs weigh a few KB.</p>
+        <div class="editor">
+          <div class="stage filled"><canvas></canvas></div>
+        </div>
+        <ul class="points">
+          <li>Preloaded with twenty instruments</li>
+          <li>Import your own samples in one click</li>
+          <li>Record your voice directly to create melodies</li>
+        </ul>
+      </section>
+
+      <section id="sounds">
+        <h2>Create sound effects as you need them.</h2>
+        <p class="sub">No more searching libraries for the perfect match. Experiment quickly, nothing to record.</p>
+        <div class="editor">
+          <div class="stage filled"><canvas></canvas></div>
+          <div class="bar"><div class="tools" data-tools="pencil volume eraser"></div><div class="textures" role="group" aria-label="Texture"></div></div>
+        </div>
+        <ul class="points">
+          <li>Intuitive texture system</li>
+          <li>Sound effects as pixels</li>
+          <li>39 presets to start from</li>
+        </ul>
+      </section>
+
+      <section id="code">
+        <h2>TypeScript that runs fast.</h2>
+        <p class="sub">Play, click an actor, open its code, tweak a value, play again. Zero waiting time.</p>
+        <div class="editor">
+          <div class="stage"><pre data-ts>// actors/coin.ts: a coin has no script,
+// the hero calls collect() when it touches one
+export default class Coin extends Actor.with({
+  box: sprite('coin').box('solid'),
+  value: number(1),
+}) {
+  collect() {
+    use(Purse).add(this.value)
+    sound('coin').play(this)
+    this.remove()
+  }
+
+  draw() { screen.sprite(sprite('coin')) }
+}</pre></div>
+        </div>
+        <ul class="points">
+          <li>Entire source code accessible</li>
+          <li>Async without the headaches</li>
+          <li>Cross-platform at heart</li>
+        </ul>
+      </section>
     </div>
-  </section>
+  </div>
 
   <section class="files alt" id="files">
     <div class="wrap files-grid">
@@ -639,26 +743,16 @@ hero.player = player   // that's all</pre>
   // The tiles: Tiny Town by Kenney, and its characters from Tiny Dungeon (both CC0, their
   // licenses in art/), 16 × 16, twelve a row.
   const SHEET = new Image(), PEOPLE = new Image()
-  let sheetReady = false, loaded = 0
-  const ready = () => {
-    if (++loaded < 2) return
-    sheetReady = true; palette = sheetPalette(); drawBack(); drawScene(); show(page)
-  }
-  SHEET.onload = PEOPLE.onload = ready
+  let loaded = 0
+  SHEET.onload = PEOPLE.onload = () => { if (++loaded === 2) drawPanels() }
   SHEET.src = 'art/tiny-town.png'
   PEOPLE.src = 'art/tiny-dungeon.png'
   function tile(g, n, x, y, from = SHEET) {
     g.drawImage(from, (n % 12) * 16, Math.floor(n / 12) * 16, 16, 16, x, y, 16, 16)
   }
-  // A character: one frame, turned to where it walks, a pixel up every other step.
+  // Two characters, in Tiny Dungeon.
   const HERO = 85, VILLAGER = 99
-  function person(g, n, x, y, left = false, step = 0) {
-    const lift = step && Math.floor(step / 8) % 2 ? 1 : 0
-    if (!left) return tile(g, n, x, y - lift, PEOPLE)
-    g.save(); g.scale(-1, 1); tile(g, n, -x - 16, y - lift, PEOPLE); g.restore()
-  }
-  // The tiles' twelve most used colors, for the Pixels page's palette.
-  let palette = []
+  // The tiles' twelve most used colors, for the Pixels panel's palette.
   function sheetPalette() {
     const c = document.createElement('canvas')
     c.width = SHEET.width; c.height = SHEET.height
@@ -676,238 +770,41 @@ hero.player = player   // that's all</pre>
     let s = seed >>> 0
     return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32
   }
-  // A canvas at the largest whole scale that fits its box (as the engine scales a game).
-  function fit(canvas, box, max = Infinity) {
+  // A drawing at the largest whole scale that fits its stage (as the engine scales a game). One
+  // that fills it (`fills`) then takes its exact width. One that zooms (`zooms`) is drawn on the
+  // screen's own pixels, at any scale.
+  function fit(d) {
+    const { canvas } = d, box = canvas.parentElement
     const resize = () => {
       const w = box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) * 2
-      const scale = Math.max(1, Math.min(max, Math.floor(w / canvas.width)))
+      const scale = Math.max(d.min ?? 1, Math.min(d.max, Math.floor(w / d.size[0])))
+      canvas.width = d.fills ? Math.ceil(w / scale) : d.size[0]
+      canvas.height = d.size[1]
       canvas.style.width = `${canvas.width * scale}px`
       canvas.style.height = `${canvas.height * scale}px`
+      canvas.closest('.stage').style.setProperty('--px', `${scale}px`)
+      if (d.zooms) {
+        canvas.width *= scale * devicePixelRatio
+        canvas.height *= scale * devicePixelRatio
+      }
+      d.draw(canvas.getContext('2d'), d.t)
     }
-    const watch = new ResizeObserver(resize)
-    watch.observe(box)
+    new ResizeObserver(resize).observe(box)
     resize()
-    return watch
-  }
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-
-  // --- The little town that Play plays: the hero walks on its own until you take it. -----
-  // One map, laid out by hand: 17 × 10 tiles, drawn here and copied onto Play's canvas.
-  const scene = document.createElement('canvas'), sg = scene.getContext('2d')
-  const COLS = 17, ROWS = 10, W = COLS * 16, H = ROWS * 16
-  scene.width = W; scene.height = H
-  const rnd = seeded(11)   // its first coins fall spread over the square
-
-  // The town: a forest along the top, two houses and the well, stone paths from the doors to
-  // the square, a fence along the bottom with a way out. What blocks is a whole tile.
-  function buildTown() {
-    const ground = [], things = [], solid = []
-    for (let r = 0; r < ROWS; r++) {
-      ground.push([]); solid.push([])
-      for (let c = 0; c < COLS; c++) {
-        const v = (c * 7 + r * 13 + c * r) % 23
-        ground[r].push(v === 0 || v === 11 ? 2 : v < 5 ? 1 : 0); solid[r].push(false)
-      }
-    }
-    // The square, its grass edges drawn by the tiles themselves.
-    for (let r = 5; r <= 8; r++) for (let c = 5; c <= 11; c++) {
-      ground[r][c] = (r === 5 ? 12 : r === 8 ? 36 : 24) + (c === 5 ? 0 : c === 11 ? 2 : 1)
-    }
-    for (const [c, r] of [[2, 5], [2, 6], [3, 6], [4, 6], [14, 5], [14, 6], [13, 6], [12, 6], [8, 9]]) ground[r][c] = 43
-    const put = (n, c, r, blocks = true) => { things.push({ n, c, r }); if (blocks) solid[r][c] = true }
-    // The forest: tall pines and autumn trees, a bush now and then.
-    'POPBPOPPOBPOPPOBP'.split('').forEach((k, c) => {
-      if (k === 'B') { put(28, c, 0); put(5, c, 1) } else { const n = k === 'P' ? 4 : 3; put(n, c, 0); put(n + 12, c, 1) }
-    })
-    ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => put(n, 1 + i, 2 + r)))
-    ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => put(n, 13 + i, 2 + r)))
-    put(92, 8, 3); put(104, 8, 4)
-    put(27, 0, 3); put(28, 16, 3); put(29, 6, 3, false); put(94, 10, 3); put(107, 12, 4); put(83, 4, 5)
-    put(27, 0, 6); put(29, 3, 8, false); put(5, 16, 6); put(95, 16, 8); put(29, 12, 2, false)
-    for (let c = 0; c < COLS; c++) if (c < 7 || c > 9) put(c === 0 || c === 10 ? 80 : c === 6 || c === 16 ? 82 : 81, c, 9)
-    // Two people who live here, standing where they stand.
-    const people = [{ n: VILLAGER, c: 1, r: 7 }, { n: 96, c: 14, r: 8 }]
-    for (const p of people) solid[p.r][p.c] = true
-    return { ground, things, solid, people, square: { x0: 84, x1: 174, y0: 80, y1: 124 } }
-  }
-  let town = null
-
-  const hero = { x: 90, y: 60, face: 1, step: 0 }
-  const coins = []
-  const sparks = []
-  let found = 0
-  // Two butterflies, wandering over the grass.
-  const flutter = [{ x: 40, y: 70, p: 0 }, { x: 220, y: 90, p: 2 }]
-  const keys = new Set()
-  let playing = false, idle = 0, tick = 0
-
-  function newCoin(c) {
-    const q = town.square
-    c.x = q.x0 + Math.floor(rnd() * (q.x1 - q.x0)); c.y = q.y0 + Math.floor(rnd() * (q.y1 - q.y0)); c.t = 0
-  }
-  // The hero's feet: what touches the tiles that block.
-  const blocked = (x, y) => {
-    for (const [fx, fy] of [[x + 4, y + 12], [x + 11, y + 12], [x + 4, y + 15], [x + 11, y + 15]]) {
-      if (fx < 0 || fy < 0 || fx >= W || fy >= H) return true
-      const row = town.solid[Math.floor(fy / 16)]
-      if (row?.[Math.floor(fx / 16)]) return true
-    }
-    return false
   }
 
-  const keyOf = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' }
-  const game = $('game')
-  { const el = game
-    el.addEventListener('keydown', (e) => {
-      if (!keyOf[e.code]) return
-      e.preventDefault(); keys.add(keyOf[e.code]); playing = true; idle = 0
-    })
-    el.addEventListener('keyup', (e) => keys.delete(keyOf[e.code]))
-    el.addEventListener('blur', () => keys.clear())
-    // Touch: hold a side to walk that way.
-    el.addEventListener('pointerdown', (e) => {
-      playing = true; idle = 0
-      if (e.pointerType === 'mouse') return
-      const r = el.getBoundingClientRect(), ax = (e.clientX - r.left) / r.width - 0.5, ay = (e.clientY - r.top) / r.height - 0.5
-      keys.add(Math.abs(ax) > Math.abs(ay) ? (ax < 0 ? 'left' : 'right') : (ay < 0 ? 'up' : 'down'))
-    })
+  // --- The editor's panels: a drawing of each page, its tools and its panel. ------------------
+  // The same title bar on each: the visitor's own window buttons, and the pages, which are the
+  // sections themselves.
+  const WINDOW = /Mac|iPhone|iPad|iPod/.test(ua)
+    ? `<div class="window" aria-hidden="true">${['#ec6a5e', '#f4bf2f', '#57c038'].map((c) => `<i style="--c:${c}"></i>`).join('')}</div>`
+    : `<div class="window pc" aria-hidden="true">${['M0 5.5h11', 'M.5 .5h10v10h-10z', 'M.5 .5l10 10m0-10l-10 10']
+      .map((d) => `<svg viewBox="0 0 11 11"><path d="${d}"/></svg>`).join('')}</div>`
+  const PAGES = [...document.querySelectorAll('.pages section')]
+  for (const page of PAGES) {
+    page.querySelector('.editor').insertAdjacentHTML('afterbegin', `<div class="titlebar">${WINDOW}<div class="tabs">${PAGES.map(({ id }) =>
+      `<a href="#${id}"${id === page.id ? ' aria-current="true"' : ''}>${id[0].toUpperCase() + id.slice(1)}</a>`).join('')}</div></div>`)
   }
-  addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') keys.clear() })
-
-  function update() {
-    tick++
-    if (!town) return
-    let dx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0)
-    let dy = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0)
-    if (keys.size) idle = 0
-    if (playing && ++idle > 600) playing = false
-    // Without a player, the hero walks to the nearest coin: the square is open, so straight there.
-    if (!playing) {
-      const goal = coins.filter((c) => c.t === 0).sort((a, b) =>
-        Math.hypot(a.x - hero.x, a.y - hero.y) - Math.hypot(b.x - hero.x, b.y - hero.y))[0]
-      const gx = goal ? goal.x - hero.x : 0, gy = goal ? goal.y - 4 - hero.y : 0
-      dx = Math.abs(gx) > 1 ? Math.sign(gx) : 0
-      dy = Math.abs(gy) > 1 ? Math.sign(gy) : 0
-    }
-    const speed = dx && dy ? 0.7 : 0.9
-    if (dx && !blocked(hero.x + dx * speed, hero.y)) hero.x += dx * speed
-    if (dy && !blocked(hero.x, hero.y + dy * speed)) hero.y += dy * speed
-    if (dx) hero.face = dx
-    hero.step = dx || dy ? hero.step + 1 : 0
-    for (const c of coins) {
-      if (c.t > 0) { if (--c.t === 0) newCoin(c); continue }
-      if (Math.abs(c.x - hero.x) < 9 && Math.abs(c.y + 10 - (hero.y + 13)) < 9) {
-        c.t = 120; found++
-        for (let i = 0; i < 10; i++) sparks.push({ x: c.x + 8, y: c.y + 8, vx: (rnd() - 0.5) * 2, vy: -rnd() * 2, life: 24 })
-      }
-    }
-    for (const s of sparks) { s.x += s.vx; s.y += s.vy; s.vy += 0.1; s.life-- }
-    for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].life <= 0) sparks.splice(i, 1)
-  }
-
-  // What does not move is drawn once: the ground and everything on it.
-  const back = document.createElement('canvas')
-  function drawBack() {
-    if (!sheetReady) return
-    if (!town) {
-      town = buildTown()
-      hero.x = 128; hero.y = 98
-      for (let i = 0; i < 3; i++) { const c = {}; newCoin(c); coins.push(c) }
-    }
-    back.width = W; back.height = H
-    const g = back.getContext('2d')
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) tile(g, town.ground[r][c], c * 16, r * 16)
-    for (const t of town.things) tile(g, t.n, t.c * 16, t.r * 16)
-  }
-
-  function drawScene() {
-    if (!sheetReady || !town) return
-    const g = sg
-    g.drawImage(back, 0, 0)
-    for (const c of coins) if (c.t === 0) tile(g, 93, c.x, c.y + (Math.floor((tick + c.x) / 20) % 2))
-    // The people of the town, shifting from foot to foot, then the hero; each with a shadow.
-    const x = Math.round(hero.x), y = Math.round(hero.y)
-    g.fillStyle = 'rgba(0,0,0,.2)'
-    for (const p of town.people) g.fillRect(p.c * 16 + 4, p.r * 16 + 15, 8, 1)
-    g.fillRect(x + 4, y + 15, 8, 1)
-    town.people.forEach((p, i) => person(g, p.n, p.c * 16, p.r * 16, i === 1, Math.floor((tick + i * 40) / 6)))
-    person(g, HERO, x, y, hero.face < 0, hero.step)
-    for (const s of sparks) { g.fillStyle = s.life > 12 ? '#ffd23f' : '#f4f4f4'; g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1) }
-    // The butterflies: two wings that open and close.
-    for (const b of flutter) {
-      const bx = Math.round(b.x + Math.sin(tick / 90 + b.p) * 30), by = Math.round(b.y + Math.sin(tick / 37 + b.p * 3) * 8)
-      g.fillStyle = b.p ? '#f4f4f4' : '#ffd23f'
-      if (Math.floor(tick / 8) % 2) { g.fillRect(bx - 1, by, 1, 1); g.fillRect(bx + 1, by, 1, 1) } else g.fillRect(bx - 1, by, 3, 1)
-      g.fillStyle = '#3a2a2a'; g.fillRect(bx, by, 1, 1)
-    }
-    // How many coins were found, at the top left, as a game would show it.
-    g.fillStyle = 'rgba(20,16,24,.7)'; g.fillRect(3, 3, 25, 11)
-    g.fillStyle = '#ffd23f'; g.fillRect(6, 6, 4, 5); g.fillRect(5, 7, 6, 3)
-    g.fillStyle = '#b8860b'; g.fillRect(7, 7, 2, 3)
-    g.fillStyle = '#f4f4f4'; tiny(g, String(found % 1000), 14, 6)
-  }
-
-  // --- The editor's pages: what each does, and a drawing of it. ---------------------------
-  const PAGES = [
-    { name: 'Pixels', title: 'Every sprite in one canvas',
-      text: 'Sprites, tilesets and fonts sit side by side, at the same scale so you can keep a true visual coherency when drawing.',
-      list: ['Native support for dual-grid autotiling', 'Copy paste between different assets', 'Draw hitboxes directly on the sprites'],
-      draw: drawPixels, size: [130, 96], max: 3, board: true,
-      mock: { tools: ['pencil', 'eraser', 'fill', 'picker', 'select'],
-        panel: () => `<div class="swatches">${palette.map((c, i) => `<i class="${i === 9 ? 'on' : ''}" style="background:${c}"></i>`).join('')}</div>` } },
-    { name: 'World', title: 'No more scenes to manage',
-      text: 'Watch your entire world from one place. Link your maps visually, directly in the canvas.',
-      list: ['Reference any actor everywhere', 'Control off-screen NPCs', 'Tweak tiles and maps at runtime'],
-      draw: drawWorld, size: [264, 172], max: 2 },
-    { name: 'Music', title: 'Music as text files',
-      text: 'SNES-inspired sampling: one instrument, one note. Your songs weigh a few KB.',
-      list: ['Preloaded with twenty instruments', 'Import your own samples in one click', 'If you can hum a melody, you can write a song'],
-      draw: drawMusic, size: [176, 112] },
-    { name: 'Sounds', title: 'Create sound effects as you need them',
-      text: 'No more searching libraries for the perfect match. Experiment quickly, nothing to record.',
-      list: ['Twenty textures: wood, water, bird, fire, glass, wind…', 'Starts from one of 39 presets: coin, jump, laser…', 'One line of code to play it'],
-      draw: drawSounds, size: [119, 119], max: 3,
-      mock: { tools: ['pencil', 'volume', 'eraser'],
-        panel: () => `<div class="textures"><small>Texture</small>${SOUNDS.map((x, i) =>
-          `<button type="button" style="--c:${x.color}" data-sound="${i}">${'<i></i>' + x.name}</button>`).join('')}</div>`,
-        wire: () => {
-          for (const b of stage.querySelectorAll('[data-sound]')) b.onclick = () => { soundPicked = +b.dataset.sound }
-        } } },
-    { name: 'Code', title: 'TypeScript that runs fast',
-      text: 'Play, click an actor, open its code, tweak a value, play again. Zero waiting time.',
-      list: ['Entire source code accessible', 'Errors that say what to do', 'Cross-platform at heart'],
-      code: true },
-  ]
-  let page = 0, pageCanvas = null, fitting = null
-  const tabs = $('tabs'), stage = $('stage'), about = $('about')
-  PAGES.forEach((p, i) => {
-    const b = document.createElement('button')
-    b.type = 'button'; b.role = 'tab'
-    b.textContent = p.name
-    b.onclick = () => { openGame(false); show(i) }
-    tabs.append(b)
-  })
-
-  // Play: the little town, on the editor's page, until Stop (or Esc).
-  const playButton = $('play'), pageBox = $('page'), gameCanvas = $('game-canvas'), gg = gameCanvas.getContext('2d')
-  let gameOpen = false
-  function sizeGame() {
-    gameCanvas.width = W; gameCanvas.height = H
-    const scale = Math.max(1, Math.min(Math.floor((game.clientWidth - 48) / W), Math.floor(440 / H)))
-    gameCanvas.style.width = `${W * scale}px`; gameCanvas.style.height = `${H * scale}px`
-  }
-  function openGame(open) {
-    if (open === gameOpen) return
-    gameOpen = open
-    pageBox.classList.toggle('playing', open)
-    playButton.classList.toggle('on', open)
-    playButton.querySelector('span').textContent = open ? 'Stop' : 'Play'
-    if (open) { sizeGame(); game.focus({ preventScroll: true }); playing = true; idle = 0 } else keys.clear()
-  }
-  playButton.onclick = () => openGame(!gameOpen)
-  game.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openGame(false); playButton.focus() } })
-  new ResizeObserver(() => { if (gameOpen) sizeGame() }).observe(game)
-
   // The editor's icons (Material Symbols, as in the editor itself).
   const ICON = {
     pencil: 'M180-180h44l472-471-44-44-472 471v44Zm-60 60v-128l575-574q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L248-120H120Zm659-617-41-41 41 41Zm-105 64-22-22 44 44-22-22Z',
@@ -917,194 +814,325 @@ hero.player = player   // that's all</pre>
     select: 'M180-180v60q-24.75 0-42.37-17.63Q120-155.25 120-180h60Zm-60-105v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60h60v60h-60Zm60-165h-60q0-24.75 17.63-42.38Q155.25-840 180-840v60Zm105 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 660v-60h60v60h-60Zm0-660v-60h60v60h-60Zm165 600h60q0 24.75-17.62 42.37Q804.75-120 780-120v-60Zm0-105v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60h60v60h-60Zm0-165v-60q24.75 0 42.38 17.62Q840-804.75 840-780h-60Z',
     volume: 'M160-160v-240h120v240H160Zm260 0v-440h120v440H420Zm260 0v-640h120v640H680Z',
   }
-  const tools = (names) => `<div class="tools">${names.map((n, i) =>
-    `<span class="${i ? '' : 'on'}"><svg viewBox="0 -960 960 960"><path d="${ICON[n]}"/></svg></span>`).join('')}</div>`
-  function show(i) {
-    page = i
-    const p = PAGES[i]
-    ;[...tabs.children].forEach((b, j) => b.setAttribute('aria-selected', String(i === j)))
-    about.innerHTML = `<h3>${p.title}.</h3><p>${p.text}</p><ul>${p.list.map((l) => `<li>${l}</li>`).join('')}</ul>`
-    fitting?.disconnect(); fitting = null
-    stage.classList.toggle('checks', !!p.board)
-    stage.innerHTML = ''
-    pageCanvas = null
-    if (p.code) {
-      stage.innerHTML = `<pre><span class="c">// actors/coin.ts: a coin has no script,</span>
-<span class="c">// the hero calls collect() when it touches one</span>
-<span class="k">export default class</span> <span class="t">Coin</span> <span class="k">extends</span> <span class="t">Actor</span>.<span class="f">with</span>({
-  box: <span class="f">sprite</span>(<span class="s">'coin'</span>).<span class="f">box</span>(<span class="s">'solid'</span>),
-  value: <span class="f">number</span>(<span class="n">1</span>),
-}) {
-  <span class="f">collect</span>() {
-    <span class="f">use</span>(<span class="t">Purse</span>).<span class="f">add</span>(<span class="k">this</span>.value)
-    <span class="f">sound</span>(<span class="s">'coin'</span>).<span class="f">play</span>(<span class="k">this</span>)
-    <span class="k">this</span>.<span class="f">remove</span>()
+  for (const el of document.querySelectorAll('[data-tools]')) {
+    el.innerHTML = el.dataset.tools.split(' ').map((n, i) =>
+      `<span class="${i ? '' : 'on'}"><svg viewBox="0 -960 960 960"><path d="${ICON[n]}"/></svg></span>`).join('')
   }
+  // Each drawing, its size in pixels and the largest scale it takes. One that fills its stage
+  // has the width each scale needs, and the smallest scale it takes: on a phone it shows less.
+  // `still` is the moment shown to who asks for less motion, when it is not the first.
+  const DRAWINGS = [
+    { id: 'pixels', draw: drawPixels, size: [130, 96], max: 4 },
+    { id: 'world', draw: drawWorld, size: [228, 143], max: 3, fills: true, min: 2, zooms: true, still: 600 },
+    { id: 'music', draw: drawMusic, size: [228, 143], max: 3, fills: true, min: 2 },
+    { id: 'sounds', draw: drawSounds, size: [130, 71], max: 5, fills: true, min: 3 },
+  ]
 
-  <span class="f">draw</span>() { screen.<span class="f">sprite</span>(<span class="f">sprite</span>(<span class="s">'coin'</span>)) }
-}</pre>`
-      return
-    }
-    pageCanvas = document.createElement('canvas')
-    pageCanvas.width = p.size[0]; pageCanvas.height = p.size[1]
-    let box = stage
-    // Pixels and Sounds show their tools on the left and their panel on the right.
-    if (p.mock) {
-      stage.innerHTML = `<div class="mock">${tools(p.mock.tools)}<div class="board"></div>${p.mock.panel()}</div>`
-      box = stage.querySelector('.board')
-      p.mock.wire?.()
-    }
-    box.append(pageCanvas)
-    fitting = fit(pageCanvas, box, p.max ?? 4)
-    p.draw(pageCanvas.getContext('2d'), tick)
-  }
+  const clamp = (x) => Math.max(0, Math.min(1, x))
+  const ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
+  const mix = (a, b, k) => a + (b - a) * k
 
-  // The board: the game's sprites side by side, at the same scale, on the transparent board.
-  function drawPixels(g) {
-    g.imageSmoothingEnabled = false
-    g.clearRect(0, 0, 130, 96)
-    if (!sheetReady) return
-    // Five pixels between sprites, as one would leave them on a board.
+  // The Pixels page's board: the game's sprites side by side, at the same scale. Five pixels
+  // between them, as one would leave them.
+  function drawSprites(g) {
     ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => tile(g, n, 4 + i * 16, 4 + r * 16)))
     ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => tile(g, n, 57 + i * 16, 4 + r * 16)))
     tile(g, 4, 110, 4); tile(g, 16, 110, 20); tile(g, 5, 110, 41)
     tile(g, 3, 4, 59); tile(g, 15, 4, 75)
     tile(g, 92, 25, 59); tile(g, 104, 25, 75)
-    person(g, HERO, 46, 59); person(g, VILLAGER, 67, 59); tile(g, 29, 88, 59); tile(g, 27, 110, 59)
+    tile(g, HERO, 46, 59, PEOPLE); tile(g, VILLAGER, 67, 59, PEOPLE); tile(g, 29, 88, 59); tile(g, 27, 110, 59)
     tile(g, 93, 46, 79); tile(g, 94, 67, 79); tile(g, 83, 88, 79); tile(g, 107, 110, 79)
   }
+  // Then the palette changes, and every sprite with it: the mouse clicks `swatch` at `at` (in
+  // updates), and these colors become others. They add up, until all come back.
+  const CHANGES = [
+    { at: 80, swatch: '#fdbe53', to: { '#fdbe53': '#f7a1c0', '#e38628': '#c65b8c' } },
+    { at: 230, swatch: '#c34b35', to: { '#c34b35': '#2b7f8f', '#f28462': '#5bb8b4', '#fcbc8f': '#b8e6cf' } },
+    { at: 380, swatch: '#bd6c4a', to: { '#763b36': '#46366b', '#bd6c4a': '#7a5fa6', '#eaa56c': '#bfa3dc' } },
+  ]
+  const BACK = 640, AGAIN = 760
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  /** The board after each change, the first one untouched: { picture, colors }. */
+  const looks = []
+  function drawLooks() {
+    let colors = {}
+    for (const { to } of [{ to: {} }, ...CHANGES]) {
+      colors = { ...colors, ...to }
+      const picture = document.createElement('canvas')
+      ;[picture.width, picture.height] = [130, 96]
+      const g = picture.getContext('2d')
+      drawSprites(g)
+      const image = g.getImageData(0, 0, 130, 96), d = image.data
+      const swaps = Object.entries(colors).map(([from, into]) => [rgb(from), rgb(into)])
+      for (let i = 0; i < d.length; i += 4) {
+        // The two tilesets write some colors a hair apart.
+        const swap = swaps.find(([from]) => from.every((v, c) => Math.abs(v - d[i + c]) < 4))
+        if (swap) d.set(swap[1], i)
+      }
+      g.putImageData(image, 0, 0)
+      looks.push({ picture, colors })
+    }
+  }
+  const swatches = document.querySelector('.swatches'), hand = document.querySelector('.hand')
+  let lookShown = -1
+  function drawPixels(g, t) {
+    const time = t % AGAIN, look = time >= BACK ? 0 : CHANGES.filter((c) => time >= c.at).length
+    g.clearRect(0, 0, 130, 96)
+    g.drawImage(looks[look].picture, 0, 0)
+    if (look !== lookShown) {
+      lookShown = look
+      const on = CHANGES[Math.max(0, look - 1)].swatch
+      for (const i of swatches.children) {
+        i.style.background = looks[look].colors[i.dataset.color] ?? i.dataset.color
+        i.classList.toggle('on', i.dataset.color === on)
+      }
+    }
+    // The mouse: from the board to each swatch in time for its click, then back.
+    const stage = hand.parentElement.getBoundingClientRect()
+    const spot = ({ swatch }) => {
+      const r = swatches.querySelector(`[data-color="${swatch}"]`).getBoundingClientRect()
+      return [r.left - stage.left + 7, r.top - stage.top + 7]
+    }
+    const rest = [stage.width * 0.62, stage.height * 0.6]
+    let [x, y] = rest
+    for (const [spotted, from, to] of [...CHANGES.map((c) => [spot(c), c.at - 55, c.at - 8]), [rest, 450, 510]]) {
+      const k = ease((time - from) / (to - from))
+      x = mix(x, spotted[0], k); y = mix(y, spotted[1], k)
+    }
+    const press = CHANGES.some((c) => Math.abs(time - c.at) < 6) ? 0.85 : 1
+    hand.style.transform = `translate(${x}px, ${y}px) scale(${press})`
+  }
 
-  // The World page: maps apart, each at its place, and how the game goes from one to another.
-  function grass(g, x, y, cols, rows) {
+  // The World page: from a hero in a room out to every map, each at its place, and how the game
+  // goes from one to another. A map is so many tiles, and draws itself with `put` (Tiny Town)
+  // and `add` (Tiny Dungeon).
+  const WORLD = { w: 672, h: 388 }
+  // Three by three tiles of a sheet, from `n`, stretched to so many: earth, a castle. Trees
+  // have no corners.
+  const nine = (put, n, c, r, cols, rows) => {
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      put(n + (i === 0 ? 0 : i === cols - 1 ? 2 : 1) + (j === 0 ? 0 : j === rows - 1 ? 24 : 12), c + i, r + j)
+    }
+  }
+  const trees = (put, n, ...where) => nine((i, c, r) => { if (![0, 2, 24, 26].includes(i - n)) put(i, c, r) }, n, ...where)
+  const line = (put, n, c, r, cols, rows = 1) => {
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) put(n, c + i, r + j)
+  }
+  const all = (put, list) => { for (const [n, c, r] of list) put(n, c, r) }
+  const grass = (put, { cols, rows, x }) => {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const v = (c * 7 + r * 11 + x) % 17
-      tile(g, v === 0 ? 2 : v < 4 ? 1 : 0, x + c * 16, y + r * 16)
+      put(v === 0 ? 2 : v < 4 ? 1 : 0, c, r)
     }
+  }
+  // A wall, and its shadow on the sand.
+  const wall = (add, c, r, cols) => { line(add, 40, c, r, cols); line(add, 50, c, r + 1, cols) }
+  const sand = (add, { cols, rows }) => {
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) add((c * 5 + r * 3) % 7 ? 48 : 49, c, r)
+    wall(add, 0, 0, cols)
+  }
+  const MAPS = [
+    { name: 'Home', x: 224, y: 300, cols: 6, rows: 5, draw(put, add) {
+      sand(add, this)
+      all(add, [[63, 1, 0], [75, 2, 0], [45, 4, 0], [72, 1, 3], [73, 2, 3], [82, 5, 1], [89, 5, 4], [HERO, 2, 2]])
+    } },
+    { name: 'Town', x: 224, y: 144, cols: 14, rows: 8, draw(put, add) {
+      grass(put, this)
+      line(put, 43, 0, 5, 14); line(put, 43, 0, 1, 1, 4); line(put, 43, 6, 0, 2, 5)
+      line(put, 43, 4, 6, 1, 2); line(put, 43, 10, 6, 1, 2); all(put, [[43, 3, 4], [43, 10, 4]])
+      ;[[52, 55, 54], [64, 67, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => put(n, 2 + i, 1 + r)))
+      ;[[48, 51, 50], [60, 63, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => put(n, 9 + i, 1 + r)))
+      all(put, [[4, 5, 0], [16, 5, 1], [4, 8, 0], [16, 8, 1], [3, 13, 2], [15, 13, 3], [5, 12, 0], [28, 1, 0], [92, 7, 6], [104, 7, 7],
+        [83, 5, 4], [94, 12, 7], [5, 0, 7], [28, 2, 6], [29, 13, 6], [107, 8, 3]])
+      all(add, [[VILLAGER, 5, 6], [98, 8, 5], [88, 12, 4]])
+    } },
+    { name: 'Castle', x: 224, y: 20, cols: 14, rows: 6, draw(put, add) {
+      grass(put, this)
+      nine(put, 96, 1, 0, 12, 3); line(put, 126, 1, 3, 12, 2)
+      all(put, [[125, 3, 3], [125, 5, 3], [125, 8, 3], [125, 10, 3], [113, 6, 3], [114, 7, 3], [43, 6, 4], [43, 7, 4], [123, 6, 4], [124, 7, 4]])
+      line(put, 43, 6, 5, 8)
+      all(add, [[96, 5, 5], [97, 8, 5], [100, 6, 1], [96, 3, 1], [96, 10, 1]])
+    } },
+    { name: 'Forest', x: 8, y: 32, cols: 12, rows: 9, draw(put, add) {
+      grass(put, this)
+      trees(put, 6, 0, 0, 5, 4); trees(put, 6, 7, 0, 5, 3); trees(put, 6, 0, 5, 4, 3); trees(put, 6, 8, 4, 4, 4)
+      line(put, 43, 5, 8, 7); line(put, 43, 5, 3, 1, 5)
+      all(put, [[4, 6, 5], [16, 6, 6], [29, 4, 4], [28, 7, 3], [5, 3, 8], [27, 6, 1], [106, 7, 7]])
+      add(112, 5, 5)
+    } },
+    { name: 'Field', x: 8, y: 208, cols: 12, rows: 10, draw(put, add) {
+      grass(put, this)
+      line(put, 43, 6, 1, 6)
+      nine(put, 12, 1, 3, 10, 5)
+      for (let c = 2; c < 10; c++) for (const r of [4, 6]) put(17, c, r)
+      all(put, [[80, 0, 9], [82, 11, 9], [95, 5, 5], [94, 0, 1], [94, 1, 1], [131, 4, 2], [4, 3, 0], [16, 3, 1], [5, 11, 2], [116, 10, 2]])
+      line(put, 81, 1, 9, 10)
+      add(111, 8, 5)
+    } },
+    { name: 'Woods', x: 472, y: 20, cols: 12, rows: 8, draw(put, add) {
+      grass(put, this)
+      trees(put, 9, 2, 0, 5, 4); trees(put, 9, 8, 1, 4, 3); trees(put, 9, 6, 5, 6, 3)
+      line(put, 43, 0, 5, 5)
+      all(put, [[3, 0, 1], [15, 0, 2], [27, 1, 7], [29, 3, 6], [29, 7, 4], [27, 8, 0], [5, 0, 7], [106, 4, 7]])
+      add(84, 4, 5)
+    } },
+    { name: 'Dungeon', x: 472, y: 176, cols: 12, rows: 12, draw(put, add) {
+      sand(add, this)
+      wall(add, 5, 4, 7); wall(add, 0, 8, 8)
+      all(add, [[29, 2, 0], [29, 9, 0], [7, 5, 0], [19, 6, 0], [31, 5, 1], [31, 6, 1], [45, 8, 4], [45, 3, 8], [82, 10, 1], [82, 11, 1], [89, 11, 3],
+        [108, 3, 5], [108, 5, 6], [120, 8, 2], [109, 9, 6], [122, 2, 10], [121, 7, 10], [92, 10, 10], [64, 1, 6], [65, 11, 6], [41, 6, 2], [115, 4, 10], [97, 2, 3]])
+    } },
+    { name: 'Mine', x: 336, y: 300, cols: 7, rows: 5, draw(put, add) {
+      line(add, 0, 0, 0, 7, 5); line(add, 40, 0, 0, 7)
+      all(add, [[12, 0, 2], [24, 6, 4], [12, 6, 1], [45, 3, 0]])
+      nine(add, 69, 1, 1, 5, 4); line(add, 0, 2, 2, 3, 2)
+      all(add, [[82, 2, 3], [87, 3, 2]])
+      put(115, 4, 3)
+    } },
+  ]
+  // The doors and paths between them, from one end to the other.
+  const DOORS = [[296, 272, 296, 300], [392, 272, 392, 300], [336, 116, 336, 144], [200, 168, 224, 168], [200, 232, 224, 232],
+                 [448, 108, 472, 108], [448, 232, 472, 232]]
+  let worldArt
+  function drawMaps() {
+    worldArt = document.createElement('canvas')
+    ;[worldArt.width, worldArt.height] = [WORLD.w, WORLD.h]
+    const g = worldArt.getContext('2d')
+    for (const m of MAPS) m.draw((n, c, r) => tile(g, n, m.x + c * 16, m.y + r * 16), (n, c, r) => tile(g, n, m.x + c * 16, m.y + r * 16, PEOPLE))
   }
   function drawWorld(g, t) {
+    const { width: w, height: h } = g.canvas, px = devicePixelRatio, home = MAPS[0]
+    // It ends on a whole scale, so the pixels are even. A panel too small for the whole world
+    // is centered on the town, and keeps the bottom, where home is.
+    const near = Math.max(6 * px, w / 110), far = Math.max(1, Math.floor(px)), s = near * (far / near) ** ease((t - 50) / 310)
+    const away = (1 / s - 1 / near) / (1 / far - 1 / near)
+    const cx = mix(home.x + 40, WORLD.w / 2, away), cy = mix(home.y + 40, Math.max(WORLD.h / 2, WORLD.h - h / far / 2), away)
+    const X = (x) => Math.round((x - cx) * s + w / 2), Y = (y) => Math.round((y - cy) * s + h / 2)
     g.imageSmoothingEnabled = false
-    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 264, 172)
-    if (!sheetReady) return
-    const at = (mx, my) => (n, c, r, from) => tile(g, n, mx + c * 16, my + r * 16, from)
-    // The town: two houses and the well, a path along the bottom.
-    let put = at(10, 18)
-    grass(g, 10, 18, 7, 4)
-    ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => put(n, i, r)))
-    ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => put(n, 4 + i, r)))
-    put(28, 3, 0); put(92, 3, 1); put(104, 3, 2)
-    for (let c = 0; c < 7; c++) put(43, c, 3)
-    // The forest, the path going in.
-    put = at(142, 18)
-    grass(g, 142, 18, 7, 4)
-    for (let c = 0; c < 3; c++) put(43, c, 3)
-    for (const [c, r, n] of [[1, 0, 4], [3, 0, 3], [5, 0, 4], [6, 1, 3], [4, 2, 4]]) { put(n, c, r); put(n + 12, c, r + 1) }
-    put(28, 0, 1); put(27, 2, 2); put(29, 3, 3); put(5, 6, 3)
-    // The field: crops behind a fence.
-    put = at(10, 100)
-    grass(g, 10, 100, 6, 4)
-    put(43, 1, 0)
-    for (let c = 2; c < 5; c++) for (let r = 1; r < 3; r++) { put(40, c, r); put(17, c, r) }
-    put(94, 5, 1); put(95, 0, 2)
-    for (let c = 0; c < 6; c++) put(c === 0 ? 80 : c === 5 ? 82 : 81, c, 3)
-    // The dungeon, under the red house.
-    put = at(142, 100)
-    for (let r = 1; r < 4; r++) for (let c = 0; c < 6; c++) put([48, 48, 49, 48, 51, 48][(c + r * 2) % 6], c, r, PEOPLE)
-    for (let c = 0; c < 6; c++) put(c === 2 ? 45 : 40, c, 0, PEOPLE)
-    put(89, 4, 2, PEOPLE); put(108, 1, 2, PEOPLE); put(120, 3, 1, PEOPLE)
-    // The hero, selected in the town.
-    person(g, HERO, 26, 66)
-    g.strokeStyle = '#fff'; g.setLineDash([2, 2]); g.lineDashOffset = -Math.floor(t / 8)
-    g.strokeRect(25.5, 65.5, 18, 18)
-    // How they connect: the path walks on into the next map, a door leads under the town.
-    const end = (x, y) => g.fillRect(x - 1, y - 1, 3, 3)
-    g.lineWidth = 1; g.lineDashOffset = -Math.floor(t / 6)
-    g.strokeStyle = '#ededed'; g.fillStyle = '#ededed'
-    g.beginPath(); g.moveTo(122, 74.5); g.lineTo(142, 74.5); g.stroke(); end(122, 74); end(142, 74)
-    g.beginPath(); g.moveTo(34.5, 82); g.lineTo(34.5, 100); g.stroke(); end(34, 82); end(34, 100)
-    g.strokeStyle = '#e8505e'; g.fillStyle = '#e8505e'
-    g.beginPath(); g.moveTo(98.5, 58); g.lineTo(98.5, 89.5); g.lineTo(182.5, 89.5); g.lineTo(182.5, 106); g.stroke()
-    end(98, 58); end(182, 106)
-    g.setLineDash([]); g.lineDashOffset = 0
-    // Each map's name.
-    g.fillStyle = '#8f8f8f'
-    tiny(g, 'TOWN', 10, 10); tiny(g, 'FOREST', 142, 10); tiny(g, 'FIELD', 10, 92); tiny(g, 'DUNGEON', 142, 92)
-  }
-  // Letters of three by five pixels, for the drawings' labels.
-  const FONT = { T: '111010010010010', O: '111101101101111', W: '101101111111101', N: '101111111111101', L: '100100100100111', A: '111101111101101', K: '101101110101101', E: '111100110100111', F: '111100110100100', R: '110101110101101', S: '111100111001111', I: '111010010010111', 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111', D: '110101101101110', U: '101101101101111', G: '111100101101111' }
-  function tiny(g, text, x, y) {
-    for (const ch of text) {
-      const f = FONT[ch]
-      for (let i = 0; i < 15; i++) if (f[i] === '1') g.fillRect(x + (i % 3), y + Math.floor(i / 3), 1, 1)
-      x += 4
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h)
+    g.drawImage(worldArt, X(0), Y(0), Math.round(WORLD.w * s), Math.round(WORLD.h * s))
+    // The hero, selected.
+    g.lineWidth = px; g.strokeStyle = '#fff'; g.setLineDash([4 * px, 4 * px]); g.lineDashOffset = -t / 4 * px
+    g.strokeRect(X(home.x + 31), Y(home.y + 31), 18 * s, 18 * s)
+    // How the maps connect, and their names, once there is more than one to see.
+    g.globalAlpha = ease((t - 250) / 70)
+    g.lineWidth = 2 * px; g.strokeStyle = '#ededed'
+    for (const [x1, y1, x2, y2] of DOORS) {
+      g.beginPath(); g.moveTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke()
+      for (const [x, y] of [[x1, y1], [x2, y2]]) {
+        g.fillStyle = '#e8505e'; g.fillRect(X(x) - 4 * px, Y(y) - 4 * px, 8 * px, 8 * px)
+        g.fillStyle = '#fff'; g.fillRect(X(x) - 2 * px, Y(y) - 2 * px, 4 * px, 4 * px)
+      }
     }
+    g.setLineDash([])
+    g.font = `650 ${12 * px}px 'Hanken Grotesk', sans-serif`; g.fillStyle = '#a8a8a8'
+    for (const m of MAPS) g.fillText(m.name, X(m.x), Y(m.y) - 5 * px)
+    // Home stays picked out, to find it again from this far.
+    g.strokeStyle = '#ffd23f'; g.strokeRect(X(home.x) - px, Y(home.y) - px, home.cols * 16 * s + 2 * px, home.rows * 16 * s + 2 * px)
+    g.globalAlpha = 1
   }
-  const SONG = [[0, 7, 4], [4, 9, 4], [8, 11, 2], [10, 12, 6], [16, 7, 4], [20, 9, 4], [24, 14, 4], [28, 12, 4],
-                [32, 11, 4], [36, 9, 4], [40, 7, 8]]
-  const BASS = [[0, 19, 8], [8, 17, 8], [16, 19, 8], [24, 15, 8], [32, 17, 8], [40, 19, 8]]
+  // The Music page: a song of six bars, each note [step, row, length], sixteen steps a bar. Row
+  // 0 is an E, with two rows above it. A wider screen shows more of the song.
+  const MELODY = [[0, 7, 4], [4, 4, 4], [8, 0, 6], [14, 2, 2], [16, 4, 4], [20, 7, 4], [24, 4, 8],
+                  [32, 0, 4], [36, 2, 2], [38, 4, 2], [40, 9, 8], [48, 5, 4], [52, 2, 4], [56, 5, 2], [58, 7, 2], [60, 9, 4],
+                  [64, 7, 4], [68, 4, 4], [72, 0, 8], [80, 2, 4], [84, 4, 4], [88, 5, 4], [92, 7, 4]]
+  const CHORDS = [[0, 12, 2], [4, 16, 2], [8, 12, 2], [12, 16, 2], [16, 11, 2], [20, 16, 2], [24, 11, 2], [28, 16, 2],
+                  [32, 12, 2], [36, 9, 2], [40, 12, 2], [44, 12, 2], [48, 14, 2], [52, 17, 2], [56, 14, 2], [60, 14, 2],
+                  [64, 12, 2], [68, 16, 2], [72, 12, 2], [76, 16, 2], [80, 11, 2], [84, 16, 2], [88, 14, 2], [92, 17, 2]]
+  const BASS = [[0, 19, 8], [8, 19, 6], [14, 21, 2], [16, 23, 8], [24, 23, 8], [32, 16, 8], [40, 19, 8],
+                [48, 21, 8], [56, 21, 4], [60, 17, 4], [64, 19, 8], [72, 24, 8], [80, 23, 8], [88, 21, 8]]
   function drawMusic(g, t) {
-    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, 176, 112)
-    const R = 5, ox = 18, oy = 4
-    for (let r = 0; r < 21; r++) {
-      const black = [1, 3, 6, 8, 10].includes(r % 12)
-      g.fillStyle = black ? '#1e1e1e' : '#222'; g.fillRect(ox, oy + r * R, 156, R)
-      g.fillStyle = black ? '#161616' : '#d8d8d8'; g.fillRect(4, oy + r * R, 12, R - 1)
+    const { width: w, height: h } = g.canvas, R = 5, S = 3, ox = 16, above = 2   // a row, a step, the keys, the rows above 0
+    for (let r = 0; r * R < h; r++) {
+      const black = [1, 3, 6, 8, 10].includes((r - above + 12) % 12)
+      g.fillStyle = black ? '#1e1e1e' : '#222'; g.fillRect(ox, r * R, w - ox, R)
+      g.fillStyle = '#161616'; g.fillRect(0, r * R, ox, R)
+      if (!black) { g.fillStyle = '#d8d8d8'; g.fillRect(0, r * R, ox - 2, R - 1) }
     }
-    g.fillStyle = 'rgba(255,255,255,.06)'
-    for (let b = 0; b <= 48; b += 4) g.fillRect(ox + b * 3, oy, 1, 21 * R)
-    g.fillStyle = 'rgba(255,255,255,.14)'
-    for (let b = 0; b <= 48; b += 16) g.fillRect(ox + b * 3, oy, 1, 21 * R)
-    const head = Math.floor(t / 3) % 52
-    const note = (list, c, d) => list.forEach(([at, row, len]) => {
-      const lit = head >= at && head < at + len
-      g.fillStyle = lit ? '#fff' : c; g.fillRect(ox + at * 3 + 1, oy + row * R, len * 3 - 1, R - 1)
-      g.fillStyle = d; g.fillRect(ox + at * 3 + 1, oy + row * R + R - 2, len * 3 - 1, 1)
+    for (let x = ox, step = 0; x < w; x += 4 * S, step += 4) {
+      g.fillStyle = step % 16 ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.14)'
+      g.fillRect(x, 0, 1, h)
+    }
+    const head = Math.floor(t / 2) % (w - ox), step = head / S
+    const notes = (list, c, d) => list.forEach(([at, row, len]) => {
+      const x = ox + at * S + 1, y = (row + above) * R, long = len * S - 1
+      g.fillStyle = step >= at && step < at + len ? '#fff' : c; g.fillRect(x, y, long, R - 1)
+      g.fillStyle = d; g.fillRect(x, y + R - 2, long, 1)
     })
-    note(BASS, '#3b5dc9', '#29366f'); note(SONG, '#ffd23f', '#ef7d57')
-    g.fillStyle = '#e8505e'; g.fillRect(ox + head * 3, oy, 1, 21 * R)
+    notes(BASS, '#3b5dc9', '#29366f'); notes(CHORDS, '#38b764', '#257179'); notes(MELODY, '#ffd23f', '#ef7d57')
+    g.fillStyle = '#e8505e'; g.fillRect(ox + head, 0, 1, h)
   }
-  // A sound as the editor draws it: a pixel per column at most, on 24 rows of pitch. These
-  // are presets of the editor (editor/sounds/), each texture in the editor's own color.
+  // The Sounds page: a pixel per column at most, higher for a higher pitch (a hex digit here, a
+  // dot for none), each texture in the editor's own color. A wider screen shows more columns.
   const SOUNDS = [
-    { name: 'Bird', color: '#ff8de0', pitch: [18, null, 20, 19, null, null, 21, null, 22, 21, 20, null, null, 18, 18, 18], volume: [20, 23, 23, 21, 23, 23, 23, 23, 22, 20, 18, 23, 23, 16, 14, 12] },
-    { name: 'Fire', color: '#ff6a1f', pitch: Array(24).fill(5), volume: [16, 18, 17, 19, 18, 20, 19, 18, 17, 19, 20, 18, 17, 18, 19, 17, 16, 18, 17, 15, 13, 10, 7, 4] },
-    { name: 'Water', color: '#22c3d6', pitch: [10, null, 13, 12, null, null, 16, null, 14], volume: [17, 23, 20, 14, 23, 23, 18, 23, 12] },
-    { name: 'Wood', color: '#c98a52', pitch: [12, null, null, 12], volume: [22, 23, 23, 17] },
-    { name: 'Retro', color: '#ffd23f', pitch: [19, 19, 21, 21, 21, 21, 21, 21, 21], volume: [23, 23, 23, 22, 20, 17, 13, 9, 5] },
-    { name: 'Sparkle', color: '#b77dff', pitch: [12, 13, 14, 15, 16, 17, 18, 19, 20, 20, 20, 20], volume: [14, 18, 21, 23, 23, 23, 22, 20, 17, 13, 9, 5] },
+    { name: 'Bird', color: '#ff8de0', pitch: '7.98..a.ba9..777..9.a.ba..cb.a98' },
+    { name: 'Fire', color: '#ff6a1f', pitch: '2468986576545654345432454323432321' },
+    { name: 'Water', color: '#22c3d6', pitch: '8..5.b..7...4.9..6..b.3..8..5..a' },
+    { name: 'Wood', color: '#c98a52', pitch: '6..6..6...9.9...4..6..6..6...9.9' },
+    { name: 'Retro', color: '#ffd23f', pitch: '99bbbbb..dcba9876543..2469abb..9' },
+    { name: 'Sparkle', color: '#b77dff', pitch: '456789abccc..6789abcddd..89abcdd' },
   ]
   let soundPicked = null, soundShown = -1
+  const textures = SOUNDS.map((x, i) => {
+    const b = document.createElement('button')
+    b.type = 'button'; b.style.setProperty('--c', x.color)
+    b.innerHTML = `<i></i>${x.name}`
+    b.onclick = () => { soundPicked = i }
+    return b
+  })
+  document.querySelector('.textures').append(...textures)
   function drawSounds(g, t) {
-    // Until one is picked, the textures take turns.
-    const i = soundPicked ?? Math.floor(t / 240) % SOUNDS.length
+    const { width: w, height: h } = g.canvas, C = 5, rows = 14, cols = Math.ceil(w / C)
+    // Until one is picked, the textures take turns, each played once from end to end.
+    const column = Math.floor(t / 6), pass = cols + 6
+    const i = soundPicked ?? Math.floor(column / pass) % SOUNDS.length, head = column % pass
     if (i !== soundShown) {
       soundShown = i
-      for (const b of stage.querySelectorAll('[data-sound]')) b.classList.toggle('on', +b.dataset.sound === i)
+      textures.forEach((b, j) => b.classList.toggle('on', j === i))
     }
-    const snd = SOUNDS[i], n = snd.pitch.length, head = Math.floor(t / 5) % (n + 10)
-    g.clearRect(0, 0, 119, 119)
-    for (let c = 0; c < 24; c++) for (let row = 0; row < 24; row++) {
-      const pitch = 23 - row, here = c === head
-      g.fillStyle = pitch % 5 === 0 ? (here ? '#3a3f55' : '#2b2f40') : (here ? '#333' : '#262626')
-      g.fillRect(c * 5, row * 5, 4, 4)
-    }
-    for (let c = 0; c < n; c++) {
-      const p = snd.pitch[c]
-      if (p === null) continue
-      g.globalAlpha = 0.35 + 0.65 * snd.volume[c] / 23
-      g.fillStyle = c === head ? '#ffffff' : snd.color
-      g.fillRect(c * 5, (23 - p) * 5, 4, 4)
+    const { color, pitch } = SOUNDS[i]
+    g.clearRect(0, 0, w, h)
+    for (let c = 0; c < cols; c++) {
+      const note = parseInt(pitch[c], 16)   // NaN where there is none
+      for (let p = 0; p < rows; p++) {
+        const cell = (fill, alpha = 1) => {
+          g.globalAlpha = alpha; g.fillStyle = fill; g.fillRect(1 + c * C, 1 + (rows - 1 - p) * C, C - 1, C - 1)
+        }
+        cell(p % 5 === 0 ? (c === head ? '#3a3f55' : '#2b2f40') : (c === head ? '#333' : '#262626'))
+        if (p < note) cell(color, 0.1)      // what is under the pixel takes a little of its color
+        if (p === note) cell(c === head ? '#fff' : color)
+      }
     }
     g.globalAlpha = 1
   }
-  // One loop for every canvas: the game at 60 updates a second, drawn when seen.
-  let last = performance.now(), acc = 0, editorSeen = false
-  new IntersectionObserver(([e]) => { editorSeen = e.isIntersecting }).observe(stage)
-  function frame(now) {
-    acc = Math.min(acc + now - last, 100); last = now
-    while (acc >= 1000 / 60) { update(); acc -= 1000 / 60 }
-    if (gameOpen) { drawScene(); if (gameCanvas.width !== W) sizeGame(); gg.drawImage(scene, 0, 0) }
-    else if (editorSeen && pageCanvas) PAGES[page].draw(pageCanvas.getContext('2d'), tick)
-    if (!still) requestAnimationFrame(frame)
+  // One loop for every drawing, 60 steps a second; only those on screen are drawn, each from its
+  // start once half of it is seen, and again each time it comes back.
+  function drawPanels() {
+    swatches.innerHTML = sheetPalette().map((c) => `<i data-color="${c}"></i>`).join('')
+    drawLooks(); drawMaps()
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const seen = new Map()      // each drawing on screen, and when it started
+    const watch = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const d = DRAWINGS.find((x) => x.canvas === e.target)
+        if (!e.isIntersecting) seen.delete(d)
+        else if (!seen.get(d)) seen.set(d, e.intersectionRatio >= 0.5 ? performance.now() : null)
+      }
+    }, { threshold: [0, 0.5] })
+    for (const d of DRAWINGS) {
+      d.canvas = document.querySelector(`#${d.id} canvas`)
+      d.t = still ? d.still ?? 0 : 0
+      fit(d)
+      if (!still) watch.observe(d.canvas)
+    }
+    if (still) return
+    requestAnimationFrame(function frame(now) {
+      for (const [d, start] of seen) {
+        d.t = start ? Math.max(0, Math.floor((now - start) * 60 / 1000)) : 0
+        d.draw(d.canvas.getContext('2d'), d.t)
+      }
+      requestAnimationFrame(frame)
+    })
   }
   // The claims' code, colored like the rest: keywords, strings, comments, calls, classes.
   for (const pre of document.querySelectorAll('pre[data-ts]')) {
@@ -1113,8 +1141,6 @@ hero.player = player   // that's all</pre>
       /(\/\/.*)|('[^']*')|\b(export|default|class|extends|const|if|yield|this|for|of|await)\b|\b([A-Z]\w*)\b|\b(\w+)(?=\()|\b(\d+)\b/g,
       (m, c, str, k, t, f, n) => `<span class="${c ? 'c' : str ? 's' : k ? 'k' : t ? 't' : f ? 'f' : 'n'}">${m}</span>`)
   }
-  show(0)
-  if (still) { for (let i = 0; i < 90; i++) update(); drawScene() } else requestAnimationFrame(frame)
 </script>
 </body>
 </html>

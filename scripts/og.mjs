@@ -3,9 +3,8 @@
 //
 //   npm run og
 //
-// The page's own night, title and little town: the town is the landing page's buildTown(),
-// read from site/index.html, so the picture never disagrees with the page. Drawn by headless
-// Chrome (CHROME names its binary, if it is not the macOS default), as scripts/icons.mjs.
+// The page's night and title, and a little town drawn from the page's tiles (site/art/). Drawn
+// by headless Chrome (CHROME names its binary, if it is not the macOS default), as scripts/icons.mjs.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -16,11 +15,6 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const site = path.join(root, 'site')
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const url = (file) => 'file://' + file
-
-const page = fs.readFileSync(path.join(site, 'index.html'), 'utf8')
-const from = page.indexOf('  function buildTown()'), to = page.indexOf('  let town = null')
-if (from < 0 || to < 0) throw new Error('site/index.html: buildTown() not found')
-const buildTown = page.slice(from, to)
 
 // The logo's flame, as the page draws it after its title.
 const FLAME = 'M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z'
@@ -76,7 +70,35 @@ const html = `<!doctype html>
     sky.beginPath(); sky.arc(x, y, 0.6 + rnd() * 1.1, 0, Math.PI * 2); sky.fill()
   }
   const COLS = 17, ROWS = 10, VILLAGER = 99, HERO = 85
-${buildTown}
+  // The town: a forest along the top, two houses and the well, stone paths from the doors to
+  // the square, a fence along the bottom with a way out, and two people who live there.
+  function buildTown() {
+    const ground = [], things = []
+    for (let r = 0; r < ROWS; r++) {
+      ground.push([])
+      for (let c = 0; c < COLS; c++) {
+        const v = (c * 7 + r * 13 + c * r) % 23
+        ground[r].push(v === 0 || v === 11 ? 2 : v < 5 ? 1 : 0)
+      }
+    }
+    // The square, its grass edges drawn by the tiles themselves.
+    for (let r = 5; r <= 8; r++) for (let c = 5; c <= 11; c++) {
+      ground[r][c] = (r === 5 ? 12 : r === 8 ? 36 : 24) + (c === 5 ? 0 : c === 11 ? 2 : 1)
+    }
+    for (const [c, r] of [[2, 5], [2, 6], [3, 6], [4, 6], [14, 5], [14, 6], [13, 6], [12, 6], [8, 9]]) ground[r][c] = 43
+    const put = (n, c, r) => things.push({ n, c, r })
+    // The forest: tall pines and autumn trees, a bush now and then.
+    'POPBPOPPOBPOPPOBP'.split('').forEach((k, c) => {
+      if (k === 'B') { put(28, c, 0); put(5, c, 1) } else { const n = k === 'P' ? 4 : 3; put(n, c, 0); put(n + 12, c, 1) }
+    })
+    ;[[48, 49, 50], [60, 61, 62], [84, 85, 84]].forEach((row, r) => row.forEach((n, i) => put(n, 1 + i, 2 + r)))
+    ;[[52, 53, 54], [64, 65, 66], [88, 89, 88]].forEach((row, r) => row.forEach((n, i) => put(n, 13 + i, 2 + r)))
+    put(92, 8, 3); put(104, 8, 4)
+    put(27, 0, 3); put(28, 16, 3); put(29, 6, 3); put(94, 10, 3); put(107, 12, 4); put(83, 4, 5)
+    put(27, 0, 6); put(29, 3, 8); put(5, 16, 6); put(95, 16, 8); put(29, 12, 2)
+    for (let c = 0; c < COLS; c++) if (c < 7 || c > 9) put(c === 0 || c === 10 ? 80 : c === 6 || c === 16 ? 82 : 81, c, 9)
+    return { ground, things, people: [{ n: VILLAGER, c: 1, r: 7 }, { n: 96, c: 14, r: 8 }] }
+  }
   const SHEET = new Image(), PEOPLE = new Image()
   let loaded = 0
   SHEET.onload = PEOPLE.onload = () => {
