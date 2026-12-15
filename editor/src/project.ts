@@ -137,11 +137,20 @@ export type FileKind =
   | { kind: 'map' | 'sound' | 'song' | 'instrument'; name: string }
   | { kind: 'board' | 'palette' | 'settings' | 'code' }
 
-/** Where the files of a board item are: sprites/<name>, tiles/<name> or fonts/<name>. */
+/** The files of a board item, without their endings: sprites/<name>, tiles/<name> or fonts/<name>. */
+export function boardBase(name: string) {
+  return isFont(name) ? `${FONTS_DIR}/${fontName(name)}` : isTileset(name) ? `${TILES_DIR}/${tilesetName(name)}` : `${SPRITES_DIR}/${name}`
+}
+
+/** The files of a sound, without their endings. */
+export function soundBase(name: string) {
+  return `${SOUNDS_DIR}/${name}`
+}
+
+/** Where the files of a board item are. */
 function filesOf(name: string): { png: string; json: string | null } {
-  if (isFont(name)) return { png: `${FONTS_DIR}/${fontName(name)}.png`, json: null }
-  const base = isTileset(name) ? `${TILES_DIR}/${tilesetName(name)}` : `${SPRITES_DIR}/${name}`
-  return { png: `${base}.png`, json: `${base}.json` }
+  const base = boardBase(name)
+  return { png: `${base}.png`, json: isFont(name) ? null : `${base}.json` }
 }
 
 /** Reads a file of a `kind` ("map"), saying which one could not be read. */
@@ -536,14 +545,16 @@ export class Project {
     await this.putText(`${SPRITES_DIR}/${sprite.name}.json`, serializeMeta(sprite.meta))
   }
 
-  /** A font's license (fonts/<name>.license.txt), null for none. */
-  async loadFontLicense(name: string): Promise<string | null> {
-    return readText(this.storage, `${FONTS_DIR}/${name}.license.txt`)
+  /** Saves the license of a font, a sprite or a sound (`base`: see `boardBase`, `soundBase`),
+   * in <base>.license.txt: it travels with it. */
+  async saveLicense(base: string, license: string) {
+    await this.putText(`${base}.license.txt`, license)
   }
 
-  /** Saves a font's license: it travels with the font. */
-  async saveFontLicense(name: string, license: string) {
-    await this.putText(`${FONTS_DIR}/${name}.license.txt`, license)
+  /** A copy, or what is renamed, takes the license with it, when there is one. */
+  async copyLicense(from: string, to: string) {
+    const license = await readText(this.storage, `${from}.license.txt`)
+    if (license !== null) await this.saveLicense(to, license)
   }
 
   async deleteSprite(name: string) {
@@ -559,6 +570,7 @@ export class Project {
     }
     await this.drop(`${SPRITES_DIR}/${name}.png`)
     await this.drop(`${SPRITES_DIR}/${name}.json`)
+    await this.drop(`${SPRITES_DIR}/${name}.license.txt`)
   }
 
   /** Map names: maps/<name>.json. */
@@ -711,6 +723,7 @@ export class Project {
 
   async deleteSound(name: string) {
     await this.drop(`${SOUNDS_DIR}/${name}.json`)
+    await this.drop(`${SOUNDS_DIR}/${name}.license.txt`)
   }
 }
 

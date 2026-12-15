@@ -23,7 +23,7 @@ import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { isPlaying } from '../play/play'
-import type { Project } from '../project'
+import { soundBase, type Project } from '../project'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { RATE } from '../../../runtime/sound/sound'
@@ -97,7 +97,7 @@ const levelName = (v: number) => (v === LOUDEST ? 'Loudest' : `−${Math.round((
 const opacity = (v: number) => 0.3 + (0.7 * v) / LOUDEST
 
 /** A sound drawn small, for the list. */
-function thumbnail(s: Sound): string {
+export function thumbnail(s: Sound): string {
   let r = ''
   for (let c = 0; c < COLUMNS; c++) {
     const p = s.pitch[c]
@@ -334,6 +334,20 @@ export class SoundsPage {
   }
 
 
+  /** Is this sound's name free? */
+  isFree(name: string) {
+    return !this.has(name)
+  }
+
+  /** Adds a sound of the store's, with its license (see store/storepage.ts); throws when it
+   * cannot be saved. */
+  async addWithLicense(name: string, sound: Sound, license: string) {
+    await this.project.saveLicense(soundBase(name), license)
+    await this.project.saveSound(name, sound)
+    this.own.set(name, sound)
+    this.openSound(name)
+  }
+
   private async add(name: string, sound: Sound) {
     try {
       await this.project.saveSound(name, sound)
@@ -385,8 +399,8 @@ export class SoundsPage {
     await this.add(input.value.trim(), chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
-  /** A preset, heard in the dialog. */
-  private listen(s: Sound) {
+  /** A preset heard in the dialog, or a sound of the store's on its page. */
+  listen(s: Sound) {
     const data = renderSound(s)
     if (!data) return
     this.stop()
@@ -397,7 +411,14 @@ export class SoundsPage {
   private async duplicate(from: string) {
     await this.flush()
     const s = this.soundOf(from)
-    if (s) await this.add(this.unique(`${from}-copy`), structuredClone(s))
+    if (!s) return
+    const to = this.unique(`${from}-copy`)
+    try {
+      await this.project.copyLicense(soundBase(from), soundBase(to))
+    } catch (err) {
+      return toast(`Could not duplicate: ${(err as Error).message}`)
+    }
+    await this.add(to, structuredClone(s))
   }
 
   private async rename(from: string) {
@@ -407,6 +428,7 @@ export class SoundsPage {
     const sound = this.own.get(from)!
     try {
       await this.project.saveSound(to, sound)
+      await this.project.copyLicense(soundBase(from), soundBase(to))
       await this.project.deleteSound(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)

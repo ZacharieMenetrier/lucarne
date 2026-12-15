@@ -1,12 +1,12 @@
 // The burger menu (top left) and the pages it switches between: the engine's
-// tools, the build and the settings. The editor stays loaded underneath other pages.
+// tools, the store, the build and the settings. The editor stays loaded underneath other pages.
 
 import { h } from './dialog'
 import { icon } from './icons'
 
-export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'build' | 'settings'
+export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'store' | 'build' | 'settings'
 
-const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', build: '#build', settings: '#settings' }
+const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', store: '#store', build: '#build', settings: '#settings' }
 
 /**
  * The engine's editors, in the switch at the left of every top bar, in the order a game is
@@ -26,9 +26,13 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
  */
 let serverPages = false
 
-/** Called before the pages are built: whether the Code and Build pages are there. */
-export function enableServerPages(on: boolean) {
-  serverPages = on
+/** The Store page exists where there is a store (see store/storepage.ts). */
+let storePage = false
+
+/** Called before the pages are built: whether the Code and Build pages are there, and the Store. */
+export function enablePages(server: boolean, store: boolean) {
+  serverPages = server
+  storePage = store
   // The page shown was read before this was known: #code showed the pixels.
   document.body.dataset.page = currentPage()
 }
@@ -39,6 +43,7 @@ export function currentPage(): Page {
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
   if (location.hash === PAGES.code && serverPages) return 'code'
+  if (location.hash === PAGES.store && storePage) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
   return 'editor'
 }
@@ -106,6 +111,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
       }, a.label),
     ),
     ...(actions.length ? [h('hr')] : []),
+    ...(storePage ? [item('store', 'Store')] : []),
     // Only in this menu: building is done once in a while, never next to the editors.
     ...(serverPages ? [item('build', 'Build')] : []),
     item('settings', 'Settings'),
@@ -124,7 +130,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 
 /**
  * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu: going from one to the
- * other is what is done most, so it is always in view. On another page (build, settings), neither
+ * other is what is done most, so it is always in view. On another page (store, build, settings), neither
  * is lit, and either one goes back.
  */
 export function createEditorSwitch(): HTMLElement {

@@ -63,6 +63,28 @@ controls below), **World** (every map at its place: [The World page](world.md)),
 holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, with
 `lucarne dev`, **Build** ([Building and syncing](sharing.md)).
 
+## The store
+
+Not online yet: for now, `lucarne dev my-game --local-store <folder>` shows the store in a
+folder of this computer, as **Store** in the menu. Each card is an item, art and sounds made by
+someone, in the game's own colors (each color is the nearest of the palette's; **As drawn** shows
+it before, when that changes something). Its sounds play when pressed. **Add** copies it into the
+game: its sprites on the board, its sounds in the list, yours to change. Names already taken get
+a number (`slime2`), and nothing is replaced. Tags of its boxes that the game lacks are added. Its
+license goes with each file (`sprites/slime.license.txt`): keep it.
+
+An item is a small game folder in the store's `items/`, with its `item.json`:
+
+```
+my-store/items/slime/
+  item.json           { "title": "Slime", "author": "Ana", "license": "CC0-1.0" }   or "CC-BY-4.0"
+  sprites/slime.png, sprites/slime.json, sounds/slime-hop.json    as in a game
+  game.json           its tags, when its boxes have others than "solid"
+```
+
+`lucarne dev my-store/items/slime` opens it in the editor, to draw it. It holds sprites and
+sounds only, no code. What is wrong with an item is said in the terminal, and it is left out.
+
 ## Controls
 
 | Action | Keyboard / mouse | Touch |

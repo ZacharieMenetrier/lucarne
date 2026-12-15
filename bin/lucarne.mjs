@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// lucarne dev [folder] [--port 5173] [--local-meet]
+// lucarne dev [folder] [--port 5173] [--local-meet] [--local-store <folder>]
 //
 // Opens the editor on the game folder (the current folder by default), on this computer
 // only (server/start.mjs). --port is for a second editor next to the one on 5173 (testing the
 // editor itself). --local-meet serves a meeting point on this computer, and online play meets
 // there instead of the one online: for working on the meeting point itself (server/meet.mjs),
-// or offline.
+// or offline. --local-store shows the store in a folder of this computer: for trying an item
+// before it is sent (server/store.mjs).
 
 import path from 'node:path'
 import { start } from '../server/start.mjs'
@@ -13,7 +14,7 @@ import { start } from '../server/start.mjs'
 const args = process.argv.slice(2)
 const command = args[0] && !args[0].startsWith('-') ? args.shift() : 'dev'
 
-const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173] [--local-meet]'
+const USAGE = 'Usage: lucarne dev [game-folder] [--port 5173] [--local-meet] [--local-store <folder>]'
 if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
   console.log(USAGE)
   process.exit(command === 'dev' || command === 'help' ? 0 : 1)
@@ -22,6 +23,7 @@ if (command !== 'dev' || args.includes('--help') || args.includes('-h')) {
 let dir = '.'
 let port = 5173
 let localMeet = false
+let localStore
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (a === '--port') {
@@ -31,6 +33,13 @@ for (let i = 0; i < args.length; i++) {
       process.exit(1)
     }
   } else if (a === '--local-meet') localMeet = true
+  else if (a === '--local-store') {
+    localStore = args[++i]
+    if (!localStore || localStore.startsWith('-')) {
+      console.error(`--local-store takes the store's folder, e.g. --local-store ../my-store.\n${USAGE}`)
+      process.exit(1)
+    }
+  }
   else if (a.startsWith('-')) {
     console.error(`Unknown option: ${a}\n${USAGE}`)
     process.exit(1)
@@ -40,11 +49,12 @@ for (let i = 0; i < args.length; i++) {
 const gameDir = path.resolve(dir)
 let server
 try {
-  server = await start({ gameDir, port, localMeet })
+  server = await start({ gameDir, port, localMeet, localStore })
 } catch (err) {
   console.error(port === 5173 ? err.message.replace('Stop it first.', 'Stop it or pass --port.') : err.message)
   process.exit(1)
 }
 console.log(`\n  Lucarne — game folder: ${gameDir}`)
 if (localMeet) console.log('  Online play meets on this computer (--local-meet).')
+if (localStore) console.log(`  Store: ${path.resolve(localStore)} (--local-store).`)
 server.printUrls()

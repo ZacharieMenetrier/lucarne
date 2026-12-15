@@ -10,8 +10,8 @@ import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, typ
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { createActionsMenu } from '../menu'
-import type { Project } from '../project'
-import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
+import { boardBase, type Project } from '../project'
+import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
 import { makeThumb } from '../thumbs'
 import type { View } from './view'
 
@@ -250,7 +250,7 @@ export class SpriteList {
     const name = fontKey(nameInput.value.trim())
     const preset = chosen as PresetFont | null
     const sheet = preset ? preset.sheet.clone() : blankFont()
-    if (preset?.license) await this.host.project.saveFontLicense(fontName(name), preset.license)
+    if (preset?.license) await this.host.project.saveLicense(boardBase(name), preset.license)
     await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
   }
 
@@ -272,7 +272,7 @@ export class SpriteList {
       return toast(`Could not read the font: ${(err as Error).message}`)
     }
     const name = this.uniqueName(fontKey(fontNameFromFile(source.name)))
-    if (licenseFile) await this.host.project.saveFontLicense(fontName(name), await licenseFile.text())
+    if (licenseFile) await this.host.project.saveLicense(boardBase(name), await licenseFile.text())
     await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
   }
 
@@ -290,13 +290,25 @@ export class SpriteList {
     await this.create(newSprite(nameInput.value.trim(), w, hh))
   }
 
+  /** Is this sprite's name free: not on the board, nor of a file that could not be read? */
+  isFree(name: string) {
+    return !this.nameTaken(name)
+  }
+
   /** Saves a new sprite or tileset and puts it on the board, in free space near the middle of the screen. */
   private async create(sprite: Sprite) {
     try {
-      await this.host.project.saveSprite(sprite)
+      await this.add(sprite)
     } catch (err) {
-      return toast(`Could not create: ${(err as Error).message}`)
+      toast(`Could not create: ${(err as Error).message}`)
     }
+  }
+
+  /** The same, with its license if it has one (the store's, see store/storepage.ts); throws
+   * when it cannot be saved. */
+  async add(sprite: Sprite, license: string | null = null) {
+    if (license !== null) await this.host.project.saveLicense(boardBase(sprite.name), license)
+    await this.host.project.saveSprite(sprite)
     const { width: w, height: hh } = sprite.frames[0]
     const spot = this.freeSpot(w, hh)
     this.host.editor.addSprite(sprite, spot.x, spot.y)
@@ -321,7 +333,7 @@ export class SpriteList {
     copy.name = this.uniqueName(`${from}-copy`)
     try {
       await this.host.project.saveSprite(copy)
-      await this.copyFontLicense(from, copy.name)
+      await this.host.project.copyLicense(boardBase(from), boardBase(copy.name))
     } catch (err) {
       return toast(`Could not duplicate: ${(err as Error).message}`)
     }
@@ -333,13 +345,6 @@ export class SpriteList {
     this.focusSprite(copy.name)
   }
 
-  /** A font's license goes with its copies. */
-  private async copyFontLicense(from: string, to: string) {
-    if (!isFont(from)) return
-    const license = await this.host.project.loadFontLicense(fontName(from))
-    if (license !== null) await this.host.project.saveFontLicense(fontName(to), license)
-  }
-
   private async renameSprite(from: string, to: string) {
     await this.host.flush()
     const snapshot = this.host.editor.snapshot(from)
@@ -347,7 +352,7 @@ export class SpriteList {
     snapshot.name = to
     try {
       await this.host.project.saveSprite(snapshot)
-      await this.copyFontLicense(from, to)
+      await this.host.project.copyLicense(boardBase(from), boardBase(to))
       await this.host.project.deleteSprite(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)

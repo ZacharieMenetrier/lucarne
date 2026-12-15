@@ -13,6 +13,7 @@ down a new decision here, in the file of its area, when it is made.
 | [music.md](music.md) | Recorded instruments, the Music page |
 | [sound-effects.md](sound-effects.md) | Drawn, synthesized sound effects, the Sounds page |
 | [tiles.md](tiles.md) | Tilesets, animated tiles, autotiles, layers, the eraser |
+| [store.md](store.md) | The store: items copied into a game, its colors, names and tags, licenses, no code |
 | [drawing.md](drawing.md) | The game's screen on WebGL2, `render.ts`, shaders, game and display pixels, shadows as the game's |
 
 A decision is short: the rule, then **Why**, then what was **Rejected** and what is **Open**,
