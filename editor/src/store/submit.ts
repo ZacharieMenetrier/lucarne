@@ -1,6 +1,6 @@
 // Submitting things of the game's own to the store, from its page or from the menu (⋮) of one of
-// them: a title, an author, a license, what goes in it (what that needs goes with it), and it
-// waits for approval there (decisions/store.md).
+// them: a title, an author, a license, what goes in it (what that needs goes with it), and it is
+// in the store at once, for its maintainers to look at after (decisions/store.md).
 
 import { Autosave } from '../autosave'
 import { h, openDialog, textField, toast } from '../dialog'
@@ -16,8 +16,9 @@ import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_LINE, checkItem, fileE
 import { isFromStore, itemFiles, mainFile, withNeeds } from './store'
 
 /**
- * The store online: `lucarne store`'s dist/ of the store's repo, as Cloudflare static files
- * (decisions/store.md). One address, in the engine as the meeting point's is: never a setting.
+ * The store online: `lucarne store`'s dist/ of the store's repo, as Cloudflare static files, and
+ * its program that takes submissions (server/storeworker.mjs, decisions/store.md). One address,
+ * in the engine as the meeting point's is: never a setting.
  */
 export const STORE = 'https://lucarne-store.sebastiannolemo.workers.dev'
 
@@ -26,9 +27,9 @@ export function storeUrl(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store"]')?.content ?? STORE
 }
 
-/** Where to submit to, or null when the store takes nothing (one built, read from an address). */
-export function submitUrl(): string | null {
-  return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store-submit"]')?.content ?? null
+/** Where to submit to: the store's own address (`SUBMIT_PATH`, server/storeworker.mjs). */
+function submitUrl(): string {
+  return `${storeUrl()}/submit`
 }
 
 /** What to submit, each by its file without its ending (`sprites/slime`). */
@@ -42,7 +43,7 @@ export function submitToStore(base?: string) {
 }
 
 /** Makes `submitToStore` work, once the pages it takes from are there. */
-export function enableSubmit(url: string, project: Project, session: Session, app: App, sounds: SoundsPage) {
+export function enableSubmit(project: Project, session: Session, app: App, sounds: SoundsPage) {
   // What was typed stays for the next time, and when sending failed.
   let author = ''
   let license: License = 'CC0-1.0'
@@ -134,7 +135,7 @@ export function enableSubmit(url: string, project: Project, session: Session, ap
       const files = await itemFiles({ title, author, license }, sending, project.settings, (path) => project.storage.read(path))
       // The store checks it too: here, it is said without sending anything.
       checkItem('item', files)
-      const sent = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })
+      const sent = await fetch(submitUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })
       if (!sent.ok) throw new Error((await sent.text()) || `error ${sent.status}`)
     } catch (err) {
       const again = await openDialog('Not submitted', h('p', {}, `“${title}” was not sent: ${(err as Error).message}`), [
@@ -143,6 +144,6 @@ export function enableSubmit(url: string, project: Project, session: Session, ap
       ])
       return again ? open(chosen, title) : undefined
     }
-    await openDialog('Submitted', h('p', {}, `“${title}” is waiting for approval. Once approved, it is in the store for everyone.`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
+    await openDialog('Submitted', h('p', {}, `“${title}” is in the store: everyone sees it within a minute or two.`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
   }
 }

@@ -1,7 +1,6 @@
 // The Store page (#store): things made by others for their games, each item a card with what it
 // holds, its art shown in the game's own colors, and Add, which copies it into the game (store.ts,
-// decisions/store.md). Submit sends the game's own there (submit.ts), when the store takes
-// submissions. The store is the one online (`STORE`), or the one `lucarne dev --local-store`
+// decisions/store.md). Submit sends the game's own there (submit.ts). The store is the one online (`STORE`), or the one `lucarne dev --local-store`
 // says in the page (server/store.mjs).
 
 import { Autosave } from '../autosave'
@@ -22,7 +21,7 @@ import { CODE_FOLDERS, KINDS, LICENSES, hasCode, kindsIn } from '../../../server
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
 import { filesIn, fitItem, isFound, matchColors, parseIndex, readItem, recolored, type ItemContents, type StoreItem } from './store'
-import { submitToStore, submitUrl } from './submit'
+import { submitToStore } from './submit'
 
 export function buildStorePage(url: string, project: Project, session: Session, music: MusicPage, sounds: SoundsPage) {
   const read = async (path: string) => {
@@ -56,7 +55,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   document.body.append(h('div', { id: 'store-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch()),
     h('div', { className: 'page-body' },
-      h('div', { className: 'store-bar' }, search, ...(submitUrl() !== null ? [h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit…')] : [])),
+      h('div', { className: 'store-bar' }, search, h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit…')),
       h('div', { className: 'sound-segment store-kinds', role: 'group', 'aria-label': 'Show' }, ...filters),
       list, none)))
 

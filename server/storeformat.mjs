@@ -8,8 +8,6 @@ import { parseShader } from './shaders.mjs'
 
 /** A store's items are folders of this one: items/<name>/. */
 export const ITEMS_DIR = 'items'
-/** What was submitted and waits for approval: submissions/<name>/, the same folders. */
-export const SUBMISSIONS_DIR = 'submissions'
 /** What an item says of itself: its title, its author and its license. */
 export const ITEM_FILE = 'item.json'
 /** The folders of an item that hold its code. */

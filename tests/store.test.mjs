@@ -2,9 +2,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
-import { BUILD_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
+import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
 import { MAX_BYTES, MAX_PACKED, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
@@ -119,13 +120,11 @@ describe('a submission', () => {
     for (const text of ['', 'null', '{}', '{"files":{"a":"é"}}']) expect(() => unpackItem(text)).toThrow('could not be read')
   })
 
-  it('waits under a free name, and is in the store once moved to items/', async () => {
+  it('is in the store at once, under a free name', async () => {
     const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
     expect(await takeSubmission(dir, item())).toBe('slime2')
     expect(await takeSubmission(dir, item())).toBe('slime3')
-    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime'])
-    fs.renameSync(path.join(dir, 'submissions/slime2'), path.join(dir, 'items/slime2'))
-    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime', 'slime2'])
+    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime', 'slime2', 'slime3'])
   })
 
   it('that is no item writes nothing', async () => {
@@ -133,7 +132,7 @@ describe('a submission', () => {
     for (const bad of [{ '../../out.json': '{}' }, { 'sounds/../../out.json': '{}' }, { 'sounds\\\\out.json': '{}' }, { 'render.ts': '' }, { 'code/../../out.ts': '' }, { 'sounds/hop.json': '{' }, { 'sounds/hop.license.txt': '' }, { 'sounds/big.json': new Uint8Array(MAX_BYTES) }]) {
       await expect(takeSubmission(dir, item(bad)), Object.keys(bad)[0]).rejects.toThrow()
     }
-    expect(fs.readdirSync(dir)).toEqual(['items'])
+    expect(fs.readdirSync(path.join(dir, 'items'))).toEqual(['slime'])
   })
 
   it('is taken as JSON only, which another site cannot send, and not too large', async () => {
@@ -149,7 +148,7 @@ describe('a submission', () => {
     expect((await post('', 'application/json', 'GET'))[0]).toBe(405)
     expect(await post('x'.repeat(MAX_PACKED + 1))).toEqual([400, 'it is too large.'])
     expect((await post(packItem(new Map())))[1]).toBe('no item.json.')
-    expect(fs.existsSync(path.join(dir, 'submissions'))).toBe(false)
+    expect(fs.readdirSync(path.join(dir, 'items'))).toEqual(['slime'])
     expect(await post(packItem(item()))).toEqual([200, '{"name":"slime2"}'])
   })
 })
@@ -166,6 +165,20 @@ describe('a store built', () => {
     expect(fs.readFileSync(path.join(out, '_headers'), 'utf8')).toContain('Access-Control-Allow-Origin: *')
   })
 
+  it('comes with the program that takes submissions, and every file of the engine it imports', async () => {
+    const dir = store({ 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    fs.mkdirSync(path.join(dir, WORKER_DIR, 'old'), { recursive: true })
+    await buildStore(dir)
+    const worker = path.join(dir, WORKER_DIR)
+    const files = fs.readdirSync(worker).sort()
+    expect(files).toEqual(['layout.mjs', 'names.mjs', 'shaders.mjs', 'storeformat.mjs', 'storesubmit.mjs', 'storeworker.mjs'])
+    for (const file of files) {
+      for (const [, next] of fs.readFileSync(path.join(worker, file), 'utf8').matchAll(/from '\.\/([^']+)'/g)) expect(files, `${file} imports ${next}`).toContain(next)
+    }
+    const { default: program } = await import(pathToFileURL(path.join(worker, 'storeworker.mjs')).href)
+    expect(typeof program.fetch).toBe('function')
+  })
+
   it('is not written while any item is wrong, or has scripts', async () => {
     const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{', 'bob/item.json': ABOUT, 'bob/actors/bob.ts': '', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
     const error = await buildStore(dir).catch((err) => err.message)
@@ -174,7 +187,7 @@ describe('a store built', () => {
     expect(fs.existsSync(path.join(dir, BUILD_DIR))).toBe(false)
   })
 
-  it('is read from its address, and takes no submissions', () => {
+  it('is read from its address, and submits there', () => {
     const plugin = lucarneStore('http://localhost:8787/')
     expect(plugin.configureServer).toBeUndefined()
     expect(plugin.transformIndexHtml()).toEqual([{ tag: 'meta', attrs: { name: 'lucarne-store', content: 'http://localhost:8787' }, injectTo: 'head' }])

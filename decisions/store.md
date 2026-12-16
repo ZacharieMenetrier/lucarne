@@ -1,9 +1,9 @@
 # The store
 
 Prototyped 2026-12-15, with a store on this computer (`lucarne dev --local-store <folder>`).
-Online since 2026-12-16 (prepared: deployed once its repo deploys): the store's repo is
-`lillaiwazz/lucarne-store` on GitHub, served at `https://lucarne-store.sebastiannolemo.workers.dev`,
-on the user's Cloudflare account. Every editor shows it.
+Online since 2026-12-16: the store's repo is `lillaiwazz/lucarne-store` on GitHub (its
+maintainers: the user and Zacharie), served at `https://lucarne-store.sebastiannolemo.workers.dev`,
+on the user's Cloudflare account. Every editor shows it, and submits to it.
 
 - **An item is a small game folder**, `items/<name>/`, its files at their usual places
   (`sprites/`, `actors/`, `game.json` for its tags, its layers and its tile size), plus `item.json`: its title, its author and
@@ -58,39 +58,50 @@ on the user's Cloudflare account. Every editor shows it.
 - **Submitting is done in the editor, without an account** (2026-12-15): Submit, on the page or
   in the ⋮ of a thing, sends the files as they are, with all they need. `checkItem`
   (`server/storeformat.mjs`) is the one check, run before sending, on arrival and when the store
-  is read. What was submitted is never in the store before a person approves it. What came with a
-  license is not offered: it is someone else's.
+  is read. What came with a license is not offered: it is someone else's.
   **Rejected:** asking for a GitHub account, which most who draw do not have.
+- **What is submitted is in the store at once, and looked at after** (2026-12-16, the user's
+  choice). The store's program (`server/storeworker.mjs`, a Worker next to its static files)
+  checks it and commits it to the repo's main, whose workflow deploys it: a minute or two. Each
+  submission opens an issue, "In the store: <title>" (`server/storesubmit.mjs`): a maintainer closes it when the item is
+  fine, deletes the item's folder when it is not. A store on this computer does the same: an item
+  submitted is in `items/` at once. **Why:** someone who submits sees it in the store, and
+  nobody has to approve before it is useful. **Rejected:** a pull request to approve first
+  (tried, 2026-12-16), which leaves things waiting on a person.
+  What keeps a stranger from doing much before someone looks: one submission a minute per
+  address (a rate limit binding), none while 30 issues are open (`MAX_UNREVIEWED`: the backlog is
+  the limit, without storage), no scripts, and `checkItem`. On the Workers Free plan it makes 50
+  requests to GitHub at most, one per picture or recording: 30 of them at most online
+  (`MAX_BINARY`). Its token is a maintainer's, fine-grained, for the store's repo only (contents
+  and issues): it commits as that maintainer, whose admin role bypasses the rule that main takes
+  only reviewed pull requests. Nothing is stored at Cloudflare, so nothing can be billed.
+  **Rejected:** a pull request opened by a bot of its own (a GitHub App: more to set up, for an
+  approval no longer wanted).
 - **One store, at one address in the engine** (`STORE`, `editor/src/store/submit.ts`), like
-  the meeting point (`decisions/online.md`): never a setting. `--local-store` replaces it, to try
-  a store, and is the only way to submit until the store online takes submissions.
+  the meeting point (`decisions/online.md`): never a setting. Submitting goes to the store's own
+  address (`/submit`): `--local-store` replaces both, to try a store.
 
-- **The store online is a repo of items, built into static files** (prepared 2026-12-16,
-  `E:\lucarne-store` on the user's computer, not on GitHub yet). `lucarne store` checks every
-  item and writes `dist/` (`buildStore`, `server/store.mjs`): `index.json` and each item's files,
+- **The store online is a repo of items, built into static files** (2026-12-16). `lucarne store`
+  checks every item and writes `dist/` (`buildStore`, `server/store.mjs`): `index.json` and each
+  item's files,
   at the same paths `--local-store` serves, so the editor reads both alike. Its GitHub workflow
   runs it on each pull request (the check) and deploys on each push to main, with Wrangler, as
   Cloudflare static assets: free and unlimited to serve, nothing that can be billed, 20,000
   files per version on the free plan. `_headers` lets any site read them (CORS). An item that
   does not pass stops the store from being deployed. `--local-store` takes an address too, to
-  try a store built and served by `wrangler dev` before it is online.
+  try a store built and served by `wrangler dev` before it is online. It also writes `worker/`,
+  the store's program with the files of the engine it imports, so that the store deploys the
+  engine's check with its items: only `/submit` runs it.
   **Rejected:** R2 (a bucket to manage, and its reads are counted); GitHub Pages (an engine
   release would share its deployments, and a second Pages site needs another repo anyway);
   an API in front (a Worker on every request is what the free plan counts).
-- **A store read from an address takes no submissions** until their Worker exists: the editor
-  shows Submit only when the page says where to send (`lucarne-store-submit`).
 
 **Open:**
 
-- Its first deploy, and the repo's two Cloudflare secrets. The repo's check runs `lucarne
-  store` from npm, which has it from the next release on: until then it fails, and the store is
-  deployed from this computer (`lucarne store`, then `npx wrangler deploy` in its folder).
+- The repo's workflow runs `lucarne store` from this repo's `asset-store` branch on GitHub: once
+  a release puts it on npm, it runs `npx lucarne2d@latest store` again.
 - The address holds the user's Cloudflare subdomain, their name: a custom domain would hide it,
   and could move to another account without changing the engine.
-- Submissions online: a Worker route next to the static files runs `checkItem`, then opens a
-  pull request on the store's repo, with a token of its own for that repo only. Merging approves.
-  Nothing is stored at Cloudflare, so nothing can be billed on the Workers Free plan. Open to
-  anyone, it needs limits per address and per day, as the meeting point has, and to say in the
-  dialog that a pull request is public at once. On this computer, approving is moving a folder.
-- Who reviews, and how an item is taken down. Someone submitting hears nothing back.
+- Someone whose item is taken out hears nothing back. A large submission may pass the Free
+  plan's 10 ms of CPU, and fail: none has yet.
 - The page reads every item as it opens: fine for tens, not for thousands.

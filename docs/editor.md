@@ -88,15 +88,15 @@ or show one kind, or only packs.
 The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
 shader): keep it.
 
-**Submit…** (in a store on this computer only, for now: the store online is added to by pull
-request, on its repo) sends things of the game's own to the store, from its page or from the ⋮ of a
+**Submit…** sends things of the game's own to the store, from its page or from the ⋮ of a
 sprite, a tileset, a font, a map, a song or a sound: a title, an author, what goes in it, and a
 license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
 it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
 art, sounds and shaders it names. Only submit what you made; what came with a license is
-someone else's, and is not offered. It then waits for approval. In a store on this computer, it
-waits in the store's `submissions/`: moving its folder to `items/` approves it, deleting it
-refuses it.
+someone else's, and is not offered. It is in the store at once, for everyone within a minute or
+two; the store's maintainers look at it after, and take it out when it should not be there.
+Online, a submission holds no scripts yet, and 30 pictures and recordings at most. In a store on
+this computer, it is a folder of the store's `items/` at once: delete it to take it out.
 
 An item is a small game folder in the store's `items/`, with its `item.json`:
 

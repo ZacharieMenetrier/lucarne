@@ -1,5 +1,4 @@
 export const ITEMS_DIR: 'items'
-export const SUBMISSIONS_DIR: 'submissions'
 export const ITEM_FILE: 'item.json'
 export const CODE_FOLDERS: string[]
 export const KINDS: { label: string; folders: string[] }[]
