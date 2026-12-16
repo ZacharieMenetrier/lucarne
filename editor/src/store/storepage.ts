@@ -16,8 +16,8 @@ import type { Project } from '../project'
 import type { Session } from '../session'
 import type { SoundsPage } from '../sounds/sfxpage'
 import { isFont, isTileset, shownName, type Sprite } from '../sprite'
-import { readText } from '../storage'
 import { makeThumb } from '../thumbs'
+import { toImageData } from '../png'
 import type { WorldPage } from '../world/worldpage'
 import { serializeSettings, type GameSettings } from '../../../runtime/game'
 import { decodeWav, instrument, parseInstrumentFile, type Instrument, type Song } from '../../../runtime/sound/sound'
@@ -25,7 +25,7 @@ import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DI
 import { CODE_FOLDERS, KINDS, LICENSES, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
-import { SORTS, filesIn, filesOfBase, fitItem, isFound, mainFile, matchColors, parseIndex, readItem, recolored, sortItems, storeBases, storeLine, type FittedItem, type Sort, type ItemContents, type StoreItem } from './store'
+import { SORTS, filesIn, fitItem, isFound, mainFile, matchColors, parseIndex, readItem, recolored, sortItems, type FittedItem, type Sort, type ItemContents, type StoreItem } from './store'
 import { submitToStore } from './submit'
 
 /** The pages that show what an item added: Show, after Add. */
@@ -38,8 +38,6 @@ export interface StorePages {
 
 /** Of what an item adds, what Show opens: the first there is of these, the most to look at first. */
 const SHOWN_FIRST = [MAPS_DIR, SPRITES_DIR, TILES_DIR, FONTS_DIR, SONGS_DIR, SOUNDS_DIR, ...CODE_FOLDERS, SHADERS_DIR]
-/** Where a game keeps what may have come from a store, each saying so at its top (`cameFrom`). */
-const FROM_STORE_DIRS = [SPRITES_DIR, TILES_DIR, FONTS_DIR, MAPS_DIR, SONGS_DIR, SOUNDS_DIR, INSTRUMENTS_DIR, SHADERS_DIR, ...CODE_FOLDERS]
 
 export function buildStorePage(url: string, project: Project, session: Session, pages: StorePages) {
   const { music, sounds } = pages
@@ -61,7 +59,19 @@ export function buildStorePage(url: string, project: Project, session: Session, 
    *  under each of its kinds too. */
   const FILTERS: { label: string; folders: string[]; packs?: boolean }[] = [{ label: 'All', folders: [] }, { label: 'Packs', folders: [], packs: true }, ...KINDS]
   let filter = FILTERS[0]
-  const isShown = (item: StoreItem, f: (typeof FILTERS)[number], query: string) => isFound(item, query, f.folders) && (!f.packs || kindsIn(item.files) >= 2)
+  /** Only the items of this author, chosen by pressing a card's author: null for everyone's. */
+  let author: string | null = null
+  const isShown = (item: StoreItem, f: (typeof FILTERS)[number], query: string) =>
+    isFound(item, query, f.folders) && (!f.packs || kindsIn(item.files) >= 2) && (author === null || item.author === author)
+  const byAuthor = h('button', { type: 'button', className: 'store-author-filter', hidden: true, 'aria-pressed': 'true', onclick: () => showAuthor(null) })
+  const showAuthor = (name: string | null) => {
+    author = name
+    byAuthor.hidden = name === null
+    byAuthor.replaceChildren(...(name === null ? [] : [`by ${name}`, h('span', { html: icon('close') })]))
+    byAuthor.title = name === null ? '' : `Show everyone's`
+    find()
+    if (name !== null) list.closest('.page-body')?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   const kinds = FILTERS.map((f) => {
     const count = h('span', { className: 'store-count' })
     const button = h('button', {
@@ -89,10 +99,10 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     h('main', { className: 'page-body' },
       h('div', { className: 'store-column' },
         h('div', { className: 'store-head' },
-          h('p', { className: 'muted' }, 'Things made by others for their games. Add one to yours, then change it as you like.'),
+          h('p', { className: 'muted' }, 'Things made by others for their games. Download one into yours, then change it as you like.'),
           h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit your own…')),
         h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, search), sort),
-        h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button)),
+        h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button), byAuthor),
         list, none))))
 
   /** Copies an item into the game, fitted to it: gives what was added, the files written, and the
@@ -136,7 +146,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     } catch (err) {
       toast(`Could not take out “${item.title}”: ${(err as Error).message}.`)
     }
-    await findOwn()
   }
 
   /** Opens the page of what an item added (`sprites/slime`…, see SHOWN_FIRST); false when no page shows it. */
@@ -157,41 +166,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   }
 
   // --- What the game has already ------------------------------------------------
-
-  /** What the game has of each item, by its `storeLine`, as its files say at their top. */
-  let own = new Map<string, string[]>()
-  const findOwn = async () => {
-    const found: [string, string][] = []
-    await Promise.all(FROM_STORE_DIRS.map(async (dir) => {
-      const files = await project.storage.list(dir).catch(() => [] as string[])
-      await Promise.all(files.filter((f) => /\.(license\.txt|ts|glsl)$/.test(f)).map(async (f) => {
-        found.push([`${dir}/${f}`, (await readText(project.storage, `${dir}/${f}`)) ?? ''])
-      }))
-    }))
-    own = storeBases(found)
-    for (const c of cards) c.mark()
-  }
-
-  /** Deletes everything the game has of an item, every copy (slime, slime2): Undo writes it back. */
-  const remove = async (item: StoreItem) => {
-    try {
-      await session.saveAll()
-      if (Autosave.anyFailed()) throw new Error('some changes of the game could not be saved')
-      const bases = own.get(storeLine(item)) ?? []
-      const files = new Map<string, Uint8Array>()
-      for (const path of bases.flatMap(filesOfBase)) {
-        const data = await project.storage.read(path)
-        if (data) files.set(path, data)
-      }
-      await project.removeFiles(files.keys(), null)
-      await findOwn()
-      const names = [...new Set(bases.map((b) => b.slice(b.indexOf('/') + 1)))]
-      toast(`Removed “${item.title}”: ${names.join(', ')}.`, [{ label: 'Undo', run: () => void project.addFiles(files, null).then(findOwn, (err: Error) => toast(`Could not put back “${item.title}”: ${err.message}.`)) }])
-    } catch (err) {
-      toast(`Could not remove “${item.title}”: ${(err as Error).message}.`)
-      await findOwn()
-    }
-  }
 
   // --- Playing a song -------------------------------------------------------------
 
@@ -239,8 +213,30 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
   // --- Cards ----------------------------------------------------------------------
 
-  const pictures = (art: readonly Sprite[], size: number) => art.map((s) => {
+  /** Draws a sprite's frame of the moment on its thumbnail, in the drawing loop (`run`). */
+  const frameByFrame = (canvas: HTMLCanvasElement, s: Sprite): ShaderPicture => {
+    const images = s.frames.map(toImageData)
+    const ends: number[] = []
+    let total = 0
+    for (const f of s.meta.frames) ends.push((total += f.duration))
+    let shown = 0
+    return {
+      canvas,
+      draw(time) {
+        const at = (time * 1000) % total
+        const i = Math.max(0, ends.findIndex((end) => at < end))
+        if (i === shown) return
+        shown = i
+        canvas.getContext('2d')!.putImageData(images[i], 0, 0)
+      },
+    }
+  }
+
+  /** Its pictures, each playing its frames for as long as each lasts (when it has several,
+   *  `animate`): moving art says what an item is better than its first frame. */
+  const pictures = (art: readonly Sprite[], size: number, animate = false) => art.map((s) => {
     const thumb = makeThumb(s.frames[0], size)
+    if (animate && s.frames.length > 1) running.push(frameByFrame(thumb, s))
     thumb.title = shownName(s.name)
     return thumb
   })
@@ -252,7 +248,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     const fitted = recolored(art, colors)
     const byName = new Map(fitted.map((s) => [s.name, s]))
     if (maps.length) out.push(h('div', { className: 'store-art' }, ...maps.map((m) => mapPicture(m, byName, project.settings.tileSize, settings, 220))))
-    if (art.length) out.push(h('div', { className: 'store-art' }, ...pictures(fitted, 64)))
+    if (art.length) out.push(h('div', { className: 'store-art' }, ...pictures(fitted, 64, true)))
     if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, 'As drawn', ...pictures(art.filter((s) => !isFont(s.name)), 24)))
 
     // On the item's own art, as it is likely made for it.
@@ -296,31 +292,16 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   /** An item's card: what it holds is read when the card comes near the screen (`load`). */
   const card = (item: StoreItem) => {
     const body = h('div', { className: 'store-contents' })
-    const button = h('button', { type: 'button', className: 'primary', disabled: true, 'aria-label': `Add “${item.title}”` }, 'Add')
-    const has = h('span', { className: 'store-owned', hidden: true, html: `${icon('check')}In your game` })
-    const removeButton = h('button', { type: 'button', hidden: true, 'aria-label': `Remove “${item.title}” from the game`, onclick: async () => {
-      removeButton.disabled = true
-      await remove(item)
-      removeButton.disabled = false
-    } }, 'Remove')
+    // Always there: downloaded again, an item is a copy (slime2), for whoever wants one.
+    const button = h('button', { type: 'button', className: 'primary', disabled: true, 'aria-label': `Download “${item.title}”` }, 'Download')
     const el = h('article', { className: 'store-item' },
-      has,
       body,
       h('div', { className: 'store-about' },
         h('div', {},
           h('h2', {}, item.title),
           item.description ? h('p', { className: 'store-description' }, item.description) : '',
-          h('p', { className: 'muted' }, `${item.author} · `, h('a', { href: LICENSES[item.license].url, target: '_blank', rel: 'noreferrer' }, LICENSES[item.license].name))),
-        h('div', { className: 'store-actions' }, removeButton, button)))
-    /** Says whether the game has it, and offers to remove it instead of adding it again: a
-     *  second copy (slime2) is almost always a mistake. */
-    const mark = () => {
-      has.hidden = !own.has(storeLine(item))
-      el.classList.toggle('owned', !has.hidden)
-      removeButton.hidden = has.hidden
-      button.hidden = !has.hidden
-    }
-    mark()
+          h('p', { className: 'muted' }, h('button', { type: 'button', className: 'store-author', title: `All by ${item.author}`, onclick: () => showAuthor(item.author) }, item.author), ' · ', h('a', { href: LICENSES[item.license].url, target: '_blank', rel: 'noreferrer' }, LICENSES[item.license].name))),
+        button))
     let loading = false
     const load = () => {
       if (loading) return
@@ -332,20 +313,18 @@ export function buildStorePage(url: string, project: Project, session: Session, 
           button.disabled = true
           try {
             const added = await add(contents)
-            own.set(storeLine(item), [...(own.get(storeLine(item)) ?? []), ...added.fitted.bases])
-            for (const c of cards) c.mark()
-            toast(`Added “${item.title}”: ${added.fitted.names.join(', ')}.`, [
+            toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.`, [
               ...(show(added.fitted.bases, false) ? [{ label: 'Show', run: () => void show(added.fitted.bases) }] : []),
               { label: 'Undo', run: () => void undo(item, added) },
             ])
           } catch (err) {
-            toast(`Could not add “${item.title}”: ${(err as Error).message}.`)
+            toast(`Could not download “${item.title}”: ${(err as Error).message}.`)
           }
           button.disabled = false
         })
-      }).catch((err: Error) => body.replaceChildren(h('p', { className: 'muted' }, `This item cannot be added: ${err.message}.`)))
+      }).catch((err: Error) => body.replaceChildren(h('p', { className: 'muted' }, `This item cannot be downloaded: ${err.message}.`)))
     }
-    return { item, el, mark, load }
+    return { item, el, load }
   }
 
   /** Counts the times the page opened: an answer to an older one is not shown. */
@@ -381,7 +360,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     list.replaceChildren(...(cards.length ? sortItems(cards, sort.value as Sort).map((c) => c.el) : [h('p', { className: 'muted' }, message)]))
     for (const c of cards) seen.observe(c.el)
     find()
-    void findOwn()
     requestAnimationFrame((t) => run(t, now))
   })
 }

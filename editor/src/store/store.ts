@@ -409,24 +409,6 @@ const ENDINGS: Record<string, readonly string[]> = {
 
 const dirOf = (base: string) => base.slice(0, base.indexOf('/'))
 
-/** Every file a thing of the game may have (`sprites/slime`: its PNG, its JSON, its license). */
-export const filesOfBase = (base: string) => [...ENDINGS[dirOf(base)].map((ext) => `${base}.${ext}`), `${base}.license.txt`]
-
-/**
- * What the game has of each item, by its `storeLine`: the things whose license, or whose code at
- * its top, says it came from there (`sprites/slime`, `sprites/slime2`). `found` gives each
- * license (`sprites/slime.license.txt`) and each file of code or shader with its text.
- */
-export function storeBases(found: Iterable<readonly [string, string]>): Map<string, string[]> {
-  const out = new Map<string, string[]>()
-  for (const [path, text] of found) {
-    const line = cameFrom(text)
-    if (!line) continue
-    const base = path.replace(/\.license\.txt$|\.(ts|glsl)$/, '')
-    out.set(line, [...(out.get(line) ?? []), base])
-  }
-  return out
-}
 /** The file a thing of the game cannot be without. */
 export const mainFile = (base: string) => `${base}.${ENDINGS[dirOf(base)][0]}`
 

@@ -6,7 +6,7 @@ import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
 import { Project, boardBase, soundBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
-import { cameFrom, filesOfBase, fitItem, sortItems, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeBases, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
+import { cameFrom, fitItem, sortItems, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
 import { parseSong } from '../runtime/sound/sound'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
@@ -280,21 +280,6 @@ describe('the license', () => {
     expect(cameFrom(`// ${storeLine(ITEM)}\n// License: …\n\nexport {}`)).toBe(storeLine(ITEM))
     expect(cameFrom('by Ana')).toBe(null)
     expect(cameFrom('')).toBe(null)
-  })
-
-  it('finds every thing of an item in the game, every copy, and all its files', () => {
-    const gem = { ...ITEM, title: 'Gem' }
-    const found = storeBases([
-      ['sprites/slime.license.txt', licenseText(ITEM, true)],
-      ['sprites/slime2.license.txt', licenseText(ITEM, false)],
-      ['actors/slime.ts', `// ${storeLine(ITEM)}\n\nexport {}`],
-      ['sounds/gem.license.txt', licenseText(gem, false)],
-      ['sprites/mine.license.txt', 'by me'],
-      ['actors/mine.ts', 'export {}'],
-    ])
-    expect([...found]).toEqual([[storeLine(ITEM), ['sprites/slime', 'sprites/slime2', 'actors/slime']], [storeLine(gem), ['sounds/gem']]])
-    expect(filesOfBase('sprites/slime')).toEqual(['sprites/slime.png', 'sprites/slime.json', 'sprites/slime.license.txt'])
-    expect(filesOfBase('actors/slime')).toEqual(['actors/slime.ts', 'actors/slime.license.txt'])
   })
 
   it('goes with the file copied, and goes away with it', async () => {

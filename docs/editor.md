@@ -69,13 +69,14 @@ collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and sync
 `lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
 instead, to try an item. Each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
-(actors, services and `code/`), or several of these in one, a pack. The card shows its art and
-its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
-what the item is, and "in your game" when the game has it already. The newest come first; they can
+(actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
+its frames, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
+what the item is. The newest come first; they can
 be ordered oldest first, or by name either way. Search
-it (titles, descriptions, authors and names of files), or show one kind, or only packs.
+it (titles, descriptions, authors and names of files), or show one kind, or only packs, or only
+an author's (press their name on a card).
 
-**Add** copies the item into the game, ready to use and to change:
+**Download** copies the item into the game, ready to use and to change:
 
 - Its art takes the game's palette, its tags and its layers join the game's by name, its maps go
   right of the game's on the World page. Nothing of the game is overwritten.
@@ -87,14 +88,12 @@ it (titles, descriptions, authors and names of files), or show one kind, or only
   cannot add them.
 - An item with tiles or maps fits a game of the same tile size only.
 
-Once added, **Show** in the message at the bottom opens what came (its map on the World page,
-its art on the Draw page, its song, its sound, its code), and **Undo** takes it all out again,
-unless something of it was changed since. The card of an item the game has offers **Remove**
-instead of Add: it deletes everything that came from it, every copy, changed or not; its message
-has Undo too.
+Once downloaded, **Show** in the message at the bottom opens what came (its map on the World
+page, its art on the Draw page, its song, its sound, its code), and **Undo** takes it all out
+again, unless something of it was changed since. Downloaded again, an item is a copy (`slime2`).
 
 The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
-shader): keep it. Its first line is also how the editor knows what the game has of the store.
+shader): keep it. Its first line is also how Submit knows what came from the store, to leave it out.
 
 **Submit your own…** sends things of the game's own there, from the Community page or from the ⋮ of a
 sprite, a tileset, a font, a map, a song or a sound: a title, a sentence that says what it is, an author, what goes in it (search
