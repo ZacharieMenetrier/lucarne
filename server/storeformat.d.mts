@@ -10,6 +10,7 @@ export function importsOf(file: string, text: string): string[]
 export type License = 'CC0-1.0' | 'CC-BY-4.0'
 export const LICENSES: Record<License, { name: string; about: string; url: string }>
 export const MAX_LINE: number
+export const MAX_DESCRIPTION: number
 export const MAX_FILES: number
 export const MAX_BYTES: number
 export const MAX_PACKED: number
@@ -18,6 +19,8 @@ export interface StoreItem {
   name: string
   title: string
   author: string
+  /** What it is, in a sentence. */
+  description: string
   license: License
   files: string[]
 }

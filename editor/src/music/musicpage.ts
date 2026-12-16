@@ -25,7 +25,7 @@ import { Instruments } from './instruments'
 import { MusicEditor, type MusicTool } from './music'
 import { MusicPlayer } from './musicplayer'
 import { SongGrid, instrumentColor } from './songgrid'
-import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
+import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
 import { isPlaying } from '../play/play'
 import { singTake } from './singdialog'
 import { songBase, type Project } from '../project'
@@ -236,6 +236,12 @@ export class MusicPage {
   }
 
   // --- Songs ------------------------------------------------------------------
+
+  /** Opens a song on this page, as the Community page's Show does with what it added. */
+  showSong(name: string) {
+    goTo('music')
+    openWhenThere(() => this.songs.has(name), () => this.openSong(name))
+  }
 
   private get lastKey() {
     return `lucarne:last-song:${this.project.name}`

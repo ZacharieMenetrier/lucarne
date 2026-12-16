@@ -1,4 +1,5 @@
 // The store's folder (server/store.mjs): what it lists, what it refuses, what it serves.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,7 @@ import { MAX_BYTES, MAX_PACKED, packItem, unpackItem } from '../server/storeform
 let root = ''
 afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
 
-const ABOUT = JSON.stringify({ title: 'Slime', author: 'Ana', license: 'CC0-1.0' })
+const ABOUT = JSON.stringify({ title: 'Slime', author: 'Ana', description: 'A slime that hops.', license: 'CC0-1.0' })
 const SPRITE = JSON.stringify({ frameWidth: 8, frameHeight: 8, frames: [{}, {}] })
 
 /** The start of a PNG: all that is read of one. */
@@ -48,17 +49,44 @@ describe('a store', () => {
       'slime/sprites/slime.png': png(16, 8), 'slime/sprites/slime.json': SPRITE, 'slime/sounds/hop.json': '{}',
     })
     expect(await readStore(dir)).toEqual({
-      items: [{ name: 'slime', title: 'Slime', author: 'Ana', license: 'CC0-1.0', files: ['game.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png'] }],
+      items: [{ name: 'slime', title: 'Slime', author: 'Ana', description: 'A slime that hops.', license: 'CC0-1.0', files: ['game.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png'] }],
       errors: [],
     })
+  })
+
+  it('lists the newest first, by when git first had each, and what git has not yet before all', async () => {
+    const dir = store({ 'old/item.json': ABOUT, 'old/sounds/a.json': '{}' })
+    const git = (args, date) => execFileSync('git', args, { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+    git(['init', '-q'])
+    git(['add', '-A'])
+    git(['commit', '-qm', 'old'], '2026-01-01T00:00:00Z')
+    for (const name of ['new', 'mid']) {
+      fs.mkdirSync(path.join(dir, 'items', name, 'sounds'), { recursive: true })
+      fs.writeFileSync(path.join(dir, 'items', name, 'item.json'), ABOUT)
+      fs.writeFileSync(path.join(dir, 'items', name, 'sounds', 'a.json'), '{}')
+    }
+    git(['add', 'items/mid'])
+    git(['commit', '-qm', 'mid'], '2026-02-01T00:00:00Z')
+    git(['add', 'items/new'])
+    git(['commit', '-qm', 'new'], '2026-03-01T00:00:00Z')
+    // Changed later, it stays as old as it came.
+    fs.writeFileSync(path.join(dir, 'items', 'old', 'sounds', 'b.json'), '{}')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'changed'], '2026-04-01T00:00:00Z')
+    fs.mkdirSync(path.join(dir, 'items', 'just', 'sounds'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'items', 'just', 'item.json'), ABOUT)
+    fs.writeFileSync(path.join(dir, 'items', 'just', 'sounds', 'a.json'), '{}')
+    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['just', 'new', 'mid', 'old'])
   })
 
   it('says what is wrong with an item, and leaves it out', async () => {
     const sound = { 'sounds/hop.json': '{}' }
     expect(await wrong(sound)).toBe('it: no item.json.')
     expect(await wrong({ 'item.json': '{ "title": "A" }', ...sound })).toContain('needs its "author"')
-    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
-    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
+    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', license: 'CC0-1.0' }), ...sound })).toContain('needs its "description", a line of text (120 characters at most)')
+    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', description: 'x'.repeat(121), license: 'CC0-1.0' }), ...sound })).toContain('needs its "description"')
+    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', description: 'D', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
+    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', description: 'C', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
     expect(await wrong({ 'item.json': ABOUT })).toContain('nothing in it')
     expect(await wrong({ 'item.json': ABOUT, ...sound, 'render.ts': '' })).toContain('render.ts is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/hop.json': '{' })).toContain('could not be read')
@@ -197,5 +225,5 @@ describe('a store built', () => {
 it("the sample store's items are all right", async () => {
   const { items, errors } = await readStore(path.join(import.meta.dirname, 'example-store'))
   expect(errors).toEqual([])
-  expect(items.map((i) => i.name)).toEqual(['gem', 'meadow', 'menu-sounds', 'shine', 'slime', 'sparkles', 'stroll', 'treasure'])
+  expect(items.map((i) => i.name).sort()).toEqual(['gem', 'meadow', 'menu-sounds', 'shine', 'slime', 'sparkles', 'stroll', 'treasure'])
 })

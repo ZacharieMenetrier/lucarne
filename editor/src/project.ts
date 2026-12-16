@@ -576,6 +576,19 @@ export class Project {
     }
   }
 
+  /**
+   * Takes out files `addFiles` added, and puts back the settings from before when it changed them
+   * (Undo, on the Community page): as another app would, so each page hears of it.
+   */
+  async removeFiles(paths: Iterable<string>, settings: GameSettings | null) {
+    for (const path of paths) await this.storage.remove(path)
+    if (!settings) return
+    // Over the game.json `addFiles` wrote, as it is now: the Community page has checked that it is
+    // the one Add left.
+    const now = await this.storage.read(SETTINGS_FILE)
+    await this.storage.write(SETTINGS_FILE, encoder.encode(serializeSettings(settings)), now && versionOf(now))
+  }
+
   /** Saves the license of a file (`base`: its path without its ending, see `boardBase`), in
    * <base>.license.txt: it travels with it. */
   async saveLicense(base: string, license: string) {

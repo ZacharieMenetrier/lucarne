@@ -12,7 +12,7 @@ import { readText } from '../storage'
 import { makeThumb } from '../thumbs'
 import type { App } from '../pixels/app'
 import { MAPS_DIR, SHADERS_DIR, SOUNDS_DIR, SPRITES_DIR } from '../../../server/layout.mjs'
-import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_LINE, checkItem, fileError, packItem, type License } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_DESCRIPTION, MAX_LINE, checkItem, fileError, packItem, type License } from '../../../server/storeformat.mjs'
 import { isFromStore, itemFiles, mainFile, withNeeds } from './store'
 
 /**
@@ -102,6 +102,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
     void showNeeds()
 
     const titleInput = textField({ value: title || (first ? first.replace(/^.*\//, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : ''), maxLength: MAX_LINE, placeholder: 'Slime' })
+    const descriptionInput = textField({ maxLength: MAX_DESCRIPTION, placeholder: 'What it is, in a sentence: a slime that hops toward the player' })
     const authorInput = textField({ value: author, maxLength: MAX_LINE, placeholder: 'Your name, as others will see it' })
     const licenses = (Object.keys(LICENSES) as License[]).map((id) =>
       h('label', { className: 'format-choice' },
@@ -110,6 +111,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
     const mine = h('input', { type: 'checkbox' })
     const body = h('div', { className: 'fields' },
       h('label', {}, 'Title', titleInput),
+      h('label', {}, 'Description', descriptionInput),
       h('label', {}, 'Author', authorInput),
       h('div', { className: 'store-choices' }, ...choices),
       withIt,
@@ -121,6 +123,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
     ], () => {
       author = authorInput.value.trim()
       if (!titleInput.value.trim()) return 'Give it a title.'
+      if (!descriptionInput.value.trim()) return 'Say what it is, in a sentence.'
       if (!author) return 'Say who made it.'
       if (!chosen.size) return 'Choose what to submit.'
       return mine.checked ? null : 'Only submit what you made: tick the last box if you did.'
@@ -132,7 +135,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
       const sending = await needed()
       const theirs = [...sending].filter((base) => foreign.has(base))
       if (theirs.length) throw new Error(`it needs ${theirs.join(', ')}, which came with a license of its own.`)
-      const files = await itemFiles({ title, author, license }, sending, project.settings, (path) => project.storage.read(path))
+      const files = await itemFiles({ title, author, description: descriptionInput.value.trim(), license }, sending, project.settings, (path) => project.storage.read(path))
       // The store checks it too: here, it is said without sending anything.
       checkItem('item', files)
       const sent = await fetch(submitUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })

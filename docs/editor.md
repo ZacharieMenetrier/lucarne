@@ -70,8 +70,10 @@ collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and sync
 instead, to try an item. Each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art and
-its maps, its shaders running, plays its songs and sounds, and opens its code to read. Search it,
-or show one kind, or only packs.
+its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
+what the item is, and "in your game" when the game has it already. The newest come first; they can
+be ordered oldest first, or by name either way. Search
+it (titles, descriptions, authors and names of files), or show one kind, or only packs.
 
 **Add** copies the item into the game, ready to use and to change:
 
@@ -85,11 +87,17 @@ or show one kind, or only packs.
   cannot add them.
 - An item with tiles or maps fits a game of the same tile size only.
 
+Once added, **Show** in the message at the bottom opens what came (its map on the World page,
+its art on the Draw page, its song, its sound, its code), and **Undo** takes it all out again,
+unless something of it was changed since. The card of an item the game has offers **Remove**
+instead of Add: it deletes everything that came from it, every copy, changed or not; its message
+has Undo too.
+
 The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
-shader): keep it.
+shader): keep it. Its first line is also how the editor knows what the game has of the store.
 
 **Submit your own…** sends things of the game's own there, from the Community page or from the ⋮ of a
-sprite, a tileset, a font, a map, a song or a sound: a title, an author, what goes in it, and a
+sprite, a tileset, a font, a map, a song or a sound: a title, a sentence that says what it is, an author, what goes in it, and a
 license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
 it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
 art, sounds and shaders it names. Only submit what you made; what came with a license is
@@ -102,7 +110,8 @@ An item is a small game folder in the store's `items/`, with its `item.json`:
 
 ```
 my-store/items/slime/
-  item.json           { "title": "Slime", "author": "Ana", "license": "CC0-1.0" }   or "CC-BY-4.0"
+  item.json           { "title": "Slime", "author": "Ana", "description": "A slime that hops toward the player.",
+                        "license": "CC0-1.0" }   or "CC-BY-4.0"
   actors/slime.ts
   sprites/slime.png, slime.json
   sounds/slime-hop.json
@@ -110,7 +119,9 @@ my-store/items/slime/
 ```
 
 `lucarne store my-store` checks every item and writes the store as plain files into
-`my-store/dist/`, what is put online: an item that does not pass stops it, saying why. Served
+`my-store/dist/`, what is put online: an item that does not pass stops it, saying why. The
+newest items come first, by the first commit of their folder (a store is a git repository; one
+not committed yet comes before all). Served
 at an address (`npx wrangler dev --port 8787` in the store's folder), `--local-store
 http://localhost:8787` reads it as the editor will online, without Submit.
 

@@ -1290,6 +1290,16 @@ input[type='checkbox'] {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+/* Its buttons (Show, Undo) can be pressed while it is there. */
+#toast.with-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+}
+#toast.with-actions.visible {
+  pointer-events: auto;
+}
 
 .fatal {
   padding: 24px;
@@ -3834,7 +3844,18 @@ dialog.instrument-dialog {
 .store-search {
   position: relative;
   display: block;
+  flex: 1;
+}
+/* The search, and the order of the cards beside it. */
+.store-find {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   margin-bottom: 14px;
+}
+.store-sort {
+  flex: none;
+  width: auto;
 }
 .store-search svg {
   position: absolute;
@@ -3955,6 +3976,7 @@ dialog.instrument-dialog {
   text-align: center;
 }
 .store-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -4000,9 +4022,10 @@ dialog.instrument-dialog {
   width: 16px;
   height: 16px;
 }
+/* The button at the bottom, at one height on every card of a row, however long the text. */
 .store-about {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   padding: 0 16px 16px;
@@ -4023,6 +4046,44 @@ dialog.instrument-dialog {
 }
 .store-about button {
   flex: none;
+}
+/* Add, and Remove under it when the game has the item: side by side, they push the text. */
+/* An item the game has: a badge on its picture, and an outline seen while scrolling past. */
+.store-item.owned {
+  border-color: var(--muted);
+}
+.store-owned {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px 3px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.store-owned[hidden] {
+  display: none;
+}
+.store-owned svg {
+  width: 16px;
+  height: 16px;
+}
+.store-actions {
+  display: flex;
+  flex-direction: column-reverse;
+  flex: none;
+  gap: 6px;
+}
+/* One width, Remove or not beside it: the Add buttons line up from card to card. */
+.store-actions button {
+  width: 80px;
+  justify-content: center;
 }
 
 /* --- Sounds page ------------------------------------------------------------------ */

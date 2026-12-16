@@ -11,7 +11,7 @@ import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { FramesPanel } from './frames'
 import { icon } from '../icons'
-import { createEditorSwitch, createMenu, currentPage, goTo } from '../menu'
+import { createEditorSwitch, createMenu, currentPage, goTo, openWhenThere } from '../menu'
 import { attachInput } from './input'
 import { PalettePanel } from './palettepanel'
 import { HALF_BLACK, normalizeHex, type Project } from '../project'
@@ -490,6 +490,13 @@ export class App {
     } catch {
       // Storage unavailable: not important.
     }
+  }
+
+  /** Makes a sprite, a tileset or a font active and brings it into view on this page, as the
+   * Community page's Show does with what it added (`name` as the board has it). */
+  showSprite(name: string) {
+    goTo('editor')
+    openWhenThere(() => this.editor.sprites.has(name), () => this.list.focusSprite(name))
   }
 
   /** The game's tile size changed (settings): tilesets are cut differently. */

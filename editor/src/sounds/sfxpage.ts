@@ -21,7 +21,7 @@ import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { askName, confirmDialog, fillSlider, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
-import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
+import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
 import { isPlaying } from '../play/play'
 import { soundBase, type Project } from '../project'
 import { submitToStore } from '../store/submit'
@@ -293,6 +293,12 @@ export class SoundsPage {
 
   // --- Sounds -----------------------------------------------------------------
 
+  /** Opens a sound on this page, as the Community page's Show does with what it added. */
+  showSound(name: string) {
+    goTo('sounds')
+    openWhenThere(() => this.has(name), () => this.openSound(name))
+  }
+
   private names() {
     return [...this.own.keys()].sort()
   }
@@ -391,13 +397,25 @@ export class SoundsPage {
     await this.add(input.value.trim(), chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
-  /** A preset heard in the dialog, or a sound of the store's on its page. */
-  listen(s: Sound) {
+  /** A preset heard in the dialog, or a sound of the store's on its page: `ended` is called when
+   *  it ends by itself (not when stopped). */
+  listen(s: Sound, ended?: () => void) {
     const data = renderSound(s)
-    if (!data) return
+    if (!data) return ended?.()
     this.stop()
-    this.source = this.start(data, 1)
-    this.source.start()
+    const source = this.start(data, 1)
+    this.source = source
+    source.onended = () => {
+      if (this.source !== source) return
+      this.stop()
+      ended?.()
+    }
+    source.start()
+  }
+
+  /** Stops what `listen` plays. */
+  silence() {
+    this.stop()
   }
 
   private async duplicate(from: string) {

@@ -507,6 +507,20 @@ export class WorldPage {
     })
   }
 
+  /** Selects a map and brings it into view on this page, as the Community page's Show does with
+   * what it added. */
+  async showMap(name: string) {
+    // Shown for the first time, the page would show every map instead.
+    this.framed = true
+    goTo('world')
+    // Just written, it may not have been read yet: the page reads the maps another app writes
+    // a moment later.
+    if (!this.world.maps.has(name)) await this.reloadMap(name, true)
+    this.world.selectMap(name)
+    this.renderMaps()
+    requestAnimationFrame(() => this.view.focus(name))
+  }
+
   /** Every map's size, in game pixels (the resolution cannot grow beyond the smallest). */
   get mapSizes() {
     return [...this.world.maps.values()].map((m) => ({ name: m.name, width: m.width, height: m.height }))

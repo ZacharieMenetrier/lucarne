@@ -5,7 +5,7 @@ import program from '../server/storeworker.mjs'
 import { ISSUE_PREFIX, MAX_BINARY, MAX_UNREVIEWED, STORE_REPO, submit } from '../server/storesubmit.mjs'
 import { MAX_PACKED, packItem } from '../server/storeformat.mjs'
 
-const ABOUT = JSON.stringify({ title: 'Slime', author: 'Ana @someone', license: 'CC0-1.0' })
+const ABOUT = JSON.stringify({ title: 'Slime', author: 'Ana @someone', description: 'A slime that hops.', license: 'CC0-1.0' })
 const SPRITE = JSON.stringify({ frameWidth: 8, frameHeight: 8, frames: [{}] })
 
 function png() {

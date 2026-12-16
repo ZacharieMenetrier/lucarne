@@ -1,7 +1,7 @@
 // A store's folder: items anyone can add to their game, each a small game folder of its own
 // (decisions/store.md). What is submitted is one of them at once, as in the store online.
 //
-//   items/<name>/item.json         { "title": "Slime", "author": "…", "license": "CC0-1.0" }
+//   items/<name>/item.json         { "title": "Slime", "author": "…", "description": "…", "license": "CC0-1.0" }
 //   items/<name>/sprites/…, maps/…, actors/…   anything but render.ts, as in a game
 //   items/<name>/game.json         its tags, its layers and its tile size, when it uses some
 //
@@ -11,13 +11,16 @@
 // on Cloudflare (server/storeworker.mjs). `lucarne dev --local-store <folder>` serves one on this
 // computer (`lucarneStore`), at the same paths:
 //
-//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, license, files }] }
+//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files }] },
+//                                                  newest first
 //   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
 //   POST /__lucarne/store/submit                → { name }: the item sent (see `packItem`) is
 //                                                  items/<name>/ (400: what is wrong with it)
 
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
@@ -32,7 +35,7 @@ export const WORKER_DIR = 'worker'
 const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, ENGINE_DIR]
 
 /**
- * Every item of the store in `root` that can be added, by name, and what is wrong with the
+ * Every item of the store in `root` that can be added, newest first, and what is wrong with the
  * others ("slime: …"), which are left out.
  */
 export async function readStore(root) {
@@ -45,7 +48,30 @@ export async function readStore(root) {
       errors.push(`${name}: ${err.message}`)
     }
   }
+  const added = await addedTimes(root)
+  const when = (item) => added.get(item.name) ?? Infinity
+  // Sorted by name before: two of the same age keep that order.
+  items.sort((a, b) => Number(when(b) > when(a)) - Number(when(b) < when(a)))
   return { items, errors }
+}
+
+/**
+ * When each item came into the store, in seconds, by its first commit: a store is a git
+ * repository, and its history is the one date nobody can forget to write or get wrong. An item
+ * git does not have yet (just taken) is newer than all, and without git all are the same age.
+ */
+async function addedTimes(root) {
+  const added = new Map()
+  try {
+    const { stdout } = await promisify(execFile)('git', ['log', '--format=%ct', '--diff-filter=A', '--name-only', '--relative', '--', ITEMS_DIR], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+    // Newest first: the last time an item is seen is when it came.
+    let time = 0
+    for (const line of stdout.split('\n')) {
+      if (/^\d+$/.test(line)) time = Number(line)
+      else if (line.startsWith(`${ITEMS_DIR}/`)) added.set(line.split('/')[1], time)
+    }
+  } catch {}
+  return added
 }
 
 /** The folders in items/ (there must be one), sorted. */

@@ -6,8 +6,9 @@ maintainers: the user and Zacharie), served at `https://lucarne-store.sebastiann
 on the user's Cloudflare account. Every editor shows it, and submits to it.
 
 - **An item is a small game folder**, `items/<name>/`, its files at their usual places
-  (`sprites/`, `actors/`, `game.json` for its tags, its layers and its tile size), plus `item.json`: its title, its author and
-  its license. Nothing lists its files: they are found, as in a game.
+  (`sprites/`, `actors/`, `game.json` for its tags, its layers and its tile size), plus `item.json`: its title, its author,
+  its description (one sentence, searched with the rest) and its license. Nothing lists its
+  files: they are found, as in a game.
   **Why:** the engine already fixes where everything goes, so there is no format to invent, and
   an item is drawn in the editor like a game.
 - **Adding copies.** The files become the game's own, to redraw. An item has no version and no
@@ -58,6 +59,27 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   say store.
 - **Adding asks nothing** (2026-12-15): names, colors and tags have one right answer each. What
   is wrong can be changed after, as the files are the game's.
+- **After Add, the toast shows what came, and takes it back** (2026-12-16): Show opens the page
+  of the first there is of a map, art, a song, a sound or code; Undo deletes what was written
+  and puts back the settings, unless any of it was changed since (that would be lost). Both
+  last as long as the toast: Undo is to try an item, not a history of the game.
+  **Rejected:** a dialog asking first, one more click for every Add; a list of what was added,
+  kept somewhere, one more file in every game.
+- **A game knows what it has of the store by the first line of each license** (2026-12-16,
+  `storeLine`), already written with every file: a card says "in your game", and offers Remove instead of
+  Add: a second copy (slime2) is almost always a mistake, and a variant is made by copying on its
+  own page. **Rejected:** a file listing the items added, which goes stale
+  when a file is renamed or deleted and is one more file to explain.
+- **Remove takes out all of an item, and Undo puts it back** (2026-12-16): every thing whose
+  license says it came from the item, every copy, changed or not, as the card is the item.
+  Deleting asks nothing, as Add does: Undo, in the toast, writes back what was deleted. The
+  tags and layers it brought stay, as the game's own may use them now.
+- **Newest first, by the store's git history** (2026-12-16): the first commit of an item's folder
+  is when it came, a date nobody writes or gets wrong; what git does not have yet (just taken)
+  is before all. The repo's workflow fetches the whole history for it. **Rejected:** a date in
+  item.json, which a pull request can leave out or make up.
+- **A card reads its item when it comes near the screen** (2026-12-16): a store of hundreds
+  opens at once, and reads only what is looked at.
 - **Submitting is done in the editor, without an account** (2026-12-15): Submit, on the page or
   in the ⋮ of a thing, sends the files as they are, with all they need. `checkItem`
   (`server/storeformat.mjs`) is the one check, run before sending, on arrival and when the store
@@ -107,4 +129,3 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   and could move to another account without changing the engine.
 - Someone whose item is taken out hears nothing back. A large submission may pass the Free
   plan's 10 ms of CPU, and fail: none has yet.
-- The page reads every item as it opens: fine for tens, not for thousands.

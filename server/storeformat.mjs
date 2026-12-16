@@ -8,7 +8,7 @@ import { parseShader } from './shaders.mjs'
 
 /** A store's items are folders of this one: items/<name>/. */
 export const ITEMS_DIR = 'items'
-/** What an item says of itself: its title, its author and its license. */
+/** What an item says of itself: its title, its author, what it is (its description) and its license. */
 export const ITEM_FILE = 'item.json'
 /** The folders of an item that hold its code. */
 export const CODE_FOLDERS = [ACTORS_DIR, SERVICES_DIR, CODE_DIR]
@@ -40,6 +40,8 @@ export const LICENSES = {
 
 /** The longest title and author, in characters. */
 export const MAX_LINE = 60
+/** The longest description: one sentence, that says what the title cannot (a slime that hops toward the player). */
+export const MAX_DESCRIPTION = 120
 /** The most an item holds: files, and bytes in all. A recording is the largest, 32 KB a second. */
 export const MAX_FILES = 200
 export const MAX_BYTES = 4 * 1024 * 1024
@@ -75,10 +77,10 @@ export function hasCode(files) {
 export function checkItem(name, files) {
   if (!NAME_RE.test(name)) throw new Error(`the name of an item is ${NAME_RULE}.`)
   const about = readJson(files, ITEM_FILE)
-  for (const key of ['title', 'author', 'license']) {
-    // One line each: they are written in the license that goes with the files.
+  for (const [key, most] of [['title', MAX_LINE], ['author', MAX_LINE], ['description', MAX_DESCRIPTION], ['license', MAX_LINE]]) {
+    // One line each: the title and the author are written in the license that goes with the files.
     const text = about?.[key]
-    if (typeof text !== 'string' || !text.trim() || text.length > MAX_LINE || /[\u0000-\u001f\u007f]/.test(text)) throw new Error(`${ITEM_FILE} needs its "${key}", a line of text (${MAX_LINE} characters at most).`)
+    if (typeof text !== 'string' || !text.trim() || text.length > most || /[\u0000-\u001f\u007f]/.test(text)) throw new Error(`${ITEM_FILE} needs its "${key}", a line of text (${most} characters at most).`)
   }
   if (!Object.hasOwn(LICENSES, about.license)) throw new Error(`the license is ${Object.keys(LICENSES).join(' or ')}, not ${about.license}.`)
 
@@ -108,7 +110,7 @@ export function checkItem(name, files) {
     else if (folder === TILES_DIR) needs(files, file, '.png')
     else if (folder === INSTRUMENTS_DIR) needs(files, file, '.wav')
   }
-  return { name, title: about.title.trim(), author: about.author.trim(), license: about.license, files: listed }
+  return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed }
 }
 
 /** Throws unless the item has `file` with that other ending. */

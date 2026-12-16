@@ -6,7 +6,7 @@ import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
 import { Project, boardBase, soundBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
-import { fitItem, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
+import { cameFrom, filesOfBase, fitItem, sortItems, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeBases, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
 import { parseSong } from '../runtime/sound/sound'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
@@ -15,7 +15,7 @@ import { MemoryStorage } from './memory'
 const enc = (text: string) => new TextEncoder().encode(text)
 const dec = (data: Uint8Array | undefined) => new TextDecoder().decode(data)
 
-const ITEM: StoreItem = { name: 'slime', title: 'Slime', author: 'Ana', license: 'CC-BY-4.0', files: ['game.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png'] }
+const ITEM: StoreItem = { name: 'slime', title: 'Slime', author: 'Ana', description: 'A slime that hops toward the player.', license: 'CC-BY-4.0', files: ['game.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png'] }
 
 /** A sprite of one row of pixels, with a box of each tag given. */
 function sprite(name: string, colors: string[], tags: number[] = []): Sprite {
@@ -37,6 +37,25 @@ describe("the store's index", () => {
     ]
     expect(parseIndex(JSON.stringify({ items }))).toEqual([ITEM])
     expect(() => parseIndex('{}')).toThrow('no list of items')
+  })
+
+  it('keeps its order, and an item of a store built before descriptions has none', () => {
+    const { description: _, ...older } = { ...ITEM, name: 'older' }
+    expect(parseIndex(JSON.stringify({ items: [ITEM, older] })).map((i) => [i.name, i.description])).toEqual([['slime', ITEM.description], ['older', '']])
+  })
+
+  it('orders the cards by when they came or by title, either way', () => {
+    const cards = ['slime 10', 'Gem', 'slime 9'].map((title) => ({ item: { ...ITEM, title } }))
+    expect(sortItems(cards, 'newest').map((c) => c.item.title)).toEqual(['slime 10', 'Gem', 'slime 9'])
+    expect(sortItems(cards, 'oldest').map((c) => c.item.title)).toEqual(['slime 9', 'Gem', 'slime 10'])
+    expect(sortItems(cards, 'az').map((c) => c.item.title)).toEqual(['Gem', 'slime 9', 'slime 10'])
+    expect(sortItems(cards, 'za').map((c) => c.item.title)).toEqual(['slime 10', 'slime 9', 'Gem'])
+  })
+
+  it('finds an item by every word, in its title, author, description or files', () => {
+    expect(isFound(ITEM, 'hops ana')).toBe(true)
+    expect(isFound(ITEM, 'SLIME player')).toBe(true)
+    expect(isFound(ITEM, 'hops bat')).toBe(false)
   })
 })
 
@@ -63,6 +82,7 @@ describe('an item added', () => {
     expect(fitted.art.map((s) => s.name).sort()).toEqual(['tiles/meadow2', 'tree2'])
     for (const base of ['maps/field2', 'tiles/meadow2', 'sprites/tree2', 'songs/walk2', 'instruments/bird2']) expect(fitted.files.has(`${base}.license.txt`), base).toBe(true)
     expect(fitted.settings).toBe(null)
+    expect(fitted.bases.sort()).toEqual(['instruments/bird2', 'maps/field2', 'songs/walk2', 'sprites/tree2', 'tiles/meadow2'])
   })
 
   it('with code keeps its names, says who made it, and is refused when one is taken', async () => {
@@ -107,6 +127,23 @@ describe('an item added', () => {
     await project.addFiles(new Map([['sounds/a.json', enc('a')]]), { ...DEFAULT_SETTINGS, tags: ['solid', 'hurt'] })
     await later()
     expect(heard).toEqual(['game.json', 'sounds/a.json'])
+  })
+
+  it('is taken out again, with the settings from before, and the pages hear of it', async () => {
+    const storage = new MemoryStorage({ 'sounds/b.json': 'mine' })
+    const project = new Project(storage)
+    await project.load()
+    const before = project.settings
+    await project.addFiles(new Map([['sounds/a.json', enc('a')], ['sounds/a.license.txt', enc('by Ana')]]), { ...DEFAULT_SETTINGS, tags: ['solid', 'hurt'] })
+    const later = () => new Promise((r) => setTimeout(r, 5))
+    await later()
+    const heard: string[] = []
+    project.onChange((path) => heard.push(path))
+    await project.removeFiles(['sounds/a.json', 'sounds/a.license.txt'], before)
+    await later()
+    expect(Object.keys(storage.text()).sort()).toEqual(['game.json', 'palette.json', 'sounds/b.json'])
+    expect(parseSettings(storage.text()['game.json']).tags).toEqual(before.tags)
+    expect(heard.sort()).toEqual(['game.json', 'sounds/a.json', 'sounds/a.license.txt'])
   })
 })
 
@@ -191,7 +228,7 @@ it('an item is found by every word of a search', () => {
 })
 
 describe("an item made of the game's own", () => {
-  const about = { title: 'Slime', author: 'Ana', license: 'CC0-1.0' as const }
+  const about = { title: 'Slime', author: 'Ana', description: 'A slime that hops.', license: 'CC0-1.0' as const }
   const files: Record<string, string> = {
     'sprites/slime.png': 'png',
     'sprites/slime.json': serializeMeta(sprite('slime', ['#ffffff'], [2]).meta),
@@ -236,6 +273,28 @@ describe('the license', () => {
   it('names the author, the license and what changed', () => {
     expect(licenseText(ITEM, true)).toBe('"Slime" by Ana, from the Lucarne store.\nLicense: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/\nChanged: its colors are the game\'s.\n')
     expect(licenseText(ITEM, false)).not.toContain('Changed')
+  })
+
+  it('starts with the line a game knows what it has of the store by', () => {
+    expect(cameFrom(licenseText(ITEM, true))).toBe(storeLine(ITEM))
+    expect(cameFrom(`// ${storeLine(ITEM)}\n// License: …\n\nexport {}`)).toBe(storeLine(ITEM))
+    expect(cameFrom('by Ana')).toBe(null)
+    expect(cameFrom('')).toBe(null)
+  })
+
+  it('finds every thing of an item in the game, every copy, and all its files', () => {
+    const gem = { ...ITEM, title: 'Gem' }
+    const found = storeBases([
+      ['sprites/slime.license.txt', licenseText(ITEM, true)],
+      ['sprites/slime2.license.txt', licenseText(ITEM, false)],
+      ['actors/slime.ts', `// ${storeLine(ITEM)}\n\nexport {}`],
+      ['sounds/gem.license.txt', licenseText(gem, false)],
+      ['sprites/mine.license.txt', 'by me'],
+      ['actors/mine.ts', 'export {}'],
+    ])
+    expect([...found]).toEqual([[storeLine(ITEM), ['sprites/slime', 'sprites/slime2', 'actors/slime']], [storeLine(gem), ['sounds/gem']]])
+    expect(filesOfBase('sprites/slime')).toEqual(['sprites/slime.png', 'sprites/slime.json', 'sprites/slime.license.txt'])
+    expect(filesOfBase('actors/slime')).toEqual(['actors/slime.ts', 'actors/slime.license.txt'])
   })
 
   it('goes with the file copied, and goes away with it', async () => {

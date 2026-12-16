@@ -65,6 +65,20 @@ export function goTo(page: Page) {
   emit()
 }
 
+/**
+ * Opens something on the page shown once the page has it (`has`): written a moment ago, as
+ * another app writes (the Community page's Add), a page reads it a little later. Gives up after a few
+ * seconds. Called after the page is shown, `open` also finds it laid out.
+ */
+export function openWhenThere(has: () => boolean, open: () => void) {
+  const until = performance.now() + 3000
+  const step = () => {
+    if (has()) open()
+    else if (performance.now() < until) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+
 window.addEventListener('popstate', emit)
 window.addEventListener('hashchange', emit)
 document.body.dataset.page = currentPage()

@@ -42,7 +42,8 @@ export interface ItemContents {
   settings: GameSettings
 }
 
-/** The items of a store's index.json. One this editor does not know how to add is left out. */
+/** The items of a store's index.json, in its order (newest first). One this editor does not know
+ * how to add is left out; one from a store built before items had a description has none. */
 export function parseIndex(text: string): StoreItem[] {
   const raw = JSON.parse(text) as { items?: unknown }
   if (!Array.isArray(raw?.items)) throw new Error('its index has no list of items')
@@ -50,7 +51,8 @@ export function parseIndex(text: string): StoreItem[] {
     typeof i?.name === 'string' && NAME_RE.test(i.name) &&
     typeof i.title === 'string' && typeof i.author === 'string' &&
     typeof i.license === 'string' && Object.hasOwn(LICENSES, i.license) &&
-    Array.isArray(i.files) && i.files.every((f) => typeof f === 'string' && fileError(f) === null))
+    Array.isArray(i.files) && i.files.every((f) => typeof f === 'string' && fileError(f) === null),
+  ).map((i) => ({ ...i, description: typeof i.description === 'string' ? i.description : '' }))
 }
 
 /** The files of an item in these folders. */
@@ -90,11 +92,25 @@ export async function readItem(
   }
 }
 
-/** Is this item one that `words` look for: every one of them in its title, its author or its
- * files' names? With `folders` (a kind's), it must hold something in one of them too. */
+/** How the cards can be ordered, each way: by when they came (the store lists the newest first),
+ * or by title. One list of four, not an order and a direction: one control. */
+export const SORTS = { newest: 'Newest', oldest: 'Oldest', az: 'Name A–Z', za: 'Name Z–A' } as const
+export type Sort = keyof typeof SORTS
+
+/** The items in that order; `items` is the store's (newest first). */
+export function sortItems<T extends { item: StoreItem }>(items: readonly T[], by: Sort): T[] {
+  if (by === 'newest') return [...items]
+  if (by === 'oldest') return [...items].reverse()
+  const named = [...items].sort((a, b) => a.item.title.localeCompare(b.item.title, undefined, { sensitivity: 'base', numeric: true }))
+  return by === 'az' ? named : named.reverse()
+}
+
+/** Is this item one that `words` look for: every one of them in its title, its author, its
+ * description or its files' names? With `folders` (a kind's), it must hold something in one of
+ * them too. */
 export function isFound(item: StoreItem, words: string, folders: readonly string[] = []): boolean {
   if (folders.length && !filesIn(item, folders).length) return false
-  const text = [item.title, item.author, item.name, ...item.files].join(' ').toLowerCase()
+  const text = [item.title, item.author, item.description, item.name, ...item.files].join(' ').toLowerCase()
   return words.toLowerCase().split(/\s+/).every((w) => text.includes(w))
 }
 
@@ -118,6 +134,8 @@ export interface FittedItem {
   settings: GameSettings | null
   /** What was added, by name, without its folder. */
   names: string[]
+  /** What was added, by its path without its ending (`sprites/slime2`), as `boardBase` says it. */
+  bases: string[]
 }
 
 /** Fits an item to a game; throws what stops it, before anything is written. */
@@ -170,6 +188,7 @@ export function fitItem({ item, files, art, maps, songs, settings }: ItemContent
     files: out,
     settings: serializeSettings(now) === serializeSettings(game.settings) ? null : now,
     names: [...new Set([...names.values()].map((b) => b.slice(b.indexOf('/') + 1)))],
+    bases: [...new Set(names.values())],
   }
 }
 
@@ -340,12 +359,24 @@ const FROM_STORE = ', from the Lucarne store.'
  * code): who made it, and what changed, as CC BY asks. */
 export function licenseText(item: StoreItem, changed: boolean): string {
   const { name, url } = LICENSES[item.license]
-  return `"${item.title}" by ${item.author}${FROM_STORE}\nLicense: ${name}, ${url}\n${changed ? "Changed: its colors are the game's.\n" : ''}`
+  return `${storeLine(item)}\nLicense: ${name}, ${url}\n${changed ? "Changed: its colors are the game's.\n" : ''}`
+}
+
+/** The first line of the license of everything an item brings: the game knows by it what it has
+ * of the store, as nothing else is written. */
+export function storeLine(item: Pick<StoreItem, 'title' | 'author'>): string {
+  return `"${item.title}" by ${item.author}${FROM_STORE}`
+}
+
+/** The `storeLine` a license or a file of code starts with, or null when it came from no store. */
+export function cameFrom(text: string): string | null {
+  const first = /^(?:\/\/ )?([^\n]*)/.exec(text)![1].trimEnd()
+  return first.endsWith(FROM_STORE) ? first : null
 }
 
 /** Is this code from the store, by what is at its top? */
 export function isFromStore(code: string): boolean {
-  return /^\/\/ [^\n]*/.exec(code)?.[0].trimEnd().endsWith(FROM_STORE) ?? false
+  return code.startsWith('// ') && cameFrom(code) !== null
 }
 
 // --- Submitting -------------------------------------------------------------------
@@ -377,6 +408,25 @@ const ENDINGS: Record<string, readonly string[]> = {
 }
 
 const dirOf = (base: string) => base.slice(0, base.indexOf('/'))
+
+/** Every file a thing of the game may have (`sprites/slime`: its PNG, its JSON, its license). */
+export const filesOfBase = (base: string) => [...ENDINGS[dirOf(base)].map((ext) => `${base}.${ext}`), `${base}.license.txt`]
+
+/**
+ * What the game has of each item, by its `storeLine`: the things whose license, or whose code at
+ * its top, says it came from there (`sprites/slime`, `sprites/slime2`). `found` gives each
+ * license (`sprites/slime.license.txt`) and each file of code or shader with its text.
+ */
+export function storeBases(found: Iterable<readonly [string, string]>): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const [path, text] of found) {
+    const line = cameFrom(text)
+    if (!line) continue
+    const base = path.replace(/\.license\.txt$|\.(ts|glsl)$/, '')
+    out.set(line, [...(out.get(line) ?? []), base])
+  }
+  return out
+}
 /** The file a thing of the game cannot be without. */
 export const mainFile = (base: string) => `${base}.${ENDINGS[dirOf(base)][0]}`
 
@@ -415,7 +465,7 @@ export async function withNeeds(chosen: Iterable<string>, read: (path: string) =
  * game's: its tile size, the tags and the layers its art has or its code names.
  */
 export async function itemFiles(
-  about: { title: string; author: string; license: License },
+  about: { title: string; author: string; description: string; license: License },
   chosen: Iterable<string>,
   game: GameSettings,
   read: (path: string) => Promise<Uint8Array | null>,
