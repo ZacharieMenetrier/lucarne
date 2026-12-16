@@ -97,7 +97,7 @@ const KINDS: Record<EditorFolder, string> = {
   sounds: 'Sound',
 }
 
-/** A conflict's group ("sprites/hero", "maps/town", "palette.json"): its name, and what it is. */
+/** A conflict's group ("sprites/hero", "maps/town.json", "palette.json"): its name, and what it is. */
 export function describeGroup(group: string): { name: string; kind: string | null } {
   const m = /^([^/]+)\/([^/.]+)/.exec(group)
   const kind = m ? KINDS[m[1] as EditorFolder] : undefined

@@ -15,8 +15,6 @@ tools); `grep -l` the function you changed.
   files (`outside`).
 - `example-game/` is a small game played through by `example.test.mjs`, as an AI plays a game
   with `window.lucarne`. It is checked with a game's own tsconfig, not this repo's.
-- `example-store/` is a small store (`lucarne dev --local-store tests/example-store`): its items
-  are checked as any store's.
 - `.mjs` tests run plain node: the build, the web build, the rules, the types games get
   (`types.test.mjs`, which also fails while `runtime/lucarne.d.ts` is out of date: run
   `npm run dts`), and anything that reads files.

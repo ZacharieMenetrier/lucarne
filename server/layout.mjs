@@ -56,13 +56,13 @@ export const SOUNDS_DIR = 'sounds'
  */
 export const EDITOR_FOLDERS = {
   [SHADERS_DIR]: ['glsl'],
-  [SPRITES_DIR]: ['png', 'json', 'license.txt'],
-  [TILES_DIR]: ['png', 'json', 'license.txt'],
+  [SPRITES_DIR]: ['png', 'json'],
+  [TILES_DIR]: ['png', 'json'],
   [FONTS_DIR]: ['png', 'license.txt'],
-  [MAPS_DIR]: ['json', 'license.txt'],
+  [MAPS_DIR]: ['json'],
   [INSTRUMENTS_DIR]: ['wav', 'json', 'license.txt'],
-  [SONGS_DIR]: ['json', 'license.txt'],
-  [SOUNDS_DIR]: ['json', 'license.txt'],
+  [SONGS_DIR]: ['json'],
+  [SOUNDS_DIR]: ['json'],
 }
 
 /** The files the editor reads and writes at the top of the folder. */

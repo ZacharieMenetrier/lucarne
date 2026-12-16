@@ -2,7 +2,7 @@
 
 The editor, a web app served by `lucarne dev` (or built into `dist/` for the online
 editor, which runs without it). `src/` holds the shell and what the pages share; each page has its folder:
-`pixels/`, `world/`, `music/`, `sounds/`, `code/`, `store/`, and `play/` (Play, `window.lucarne`, the
+`pixels/`, `world/`, `music/`, `sounds/`, `code/`, and `play/` (Play, `window.lucarne`, the
 web build's player). Every file starts with a comment saying what it is: `head -3` is the map.
 `fonts/` and `sounds/` are presets a new font or sound starts from, copied into the game.
 
@@ -28,4 +28,3 @@ Never on the user's game. Start the `test-editor` preview config: a separate ser
 throwaway game folder, which `lucarne dev` creates (`npm run dev -- "$TMPDIR/lucarne-test-game"
 --port 5174`; that is why `--port` exists). From a game's folder, where the Browser pane does
 not see this repo's `.claude/launch.json`, start that command with Bash, in the background.
-`test-store` is the same with the sample store (`tests/example-store/`), on a game of its own.

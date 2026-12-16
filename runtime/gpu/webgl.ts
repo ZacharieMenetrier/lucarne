@@ -138,7 +138,7 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
     if (state) dropArt(gl, state)
     state ??= makeState(gl)
     state.art = artGeneration()
-    state.palette = paletteTexture(gl, gamePalette())
+    state.palette = paletteTexture(gl)
     return state
   }
 
@@ -337,7 +337,6 @@ function dropArt(gl: GL, s: GpuState) {
   s.atlas = new Atlas()
 }
 
-/** Each at its place in VERTEX_AT (glsl.ts). */
 const ATTRIBUTES = ['a_pos', 'a_at', 'a_size', 'a_art', 'a_frame', 'a_v0', 'a_v1', 'a_v2', 'a_v3']
 
 /** The program of a shader, compiled the first time it is drawn with. */
@@ -389,7 +388,7 @@ function bindSprites(gl: GL, s: GpuState, p: Program, look: Quad['look']) {
 }
 
 /** A program of the engine's vertex shader and a fragment shader, compiled and linked: see `programError`. */
-export function link(gl: GL, fragment: string): WebGLProgram {
+function link(gl: GL, fragment: string): WebGLProgram {
   const program = gl.createProgram()!
   for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
     const shader = gl.createShader(type)!
@@ -403,7 +402,7 @@ export function link(gl: GL, fragment: string): WebGLProgram {
 }
 
 /** What the compiler said of a program that does not work (its fragment shader's log, else the link's), or null. */
-export function programError(gl: GL, program: WebGLProgram): string | null {
+function programError(gl: GL, program: WebGLProgram): string | null {
   if (gl.getProgramParameter(program, gl.LINK_STATUS)) return null
   for (const shader of gl.getAttachedShaders(program) ?? []) {
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return gl.getShaderInfoLog(shader) || 'it does not compile.'
@@ -460,10 +459,11 @@ export function shaderErrors(shaders: readonly ShaderData[]): { file: string; li
 }
 
 /**
- * A palette as a texture of floats, a column per color: the color (row 0), the color
+ * The game's palette as a texture of floats, a column per color: the color (row 0), the color
  * in Oklab and its opacity (row 1, what `nearest` measures), its shadow (row 2).
  */
-export function paletteTexture(gl: GL, { colors, shadows }: ReturnType<typeof gamePalette>): { texture: WebGLTexture; size: number } {
+function paletteTexture(gl: GL): { texture: WebGLTexture; size: number } {
+  const { colors, shadows } = gamePalette()
   const width = Math.max(1, colors.length)
   const data = new Float32Array(width * 3 * 4)
   colors.forEach((c, i) => {

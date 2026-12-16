@@ -195,7 +195,7 @@ export class App {
    * palette and the settings, when they change on disk. */
   private readonly saver: Autosave
   private readonly palette: PalettePanel
-  readonly list: SpriteList
+  private readonly list: SpriteList
   private readonly frames: FramesPanel
   private rememberedSprite: string | null = null
   /** The maps that use a tileset's tiles or place a sprite (by its name on the board): it

@@ -1,12 +1,12 @@
 // The burger menu (top left) and the pages it switches between: the engine's
-// tools, the store, the build and the settings. The editor stays loaded underneath other pages.
+// tools, the build and the settings. The editor stays loaded underneath other pages.
 
 import { h } from './dialog'
 import { icon } from './icons'
 
-export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'store' | 'build' | 'settings'
+export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'build' | 'settings'
 
-const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', store: '#store', build: '#build', settings: '#settings' }
+const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', build: '#build', settings: '#settings' }
 
 /**
  * The engine's editors, in the switch at the left of every top bar, in the order a game is
@@ -18,8 +18,6 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'music', label: 'Music', title: 'Music: songs, played by instruments' },
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
   { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
-  // Not an editor, but where much of a game may come from: one click away from each of them.
-  { page: 'store', label: 'Store', title: 'Store: things made by others, to add to the game' },
 ]
 
 /**
@@ -29,8 +27,8 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
 let serverPages = false
 
 /** Called before the pages are built: whether the Code and Build pages are there. */
-export function enablePages(server: boolean) {
-  serverPages = server
+export function enableServerPages(on: boolean) {
+  serverPages = on
   // The page shown was read before this was known: #code showed the pixels.
   document.body.dataset.page = currentPage()
 }
@@ -41,7 +39,6 @@ export function currentPage(): Page {
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
   if (location.hash === PAGES.code && serverPages) return 'code'
-  if (location.hash === PAGES.store) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
   return 'editor'
 }
@@ -126,9 +123,9 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Code) and the store, next to
- * the menu: going from one to the other is what is done most, so it is always in view (on a
- * phone, it scrolls). On another page (build, settings), none is lit, and any goes back.
+ * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu: going from one to the
+ * other is what is done most, so it is always in view. On another page (build, settings), neither
+ * is lit, and either one goes back.
  */
 export function createEditorSwitch(): HTMLElement {
   const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>
@@ -147,8 +144,6 @@ export function createEditorSwitch(): HTMLElement {
       b.setAttribute('aria-checked', String(on))
     }
   })
-  // The lit one is in view whenever the bar shows or changes size (its page opens, a phone turns).
-  new ResizeObserver(() => el.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })).observe(el)
   return el
 }
 

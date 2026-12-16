@@ -14,12 +14,10 @@ import { Session } from './session'
 import { isTileset } from './sprite'
 import { buildSettingsPage } from './settings'
 import { SoundsPage } from './sounds/sfxpage'
-import { buildStorePage } from './store/storepage'
-import { enableSubmit, storeUrl } from './store/submit'
 import { openStorage, playOnly } from './storage'
 import { WorldPage } from './world/worldpage'
 import { CodePage } from './code/codepage'
-import { enablePages } from './menu'
+import { enableServerPages } from './menu'
 import { buildBuildPage } from './play/buildpage'
 import { Player } from './play/play'
 
@@ -32,19 +30,14 @@ async function main() {
   const project = new Project(storage)
   await project.load()
   // The Code and Build pages need the server: without it there are no source files, only game.js.
-  const store = storeUrl()
-  enablePages(storage.kind === 'server')
+  enableServerPages(storage.kind === 'server')
   const session = new Session(project)
   const app = new App(project, session)
   await app.start()
   const world = new WorldPage(project, app, session)
   await world.load()
-  const music = new MusicPage(project, session)
-  await music.load()
-  const sounds = new SoundsPage(project, session)
-  await sounds.load()
-  enableSubmit(project, session, app, sounds)
-  buildStorePage(store, project, session, music, sounds)
+  await new MusicPage(project, session).load()
+  await new SoundsPage(project, session).load()
   if (storage.kind === 'server') {
     await new CodePage(project, session, world).load()
     buildBuildPage(project, session)
