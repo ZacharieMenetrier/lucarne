@@ -3814,31 +3814,78 @@ dialog.instrument-dialog {
 
 /* --- Store page ------------------------------------------------------------------- */
 
-.store-bar {
+/* A web page to browse, not an editor: one centered column, what it is, a large search, the
+   kinds, then the items. */
+.store-column {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+.store-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  max-width: 1040px;
-  margin: 0 auto 16px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
 }
-.store-bar input {
-  flex: 1 1 200px;
-  min-width: 0;
+.store-head p {
+  margin: 0;
 }
-/* What kind of items to show, side by side (.sound-segment); on a phone, the row scrolls. */
+.store-search {
+  position: relative;
+  display: block;
+  margin-bottom: 14px;
+}
+.store-search svg {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.store-search input {
+  width: 100%;
+  height: 44px;
+  padding: 0 18px 0 46px;
+  background: var(--panel);
+}
+/* As the switch between the editors: a strip, the kind shown a flat chip. It scrolls when
+   it does not fit. */
 .store-kinds {
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(max-content, 1fr);
+  display: flex;
+  gap: 2px;
   width: fit-content;
-  max-width: min(100%, 1040px);
-  box-sizing: border-box;
-  margin: 0 auto 16px;
+  max-width: 100%;
+  margin-bottom: 24px;
+  padding: 3px;
   overflow-x: auto;
   scrollbar-width: none;
   background: var(--panel);
+  border-radius: var(--radius);
 }
-.sound-segment.store-kinds button {
+.store-kinds button {
+  flex: none;
+  height: 28px;
   padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-in);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.store-kinds button:hover {
+  color: var(--text);
+}
+.store-kinds button[aria-pressed='true'] {
+  background: var(--panel-2);
+  color: #ffffff;
+}
+.store-count {
+  margin-left: 6px;
+  opacity: 0.55;
+  font-weight: 400;
 }
 .store-none {
   text-align: center;
@@ -3901,19 +3948,24 @@ dialog.instrument-dialog {
 .store-items {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-  max-width: 1040px;
-  margin: 0 auto;
+  gap: 16px;
+}
+.store-items > p {
+  grid-column: 1 / -1;
+  text-align: center;
 }
 .store-item {
   display: flex;
   flex-direction: column;
-  gap: 14px;
   min-width: 0;
-  padding: 14px;
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--panel);
+  transition: border-color 0.12s;
+}
+.store-item:hover {
+  border-color: var(--line-strong);
 }
 .store-contents {
   flex: 1;
@@ -3921,7 +3973,8 @@ dialog.instrument-dialog {
   flex-direction: column;
   justify-content: center;
   gap: 12px;
-  min-height: 96px;
+  min-height: 160px;
+  padding: 18px;
 }
 .store-art,
 .store-drawn,
@@ -3952,10 +4005,14 @@ dialog.instrument-dialog {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 0 16px 16px;
+}
+.store-about > div {
+  min-width: 0;
 }
 .store-about h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 .store-about p {
   margin: 2px 0 0;
@@ -3963,6 +4020,9 @@ dialog.instrument-dialog {
 }
 .store-about a {
   color: inherit;
+}
+.store-about button {
+  flex: none;
 }
 
 /* --- Sounds page ------------------------------------------------------------------ */

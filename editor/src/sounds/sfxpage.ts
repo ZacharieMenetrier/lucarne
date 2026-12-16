@@ -725,7 +725,7 @@ export class SoundsPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.rename(name) },
         { label: 'Duplicate', run: () => void this.duplicate(name) },
-        { label: 'Submit to the store…', run: () => submitToStore(soundBase(name)) },
+        { label: 'Submit to Community…', run: () => submitToStore(soundBase(name)) },
         { label: 'Delete', run: () => void this.remove(name), danger: true },
       ])
       this.list.append(

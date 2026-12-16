@@ -1015,7 +1015,7 @@ export class WorldPage {
                 ? { label: 'Unfreeze its actors', run: () => w.setFrozen(name, false) }
                 : { label: 'Freeze its actors', run: () => w.setFrozen(name, true) },
               { label: 'Duplicate', run: () => void this.duplicateMap(name) },
-              { label: 'Submit to the store…', run: () => submitToStore(mapBase(name)) },
+              { label: 'Submit to Community…', run: () => submitToStore(mapBase(name)) },
               { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
             ]).el))
         if (folded) continue

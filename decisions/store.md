@@ -52,9 +52,12 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   values the file's defaults (`editor/src/store/shaderart.ts`). A script never runs for its card:
   it is read there. **Rejected:** a picture made by the author, one more thing to make and to
   check, which can show something else than the item.
-- **Taking from the store is one click from every page, and one more to add** (2026-12-15): it
-  is in the switch between the editors, not in the menu, and Add asks nothing (names, colors and
-  tags have one right answer each). What is wrong can be changed after, as the files are the game's.
+- **It is called Community, and is in the menu** (2026-12-16, the user's choice), between Build
+  and Settings: the switch in the top bar holds the editors only. It was Store, at the end of
+  that switch. The code, the CLI (`lucarne store`, `--local-store`) and these decisions still
+  say store.
+- **Adding asks nothing** (2026-12-15): names, colors and tags have one right answer each. What
+  is wrong can be changed after, as the files are the game's.
 - **Submitting is done in the editor, without an account** (2026-12-15): Submit, on the page or
   in the ⋮ of a thing, sends the files as they are, with all they need. `checkItem`
   (`server/storeformat.mjs`) is the one check, run before sending, on arrival and when the store

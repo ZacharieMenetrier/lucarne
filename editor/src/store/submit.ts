@@ -115,7 +115,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
       withIt,
       h('div', { className: 'format-choices', role: 'radiogroup', 'aria-label': 'License' }, ...licenses),
       h('label', { className: 'check' }, mine, 'I made it, and it may be shared under this license'))
-    const res = await openDialog('Submit to the store', body, [
+    const res = await openDialog('Submit to Community', body, [
       { label: 'Cancel', value: 'cancel' },
       { label: 'Submit', value: 'ok', kind: 'primary' },
     ], () => {
@@ -144,6 +144,6 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
       ])
       return again ? open(chosen, title) : undefined
     }
-    await openDialog('Submitted', h('p', {}, `“${title}” is in the store: everyone sees it within a minute or two.`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
+    await openDialog('Submitted', h('p', {}, `“${title}” is on the Community page: everyone sees it within a minute or two.`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
   }
 }

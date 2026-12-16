@@ -362,7 +362,7 @@ export class CodePage {
     const menu = owner === 'base' ? null : createActionsMenu(`Options for ${label}`, [
       // A pipeline or a shader is known by its file name alone: renaming is the file's own business.
       ...(groupOf(path) === DRAWING ? [] : [{ label: 'Rename', run: () => void this.rename(path) }]),
-      ...(!owner ? [{ label: 'Submit to the store…', run: () => submitToStore(path.replace(/\.[^.]+$/, '')) }] : []),
+      ...(!owner ? [{ label: 'Submit to Community…', run: () => submitToStore(path.replace(/\.[^.]+$/, '')) }] : []),
       { label: owner === 'custom' ? 'Revert' : 'Delete', run: () => void this.remove(path), danger: true },
     ])
     const errors = this.problems.filter((e) => e.file === path).length

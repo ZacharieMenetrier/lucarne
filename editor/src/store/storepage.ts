@@ -1,4 +1,4 @@
-// The Store page (#store): things made by others for their games, each item a card with what it
+// The Community page (#store), the store's: things made by others for their games, each item a card with what it
 // holds, its art shown in the game's own colors, and Add, which copies it into the game (store.ts,
 // decisions/store.md). Submit sends the game's own there (submit.ts). The store is the one online (`STORE`), or the one `lucarne dev --local-store`
 // says in the page (server/store.mjs).
@@ -34,30 +34,44 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   const none = h('p', { className: 'muted store-none', hidden: true }, 'Nothing found.')
   /** The cards shown, with their items: the search and the filter hide some. */
   let cards: { item: StoreItem; el: HTMLElement }[] = []
-  const search = textField({ type: 'search', placeholder: 'Search', 'aria-label': 'Search the store', oninput: () => find() })
+  const search = textField({ type: 'search', placeholder: 'Search', 'aria-label': 'Search the community', oninput: () => find() })
   /** What is shown: everything, the packs (several kinds in one item), or a kind. A pack is
    *  under each of its kinds too. */
   const FILTERS: { label: string; folders: string[]; packs?: boolean }[] = [{ label: 'All', folders: [] }, { label: 'Packs', folders: [], packs: true }, ...KINDS]
   let filter = FILTERS[0]
-  const filters = FILTERS.map((f) => h('button', {
-    type: 'button',
-    'aria-pressed': String(f === filter),
-    onclick: () => {
-      filter = f
-      filters.forEach((b, i) => b.setAttribute('aria-pressed', String(FILTERS[i] === filter)))
-      find()
-    },
-  }, f.label))
+  const isShown = (item: StoreItem, f: (typeof FILTERS)[number], query: string) => isFound(item, query, f.folders) && (!f.packs || kindsIn(item.files) >= 2)
+  const kinds = FILTERS.map((f) => {
+    const count = h('span', { className: 'store-count' })
+    const button = h('button', {
+      type: 'button',
+      'aria-pressed': String(f === filter),
+      onclick: () => {
+        filter = f
+        find()
+      },
+    }, f.label, count)
+    return { f, button, count }
+  })
   const find = () => {
-    for (const { item, el } of cards) el.hidden = !isFound(item, search.value, filter.folders) || (!!filter.packs && kindsIn(item.files) < 2)
+    for (const { item, el } of cards) el.hidden = !isShown(item, filter, search.value)
+    for (const { f, button, count } of kinds) {
+      button.setAttribute('aria-pressed', String(f === filter))
+      count.textContent = String(cards.filter(({ item }) => isShown(item, f, search.value)).length)
+    }
     none.hidden = !cards.length || cards.some(({ el }) => !el.hidden)
   }
+  // Laid out as a web page, not as an editor: what is here is others', to browse. Submit sends
+  // one's own, so it is by the title, away from the search.
   document.body.append(h('div', { id: 'store-page' },
-    h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch()),
-    h('div', { className: 'page-body' },
-      h('div', { className: 'store-bar' }, search, h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit…')),
-      h('div', { className: 'sound-segment store-kinds', role: 'group', 'aria-label': 'Show' }, ...filters),
-      list, none)))
+    h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Community')),
+    h('main', { className: 'page-body' },
+      h('div', { className: 'store-column' },
+        h('div', { className: 'store-head' },
+          h('p', { className: 'muted' }, 'Things made by others for their games. Add one to yours, then change it as you like.'),
+          h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit your own…')),
+        h('label', { className: 'store-search', html: icon('search') }, search),
+        h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button)),
+        list, none))))
 
   /** Copies an item into the game, fitted to it, and gives the names of what was added. */
   const add = async (contents: ItemContents) => {
@@ -199,11 +213,11 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     if (page !== 'store') return
     const now = ++opened
     let items: StoreItem[] = []
-    let message = 'The store is empty.'
+    let message = 'Nothing shared yet.'
     try {
       items = parseIndex(new TextDecoder().decode(await read('index.json')))
     } catch (err) {
-      message = `The store could not be read: ${(err as Error).message}`
+      message = `The community page could not be read: ${(err as Error).message}`
     }
     if (now !== opened) return
     running = []

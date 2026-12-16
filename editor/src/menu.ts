@@ -1,5 +1,6 @@
 // The burger menu (top left) and the pages it switches between: the engine's
-// tools, the store, the build and the settings. The editor stays loaded underneath other pages.
+// tools, the build, the community page and the settings. The editor stays loaded underneath
+// other pages.
 
 import { h } from './dialog'
 import { icon } from './icons'
@@ -18,8 +19,6 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'music', label: 'Music', title: 'Music: songs, played by instruments' },
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
   { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
-  // Not an editor, but where much of a game may come from: one click away from each of them.
-  { page: 'store', label: 'Store', title: 'Store: things made by others, to add to the game' },
 ]
 
 /**
@@ -111,6 +110,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
     ...(actions.length ? [h('hr')] : []),
     // Only in this menu: building is done once in a while, never next to the editors.
     ...(serverPages ? [item('build', 'Build')] : []),
+    item('store', 'Community'),
     item('settings', 'Settings'),
   )
 
@@ -126,9 +126,9 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Code) and the store, next to
- * the menu: going from one to the other is what is done most, so it is always in view (on a
- * phone, it scrolls). On another page (build, settings), none is lit, and any goes back.
+ * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu:
+ * going from one to the other is what is done most, so it is always in view (on a phone, it
+ * scrolls). On another page (build, community, settings), none is lit, and any goes back.
  */
 export function createEditorSwitch(): HTMLElement {
   const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>

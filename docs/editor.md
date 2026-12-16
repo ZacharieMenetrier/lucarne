@@ -60,12 +60,12 @@ made: **Pixels** (sprites, tilesets and fonts on one board: [Drawing](drawing.md
 controls below), **World** (every map at its place: [The World page](world.md)), **Music**
 ([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)) and, with `lucarne dev`, **Code**
 ([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
-holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, with
-`lucarne dev`, **Build** ([Building and syncing](sharing.md)).
+holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, the layers, the
+collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md)).
 
-## The store
+## The Community page
 
-**Store**, at the end of the top bar's switch, is the store online, the same for every game.
+**Community**, in the menu, is the store online, the same for every game.
 `lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
 instead, to try an item. Each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
@@ -88,12 +88,12 @@ or show one kind, or only packs.
 The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
 shader): keep it.
 
-**Submit…** sends things of the game's own to the store, from its page or from the ⋮ of a
+**Submit your own…** sends things of the game's own there, from the Community page or from the ⋮ of a
 sprite, a tileset, a font, a map, a song or a sound: a title, an author, what goes in it, and a
 license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
 it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
 art, sounds and shaders it names. Only submit what you made; what came with a license is
-someone else's, and is not offered. It is in the store at once, for everyone within a minute or
+someone else's, and is not offered. It is there at once, for everyone within a minute or
 two; the store's maintainers look at it after, and take it out when it should not be there.
 Online, a submission holds no scripts yet, and 30 pictures and recordings at most. In a store on
 this computer, it is a folder of the store's `items/` at once: delete it to take it out.

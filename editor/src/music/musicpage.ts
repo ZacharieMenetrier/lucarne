@@ -771,7 +771,7 @@ export class MusicPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.renameSong(name) },
         { label: 'Duplicate', run: () => void this.duplicateSong(name) },
-        { label: 'Submit to the store…', run: () => submitToStore(songBase(name)) },
+        { label: 'Submit to Community…', run: () => submitToStore(songBase(name)) },
         { label: 'Delete', run: () => void this.deleteSong(name), danger: true },
       ])
       this.songList.append(

@@ -449,7 +449,7 @@ export class SpriteList {
     const menu = createActionsMenu(`Options for ${label}`, [
       { label: 'Rename', run: () => void this.askRename(name) },
       { label: 'Duplicate', run: () => void this.duplicateSprite(name) },
-      { label: 'Submit to the store…', run: () => submitToStore(boardBase(name)) },
+      { label: 'Submit to Community…', run: () => submitToStore(boardBase(name)) },
       { label: 'Delete', run: () => void this.deleteSprite(name), danger: true },
     ])
     return h('div', { className: 'sprite-row', 'data-row': name },
