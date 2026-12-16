@@ -63,6 +63,61 @@ controls below), **World** (every map at its place: [The World page](world.md)),
 holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, with
 `lucarne dev`, **Build** ([Building and syncing](sharing.md)).
 
+## The store
+
+**Store**, at the end of the top bar's switch, is the store online, the same for every game.
+`lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
+instead, to try an item. Each card is an item
+made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
+(actors, services and `code/`), or several of these in one, a pack. The card shows its art and
+its maps, its shaders running, plays its songs and sounds, and opens its code to read. Search it,
+or show one kind, or only packs.
+
+**Add** copies the item into the game, ready to use and to change:
+
+- Its art takes the game's palette, its tags and its layers join the game's by name, its maps go
+  right of the game's on the World page. Nothing of the game is overwritten.
+- A name already taken gets a number (`slime2`). An item with scripts keeps its names, which its
+  code uses: when the game has one of them already, the item is not added, and the message says
+  which.
+- A shader or a script does nothing until the game uses it: place the actor on a map, or draw
+  with `shader('shine')`. Scripts need `lucarne dev`, which builds the code: the editor online
+  cannot add them.
+- An item with tiles or maps fits a game of the same tile size only.
+
+The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
+shader): keep it.
+
+**Submit…** sends things of the game's own to the store, from its page or from the ⋮ of a
+sprite, a tileset, a font, a map, a song or a sound: a title, an author, what goes in it, and a
+license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
+it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
+art, sounds and shaders it names. Only submit what you made; what came with a license is
+someone else's, and is not offered. It is in the store at once, for everyone within a minute or
+two; the store's maintainers look at it after, and take it out when it should not be there.
+Online, a submission holds no scripts yet, and 30 pictures and recordings at most. In a store on
+this computer, it is a folder of the store's `items/` at once: delete it to take it out.
+
+An item is a small game folder in the store's `items/`, with its `item.json`:
+
+```
+my-store/items/slime/
+  item.json           { "title": "Slime", "author": "Ana", "license": "CC0-1.0" }   or "CC-BY-4.0"
+  actors/slime.ts
+  sprites/slime.png, slime.json
+  sounds/slime-hop.json
+  game.json           its tags, its layers and its tile size
+```
+
+`lucarne store my-store` checks every item and writes the store as plain files into
+`my-store/dist/`, what is put online: an item that does not pass stops it, saying why. Served
+at an address (`npx wrangler dev --port 8787` in the store's folder), `--local-store
+http://localhost:8787` reads it as the editor will online, without Submit.
+
+`lucarne dev my-store/items/slime` opens it in the editor, to draw it. It comes with everything
+it uses: a script imports only `lucarne` and files of the item. `services/game.ts`, `render.ts`
+and the base shaders are each game's own, and never in an item.
+
 ## Controls
 
 | Action | Keyboard / mouse | Touch |

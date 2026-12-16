@@ -23,7 +23,8 @@ import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { isPlaying } from '../play/play'
-import type { Project } from '../project'
+import { soundBase, type Project } from '../project'
+import { submitToStore } from '../store/submit'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { RATE } from '../../../runtime/sound/sound'
@@ -334,6 +335,11 @@ export class SoundsPage {
   }
 
 
+  /** A sound drawn small, as in the list. */
+  picture(sound: Sound) {
+    return h('span', { className: 'sound-thumb-box', html: thumbnail(sound) })
+  }
+
   private async add(name: string, sound: Sound) {
     try {
       await this.project.saveSound(name, sound)
@@ -385,8 +391,8 @@ export class SoundsPage {
     await this.add(input.value.trim(), chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
-  /** A preset, heard in the dialog. */
-  private listen(s: Sound) {
+  /** A preset heard in the dialog, or a sound of the store's on its page. */
+  listen(s: Sound) {
     const data = renderSound(s)
     if (!data) return
     this.stop()
@@ -397,7 +403,14 @@ export class SoundsPage {
   private async duplicate(from: string) {
     await this.flush()
     const s = this.soundOf(from)
-    if (s) await this.add(this.unique(`${from}-copy`), structuredClone(s))
+    if (!s) return
+    const to = this.unique(`${from}-copy`)
+    try {
+      await this.project.copyLicense(soundBase(from), soundBase(to))
+    } catch (err) {
+      return toast(`Could not duplicate: ${(err as Error).message}`)
+    }
+    await this.add(to, structuredClone(s))
   }
 
   private async rename(from: string) {
@@ -407,6 +420,7 @@ export class SoundsPage {
     const sound = this.own.get(from)!
     try {
       await this.project.saveSound(to, sound)
+      await this.project.copyLicense(soundBase(from), soundBase(to))
       await this.project.deleteSound(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)
@@ -711,6 +725,7 @@ export class SoundsPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.rename(name) },
         { label: 'Duplicate', run: () => void this.duplicate(name) },
+        { label: 'Submit to the store…', run: () => submitToStore(soundBase(name)) },
         { label: 'Delete', run: () => void this.remove(name), danger: true },
       ])
       this.list.append(

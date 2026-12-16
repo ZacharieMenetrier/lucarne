@@ -43,7 +43,7 @@ describe('sync helpers', () => {
     expect(groupOf('tiles/outdoor.json')).toBe('tiles/outdoor')
     expect(groupOf('board.json')).toBe('board.json')
     expect(groupOf('fonts/pixel.license.txt')).toBe('fonts/pixel')
-    expect(groupOf('maps/town.json')).toBe('maps/town.json')
+    expect(groupOf('maps/town.json')).toBe('maps/town')
     expect(isSyncedFile('game.js')).toBe(true)
     expect(isSyncedFile('fonts/pixel.json')).toBe(false)
     expect(isSyncedFile('instruments/flute.wav')).toBe(true)
@@ -57,7 +57,7 @@ describe('sync helpers', () => {
   it('names each group of a conflict, and what it is', () => {
     expect(describeGroup('sprites/hero')).toEqual({ name: 'hero', kind: 'Sprite' })
     expect(describeGroup('tiles/outdoor')).toEqual({ name: 'outdoor', kind: 'Tileset' })
-    expect(describeGroup('maps/town.json')).toEqual({ name: 'town', kind: 'Map' })
+    expect(describeGroup('maps/town')).toEqual({ name: 'town', kind: 'Map' })
     expect(describeGroup('palette.json')).toEqual({ name: 'palette.json', kind: null })
   })
 
