@@ -199,7 +199,7 @@ describe('a store built', () => {
     await buildStore(dir)
     const worker = path.join(dir, WORKER_DIR)
     const files = fs.readdirSync(worker).sort()
-    expect(files).toEqual(['layout.mjs', 'names.mjs', 'shaders.mjs', 'storeformat.mjs', 'storesubmit.mjs', 'storeworker.mjs'])
+    expect(files).toEqual(['layout.mjs', 'names.mjs', 'shaders.mjs', 'storeformat.mjs', 'storenews.mjs', 'storesubmit.mjs', 'storeworker.mjs'])
     for (const file of files) {
       for (const [, next] of fs.readFileSync(path.join(worker, file), 'utf8').matchAll(/from '\.\/([^']+)'/g)) expect(files, `${file} imports ${next}`).toContain(next)
     }

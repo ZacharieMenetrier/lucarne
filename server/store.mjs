@@ -13,6 +13,8 @@
 //
 //   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files }] },
 //                                                  newest first
+//   GET  /__lucarne/store/news                  → { news: [...] }: Lucarne's releases, as the store online
+//                                                  gives them (storenews.mjs), read from GitHub once an hour
 //   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
 //   POST /__lucarne/store/submit                → { name }: the item sent (see `packItem`) is
 //                                                  items/<name>/ (400: what is wrong with it)
@@ -25,6 +27,7 @@ import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } f
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
 import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkItem, hasCode, unpackItem } from './storeformat.mjs'
+import { NEWS_PATH, NEWS_SECONDS, readReleases } from './storenews.mjs'
 
 /** Where `buildStore` writes the store, in its folder: what is put online. */
 export const BUILD_DIR = 'dist'
@@ -179,6 +182,8 @@ export function lucarneStore(place) {
     return { name: 'lucarne-store', transformIndexHtml: () => [meta('lucarne-store', place.replace(/\/+$/, ''))] }
   }
   const root = path.resolve(place)
+  /** The news, and when they were read. */
+  let news = null
   const handle = async (req, res, logger) => {
     const rel = new URL(req.url ?? '/', 'http://local').pathname.slice(1)
     if (rel === 'submit') {
@@ -198,6 +203,16 @@ export function lucarneStore(place) {
       const { items, errors } = await readStore(root)
       for (const error of errors) logger.error(`[lucarne] store item ${error}`)
       return sendJson(res, { items })
+    }
+    if (`/${rel}` === NEWS_PATH) {
+      // Kept an hour, as online: GitHub answers 60 requests an hour without a token.
+      if (!news || Date.now() - news.at > NEWS_SECONDS * 1000) news = { at: Date.now(), body: readReleases(fetch) }
+      try {
+        return sendJson(res, await news.body)
+      } catch (err) {
+        news = null
+        throw failure(502, `The news could not be read: ${err.message}`)
+      }
     }
     // Only what the index would list is served: no path leads out of an item.
     const [, name, file] = /^items\/([^/]+)\/(.+)$/.exec(rel) ?? []

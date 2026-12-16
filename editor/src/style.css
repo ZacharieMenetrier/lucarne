@@ -3903,6 +3903,220 @@ dialog.instrument-dialog {
   background: var(--panel-2);
   color: #ffffff;
 }
+/* Home and Assets, as the page's own tabs. */
+.store-tabs {
+  display: flex;
+  gap: 4px;
+}
+.store-tabs button {
+  padding: 6px 2px;
+  margin-right: 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 600;
+}
+.store-tabs button:hover {
+  color: var(--text);
+}
+.store-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+.store-home[hidden],
+.store-assets[hidden] {
+  display: none;
+}
+.store-intro {
+  margin: 0 0 14px;
+}
+/* Home: what is new in Lucarne and the Discord, side by side, the newest assets across, then the
+   releases before and the top makers. */
+.store-home {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.store-home-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: stretch;
+}
+@media (max-width: 820px) {
+  .store-home-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* What's new and the Discord: two panels side by side, in the columns of the row below. */
+.store-panel {
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.store-discord-panel {
+  display: flex;
+  flex-direction: column;
+}
+.store-discord-panel h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.store-discord-panel p {
+  flex: 1;
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.store-latest-text h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+.store-latest-text h2 time {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.store-latest-text > p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.store-label {
+  margin: 0 0 4px !important;
+  color: var(--muted);
+  font-size: 12px !important;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.store-changes {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+/* Two lines at most each, the whole in its tooltip: a long commit title keeps the panel's size.
+   On the text, not the item, which keeps its bullet. */
+.store-changes li > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.store-discord {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: #5865f2;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.store-discord:hover {
+  filter: brightness(1.1);
+}
+.store-discord svg {
+  width: 20px;
+  height: 20px;
+}
+.store-widget h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.store-widget-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.store-widget-head h2 {
+  margin: 0;
+}
+.store-widget .store-items {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 820px) {
+  .store-widget .store-items {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.store-home-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 32px;
+  align-items: start;
+}
+@media (max-width: 820px) {
+  .store-home-lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.store-earlier[hidden] {
+  display: none;
+}
+.store-release {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+.store-release time {
+  margin-left: 6px;
+  font-size: 12px;
+}
+.store-release:hover strong {
+  text-decoration: underline;
+}
+a.store-more,
+button.store-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+a.store-more:hover,
+button.store-more:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.store-makers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.store-makers button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+}
+.store-makers button:hover span:first-child {
+  text-decoration: underline;
+}
 .store-count {
   margin-left: 6px;
   opacity: 0.55;

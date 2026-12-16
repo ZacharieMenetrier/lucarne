@@ -57,6 +57,18 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   and Settings: the switch in the top bar holds the editors only. It was Store, at the end of
   that switch. The code, the CLI (`lucarne store`, `--local-store`) and these decisions still
   say store.
+- **It opens on Home, and Assets has every item** (2026-12-16, the user's choice): Home is, top
+  to bottom, what is new in Lucarne beside where to talk of it (the latest release, the Discord),
+  what is new to take (the newest assets), then the releases before and who makes the most. So
+  the page is a place to come back to, not only a shop. The Discord is a link, not Discord's own
+  widget, which would load their page into the editor.
+- **The news are Lucarne's releases, read from GitHub** (2026-12-16, the user's choice): news
+  nobody writes, there whenever a version is released, each with the titles of the commits it
+  brought (the release notes are only a link). The store's Worker reads them (GET /news,
+  storenews.mjs) and Cloudflare keeps them an hour: GitHub is asked once an hour for every
+  editor, and an editor asks only the store. **Rejected:** news written as files of the store's
+  repo, which someone must remember to write; Discord's announcements, which need a bot and its
+  token; the store's own activity, which Newest assets already shows.
 - **Adding asks nothing** (2026-12-15): names, colors and tags have one right answer each. What
   is wrong can be changed after, as the files are the game's.
 - **After Download, the toast shows what came, and takes it back** (2026-12-16): Show opens the page

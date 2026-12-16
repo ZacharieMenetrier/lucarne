@@ -17,8 +17,10 @@ import { TAG_SLOTS, normalCollide, type TagSettings } from '../../../runtime/tag
 import { ACTORS_DIR, CODE_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
 import { NAME_RE } from '../../../server/names.mjs'
 import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, LICENSES, fileError, hasCode, importsOf, type License, type StoreItem } from '../../../server/storeformat.mjs'
+import type { NewsPost } from '../../../server/storenews.mjs'
 
 export type { StoreItem }
+export type { NewsPost }
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
@@ -53,6 +55,25 @@ export function parseIndex(text: string): StoreItem[] {
     typeof i.license === 'string' && Object.hasOwn(LICENSES, i.license) &&
     Array.isArray(i.files) && i.files.every((f) => typeof f === 'string' && fileError(f) === null),
   ).map((i) => ({ ...i, description: typeof i.description === 'string' ? i.description : '' }))
+}
+
+/** Lucarne's releases, newest first, as the store gives them (`NEWS_PATH`). */
+export function parseNews(text: string): NewsPost[] {
+  const raw = JSON.parse(text) as { news?: unknown }
+  if (!Array.isArray(raw?.news)) throw new Error('they are no list of releases')
+  return (raw.news as Partial<NewsPost>[]).filter((n): n is NewsPost =>
+    typeof n?.name === 'string' && typeof n.title === 'string' && typeof n.date === 'number' &&
+    typeof n.url === 'string' && /^https:\/\//.test(n.url) &&
+    Array.isArray(n.changes) && n.changes.every((c) => typeof c === 'string'),
+  )
+}
+
+/** The authors of the store, those with the most items first, then by name. */
+export function topAuthors(items: readonly StoreItem[]): { author: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const { author } of items) counts.set(author, (counts.get(author) ?? 0) + 1)
+  return [...counts].map(([author, count]) => ({ author, count }))
+    .sort((a, b) => b.count - a.count || a.author.localeCompare(b.author, undefined, { sensitivity: 'base' }))
 }
 
 /** The files of an item in these folders. */

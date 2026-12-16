@@ -25,8 +25,9 @@ import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DI
 import { CODE_FOLDERS, KINDS, LICENSES, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
-import { SORTS, filesIn, fitItem, isFound, mainFile, matchColors, parseIndex, readItem, recolored, sortItems, type FittedItem, type Sort, type ItemContents, type StoreItem } from './store'
+import { SORTS, filesIn, fitItem, isFound, mainFile, matchColors, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreItem } from './store'
 import { submitToStore } from './submit'
+import { NEWS_PATH } from '../../../server/storenews.mjs'
 
 /** The pages that show what an item added: Show, after Add. */
 export interface StorePages {
@@ -37,6 +38,15 @@ export interface StorePages {
 }
 
 /** Of what an item adds, what Show opens: the first there is of these, the most to look at first. */
+/** How much of what is new Home shows: the newest assets, the latest release's changes (all are
+ *  on GitHub), and the makers with the most. */
+const NEWEST_ON_HOME = 3
+const CHANGES_ON_HOME = 4
+const MAKERS_ON_HOME = 8
+/** The community's Discord, on Home. */
+const DISCORD = 'https://discord.gg/y462yxMGdr'
+/** Discord's mark, beside the link to it (their brand asks for it as it is). */
+const DISCORD_LOGO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.44.87-.61 1.25a18.27 18.27 0 0 0-5.49 0 12.64 12.64 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.89 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.23-1.99a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.89.08.08 0 0 1-.01-.13l.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.07 0a.07.07 0 0 1 .08.01l.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.65-1.87.89a.08.08 0 0 0-.04.11c.36.7.77 1.36 1.22 1.99a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.67-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>'
 const SHOWN_FIRST = [MAPS_DIR, SPRITES_DIR, TILES_DIR, FONTS_DIR, SONGS_DIR, SOUNDS_DIR, ...CODE_FOLDERS, SHADERS_DIR]
 
 export function buildStorePage(url: string, project: Project, session: Session, pages: StorePages) {
@@ -48,6 +58,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   }
 
   const list = h('div', { className: 'store-items' })
+  /** Home's widgets, made again each time the page opens (`fillHome`). */
+  const home = h('div', { className: 'store-home' })
   const none = h('p', { className: 'muted store-none', hidden: true }, 'Nothing found.')
   /** The cards shown, with their items: the search and the filter hide some. */
   let cards: ReturnType<typeof card>[] = []
@@ -70,7 +82,20 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     byAuthor.replaceChildren(...(name === null ? [] : [`by ${name}`, h('span', { html: icon('close') })]))
     byAuthor.title = name === null ? '' : `Show everyone's`
     find()
-    if (name !== null) list.closest('.page-body')?.scrollTo({ top: 0, behavior: 'smooth' })
+    if (name !== null) showTab('assets')
+  }
+  // Home is what is new (news, the newest assets, who makes them); Assets is every item, to
+  // search. Home first: the page is a place to come back to, not only a shop.
+  const TABS = { home: 'Home', assets: 'Assets' } as const
+  let tab: keyof typeof TABS = 'home'
+  const tabButtons = (Object.keys(TABS) as (keyof typeof TABS)[]).map((t) =>
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), onclick: () => showTab(t) }, TABS[t]))
+  const showTab = (t: keyof typeof TABS) => {
+    tab = t
+    tabButtons.forEach((b, i) => b.setAttribute('aria-selected', String(Object.keys(TABS)[i] === t)))
+    home.hidden = t !== 'home'
+    assets.hidden = t !== 'assets'
+    home.closest('.page-body')?.scrollTo({ top: 0 })
   }
   const kinds = FILTERS.map((f) => {
     const count = h('span', { className: 'store-count' })
@@ -92,6 +117,11 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     }
     none.hidden = !cards.length || cards.some(({ el }) => !el.hidden)
   }
+  const assets = h('div', { className: 'store-assets', hidden: true },
+    h('p', { className: 'muted store-intro' }, 'Things made by others for their games. Download one into yours, then change it as you like.'),
+    h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, search), sort),
+    h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button), byAuthor),
+    list, none)
   // Laid out as a web page, not as an editor: what is here is others', to browse. Submit sends
   // one's own, so it is by the title, away from the search.
   document.body.append(h('div', { id: 'store-page' },
@@ -99,11 +129,10 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     h('main', { className: 'page-body' },
       h('div', { className: 'store-column' },
         h('div', { className: 'store-head' },
-          h('p', { className: 'muted' }, 'Things made by others for their games. Download one into yours, then change it as you like.'),
+          h('div', { className: 'store-tabs', role: 'tablist', 'aria-label': 'Community' }, ...tabButtons),
           h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit your own…')),
-        h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, search), sort),
-        h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button), byAuthor),
-        list, none))))
+        home,
+        assets))))
 
   /** Copies an item into the game, fitted to it: gives what was added, the files written, and the
    * settings from before when it changed them, for Undo. */
@@ -203,7 +232,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   let running: ShaderPicture[] = []
   /** Draws those on the screen, until the page is left or opened again (`opening`). */
   const run = (ms: number, opening: number) => {
-    if (opening !== opened || list.offsetParent === null) return
+    if (opening !== opened || home.parentElement!.offsetParent === null) return
     for (const { canvas, draw } of running) {
       const { top, bottom, height } = canvas.getBoundingClientRect()
       if (height && bottom > 0 && top < innerHeight) draw(ms / 1000)
@@ -327,6 +356,62 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return { item, el, load }
   }
 
+  // --- Home -----------------------------------------------------------------------
+
+  /** Home's cards: the newest assets, read as they come near the screen as the others are. */
+  let homeCards: ReturnType<typeof card>[] = []
+  /** What is new in Lucarne, at the top of Home: its latest release, filled when it is read. */
+  const latest = h('div', { className: 'store-latest-text' })
+  /** The releases before it, under the newest assets. */
+  const earlier = h('section', { className: 'store-widget store-earlier', hidden: true })
+  const when = (date: number) => h('time', { className: 'muted', dateTime: new Date(date * 1000).toISOString() },
+    new Date(date * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }))
+  const onGitHub = (release: NewsPost, text: string) => h('a', { className: 'store-more', href: release.url, target: '_blank', rel: 'noreferrer' }, text)
+
+  /** Shows the releases, or, when they could not be read, what the page is. */
+  const showNews = (news: NewsPost[] | null) => {
+    const [last, ...before] = news ?? []
+    if (!last) {
+      latest.replaceChildren(
+        h('h2', {}, 'Made with Lucarne, shared for your games'),
+        h('p', { className: 'muted' }, 'Art, maps, music, sounds and shaders by others: download one into your game, then make it yours.'))
+    } else {
+      const shown = last.changes.slice(0, CHANGES_ON_HOME)
+      latest.replaceChildren(
+        h('p', { className: 'store-label' }, "What's new"),
+        h('h2', {}, last.title, ' ', when(last.date)),
+        shown.length ? h('ul', { className: 'store-changes' }, ...shown.map((c) => h('li', { title: c }, h('span', {}, c)))) : '',
+        onGitHub(last, last.changes.length > shown.length ? `All ${last.changes.length} changes on GitHub` : 'On GitHub'))
+    }
+    earlier.hidden = !before.length
+    earlier.replaceChildren(h('h2', {}, 'Earlier releases'), ...before.map((r) => h('a', { className: 'store-release', href: r.url, target: '_blank', rel: 'noreferrer' },
+      h('span', {}, h('strong', {}, r.title), ' ', when(r.date)),
+      h('span', { className: 'muted' }, r.changes[0] ?? '', r.changes.length > 1 ? ` and ${r.changes.length - 1} more` : ''))))
+  }
+
+  // Top to bottom: what is new in Lucarne and where to talk of it, what is new to take, then the
+  // releases before and who makes the most.
+  const fillHome = (items: StoreItem[], message: string) => {
+    homeCards = items.slice(0, NEWEST_ON_HOME).map(card)
+    const makers = topAuthors(items).slice(0, MAKERS_ON_HOME)
+    home.replaceChildren(
+      h('div', { className: 'store-home-top' },
+        h('section', { className: 'store-panel' }, latest),
+        h('section', { className: 'store-panel store-discord-panel' },
+          h('h2', {}, 'Discord'),
+          h('p', { className: 'muted' }, 'Show what you made, ask, and help others making games with Lucarne.'),
+          h('a', { className: 'store-discord', href: DISCORD, target: '_blank', rel: 'noreferrer', html: `${DISCORD_LOGO}Join the Discord` }))),
+      h('section', { className: 'store-widget' },
+        h('div', { className: 'store-widget-head' }, h('h2', {}, 'Newest assets'),
+          items.length ? h('button', { type: 'button', className: 'store-more', onclick: () => showTab('assets') }, `All ${items.length} assets`) : ''),
+        items.length ? h('div', { className: 'store-items' }, ...homeCards.map((c) => c.el)) : h('p', { className: 'muted' }, message)),
+      h('div', { className: 'store-home-lower' },
+        earlier,
+        makers.length ? h('section', { className: 'store-widget' }, h('h2', {}, 'Top makers'),
+          h('ol', { className: 'store-makers' }, ...makers.map(({ author: name, count }) => h('li', {},
+            h('button', { type: 'button', title: `All by ${name}`, onclick: () => showAuthor(name) }, h('span', {}, name), h('span', { className: 'muted' }, `${count} ${count === 1 ? 'asset' : 'assets'}`)))))) : ''))
+  }
+
   /** Counts the times the page opened: an answer to an older one is not shown. */
   let opened = 0
   /** Tells each card when it comes near the screen. */
@@ -353,12 +438,17 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       for (const e of entries) {
         if (!e.isIntersecting) continue
         seen!.unobserve(e.target)
-        cards.find((c) => c.el === e.target)?.load()
+        ;[...cards, ...homeCards].find((c) => c.el === e.target)?.load()
       }
     }, { rootMargin: '600px 0px' })
     cards = items.map(card)
     list.replaceChildren(...(cards.length ? sortItems(cards, sort.value as Sort).map((c) => c.el) : [h('p', { className: 'muted' }, message)]))
-    for (const c of cards) seen.observe(c.el)
+    fillHome(items, message)
+    // Read apart from the items, which do not wait for GitHub: until then, and without them, the
+    // top of Home says what the page is.
+    showNews(null)
+    read(NEWS_PATH.slice(1)).then((data) => now === opened && showNews(parseNews(new TextDecoder().decode(data))), () => {})
+    for (const c of [...cards, ...homeCards]) seen.observe(c.el)
     find()
     requestAnimationFrame((t) => run(t, now))
   })

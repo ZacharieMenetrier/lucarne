@@ -67,7 +67,9 @@ collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and sync
 
 **Community**, in the menu, is the store online, the same for every game.
 `lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
-instead, to try an item. Each card is an item
+instead, to try an item. It opens on **Home**: what is new in Lucarne (its latest release, read
+from GitHub) beside the Discord, the newest assets, then the releases before and the top makers
+(press one to see what they made). **Assets** has every item. Each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
 its frames, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
