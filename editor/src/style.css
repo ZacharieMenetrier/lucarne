@@ -459,7 +459,7 @@ button.active {
    palette leaves, and scrolling, then its New button. */
 #images-panel {
   flex: 1;
-  min-height: 0;
+  min-height: min(240px, 40%);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -574,14 +574,31 @@ button.list-new[hidden] {
 
 /* --- Palette --------------------------------------------------------------- */
 
+/* A palette too long for the window scrolls in its grid; its head and warning stay in view,
+   and the images' list under it keeps room to be used. */
 #palette-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
   padding: 12px;
+}
+#palette-panel .panel-head,
+#palette-warning {
+  flex: none;
 }
 
 #palette-grid {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 5px;
+  /* Rows keep a swatch's height: the grid scrolls rather than squashing them. */
+  grid-auto-rows: max-content;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the selected color's ring, which the scrolling would clip. */
+  margin: -3px;
+  padding: 3px;
 }
 #palette-grid .swatch {
   min-width: 0;
