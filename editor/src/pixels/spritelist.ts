@@ -291,25 +291,13 @@ export class SpriteList {
     await this.create(newSprite(nameInput.value.trim(), w, hh))
   }
 
-  /** Is this sprite's name free: not on the board, nor of a file that could not be read? */
-  isFree(name: string) {
-    return !this.nameTaken(name)
-  }
-
   /** Saves a new sprite or tileset and puts it on the board, in free space near the middle of the screen. */
   private async create(sprite: Sprite) {
     try {
-      await this.add(sprite)
+      await this.host.project.saveSprite(sprite)
     } catch (err) {
-      toast(`Could not create: ${(err as Error).message}`)
+      return toast(`Could not create: ${(err as Error).message}`)
     }
-  }
-
-  /** The same, with its license if it has one (the store's, see store/storepage.ts); throws
-   * when it cannot be saved. */
-  async add(sprite: Sprite, license: string | null = null) {
-    if (license !== null) await this.host.project.saveLicense(boardBase(sprite.name), license)
-    await this.host.project.saveSprite(sprite)
     const { width: w, height: hh } = sprite.frames[0]
     const spot = this.freeSpot(w, hh)
     this.host.editor.addSprite(sprite, spot.x, spot.y)
@@ -461,7 +449,7 @@ export class SpriteList {
     const menu = createActionsMenu(`Options for ${label}`, [
       { label: 'Rename', run: () => void this.askRename(name) },
       { label: 'Duplicate', run: () => void this.duplicateSprite(name) },
-      ...(kindOf(name) === 'sprite' && storeUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(boardBase(name)) }] : []),
+      ...(storeUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(boardBase(name)) }] : []),
       { label: 'Delete', run: () => void this.deleteSprite(name), danger: true },
     ])
     return h('div', { className: 'sprite-row', 'data-row': name },

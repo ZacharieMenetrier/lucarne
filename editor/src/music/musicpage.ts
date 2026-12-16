@@ -28,7 +28,8 @@ import { SongGrid, instrumentColor } from './songgrid'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { isPlaying } from '../play/play'
 import { singTake } from './singdialog'
-import type { Project } from '../project'
+import { songBase, type Project } from '../project'
+import { storeUrl, submitToStore } from '../store/submit'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import {
   MAX_TEMPO,
@@ -206,6 +207,13 @@ export class MusicPage {
 
   private instrumentsRead = false
 
+  /** The recordings are read the first time they are needed: the page shows, or the store plays a song. */
+  async readInstruments() {
+    if (this.instrumentsRead) return
+    this.instrumentsRead = true
+    await this.instruments.load()
+  }
+
   /** Reads the songs and the instruments, then follows the page. */
   async load() {
     for (const [name, song] of await this.project.loadSongs()) {
@@ -221,11 +229,7 @@ export class MusicPage {
         this.stop()
         return void this.flush()
       }
-      if (!this.instrumentsRead) {
-        this.instrumentsRead = true
-        // The recordings are read the first time the page shows.
-        void this.instruments.load()
-      }
+      void this.readInstruments()
       if (!this.editor.song) this.openSong(this.lastSong ?? [...this.songs.keys()][0] ?? null)
       this.grid.fit()
     })
@@ -290,6 +294,7 @@ export class MusicPage {
     const song = this.songs.get(from)!
     try {
       await this.project.saveSong(to, song)
+      await this.project.copyLicense(songBase(from), songBase(to))
       await this.project.deleteSong(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)
@@ -307,6 +312,7 @@ export class MusicPage {
     const song: Song = structuredClone(this.songs.get(from)!)
     try {
       await this.project.saveSong(name, song)
+      await this.project.copyLicense(songBase(from), songBase(name))
     } catch (err) {
       return toast(`Could not duplicate: ${(err as Error).message}`)
     }
@@ -765,6 +771,7 @@ export class MusicPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.renameSong(name) },
         { label: 'Duplicate', run: () => void this.duplicateSong(name) },
+        ...(storeUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(songBase(name)) }] : []),
         { label: 'Delete', run: () => void this.deleteSong(name), danger: true },
       ])
       this.songList.append(

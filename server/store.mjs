@@ -2,8 +2,8 @@
 // (decisions/store.md), and those submitted, which wait for approval.
 //
 //   items/<name>/item.json         { "title": "Slime", "author": "…", "license": "CC0-1.0" }
-//   items/<name>/sprites/…, sounds/…   as in a game
-//   items/<name>/game.json         the names of the tags of its boxes, when it has some
+//   items/<name>/sprites/…, maps/…, actors/…   anything but render.ts, as in a game
+//   items/<name>/game.json         its tags, its layers and its tile size, when it uses some
 //   submissions/<name>/            the same, not in the store yet: moved to items/, it is
 //
 // What is wrong with an item is said by `checkItem` (storeformat.mjs), the same for all.

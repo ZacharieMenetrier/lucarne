@@ -1,7 +1,13 @@
 export const ITEMS_DIR: 'items'
 export const SUBMISSIONS_DIR: 'submissions'
 export const ITEM_FILE: 'item.json'
+export const CODE_FOLDERS: string[]
+export const KINDS: { label: string; folders: string[] }[]
+export function kindsIn(files: readonly string[]): number
 export const ITEM_FOLDERS: string[]
+export function fileError(file: string): string | null
+export function hasCode(files: readonly string[]): boolean
+export function importsOf(file: string, text: string): string[]
 export type License = 'CC0-1.0' | 'CC-BY-4.0'
 export const LICENSES: Record<License, { name: string; about: string; url: string }>
 export const MAX_LINE: number

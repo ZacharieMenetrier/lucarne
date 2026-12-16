@@ -1,30 +1,31 @@
-// Submitting the game's own art and sounds to the store, from its page or from the menu (⋮) of
-// a sprite or a sound: a title, an author, a license, what goes in it, and it waits for
-// approval there (decisions/store.md).
+// Submitting things of the game's own to the store, from its page or from the menu (⋮) of one of
+// them: a title, an author, a license, what goes in it (what that needs goes with it), and it
+// waits for approval there (decisions/store.md).
 
 import { Autosave } from '../autosave'
 import { h, openDialog, textField, toast } from '../dialog'
 import type { Project } from '../project'
 import type { Session } from '../session'
 import type { SoundsPage } from '../sounds/sfxpage'
-import { isFont, isTileset } from '../sprite'
+import { icon } from '../icons'
+import { readText } from '../storage'
 import { makeThumb } from '../thumbs'
 import type { App } from '../pixels/app'
-import { SOUNDS_DIR, SPRITES_DIR } from '../../../server/layout.mjs'
-import { LICENSES, MAX_LINE, checkItem, packItem, type License } from '../../../server/storeformat.mjs'
-import { itemFiles } from './store'
+import { MAPS_DIR, SHADERS_DIR, SOUNDS_DIR, SPRITES_DIR } from '../../../server/layout.mjs'
+import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_LINE, checkItem, fileError, packItem, type License } from '../../../server/storeformat.mjs'
+import { isFromStore, itemFiles, mainFile, withNeeds } from './store'
 
 /** Where the store is, or null when there is none: no Store page then, and nothing to submit to. */
 export function storeUrl(): string | null {
   return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store"]')?.content ?? null
 }
 
-/** What to submit: `sprites/<name>` and `sounds/<name>`. */
+/** What to submit, each by its file without its ending (`sprites/slime`). */
 type Chosen = Set<string>
 
 let open: (chosen: Chosen, title?: string) => Promise<void> = async () => {}
 
-/** Opens the Submit dialog, with that sprite or sound already chosen. */
+/** Opens the Submit dialog, with that thing (`sprites/slime`) already chosen. */
 export function submitToStore(base?: string) {
   void open(new Set(base ? [base] : []))
 }
@@ -39,22 +40,54 @@ export function enableSubmit(url: string, project: Project, session: Session, ap
     // The files are sent as they are in the game folder.
     await session.saveAll()
     if (Autosave.anyFailed()) return toast('Some changes could not be saved: nothing can be sent yet.')
-    const [spriteFiles, soundFiles, all] = await Promise.all([project.storage.list(SPRITES_DIR), project.storage.list(SOUNDS_DIR), project.loadSounds()])
-    // What came with a license is someone else's, the store's own items first.
-    const licensed = new Set([...spriteFiles.map((f) => `${SPRITES_DIR}/${f}`), ...soundFiles.map((f) => `${SOUNDS_DIR}/${f}`)].filter((f) => f.endsWith('.license.txt')).map((f) => f.slice(0, -'.license.txt'.length)))
-    const own = (base: string) => !licensed.has(base)
-    const [first] = chosen
-    if (first && !own(first)) return toast('It came with its own license: only what you made can be submitted.')
-
-    const choice = (base: string, name: string, picture: Node) => {
-      const input = h('input', { type: 'checkbox', checked: chosen.has(base), onchange: () => void (input.checked ? chosen.add(base) : chosen.delete(base)) })
-      return h('label', { className: 'store-choice' }, input, picture, h('span', {}, name))
+    // Everything the game has an item can hold, by what it is called here (`sprites/slime`), and what
+    // came with a license: it is someone else's, the store's own items first.
+    const dirs = ITEM_FOLDERS.filter((d) => !CODE_FOLDERS.includes(d))
+    const [lists, code, effects] = await Promise.all([
+      Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => `${dir}/${f}`))),
+      project.storage.kind === 'server' ? fetch('/__lucarne/code', { cache: 'no-store' }).then((r) => r.json() as Promise<string[]>) : [],
+      project.loadSounds(),
+    ])
+    const files = new Set([...lists.flat(), ...code].filter((f) => f.endsWith('.license.txt') || fileError(f) === null))
+    const bases = [...files].filter((f) => f === mainFile(f.replace(/\..*$/, ''))).map((f) => f.replace(/\..*$/, ''))
+    const foreign = new Set<string>()
+    for (const base of bases) {
+      const main = mainFile(base)
+      if (files.has(`${base}.license.txt`)) foreign.add(base)
+      else if (/\.(ts|glsl)$/.test(main) && isFromStore((await readText(project.storage, main)) ?? '')) foreign.add(base)
     }
-    const choices = [
-      ...app.list.names.filter((n) => !isTileset(n) && !isFont(n) && own(`${SPRITES_DIR}/${n}`)).map((n) => choice(`${SPRITES_DIR}/${n}`, n, makeThumb(app.editor.sprites.get(n)!.sprite.frames[0], 24))),
-      ...[...all].flatMap(([n, s]) => (s.value instanceof Error || !own(`${SOUNDS_DIR}/${n}`) ? [] : [choice(`${SOUNDS_DIR}/${n}`, n, sounds.picture(s.value))])),
-    ]
-    if (!choices.length) return toast('Draw a sprite or a sound of your own first.')
+    const all = new Set(bases)
+    const needed = () => withNeeds(chosen, (path) => project.storage.read(path), (base) => all.has(base))
+    const [first] = chosen
+    if (first && foreign.has(first)) return toast('It came with its own license: only what you made can be submitted.')
+
+    /** What the things ticked need, sent with them. */
+    const withIt = h('p', { className: 'muted store-with' })
+    const showNeeds = async () => {
+      const more = [...await needed()].filter((base) => !chosen.has(base))
+      withIt.textContent = more.length ? `With what it needs: ${more.join(', ')}.` : ''
+    }
+    const pictureOf = (base: string): Node => {
+      const dir = base.slice(0, base.indexOf('/'))
+      const name = base.slice(dir.length + 1)
+      const art = app.editor.sprites.get(dir === SPRITES_DIR ? name : base)
+      if (art && dir !== SOUNDS_DIR) return makeThumb(art.sprite.frames[0], 24)
+      const sound = dir === SOUNDS_DIR ? effects.get(name)?.value : undefined
+      return sound && !(sound instanceof Error) ? sounds.picture(sound) : h('span', { className: 'store-icon', html: icon(dir === MAPS_DIR ? 'map' : CODE_FOLDERS.includes(dir) || dir === SHADERS_DIR ? 'code' : 'volume') })
+    }
+    const choices = KINDS.flatMap(({ label, folders }) => {
+      const here = bases.filter((b) => folders.some((d) => b.startsWith(`${d}/`)) && !foreign.has(b))
+      return here.length ? [h('h3', {}, label), ...here.map((base) => {
+        const input = h('input', { type: 'checkbox', checked: chosen.has(base), onchange: () => {
+          if (input.checked) chosen.add(base)
+          else chosen.delete(base)
+          void showNeeds()
+        } })
+        return h('label', { className: 'store-choice' }, input, pictureOf(base), h('span', {}, base.slice(base.indexOf('/') + 1)))
+      })] : []
+    })
+    if (!choices.length) return toast('Make something of your own first.')
+    void showNeeds()
 
     const titleInput = textField({ value: title || (first ? first.replace(/^.*\//, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : ''), maxLength: MAX_LINE, placeholder: 'Slime' })
     const authorInput = textField({ value: author, maxLength: MAX_LINE, placeholder: 'Your name, as others will see it' })
@@ -67,6 +100,7 @@ export function enableSubmit(url: string, project: Project, session: Session, ap
       h('label', {}, 'Title', titleInput),
       h('label', {}, 'Author', authorInput),
       h('div', { className: 'store-choices' }, ...choices),
+      withIt,
       h('div', { className: 'format-choices', role: 'radiogroup', 'aria-label': 'License' }, ...licenses),
       h('label', { className: 'check' }, mine, 'I made it, and it may be shared under this license'))
     const res = await openDialog('Submit to the store', body, [
@@ -83,7 +117,10 @@ export function enableSubmit(url: string, project: Project, session: Session, ap
 
     title = titleInput.value.trim()
     try {
-      const files = await itemFiles({ title, author, license }, [...chosen], project.settings, (path) => project.storage.read(path))
+      const sending = await needed()
+      const theirs = [...sending].filter((base) => foreign.has(base))
+      if (theirs.length) throw new Error(`it needs ${theirs.join(', ')}, which came with a license of its own.`)
+      const files = await itemFiles({ title, author, license }, sending, project.settings, (path) => project.storage.read(path))
       // The store checks it too: here, it is said without sending anything.
       checkItem('item', files)
       const sent = await fetch(`${url}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })

@@ -26,6 +26,11 @@ const BUILT_IN = new Map(
   }),
 )
 
+/** Is it one of the engine's? A game's own of that name replaces it, everywhere. */
+export function isBuiltIn(name: string) {
+  return BUILT_IN.has(name)
+}
+
 interface Recording {
   data: Float32Array
   note: number | null

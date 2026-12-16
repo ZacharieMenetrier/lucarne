@@ -59,12 +59,33 @@ describe('a store', () => {
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
     expect(await wrong({ 'item.json': ABOUT })).toContain('nothing in it')
-    expect(await wrong({ 'item.json': ABOUT, ...sound, 'actors/slime.ts': '' })).toContain('actors/slime.ts is no file of an item')
+    expect(await wrong({ 'item.json': ABOUT, ...sound, 'render.ts': '' })).toContain('render.ts is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/hop.json': '{' })).toContain('could not be read')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/My Hop.json': '{}' })).toContain('is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE })).toContain('comes without sprites/slime.png')
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE, 'sprites/slime.png': 'a picture, says its name' })).toContain('is no PNG')
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE, 'sprites/slime.png': png(8, 8) })).toContain('is 8 × 8, its frames make 16 × 8')
+  })
+
+  it('takes anything a game folder holds that comes with what it needs', async () => {
+    const draw = 'vec4 draw(vec2 at) { return picture(at); }'
+    const code = { 'actors/slime.ts': "import { Actor } from 'lucarne'\nimport { hop } from '../code/ai/hop'", 'code/ai/hop.ts': "import '../util.ts'", 'code/util.ts': '' }
+    const map = { 'maps/cave.json': '{ "tilesets": ["rock"], "actors": [{ "actor": "slime" }], "sprites": [] }', 'tiles/rock.png': png(128, 16) }
+    const all = { ...code, ...map, 'shaders/goo.glsl': draw, 'fonts/tiny.png': png(8, 8), 'songs/walk.json': '{}', 'instruments/bird.wav': '', 'instruments/bird.json': '{}', 'services/score.ts': '' }
+    const dir = store(Object.fromEntries(Object.entries({ 'item.json': ABOUT, ...all }).map(([f, d]) => [`it/${f}`, d])))
+    expect(await readStore(dir)).toMatchObject({ items: [{ files: Object.keys(all).sort() }], errors: [] })
+    fs.rmSync(root, { recursive: true, force: true })
+
+    const says = (files) => wrong({ 'item.json': ABOUT, ...files })
+    expect(await says({ ...map })).toContain('maps/cave.json uses actors/slime.ts, which is not in the item')
+    expect(await says({ ...code, 'maps/cave.json': map['maps/cave.json'] })).toContain('uses tiles/rock.png')
+    expect(await says({ 'actors/slime.ts': code['actors/slime.ts'] })).toContain('actors/slime.ts imports code/ai/hop.ts, which is not in the item')
+    expect(await says({ 'code/a.ts': "import fs from 'node:fs'" })).toContain('code/a.ts imports node:fs')
+    expect(await says({ 'services/game.ts': '' })).toContain("services/game.ts is each game's own")
+    expect(await says({ 'shaders/sprite.glsl': draw })).toContain("would replace the engine's own")
+    expect(await says({ 'shaders/goo.glsl': 'void main() {}' })).toContain('shaders/goo.glsl:1: ')
+    expect(await says({ 'instruments/flute.json': '{}' })).toContain('comes without instruments/flute.wav')
+    expect(await says({ 'tiles/rock.json': '{}' })).toContain('comes without tiles/rock.png')
   })
 
   it('is refused when it has no items folder', async () => {
@@ -109,7 +130,7 @@ describe('a submission', () => {
 
   it('that is no item writes nothing', async () => {
     const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
-    for (const bad of [{ '../../out.json': '{}' }, { 'sounds/../../out.json': '{}' }, { 'sounds\\\\out.json': '{}' }, { 'actors/a.ts': '' }, { 'sounds/hop.json': '{' }, { 'sounds/hop.license.txt': '' }, { 'sounds/big.json': new Uint8Array(MAX_BYTES) }]) {
+    for (const bad of [{ '../../out.json': '{}' }, { 'sounds/../../out.json': '{}' }, { 'sounds\\\\out.json': '{}' }, { 'render.ts': '' }, { 'code/../../out.ts': '' }, { 'sounds/hop.json': '{' }, { 'sounds/hop.license.txt': '' }, { 'sounds/big.json': new Uint8Array(MAX_BYTES) }]) {
       await expect(takeSubmission(dir, item(bad)), Object.keys(bad)[0]).rejects.toThrow()
     }
     expect(fs.readdirSync(dir)).toEqual(['items'])
@@ -136,5 +157,5 @@ describe('a submission', () => {
 it("the sample store's items are all right", async () => {
   const { items, errors } = await readStore(path.join(import.meta.dirname, 'example-store'))
   expect(errors).toEqual([])
-  expect(items.map((i) => i.name)).toEqual(['gem', 'menu-sounds', 'slime'])
+  expect(items.map((i) => i.name)).toEqual(['gem', 'meadow', 'menu-sounds', 'shine', 'slime', 'sparkles', 'stroll', 'treasure'])
 })

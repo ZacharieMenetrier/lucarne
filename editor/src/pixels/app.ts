@@ -18,8 +18,7 @@ import { HALF_BLACK, normalizeHex, type Project } from '../project'
 import { ChangedOnDisk } from '../storage'
 import { isPlaying } from '../play/play'
 import type { Session } from '../session'
-import { isFont, isTileset, shownName, type Sprite } from '../sprite'
-import type { TagSettings } from '../../../runtime/tags'
+import { isFont, isTileset, shownName } from '../sprite'
 import { SpriteList } from './spritelist'
 import { sheet } from '../sheet'
 import { tagColor } from '../tagcolors'
@@ -295,18 +294,6 @@ export class App {
       if (err instanceof ChangedOnDisk) toast('game.json changed on disk while you changed it: it is as on disk now. Make your change again.')
       else toast(`game.json could not be saved: ${err instanceof Error ? err.message : String(err)}`)
     }
-  }
-
-  /**
-   * Adds an item of the store's: its sprites, with their license, and the tags of their boxes
-   * (see store/store.ts). The tags first: when game.json cannot be written, nothing is added.
-   */
-  async addSprites(sprites: Sprite[], license: string, { tags, collide }: TagSettings) {
-    if (tags.join() !== this.project.settings.tags.join()) {
-      await this.project.saveSettings({ ...this.project.settings, tags, collide })
-      this.editor.loadTags(tags)
-    }
-    for (const sprite of sprites) await this.list.add(sprite, license)
   }
 
   async start() {

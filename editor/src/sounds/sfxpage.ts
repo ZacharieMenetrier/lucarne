@@ -340,20 +340,6 @@ export class SoundsPage {
     return h('span', { className: 'sound-thumb-box', html: thumbnail(sound) })
   }
 
-  /** Is this sound's name free? */
-  isFree(name: string) {
-    return !this.has(name)
-  }
-
-  /** Adds a sound of the store's, with its license (see store/storepage.ts); throws when it
-   * cannot be saved. */
-  async addWithLicense(name: string, sound: Sound, license: string) {
-    await this.project.saveLicense(soundBase(name), license)
-    await this.project.saveSound(name, sound)
-    this.own.set(name, sound)
-    this.openSound(name)
-  }
-
   private async add(name: string, sound: Sound) {
     try {
       await this.project.saveSound(name, sound)

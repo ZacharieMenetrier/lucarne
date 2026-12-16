@@ -147,6 +147,16 @@ export function soundBase(name: string) {
   return `${SOUNDS_DIR}/${name}`
 }
 
+/** The files of a map. */
+export function mapBase(name: string) {
+  return `${MAPS_DIR}/${name}`
+}
+
+/** The files of a song. */
+export function songBase(name: string) {
+  return `${SONGS_DIR}/${name}`
+}
+
 /** Where the files of a board item are. */
 function filesOf(name: string): { png: string; json: string | null } {
   const base = boardBase(name)
@@ -522,31 +532,52 @@ export class Project {
   }
 
   async saveSprite(sprite: Sprite) {
-    if (isFont(sprite.name)) {
-      await this.put(`${FONTS_DIR}/${fontName(sprite.name)}.png`, await encodePng(whiteInk(sprite.frames[0])))
-      return
+    for (const [path, data] of await this.filesOfSprite(sprite)) {
+      if (data) await this.put(path, data)
+      else await this.drop(path)
     }
+  }
+
+  /** The files a sprite, a tileset or a font is saved as (null: one it must not have). */
+  async filesOfSprite(sprite: Sprite): Promise<[path: string, data: Uint8Array | null][]> {
+    const { png, json } = filesOf(sprite.name)
+    if (json === null) return [[png, await encodePng(whiteInk(sprite.frames[0]))]]
     if (isTileset(sprite.name)) {
-      const base = `${TILES_DIR}/${tilesetName(sprite.name)}`
       // An autotile's frames side by side, like a sprite's; a plain tileset is one image.
-      await this.put(`${base}.png`, await encodePng(sprite.meta.format ? composeSheet(sprite) : sprite.frames[0]))
+      const sheet = await encodePng(sprite.meta.format ? composeSheet(sprite) : sprite.frames[0])
       // The JSON only says the tiles' boxes, the tiles on a layer of their own and the
       // animations: none, no file.
       const boxes = sprite.meta.boxes ?? []
       const layers = sprite.meta.layers ?? []
       const animations = sprite.meta.animations ?? []
       const format = sprite.meta.format
-      if (format || boxes.length || layers.length || animations.length) await this.putText(`${base}.json`, serializeTilesetTiles({ boxes, layers, animations, format, frames: format ? sprite.meta.frames : undefined }))
-      else await this.drop(`${base}.json`)
-      return
+      const some = format || boxes.length || layers.length || animations.length
+      return [[png, sheet], [json, some ? encoder.encode(serializeTilesetTiles({ boxes, layers, animations, format, frames: format ? sprite.meta.frames : undefined })) : null]]
     }
-    const png = await encodePng(composeSheet(sprite))
-    await this.put(`${SPRITES_DIR}/${sprite.name}.png`, png)
-    await this.putText(`${SPRITES_DIR}/${sprite.name}.json`, serializeMeta(sprite.meta))
+    return [[png, await encodePng(composeSheet(sprite))], [json, encoder.encode(serializeMeta(sprite.meta))]]
   }
 
-  /** Saves the license of a font, a sprite or a sound (`base`: see `boardBase`, `soundBase`),
-   * in <base>.license.txt: it travels with it. */
+  /**
+   * Adds files the game does not have, all or none, and the settings they need (an item of the
+   * store's, see store/storepage.ts). They are written as another app would write them: each
+   * page hears of its own, and shows it.
+   */
+  async addFiles(files: ReadonlyMap<string, Uint8Array>, settings: GameSettings | null) {
+    if (settings) await this.storage.write(SETTINGS_FILE, encoder.encode(serializeSettings(settings)), this.versions.get(SETTINGS_FILE))
+    const written: string[] = []
+    try {
+      for (const [path, data] of files) {
+        await this.storage.write(path, data, null)
+        written.push(path)
+      }
+    } catch (err) {
+      for (const path of written) await this.storage.remove(path).catch(() => {})
+      throw err
+    }
+  }
+
+  /** Saves the license of a file (`base`: its path without its ending, see `boardBase`), in
+   * <base>.license.txt: it travels with it. */
   async saveLicense(base: string, license: string) {
     await this.putText(`${base}.license.txt`, license)
   }
@@ -566,6 +597,7 @@ export class Project {
     if (isTileset(name)) {
       await this.drop(`${TILES_DIR}/${tilesetName(name)}.png`)
       await this.drop(`${TILES_DIR}/${tilesetName(name)}.json`)
+      await this.drop(`${TILES_DIR}/${tilesetName(name)}.license.txt`)
       return
     }
     await this.drop(`${SPRITES_DIR}/${name}.png`)
@@ -594,6 +626,7 @@ export class Project {
 
   async deleteMap(name: string) {
     await this.drop(`${MAPS_DIR}/${name}.json`)
+    await this.drop(`${MAPS_DIR}/${name}.license.txt`)
   }
 
   /** One JSON file made into something: null when there is none, its error when it cannot be read. */
@@ -688,6 +721,7 @@ export class Project {
 
   async deleteSong(name: string) {
     await this.drop(`${SONGS_DIR}/${name}.json`)
+    await this.drop(`${SONGS_DIR}/${name}.license.txt`)
   }
 
   /**

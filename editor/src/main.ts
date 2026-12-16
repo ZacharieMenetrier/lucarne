@@ -39,12 +39,13 @@ async function main() {
   await app.start()
   const world = new WorldPage(project, app, session)
   await world.load()
-  await new MusicPage(project, session).load()
+  const music = new MusicPage(project, session)
+  await music.load()
   const sounds = new SoundsPage(project, session)
   await sounds.load()
   if (store !== null) {
     enableSubmit(store, project, session, app, sounds)
-    buildStorePage(store, project, app, sounds)
+    buildStorePage(store, project, session, music, sounds)
   }
   if (storage.kind === 'server') {
     await new CodePage(project, session, world).load()

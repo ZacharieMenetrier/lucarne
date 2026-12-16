@@ -13,7 +13,7 @@ my-game/
                        "frames": [{ "duration": 100 }],  // each may list its points and its boxes
                        "origin": { "x": 8, "y": 15 },    // a pixel; its top left if left out
                        "place": true }   // optional: placed on maps by itself (world.md)
-  sprites/hero.license.txt   its license, when it has one (from the store); a sound has one too
+  sprites/hero.license.txt   its license, when it has one (from the store); every kind of file here can have one
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
   tiles/outdoor.json its format and frames (an autotile), the boxes of its tiles, its tiles on
                      a layer of their own and its animations, only when it has some (maps.md)

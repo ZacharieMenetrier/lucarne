@@ -1,26 +1,45 @@
-// The store's logic, without the DOM (decisions/store.md): reading an item, and fitting it to
-// the game it is added to: its colors, its names, the tags of its boxes. The page
-// (storepage.ts) shows the items and adds them.
+// The store's logic, without the DOM (decisions/store.md): reading an item, fitting it to the
+// game it is added to (its colors, its names, its tags and layers, its maps' place in the
+// world), and making one of the game's own files. The page (storepage.ts) shows the items and
+// adds them; the dialog (submit.ts) sends one.
 
 import { replaceColors } from '../bitmap'
 import { colorToHex, hexToColor, type Color } from '../color'
-import { MAX_SIZE, boxTags, parseMeta, type Sprite } from '../sprite'
-import { parseSettings } from '../../../runtime/game'
+import { parseMap, reframe, renameSprite, renameTileset, serializeMap, type GameMap } from '../map'
+import { boardBase } from '../project'
+import { MAX_SIZE, boxTags, isFont, isTileset, parseMeta, parseTilesetTiles, type Sprite } from '../sprite'
+import { parseSettings, serializeSettings, type GameSettings } from '../../../runtime/game'
+import { MAX_LAYERS, type LayerSettings } from '../../../runtime/layers'
 import { oklab } from '../../../runtime/palette'
+import { parseSong, serializeSong, type Song } from '../../../runtime/sound/sound'
 import { parseSound, type Sound } from '../../../runtime/sound/sfx'
 import { TAG_SLOTS, normalCollide, type TagSettings } from '../../../runtime/tags'
-import { SETTINGS_FILE, SOUNDS_DIR, SPRITES_DIR } from '../../../server/layout.mjs'
+import { ACTORS_DIR, CODE_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
 import { NAME_RE } from '../../../server/names.mjs'
-import { ITEMS_DIR, ITEM_FILE, LICENSES, type License, type StoreItem } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, LICENSES, fileError, hasCode, importsOf, type License, type StoreItem } from '../../../server/storeformat.mjs'
 
 export type { StoreItem }
 
-/** An item's art and sounds, as drawn, by name. */
+const decoder = new TextDecoder()
+const encoder = new TextEncoder()
+
+/** The folder of a file, its path without its ending (what its thing is called here: `sprites/slime`), and that ending. */
+function partsOf(path: string) {
+  const [, base, ext] = /^([^.]*)\.(.+)$/.exec(path)!
+  return { dir: base.slice(0, base.indexOf('/')), base, name: base.slice(base.indexOf('/') + 1), ext }
+}
+
+/** An item read: its files, and what they hold. */
 export interface ItemContents {
-  sprites: Sprite[]
+  item: StoreItem
+  files: Map<string, Uint8Array>
+  /** Its sprites, tilesets and fonts as drawn, by their names on the board. */
+  art: Sprite[]
+  maps: GameMap[]
+  songs: Map<string, Song>
   sounds: Map<string, Sound>
-  /** The tags its boxes are drawn with. */
-  tags: TagSettings
+  /** Its game.json: the tags and the layers it uses, its tile size. */
+  settings: GameSettings
 }
 
 /** The items of a store's index.json. One this editor does not know how to add is left out. */
@@ -31,96 +50,164 @@ export function parseIndex(text: string): StoreItem[] {
     typeof i?.name === 'string' && NAME_RE.test(i.name) &&
     typeof i.title === 'string' && typeof i.author === 'string' &&
     typeof i.license === 'string' && Object.hasOwn(LICENSES, i.license) &&
-    Array.isArray(i.files) && i.files.every((f) => f === SETTINGS_FILE || fileOf(f) !== null))
+    Array.isArray(i.files) && i.files.every((f) => typeof f === 'string' && fileError(f) === null))
 }
 
-/** A file of an item: its folder, its name and its ending; null for what an item cannot hold. */
-function fileOf(path: unknown): { dir: string; name: string; ext: string } | null {
-  const [, dir, name, ext] = (typeof path === 'string' && /^([a-z]+)\/([^/.]+)\.(png|json)$/.exec(path)) || []
-  if (!NAME_RE.test(name ?? '')) return null
-  return dir === SPRITES_DIR || (dir === SOUNDS_DIR && ext === 'json') ? { dir, name, ext } : null
-}
-
-/** The names of an item's sprites, or of its sounds. */
-export function namesIn(item: StoreItem, dir: string): string[] {
-  return [...new Set(item.files.map(fileOf).filter((f) => f?.dir === dir).map((f) => f!.name))]
+/** The files of an item in these folders. */
+export function filesIn(item: StoreItem, folders: readonly string[]): string[] {
+  return item.files.filter((f) => folders.some((d) => f.startsWith(`${d}/`)))
 }
 
 /**
- * Reads an item: `read` gives a file of the store, `makeSprite` makes a sprite of its two
- * files, as the project does for the game's own.
+ * Reads an item: `read` gives a file of the store, `makeSprite` makes a sprite, a tileset or a
+ * font of its files, as the project does for the game's own. Throws when the item cannot be
+ * added to a game of that tile size: tiles fit no other.
  */
 export async function readItem(
   item: StoreItem,
+  tileSize: number,
   read: (path: string) => Promise<Uint8Array>,
-  makeSprite: (name: string, png: Uint8Array, json: string) => Promise<Sprite>,
+  makeSprite: (name: string, files: { png: Uint8Array; json: string | null }) => Promise<Sprite>,
 ): Promise<ItemContents> {
-  const file = (path: string) => read(`${ITEMS_DIR}/${item.name}/${path}`)
-  const text = async (path: string) => new TextDecoder().decode(await file(path))
-  const [sprites, sounds, settings] = await Promise.all([
-    Promise.all(namesIn(item, SPRITES_DIR).map(async (name) => {
-      const [png, json] = await Promise.all([file(`${SPRITES_DIR}/${name}.png`), text(`${SPRITES_DIR}/${name}.json`)])
-      const sprite = await makeSprite(name, png, json)
-      if (sprite.meta.frameWidth > MAX_SIZE || sprite.meta.frameHeight > MAX_SIZE) throw new Error(`${name} is larger than ${MAX_SIZE} pixels`)
-      return sprite
-    })),
-    Promise.all(namesIn(item, SOUNDS_DIR).map(async (name) => [name, parseSound(await text(`${SOUNDS_DIR}/${name}.json`))] as const)),
-    item.files.includes(SETTINGS_FILE) ? text(SETTINGS_FILE) : null,
-  ])
-  const { tags, collide } = parseSettings(settings)
-  return { sprites, sounds: new Map(sounds), tags: { tags, collide } }
+  const files = new Map(await Promise.all(item.files.map(async (f) => [f, await read(`${ITEMS_DIR}/${item.name}/${f}`)] as const)))
+  const text = (path: string) => (files.has(path) ? decoder.decode(files.get(path)) : null)
+  const settings = parseSettings(text(SETTINGS_FILE))
+  if (settings.tileSize !== tileSize && filesIn(item, [TILES_DIR, MAPS_DIR]).length) throw new Error(`its tiles are ${settings.tileSize} pixels wide, and this game's are ${tileSize}`)
+  const each = (dir: string, ext: string) => filesIn(item, [dir]).map(partsOf).filter((p) => p.ext === ext)
+  const art = await Promise.all([SPRITES_DIR, TILES_DIR, FONTS_DIR].flatMap((dir) => each(dir, 'png')).map(async ({ dir, base, name }) => {
+    const sprite = await makeSprite(dir === SPRITES_DIR ? name : base, { png: files.get(`${base}.png`)!, json: text(`${base}.json`) })
+    if (sprite.frames.some((f) => f.width > MAX_SIZE || f.height > MAX_SIZE)) throw new Error(`${name} is larger than ${MAX_SIZE} pixels`)
+    return sprite
+  }))
+  return {
+    item,
+    files,
+    art,
+    maps: each(MAPS_DIR, 'json').map(({ base, name }) => parseMap(name, text(`${base}.json`)!)),
+    songs: new Map(each(SONGS_DIR, 'json').map(({ base, name }) => [name, parseSong(text(`${base}.json`)!)])),
+    sounds: new Map(each(SOUNDS_DIR, 'json').map(({ base, name }) => [name, parseSound(text(`${base}.json`)!)])),
+    settings,
+  }
 }
 
 /** Is this item one that `words` look for: every one of them in its title, its author or its
- * files' names? With a `folder` (`sounds`), it must hold something of that kind too. */
-export function isFound(item: StoreItem, words: string, folder = ''): boolean {
-  if (folder && !item.files.some((f) => f.startsWith(`${folder}/`))) return false
+ * files' names? With `folders` (a kind's), it must hold something in one of them too. */
+export function isFound(item: StoreItem, words: string, folders: readonly string[] = []): boolean {
+  if (folders.length && !filesIn(item, folders).length) return false
   const text = [item.title, item.author, item.name, ...item.files].join(' ').toLowerCase()
   return words.toLowerCase().split(/\s+/).every((w) => text.includes(w))
 }
 
-/**
- * The files of an item made of the game's own: `chosen` (`sprites/<name>`, `sounds/<name>`) as
- * `read` gives them, its item.json, and a game.json with the tags its boxes have, when they have some.
- */
-export async function itemFiles(
-  about: { title: string; author: string; license: License },
-  chosen: readonly string[],
-  game: TagSettings,
-  read: (path: string) => Promise<Uint8Array | null>,
-): Promise<Map<string, Uint8Array>> {
-  const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n')
-  const files = new Map<string, Uint8Array>([[ITEM_FILE, text(about)]])
-  const used = new Set<number>()
-  for (const base of [...chosen].sort()) {
-    for (const ext of base.startsWith(`${SPRITES_DIR}/`) ? ['json', 'png'] : ['json']) {
-      const data = await read(`${base}.${ext}`)
-      if (!data) throw new Error(`${base}.${ext} is not in the game folder any more`)
-      files.set(`${base}.${ext}`, data)
+// --- Adding -----------------------------------------------------------------------
+
+/** What an item is fitted to. */
+export interface FitGame {
+  settings: GameSettings
+  palette: readonly string[]
+  maps: readonly { x: number; y: number; width: number; height: number }[]
+  /** Does the game have something of that name already (`sprites/slime`)? */
+  taken: (base: string) => boolean
+}
+
+/** An item as a game gets it. */
+export interface FittedItem {
+  art: Sprite[]
+  /** Every other file, by its path in the game. */
+  files: Map<string, Uint8Array>
+  /** The game's settings with the tags and layers it brings; null when it brings none. */
+  settings: GameSettings | null
+  /** What was added, by name, without its folder. */
+  names: string[]
+}
+
+/** Fits an item to a game; throws what stops it, before anything is written. */
+export function fitItem({ item, files, art, maps, songs, settings }: ItemContents, game: FitGame): FittedItem {
+  const code = hasCode(item.files)
+  const names = namesFor(item, code, game.taken)
+  const renamed = (dir: string, name: string) => names.get(`${dir}/${name}`)?.slice(dir.length + 1) ?? name
+
+  const colors = matchColors(art, game.palette)
+  const tags = fitTags(usedTags(art, code ? settings.tags : []), settings, game.settings)
+  const layers = fitLayers(code ? settings.layers : usedLayers(art), settings, game.settings)
+  const fittedArt = recolored(art, colors).map((s) => {
+    const base = names.get(boardBase(s.name))!
+    return fitSprite(s, isTileset(s.name) || isFont(s.name) ? base : renamed(SPRITES_DIR, s.name), tags.slots, settings.defaultLayer)
+  })
+
+  const out = new Map<string, Uint8Array>()
+  const license = (base: string, changed: boolean) => out.set(`${base}.license.txt`, encoder.encode(licenseText(item, changed)))
+  for (const s of fittedArt) license(boardBase(s.name), !isFont(s.name) && colors.size > 0)
+  for (const [path, data] of files) {
+    if (path === SETTINGS_FILE) continue
+    const { dir, base, ext, name } = partsOf(path)
+    if (([SPRITES_DIR, TILES_DIR, FONTS_DIR, MAPS_DIR] as string[]).includes(dir)) continue
+    const to = names.get(base)!
+    if (CODE_FOLDERS.includes(dir) || dir === SHADERS_DIR) {
+      // Code has no file next to it: who made it is said at its top.
+      const top = licenseText(item, false).trimEnd().split('\n').map((l) => `// ${l}\n`).join('')
+      out.set(`${to}.${ext}`, encoder.encode(`${top}\n${decoder.decode(data)}`))
+      continue
     }
-    if (base.startsWith(`${SPRITES_DIR}/`)) for (const tag of boxTags(parseMeta(new TextDecoder().decode(files.get(`${base}.json`)!)))) used.add(tag)
+    license(to, false)
+    if (dir !== SONGS_DIR) out.set(`${to}.${ext}`, data)
+    else {
+      const song = songs.get(name)!
+      out.set(`${to}.json`, encoder.encode(serializeSong({ ...song, instruments: song.instruments.map((p) => ({ ...p, instrument: renamed(INSTRUMENTS_DIR, p.instrument) })) })))
+    }
   }
-  if (used.size) {
-    files.set(SETTINGS_FILE, text({
-      // The first slot always has a name; the others only when a box has their tag.
-      tags: game.tags.map((name, i) => (i === 0 || used.has(i) ? name : '')),
-      collide: game.collide.filter(([a, b]) => used.has(a) && used.has(b)),
-    }))
+  // Last: a map shows what the others hold.
+  for (const map of placeMaps(maps, game)) {
+    for (const t of new Set(map.tilesets)) renameTileset(map, t, renamed(TILES_DIR, t))
+    for (const s of new Set(map.sprites.map((p) => p.sprite))) renameSprite(map, s, renamed(SPRITES_DIR, s))
+    const base = names.get(`${MAPS_DIR}/${map.name}`)!
+    license(base, false)
+    out.set(`${base}.json`, encoder.encode(serializeMap(map)))
   }
-  return files
+
+  const now: GameSettings = { ...game.settings, tags: tags.tags, collide: tags.collide, layers }
+  return {
+    art: fittedArt,
+    files: out,
+    settings: serializeSettings(now) === serializeSettings(game.settings) ? null : now,
+    names: [...new Set([...names.values()].map((b) => b.slice(b.indexOf('/') + 1)))],
+  }
+}
+
+/**
+ * The name in the game of each thing of an item (`sprites/slime` → `sprites/slime2`). Code
+ * names things in its text, so an item with code keeps its names, and cannot be added to a
+ * game that has one of them. Only its songs name its instruments: those can always change.
+ */
+function namesFor(item: StoreItem, code: boolean, taken: (base: string) => boolean): Map<string, string> {
+  const bases = [...new Set(item.files.filter((f) => f !== SETTINGS_FILE).map((f) => partsOf(f).base))]
+  const fixed = code ? bases.filter((b) => !b.startsWith(`${INSTRUMENTS_DIR}/`)) : []
+  const clash = fixed.filter(taken)
+  if (clash.length) throw new Error(`the game already has ${clash.join(', ')}, and its code goes by ${clash.length === 1 ? 'that name' : 'those names'}`)
+  return new Map([...fixed.map((b) => [b, b] as const), ...freeNames(bases.filter((b) => !fixed.includes(b)), (b) => !taken(b))])
+}
+
+/**
+ * The names an item's things get in the game: their own, or when one is taken, all with the
+ * same number after them (slime2, slime-hop2), so that they still read as a set.
+ */
+export function freeNames(names: readonly string[], isFree: (name: string) => boolean): Map<string, string> {
+  for (let i = 1; ; i++) {
+    const named = names.map((n) => [n, i === 1 ? n : `${n}${i}`] as const)
+    if (named.every(([, to]) => isFree(to))) return new Map(named)
+  }
 }
 
 /**
  * The colors of an item that change in a game of this palette, each with the one it becomes:
  * the nearest to it, as the eye sees them (Oklab). See-through colors stay as they are, and so
- * does everything in a game whose palette has no opaque color.
+ * does everything in a game whose palette has no opaque color. A font is drawn in white only.
  */
-export function matchColors(sprites: readonly Sprite[], palette: readonly string[]): Map<Color, Color> {
+export function matchColors(art: readonly Sprite[], palette: readonly string[]): Map<Color, Color> {
   const inks = palette.map(hexToColor).filter(isOpaque).map((color) => ({ color, lab: labOf(color) }))
   const out = new Map<Color, Color>()
   if (!inks.length) return out
   const seen = new Set<Color>()
-  for (const s of sprites) for (const f of s.frames) for (const c of f.data) seen.add(c)
+  for (const s of art) if (!isFont(s.name)) for (const f of s.frames) for (const c of f.data) seen.add(c)
   for (const c of seen) {
     if (!isOpaque(c)) continue
     const [l, a, b] = labOf(c)
@@ -141,37 +228,37 @@ export function matchColors(sprites: readonly Sprite[], palette: readonly string
 const isOpaque = (c: Color) => c >>> 24 === 255
 const labOf = (c: Color) => oklab(parseInt(colorToHex(c).slice(1), 16))
 
-/** Sprites in other colors (see `matchColors`): copies, the ones given stay as drawn. */
-export function recolored(sprites: readonly Sprite[], colors: ReadonlyMap<Color, Color>): Sprite[] {
-  return sprites.map((s) => {
+/** Art in other colors (see `matchColors`): copies, the ones given stay as drawn. */
+export function recolored(art: readonly Sprite[], colors: ReadonlyMap<Color, Color>): Sprite[] {
+  return art.map((s) => {
     const frames = s.frames.map((f) => f.clone())
-    for (const f of frames) replaceColors(f, colors)
+    if (!isFont(s.name)) for (const f of frames) replaceColors(f, colors)
     return { ...s, meta: structuredClone(s.meta), frames }
   })
 }
 
-/**
- * The names an item's files get in the game: their own, or when one is taken, all with the
- * same number after them (slime2, slime-hop2), so that they still read as a set.
- */
-export function freeNames(names: readonly string[], isFree: (name: string) => boolean): Map<string, string> {
-  for (let i = 1; ; i++) {
-    const named = names.map((n) => [n, i === 1 ? n : `${n}${i}`] as const)
-    if (named.every(([, to]) => isFree(to))) return new Map(named)
-  }
+/** The tags of the boxes drawn on art (a sprite's are its frames', a tileset's its tiles'), and
+ * those `named`, which code may name. */
+function usedTags(art: readonly Sprite[], named: readonly string[]): number[] {
+  const drawn = art.flatMap((s) => [...boxTags(s.meta), ...(s.meta.boxes ?? []).map((b) => b.tag)])
+  return [...new Set([...drawn, ...named.flatMap((n, i) => (n ? [i] : []))])].sort((a, b) => a - b)
+}
+
+/** The layers art asks for. */
+function usedLayers(art: readonly Sprite[]): string[] {
+  return art.flatMap((s) => [...(s.meta.layer ? [s.meta.layer] : []), ...(s.meta.layers ?? []).map((l) => l.layer)])
 }
 
 /**
- * Takes the tags of an item's boxes into a game's: each by its name, a name the game lacks in
+ * Takes the tags `used` of an item into a game's: each by its name, a name the game lacks in
  * its first unused slot, where it collides with what it does in the item. How two tags the game had
  * already collide is the game's, and stays. `slots` gives the game's slot for the item's.
  */
-export function fitTags(sprites: readonly Sprite[], item: TagSettings, game: TagSettings): TagSettings & { slots: Map<number, number> } {
+export function fitTags(used: readonly number[], item: TagSettings, game: TagSettings): TagSettings & { slots: Map<number, number> } {
   const tags = [...game.tags]
   const slots = new Map<number, number>()
   const added = new Set<number>()
-  const used = new Set(sprites.flatMap((s) => s.meta.frames.flatMap((f) => (f.boxes ?? []).map((b) => b.tag))))
-  for (const tag of [...used].sort((a, b) => a - b)) {
+  for (const tag of used) {
     const name = item.tags[tag]
     if (!name) throw new Error('it has a box whose tag has no name')
     let slot = tags.indexOf(name)
@@ -193,20 +280,183 @@ export function fitTags(sprites: readonly Sprite[], item: TagSettings, game: Tag
   return { tags, collide: normalCollide([...kept, ...brought]), slots }
 }
 
-/** A sprite of an item as the game gets it: its name there, its boxes' tags the game's, and
- * the game's default layer (layers are the game's). */
-export function fitSprite(sprite: Sprite, name: string, slots: ReadonlyMap<number, number>): Sprite {
+/**
+ * The game's layers with the ones `used` of an item it lacks, each put just above the layer
+ * it is above in the item (or under the one it is under). The item's default layer is the
+ * game's, whatever its name.
+ */
+export function fitLayers(used: readonly string[], item: LayerSettings, game: LayerSettings): string[] {
+  const out = [...game.layers]
+  const inGame = (name: string) => out.indexOf(name === item.defaultLayer ? game.defaultLayer : name)
+  item.layers.forEach((name, i) => {
+    if (!used.includes(name) || inGame(name) >= 0) return
+    if (out.length >= MAX_LAYERS) throw new Error(`a game has ${MAX_LAYERS} layers at most, and the item brings “${name}”`)
+    const under = item.layers.slice(0, i).map(inGame).filter((k) => k >= 0)
+    const over = item.layers.slice(i + 1).map(inGame).filter((k) => k >= 0)
+    out.splice(under.length ? under[under.length - 1] + 1 : over.length ? over[0] : out.length, 0, name)
+  })
+  return out
+}
+
+/** A piece of art of an item as the game gets it: its name there, its boxes' tags the game's,
+ * and the game's default layer where it was on the item's. */
+export function fitSprite(sprite: Sprite, name: string, slots: ReadonlyMap<number, number>, defaultLayer: string): Sprite {
   const meta = structuredClone(sprite.meta)
-  delete meta.layer
-  for (const f of meta.frames) {
-    if (f.boxes) f.boxes = f.boxes.map((b) => ({ ...b, tag: slots.get(b.tag)! })).sort((a, b) => a.tag - b.tag)
-  }
+  const fit = <T extends { tag: number }>(boxes: T[]) => boxes.map((b) => ({ ...b, tag: slots.get(b.tag)! })).sort((a, b) => a.tag - b.tag)
+  if (meta.layer === defaultLayer) delete meta.layer
+  if (meta.layers) meta.layers = meta.layers.filter((l) => l.layer !== defaultLayer)
+  if (meta.boxes) meta.boxes = fit(meta.boxes)
+  for (const f of meta.frames) if (f.boxes) f.boxes = fit(f.boxes)
   return { ...sprite, name, meta }
 }
 
-/** The license that goes with each file of an item (<name>.license.txt): who made it, and what
- * changed, as CC BY asks. */
+/** The cells left between the game's maps and an item's: maps that touch are walked between. */
+const MAP_GAP = 2
+
+/**
+ * The maps of an item in the game's world: right of every map there, as they are to each
+ * other. One smaller than the game's screen gets empty cells, as no map may be.
+ */
+function placeMaps(maps: readonly GameMap[], { maps: there, settings }: FitGame): GameMap[] {
+  if (!maps.length) return []
+  const left = Math.min(...maps.map((m) => m.x))
+  const top = Math.min(...maps.map((m) => m.y))
+  const x = there.length ? Math.max(...there.map((m) => m.x + m.width)) + MAP_GAP : 0
+  const y = there.length ? Math.min(...there.map((m) => m.y)) : 0
+  const placed = maps.map((m) => {
+    // Moved with what it holds, then grown: what it places is told from its top left corner.
+    const moved = { ...m, x: m.x - left + x, y: m.y - top + y }
+    return reframe(moved, moved.x, moved.y, Math.max(m.width, settings.columns), Math.max(m.height, settings.rows), settings.tileSize)
+  })
+  const overlap = placed.some((a, i) => placed.slice(i + 1).some((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height))
+  if (overlap) throw new Error("its maps are smaller than this game's screen, and too close to each other to grow")
+  return placed
+}
+
+/** Where the license of each thing of an item starts, as `isFromStore` finds it. */
+const FROM_STORE = ', from the Lucarne store.'
+
+/** The license that goes with each file of an item (<name>.license.txt, or the top of its
+ * code): who made it, and what changed, as CC BY asks. */
 export function licenseText(item: StoreItem, changed: boolean): string {
   const { name, url } = LICENSES[item.license]
-  return `"${item.title}" by ${item.author}, from the Lucarne store.\nLicense: ${name}, ${url}\n${changed ? "Changed: its colors are the game's.\n" : ''}`
+  return `"${item.title}" by ${item.author}${FROM_STORE}\nLicense: ${name}, ${url}\n${changed ? "Changed: its colors are the game's.\n" : ''}`
+}
+
+/** Is this code from the store, by what is at its top? */
+export function isFromStore(code: string): boolean {
+  return /^\/\/ [^\n]*/.exec(code)?.[0].trimEnd().endsWith(FROM_STORE) ?? false
+}
+
+// --- Submitting -------------------------------------------------------------------
+
+/** What code calls the things of each folder by: `sprite('slime')`. */
+const CALLED: readonly (readonly [RegExp, string])[] = [
+  [/\bsprite\(\s*(['"`])([a-z0-9_-]+)\1/g, SPRITES_DIR],
+  [/\bsound\(\s*(['"`])([a-z0-9_-]+)\1/g, SOUNDS_DIR],
+  [/\bsong\(\s*(['"`])([a-z0-9_-]+)\1/g, SONGS_DIR],
+  [/\bshader\(\s*(['"`])([a-z0-9_-]+)\1/g, SHADERS_DIR],
+  [/\bfont\(\s*(['"`])([a-z0-9_-]+)\1/g, FONTS_DIR],
+  [/\b(?:map|addMap)\(\s*(['"`])([a-z0-9_-]+)\1/g, MAPS_DIR],
+  [/\btileset:\s*(['"`])([a-z0-9_-]+)\1/g, TILES_DIR],
+]
+
+/** The files of a thing of the game (`sprites/slime`), by their endings: the first it must have. */
+const ENDINGS: Record<string, readonly string[]> = {
+  [SPRITES_DIR]: ['png', 'json'],
+  [TILES_DIR]: ['png', 'json'],
+  [FONTS_DIR]: ['png'],
+  [MAPS_DIR]: ['json'],
+  [SONGS_DIR]: ['json'],
+  [INSTRUMENTS_DIR]: ['wav', 'json'],
+  [SOUNDS_DIR]: ['json'],
+  [SHADERS_DIR]: ['glsl'],
+  [ACTORS_DIR]: ['ts'],
+  [SERVICES_DIR]: ['ts'],
+  [CODE_DIR]: ['ts'],
+}
+
+const dirOf = (base: string) => base.slice(0, base.indexOf('/'))
+/** The file a thing of the game cannot be without. */
+export const mainFile = (base: string) => `${base}.${ENDINGS[dirOf(base)][0]}`
+
+/**
+ * What is chosen with all it needs to work in another game: a map its tilesets, actors and
+ * sprites, a song its instruments, code what it imports and what it names in its calls, and what
+ * these need in turn. `has`: the game has that one (the engine's own instruments are in no item).
+ */
+export async function withNeeds(chosen: Iterable<string>, read: (path: string) => Promise<Uint8Array | null>, has: (base: string) => boolean): Promise<Set<string>> {
+  const out = new Set(chosen)
+  // A set goes on with what is added to it meanwhile.
+  for (const base of out) {
+    const dir = dirOf(base)
+    const isCode = CODE_FOLDERS.includes(dir)
+    if (!isCode && dir !== MAPS_DIR && dir !== SONGS_DIR) continue
+    const data = await read(mainFile(base))
+    if (!data) continue
+    const text = decoder.decode(data)
+    const needs: string[] = []
+    if (dir === MAPS_DIR) {
+      const map = parseMap(base, text)
+      needs.push(...map.tilesets.map((t) => `${TILES_DIR}/${t}`), ...map.actors.map((a) => `${ACTORS_DIR}/${a.actor}`), ...map.sprites.map((s) => `${SPRITES_DIR}/${s.sprite}`))
+    } else if (dir === SONGS_DIR) needs.push(...parseSong(text).instruments.map((p) => `${INSTRUMENTS_DIR}/${p.instrument}`))
+    else {
+      needs.push(...importsOf(mainFile(base), text).map((f) => f.replace(/\.ts$/, '')))
+      for (const [call, folder] of CALLED) for (const m of text.matchAll(call)) needs.push(`${folder}/${m[2]}`)
+    }
+    for (const n of needs) if (has(n)) out.add(n)
+  }
+  return out
+}
+
+/**
+ * The files of an item made of the game's own: `chosen` (`sprites/<name>`, `actors/<name>`…, see
+ * `withNeeds`) as `read` gives them, its item.json, and a game.json with what it uses of the
+ * game's: its tile size, the tags and the layers its art has or its code names.
+ */
+export async function itemFiles(
+  about: { title: string; author: string; license: License },
+  chosen: Iterable<string>,
+  game: GameSettings,
+  read: (path: string) => Promise<Uint8Array | null>,
+): Promise<Map<string, Uint8Array>> {
+  const files = new Map<string, Uint8Array>([[ITEM_FILE, encoder.encode(JSON.stringify(about, null, 2) + '\n')]])
+  const tags = new Set<number>()
+  const layers = new Set<string>()
+  let tiles = false
+  for (const base of [...chosen].sort()) {
+    const dir = dirOf(base)
+    for (const ext of [...ENDINGS[dir]].sort()) {
+      const data = await read(`${base}.${ext}`)
+      if (data) files.set(`${base}.${ext}`, data)
+      else if (`${base}.${ext}` === mainFile(base) || dir === SPRITES_DIR) throw new Error(`${base}.${ext} is not in the game folder any more`)
+    }
+    if (dir === TILES_DIR || dir === MAPS_DIR) tiles = true
+    const json = files.get(`${base}.json`)
+    if (json && dir === SPRITES_DIR) {
+      const meta = parseMeta(decoder.decode(json))
+      for (const t of boxTags(meta)) tags.add(t)
+      if (meta.layer) layers.add(meta.layer)
+    } else if (json && dir === TILES_DIR) {
+      const said = parseTilesetTiles(decoder.decode(json), game.tileSize)
+      for (const b of said.boxes) tags.add(b.tag)
+      for (const l of said.layers) layers.add(l.layer)
+    } else if (CODE_FOLDERS.includes(dir)) {
+      const text = decoder.decode(files.get(`${base}.ts`))
+      const named = (name: string) => name !== '' && ["'", '"', '`'].some((q) => text.includes(q + name + q))
+      game.tags.forEach((t, i) => named(t) && tags.add(i))
+      for (const l of game.layers) if (named(l)) layers.add(l)
+    }
+  }
+  layers.delete(game.defaultLayer)
+  if (tags.size || layers.size || tiles) {
+    files.set(SETTINGS_FILE, encoder.encode(serializeSettings({
+      ...game,
+      // The first slot always has a name; the others only when something has their tag.
+      tags: game.tags.map((name, i) => (i === 0 || tags.has(i) ? name : '')),
+      collide: game.collide.filter(([a, b]) => tags.has(a) && tags.has(b)),
+      layers: game.layers.filter((l) => l === game.defaultLayer || layers.has(l)),
+    })))
+  }
+  return files
 }
