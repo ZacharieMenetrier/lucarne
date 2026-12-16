@@ -29,7 +29,7 @@ import { mapStack, type SourceMap } from '../code/code'
 import { openCode } from '../code/codelinks'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { mapBase, type Project } from '../project'
-import { storeUrl, submitToStore } from '../store/submit'
+import { submitToStore, submitUrl } from '../store/submit'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
 import { nameError, uniqueName } from '../../../server/names.mjs'
@@ -1015,7 +1015,7 @@ export class WorldPage {
                 ? { label: 'Unfreeze its actors', run: () => w.setFrozen(name, false) }
                 : { label: 'Freeze its actors', run: () => w.setFrozen(name, true) },
               { label: 'Duplicate', run: () => void this.duplicateMap(name) },
-              ...(storeUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(mapBase(name)) }] : []),
+              ...(submitUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(mapBase(name)) }] : []),
               { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
             ]).el))
         if (folded) continue

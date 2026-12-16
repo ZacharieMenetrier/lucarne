@@ -7,7 +7,9 @@
 //   submissions/<name>/            the same, not in the store yet: moved to items/, it is
 //
 // What is wrong with an item is said by `checkItem` (storeformat.mjs), the same for all.
-// `lucarne dev --local-store <folder>` serves one on this computer (`lucarneStore`):
+// `lucarne store <folder>` makes it into plain files, `<folder>/dist/`, for any static host
+// (`buildStore`): the store online is that, on Cloudflare. `lucarne dev --local-store <folder>`
+// serves one on this computer (`lucarneStore`), at the same paths:
 //
 //   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, license, files }] }
 //   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
@@ -18,7 +20,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
-import { ITEMS_DIR, ITEM_FILE, MAX_PACKED, SUBMISSIONS_DIR, checkItem, unpackItem } from './storeformat.mjs'
+import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, MAX_PACKED, SUBMISSIONS_DIR, checkItem, hasCode, unpackItem } from './storeformat.mjs'
+
+/** Where `buildStore` writes the store, in its folder: what is put online. */
+export const BUILD_DIR = 'dist'
 
 /** What the editor and `lucarne dev` write in any game folder: no part of the item. */
 const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, ENGINE_DIR]
@@ -63,6 +68,39 @@ async function readFiles(dir, under = '') {
 }
 
 /**
+ * Writes the store in `root` as plain files into `root/dist/` (emptied first), at the paths
+ * `lucarneStore` serves: `index.json`, `items/<name>/<file>`, and `_headers`, which lets the
+ * editor read them from another site. Throws what is wrong, every item's, and writes nothing
+ * then: an item that does not pass stops the store from being put online. Gives the items.
+ *
+ * Online, no item holds scripts yet: a game's code still runs next to the editor's GitHub token
+ * (decisions/store.md). Maps with actors wait with them, as their actors are scripts.
+ */
+export async function buildStore(root) {
+  const { items, errors } = await readStore(root)
+  for (const item of items) {
+    if (hasCode(item.files)) errors.push(`${item.name}: it has scripts (${CODE_FOLDERS.join('/, ')}/), which the store online does not take yet.`)
+  }
+  if (errors.length) throw new Error(errors.join('\n'))
+  const out = path.join(root, BUILD_DIR)
+  await fs.rm(out, { recursive: true, force: true })
+  for (const item of items) {
+    const files = await readFiles(path.join(root, ITEMS_DIR, item.name))
+    for (const file of item.files) {
+      const to = path.join(out, ITEMS_DIR, item.name, file)
+      await fs.mkdir(path.dirname(to), { recursive: true })
+      await fs.writeFile(to, files.get(file))
+    }
+  }
+  await fs.mkdir(out, { recursive: true })
+  await fs.writeFile(path.join(out, 'index.json'), JSON.stringify({ items }))
+  // Static files on Cloudflare take their headers from this file: any site may read them (the
+  // editor runs on GitHub Pages, and on this computer).
+  await fs.writeFile(path.join(out, '_headers'), '/*\n  Access-Control-Allow-Origin: *\n')
+  return items
+}
+
+/**
  * Takes an item submitted into submissions/, under a name made from its title that neither the
  * store nor another submission has, and gives that name. Throws what is wrong with it: nothing
  * is written then.
@@ -85,12 +123,17 @@ export async function takeSubmission(root, files) {
 }
 
 /**
- * The store in `folder`, inside `lucarne dev --local-store <folder>`: a Vite plugin serving
- * /__lucarne/store/. It says so in the page (a meta tag), which shows the Store then. The
- * folder is read at each request, so an item shows as it is now.
+ * The store in `place`, inside `lucarne dev --local-store <place>`, as a Vite plugin. It says
+ * where in the page (meta tags), which shows the Store then. A folder is served at
+ * /__lucarne/store/, read at each request so that an item shows as it is now, and takes
+ * submissions. An address (`http://localhost:8787`) is a store built by `buildStore`, read from
+ * there: it takes no submissions, as the store online takes none yet.
  */
-export function lucarneStore(folder) {
-  const root = path.resolve(folder)
+export function lucarneStore(place) {
+  if (/^https?:\/\//.test(place)) {
+    return { name: 'lucarne-store', transformIndexHtml: () => [meta('lucarne-store', place.replace(/\/+$/, ''))] }
+  }
+  const root = path.resolve(place)
   const handle = async (req, res, logger) => {
     const rel = new URL(req.url ?? '/', 'http://local').pathname.slice(1)
     if (rel === 'submit') {
@@ -122,7 +165,7 @@ export function lucarneStore(folder) {
   return {
     name: 'lucarne-store',
     transformIndexHtml() {
-      return [{ tag: 'meta', attrs: { name: 'lucarne-store', content: '/__lucarne/store' }, injectTo: 'head' }]
+      return [meta('lucarne-store', '/__lucarne/store'), meta('lucarne-store-submit', '/__lucarne/store/submit')]
     },
     configureServer(server) {
       const { logger } = server.config
@@ -138,6 +181,10 @@ export function lucarneStore(folder) {
       })
     },
   }
+}
+
+function meta(name, content) {
+  return { tag: 'meta', attrs: { name, content }, injectTo: 'head' }
 }
 
 function failure(status, message) {

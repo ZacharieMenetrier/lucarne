@@ -22,7 +22,7 @@ import { CODE_FOLDERS, KINDS, LICENSES, hasCode, kindsIn } from '../../../server
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
 import { filesIn, fitItem, isFound, matchColors, parseIndex, readItem, recolored, type ItemContents, type StoreItem } from './store'
-import { submitToStore } from './submit'
+import { submitToStore, submitUrl } from './submit'
 
 export function buildStorePage(url: string, project: Project, session: Session, music: MusicPage, sounds: SoundsPage) {
   const read = async (path: string) => {
@@ -56,7 +56,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   document.body.append(h('div', { id: 'store-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch()),
     h('div', { className: 'page-body' },
-      h('div', { className: 'store-bar' }, search, h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit…')),
+      h('div', { className: 'store-bar' }, search, ...(submitUrl() !== null ? [h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit…')] : [])),
       h('div', { className: 'sound-segment store-kinds', role: 'group', 'aria-label': 'Show' }, ...filters),
       list, none)))
 

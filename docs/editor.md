@@ -107,6 +107,11 @@ my-store/items/slime/
   game.json           its tags, its layers and its tile size
 ```
 
+`lucarne store my-store` checks every item and writes the store as plain files into
+`my-store/dist/`, what is put online: an item that does not pass stops it, saying why. Served
+at an address (`npx wrangler dev --port 8787` in the store's folder), `--local-store
+http://localhost:8787` reads it as the editor will online, without Submit.
+
 `lucarne dev my-store/items/slime` opens it in the editor, to draw it. It comes with everything
 it uses: a script imports only `lucarne` and files of the item. `services/game.ts`, `render.ts`
 and the base shaders are each game's own, and never in an item.

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
-import { lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
+import { BUILD_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
 import { MAX_BYTES, MAX_PACKED, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
@@ -151,6 +151,33 @@ describe('a submission', () => {
     expect((await post(packItem(new Map())))[1]).toBe('no item.json.')
     expect(fs.existsSync(path.join(dir, 'submissions'))).toBe(false)
     expect(await post(packItem(item()))).toEqual([200, '{"name":"slime2"}'])
+  })
+})
+
+describe('a store built', () => {
+  it('is its index and the files it lists, read from any site', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/palette.json': '{}', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    fs.mkdirSync(path.join(dir, BUILD_DIR, 'old'), { recursive: true })
+    await buildStore(dir)
+    const out = path.join(dir, BUILD_DIR)
+    const written = fs.readdirSync(out, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort()
+    expect(written).toEqual(['_headers', 'index.json', 'items/gem/sounds/gem.json', 'items/slime/sounds/hop.json'])
+    expect(JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')).items.map((i) => i.name)).toEqual(['gem', 'slime'])
+    expect(fs.readFileSync(path.join(out, '_headers'), 'utf8')).toContain('Access-Control-Allow-Origin: *')
+  })
+
+  it('is not written while any item is wrong, or has scripts', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{', 'bob/item.json': ABOUT, 'bob/actors/bob.ts': '', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    const error = await buildStore(dir).catch((err) => err.message)
+    expect(error).toContain('slime: sounds/hop.json could not be read')
+    expect(error).toContain('bob: it has scripts')
+    expect(fs.existsSync(path.join(dir, BUILD_DIR))).toBe(false)
+  })
+
+  it('is read from its address, and takes no submissions', () => {
+    const plugin = lucarneStore('http://localhost:8787/')
+    expect(plugin.configureServer).toBeUndefined()
+    expect(plugin.transformIndexHtml()).toEqual([{ tag: 'meta', attrs: { name: 'lucarne-store', content: 'http://localhost:8787' }, injectTo: 'head' }])
   })
 })
 

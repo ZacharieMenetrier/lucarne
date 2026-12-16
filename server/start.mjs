@@ -24,7 +24,7 @@ const editorRoot = path.join(engineRoot, 'editor')
  * is inside the engine or the port is taken.
  * @param {{ gameDir: string, port: number, localMeet?: boolean, localStore?: string, cacheDir?: string }} options
  *   `localMeet`: a meeting point on this computer (see meet.mjs). `localStore`: the folder of a
- *   store on this computer (see store.mjs). `cacheDir`: where Vite keeps what it prepares,
+ *   store on this computer, or the address of one built (see store.mjs). `cacheDir`: where Vite keeps what it prepares,
  *   when the engine's own folder is not writable (the app's).
  */
 export async function start({ gameDir, port, localMeet = false, localStore, cacheDir }) {

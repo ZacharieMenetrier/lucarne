@@ -29,7 +29,7 @@ import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, o
 import { isPlaying } from '../play/play'
 import { singTake } from './singdialog'
 import { songBase, type Project } from '../project'
-import { storeUrl, submitToStore } from '../store/submit'
+import { submitToStore, submitUrl } from '../store/submit'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import {
   MAX_TEMPO,
@@ -771,7 +771,7 @@ export class MusicPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.renameSong(name) },
         { label: 'Duplicate', run: () => void this.duplicateSong(name) },
-        ...(storeUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(songBase(name)) }] : []),
+        ...(submitUrl() !== null ? [{ label: 'Submit to the store…', run: () => submitToStore(songBase(name)) }] : []),
         { label: 'Delete', run: () => void this.deleteSong(name), danger: true },
       ])
       this.songList.append(

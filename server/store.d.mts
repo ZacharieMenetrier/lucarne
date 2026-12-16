@@ -2,4 +2,6 @@ import type { StoreItem } from './storeformat.mjs'
 
 export function readStore(root: string): Promise<{ items: StoreItem[]; errors: string[] }>
 export function takeSubmission(root: string, files: ReadonlyMap<string, Uint8Array>): Promise<string>
-export function lucarneStore(folder: string): { name: string; configureServer(server: unknown): void }
+export const BUILD_DIR: 'dist'
+export function buildStore(root: string): Promise<StoreItem[]>
+export function lucarneStore(place: string): { name: string; configureServer?(server: unknown): void; transformIndexHtml(): { tag: string; attrs: Record<string, string>; injectTo: string }[] }

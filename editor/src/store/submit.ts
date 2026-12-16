@@ -15,9 +15,14 @@ import { MAPS_DIR, SHADERS_DIR, SOUNDS_DIR, SPRITES_DIR } from '../../../server/
 import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_LINE, checkItem, fileError, packItem, type License } from '../../../server/storeformat.mjs'
 import { isFromStore, itemFiles, mainFile, withNeeds } from './store'
 
-/** Where the store is, or null when there is none: no Store page then, and nothing to submit to. */
+/** Where the store is, or null when there is none: no Store page then. */
 export function storeUrl(): string | null {
   return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store"]')?.content ?? null
+}
+
+/** Where to submit to, or null when the store takes nothing (one built, read from an address). */
+export function submitUrl(): string | null {
+  return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store-submit"]')?.content ?? null
 }
 
 /** What to submit, each by its file without its ending (`sprites/slime`). */
@@ -123,7 +128,7 @@ export function enableSubmit(url: string, project: Project, session: Session, ap
       const files = await itemFiles({ title, author, license }, sending, project.settings, (path) => project.storage.read(path))
       // The store checks it too: here, it is said without sending anything.
       checkItem('item', files)
-      const sent = await fetch(`${url}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })
+      const sent = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })
       if (!sent.ok) throw new Error((await sent.text()) || `error ${sent.status}`)
     } catch (err) {
       const again = await openDialog('Not submitted', h('p', {}, `“${title}” was not sent: ${(err as Error).message}`), [

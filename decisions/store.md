@@ -62,13 +62,27 @@ Nothing is online yet: until it is, the editor shows no Store.
 - **One store, at one address in the engine**, like the meeting point (`decisions/online.md`):
   never a setting.
 
+- **The store online is a repo of items, built into static files** (prepared 2026-12-16,
+  `E:\lucarne-store` on the user's computer, not on GitHub yet). `lucarne store` checks every
+  item and writes `dist/` (`buildStore`, `server/store.mjs`): `index.json` and each item's files,
+  at the same paths `--local-store` serves, so the editor reads both alike. Its GitHub workflow
+  runs it on each pull request (the check) and deploys on each push to main, with Wrangler, as
+  Cloudflare static assets: free and unlimited to serve, nothing that can be billed, 20,000
+  files per version on the free plan. `_headers` lets any site read them (CORS). An item that
+  does not pass stops the store from being deployed. `--local-store` takes an address too, to
+  try a store built and served by `wrangler dev` before it is online.
+  **Rejected:** R2 (a bucket to manage, and its reads are counted); GitHub Pages (an engine
+  release would share its deployments, and a second Pages site needs another repo anyway);
+  an API in front (a Worker on every request is what the free plan counts).
+- **A store read from an address takes no submissions** until their Worker exists: the editor
+  shows Submit only when the page says where to send (`lucarne-store-submit`).
+
 **Open:**
 
-- The store online: its own repo, items by pull request, checked by `readStore`
-  (`server/store.mjs`), served as static files (Cloudflare Workers Static Assets: free, no
-  bill possible for serving them; R2 if uploads or large files ever need it). It must allow other origins
-  (CORS), for the editor online. Then the editor gets its address, and `--local-store` stays to
-  try an item.
+- Putting it online: the repo's owner (Zacharie's account or the user's), creating it on
+  GitHub, its two Cloudflare secrets, then the address as a constant in the editor, as
+  `MEETING_POINT` is, which reaches people with a release. `lucarne store` must be on npm
+  first: the repo's check runs it from there.
 - Submissions online: a Worker route next to the static files runs `checkItem`, then opens a
   pull request on the store's repo, with a token of its own for that repo only. Merging approves.
   Nothing is stored at Cloudflare, so nothing can be billed on the Workers Free plan. Open to
