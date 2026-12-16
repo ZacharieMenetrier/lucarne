@@ -32,7 +32,7 @@ editor, the tests): change both together.
   call (`npx wrangler deploy`); see `decisions/online.md` for why there is no relay.
 - **The store** is `store.mjs`, which reads a folder of items, takes submissions (served by
   `lucarne dev --local-store <folder>`), and builds it into static files for Cloudflare
-  (`lucarne store`): there is none online yet (`decisions/store.md`). What an item may be is
+  (`lucarne store`), as the store's own repo does (`decisions/store.md`). What an item may be is
   checked in `storeformat.mjs` alone, shared with the editor: no Node in it.
 
 ## Checking a web build

@@ -1,7 +1,9 @@
 # The store
 
 Prototyped 2026-12-15, with a store on this computer (`lucarne dev --local-store <folder>`).
-Nothing is online yet: until it is, the editor shows no Store.
+Online since 2026-12-16 (prepared: deployed once its repo deploys): the store's repo is
+`lillaiwazz/lucarne-store` on GitHub, served at `https://lucarne-store.sebastiannolemo.workers.dev`,
+on the user's Cloudflare account. Every editor shows it.
 
 - **An item is a small game folder**, `items/<name>/`, its files at their usual places
   (`sprites/`, `actors/`, `game.json` for its tags, its layers and its tile size), plus `item.json`: its title, its author and
@@ -59,8 +61,9 @@ Nothing is online yet: until it is, the editor shows no Store.
   is read. What was submitted is never in the store before a person approves it. What came with a
   license is not offered: it is someone else's.
   **Rejected:** asking for a GitHub account, which most who draw do not have.
-- **One store, at one address in the engine**, like the meeting point (`decisions/online.md`):
-  never a setting.
+- **One store, at one address in the engine** (`STORE`, `editor/src/store/submit.ts`), like
+  the meeting point (`decisions/online.md`): never a setting. `--local-store` replaces it, to try
+  a store, and is the only way to submit until the store online takes submissions.
 
 - **The store online is a repo of items, built into static files** (prepared 2026-12-16,
   `E:\lucarne-store` on the user's computer, not on GitHub yet). `lucarne store` checks every
@@ -79,10 +82,11 @@ Nothing is online yet: until it is, the editor shows no Store.
 
 **Open:**
 
-- Putting it online: the repo's owner (Zacharie's account or the user's), creating it on
-  GitHub, its two Cloudflare secrets, then the address as a constant in the editor, as
-  `MEETING_POINT` is, which reaches people with a release. `lucarne store` must be on npm
-  first: the repo's check runs it from there.
+- Its first deploy, and the repo's two Cloudflare secrets. The repo's check runs `lucarne
+  store` from npm, which has it from the next release on: until then it fails, and the store is
+  deployed from this computer (`lucarne store`, then `npx wrangler deploy` in its folder).
+- The address holds the user's Cloudflare subdomain, their name: a custom domain would hide it,
+  and could move to another account without changing the engine.
 - Submissions online: a Worker route next to the static files runs `checkItem`, then opens a
   pull request on the store's repo, with a token of its own for that repo only. Merging approves.
   Nothing is stored at Cloudflare, so nothing can be billed on the Workers Free plan. Open to

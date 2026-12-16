@@ -33,7 +33,7 @@ async function main() {
   await project.load()
   // The Code and Build pages need the server: without it there are no source files, only game.js.
   const store = storeUrl()
-  enablePages(storage.kind === 'server', store !== null)
+  enablePages(storage.kind === 'server')
   const session = new Session(project)
   const app = new App(project, session)
   await app.start()
@@ -45,9 +45,7 @@ async function main() {
   await sounds.load()
   const submit = submitUrl()
   if (submit !== null) enableSubmit(submit, project, session, app, sounds)
-  if (store !== null) {
-    buildStorePage(store, project, session, music, sounds)
-  }
+  buildStorePage(store, project, session, music, sounds)
   if (storage.kind === 'server') {
     await new CodePage(project, session, world).load()
     buildBuildPage(project, session)

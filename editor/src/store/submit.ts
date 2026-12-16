@@ -15,9 +15,15 @@ import { MAPS_DIR, SHADERS_DIR, SOUNDS_DIR, SPRITES_DIR } from '../../../server/
 import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_LINE, checkItem, fileError, packItem, type License } from '../../../server/storeformat.mjs'
 import { isFromStore, itemFiles, mainFile, withNeeds } from './store'
 
-/** Where the store is, or null when there is none: no Store page then. */
-export function storeUrl(): string | null {
-  return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store"]')?.content ?? null
+/**
+ * The store online: `lucarne store`'s dist/ of the store's repo, as Cloudflare static files
+ * (decisions/store.md). One address, in the engine as the meeting point's is: never a setting.
+ */
+export const STORE = 'https://lucarne-store.sebastiannolemo.workers.dev'
+
+/** Where the store is: the one `lucarne dev --local-store` names, else the one online. */
+export function storeUrl(): string {
+  return document.querySelector<HTMLMetaElement>('meta[name="lucarne-store"]')?.content ?? STORE
 }
 
 /** Where to submit to, or null when the store takes nothing (one built, read from an address). */

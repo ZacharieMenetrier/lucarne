@@ -19,7 +19,7 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
   { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
   // Not an editor, but where much of a game may come from: one click away from each of them.
-  { page: 'store', label: 'Store', title: 'Store: art and sounds to add to the game' },
+  { page: 'store', label: 'Store', title: 'Store: things made by others, to add to the game' },
 ]
 
 /**
@@ -28,13 +28,9 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
  */
 let serverPages = false
 
-/** The Store page exists where there is a store (see store/storepage.ts). */
-let storePage = false
-
-/** Called before the pages are built: whether the Code and Build pages are there, and the Store. */
-export function enablePages(server: boolean, store: boolean) {
+/** Called before the pages are built: whether the Code and Build pages are there. */
+export function enablePages(server: boolean) {
   serverPages = server
-  storePage = store
   // The page shown was read before this was known: #code showed the pixels.
   document.body.dataset.page = currentPage()
 }
@@ -45,7 +41,7 @@ export function currentPage(): Page {
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
   if (location.hash === PAGES.code && serverPages) return 'code'
-  if (location.hash === PAGES.store && storePage) return 'store'
+  if (location.hash === PAGES.store) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
   return 'editor'
 }
@@ -135,7 +131,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
  * phone, it scrolls). On another page (build, settings), none is lit, and any goes back.
  */
 export function createEditorSwitch(): HTMLElement {
-  const buttons = EDITORS.filter((e) => (e.page !== 'code' || serverPages) && (e.page !== 'store' || storePage)).map((e) =>
+  const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>
     h('button', {
       type: 'button',
       role: 'radio',

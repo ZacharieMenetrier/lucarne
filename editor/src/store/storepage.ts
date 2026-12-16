@@ -1,8 +1,8 @@
 // The Store page (#store): things made by others for their games, each item a card with what it
 // holds, its art shown in the game's own colors, and Add, which copies it into the game (store.ts,
-// decisions/store.md). Submit sends the game's own there (submit.ts). It exists only where a
-// store is: `lucarne dev --local-store` says where in the page (server/store.mjs), until there
-// is one online.
+// decisions/store.md). Submit sends the game's own there (submit.ts), when the store takes
+// submissions. The store is the one online (`STORE`), or the one `lucarne dev --local-store`
+// says in the page (server/store.mjs).
 
 import { Autosave } from '../autosave'
 import { h, openDialog, textField, toast } from '../dialog'

@@ -65,8 +65,9 @@ holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, 
 
 ## The store
 
-Not online yet: for now, `lucarne dev my-game --local-store <folder>` shows the store in a
-folder of this computer, as **Store** at the end of the top bar's switch. Each card is an item
+**Store**, at the end of the top bar's switch, is the store online, the same for every game.
+`lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
+instead, to try an item. Each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art and
 its maps, its shaders running, plays its songs and sounds, and opens its code to read. Search it,
@@ -87,7 +88,8 @@ or show one kind, or only packs.
 The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
 shader): keep it.
 
-**Submit…** sends things of the game's own to the store, from its page or from the ⋮ of a
+**Submit…** (in a store on this computer only, for now: the store online is added to by pull
+request, on its repo) sends things of the game's own to the store, from its page or from the ⋮ of a
 sprite, a tileset, a font, a map, a song or a sound: a title, an author, what goes in it, and a
 license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
 it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
