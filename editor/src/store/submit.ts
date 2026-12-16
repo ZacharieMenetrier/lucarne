@@ -87,18 +87,30 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
       const sound = dir === SOUNDS_DIR ? effects.get(name)?.value : undefined
       return sound && !(sound instanceof Error) ? sounds.picture(sound) : h('span', { className: 'store-icon', html: icon(dir === MAPS_DIR ? 'map' : CODE_FOLDERS.includes(dir) || dir === SHADERS_DIR ? 'code' : 'volume') })
     }
-    const choices = KINDS.flatMap(({ label, folders }) => {
+    const groups = KINDS.flatMap(({ label, folders }) => {
       const here = bases.filter((b) => folders.some((d) => b.startsWith(`${d}/`)) && !foreign.has(b))
-      return here.length ? [h('h3', {}, label), ...here.map((base) => {
+      return here.length ? [{ head: h('h3', {}, label), rows: here.map((base) => {
+        const name = base.slice(base.indexOf('/') + 1)
         const input = h('input', { type: 'checkbox', checked: chosen.has(base), onchange: () => {
           if (input.checked) chosen.add(base)
           else chosen.delete(base)
           void showNeeds()
         } })
-        return h('label', { className: 'store-choice' }, input, pictureOf(base), h('span', {}, base.slice(base.indexOf('/') + 1)))
-      })] : []
+        return { name, input, el: h('label', { className: 'store-choice' }, input, pictureOf(base), h('span', {}, name)) }
+      }) }] : []
     })
-    if (!choices.length) return toast('Make something of your own first.')
+    if (!groups.length) return toast('Make something of your own first.')
+    const choices = groups.flatMap((g) => [g.head, ...g.rows.map((r) => r.el)])
+    /** Shows the things whose name has every word searched; those chosen stay, to be seen. */
+    const search = textField({ type: 'search', placeholder: 'Search your things', 'aria-label': 'Search your things', oninput: () => {
+      const words = search.value.toLowerCase().split(/\s+/).filter(Boolean)
+      for (const g of groups) {
+        for (const r of g.rows) r.el.hidden = !r.input.checked && !words.every((w) => r.name.toLowerCase().includes(w))
+        g.head.hidden = g.rows.every((r) => r.el.hidden)
+      }
+      nothing.hidden = groups.some((g) => !g.head.hidden)
+    } })
+    const nothing = h('p', { className: 'muted', hidden: true }, 'Nothing found.')
     void showNeeds()
 
     const titleInput = textField({ value: title || (first ? first.replace(/^.*\//, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : ''), maxLength: MAX_LINE, placeholder: 'Slime' })
@@ -113,7 +125,8 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
       h('label', {}, 'Title', titleInput),
       h('label', {}, 'Description', descriptionInput),
       h('label', {}, 'Author', authorInput),
-      h('div', { className: 'store-choices' }, ...choices),
+      search,
+      h('div', { className: 'store-choices' }, ...choices, nothing),
       withIt,
       h('div', { className: 'format-choices', role: 'radiogroup', 'aria-label': 'License' }, ...licenses),
       h('label', { className: 'check' }, mine, 'I made it, and it may be shared under this license'))

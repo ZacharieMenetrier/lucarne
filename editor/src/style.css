@@ -3931,6 +3931,13 @@ dialog.instrument-dialog {
 .store-with:empty {
   display: none;
 }
+.store-choices [hidden] {
+  display: none;
+}
+.store-choices > p {
+  grid-column: 1 / -1;
+  margin: 8px 0;
+}
 .store-choices h3 {
   grid-column: 1 / -1;
   margin: 8px 0 2px;
@@ -3948,7 +3955,8 @@ dialog.instrument-dialog {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px;
-  max-height: 180px;
+  height: 180px;
+  align-content: start;
   overflow-y: auto;
 }
 .fields label.store-choice {

@@ -97,7 +97,8 @@ The license goes with each file (`sprites/slime.license.txt`; at the top of a sc
 shader): keep it. Its first line is also how the editor knows what the game has of the store.
 
 **Submit your own…** sends things of the game's own there, from the Community page or from the ⋮ of a
-sprite, a tileset, a font, a map, a song or a sound: a title, a sentence that says what it is, an author, what goes in it, and a
+sprite, a tileset, a font, a map, a song or a sound: a title, a sentence that says what it is, an author, what goes in it (search
+it by name), and a
 license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
 it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
 art, sounds and shaders it names. Only submit what you made; what came with a license is
