@@ -1,0 +1,201 @@
+// The store's folder (server/store.mjs): what it lists, what it refuses, what it serves.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Readable } from 'node:stream'
+import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
+import { MAX_BYTES, MAX_PACKED, packItem, unpackItem } from '../server/storeformat.mjs'
+
+let root = ''
+afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
+
+const ABOUT = JSON.stringify({ title: 'Slime', author: 'Ana', license: 'CC0-1.0' })
+const SPRITE = JSON.stringify({ frameWidth: 8, frameHeight: 8, frames: [{}, {}] })
+
+/** The start of a PNG: all that is read of one. */
+function png(width, height) {
+  const b = Buffer.alloc(24)
+  b.writeUInt32BE(0x89504e47)
+  b.writeUInt32BE(width, 16)
+  b.writeUInt32BE(height, 20)
+  return b
+}
+
+function store(files) {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-store-'))
+  for (const [file, data] of Object.entries(files)) {
+    const abs = path.join(root, 'items', file)
+    fs.mkdirSync(path.dirname(abs), { recursive: true })
+    fs.writeFileSync(abs, data)
+  }
+  return root
+}
+
+/** What is wrong with one item of these files. */
+async function wrong(files) {
+  const { items, errors } = await readStore(store(Object.fromEntries(Object.entries(files).map(([f, d]) => [`it/${f}`, d]))))
+  fs.rmSync(root, { recursive: true, force: true })
+  expect(items).toEqual([])
+  return errors.join('\n')
+}
+
+describe('a store', () => {
+  it('lists its items and their files, without what the editor writes in any game', async () => {
+    const dir = store({
+      'slime/item.json': ABOUT, 'slime/game.json': '{}', 'slime/palette.json': '{}', 'slime/board.json': '{}', 'slime/lucarne/lucarne.d.ts': '', 'slime/.claude/x': '',
+      'slime/sprites/slime.png': png(16, 8), 'slime/sprites/slime.json': SPRITE, 'slime/sounds/hop.json': '{}',
+    })
+    expect(await readStore(dir)).toEqual({
+      items: [{ name: 'slime', title: 'Slime', author: 'Ana', license: 'CC0-1.0', files: ['game.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png'] }],
+      errors: [],
+    })
+  })
+
+  it('says what is wrong with an item, and leaves it out', async () => {
+    const sound = { 'sounds/hop.json': '{}' }
+    expect(await wrong(sound)).toBe('it: no item.json.')
+    expect(await wrong({ 'item.json': '{ "title": "A" }', ...sound })).toContain('needs its "author"')
+    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
+    expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
+    expect(await wrong({ 'item.json': ABOUT })).toContain('nothing in it')
+    expect(await wrong({ 'item.json': ABOUT, ...sound, 'render.ts': '' })).toContain('render.ts is no file of an item')
+    expect(await wrong({ 'item.json': ABOUT, 'sounds/hop.json': '{' })).toContain('could not be read')
+    expect(await wrong({ 'item.json': ABOUT, 'sounds/My Hop.json': '{}' })).toContain('is no file of an item')
+    expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE })).toContain('comes without sprites/slime.png')
+    expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE, 'sprites/slime.png': 'a picture, says its name' })).toContain('is no PNG')
+    expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE, 'sprites/slime.png': png(8, 8) })).toContain('is 8 × 8, its frames make 16 × 8')
+  })
+
+  it('takes anything a game folder holds that comes with what it needs', async () => {
+    const draw = 'vec4 draw(vec2 at) { return picture(at); }'
+    const code = { 'actors/slime.ts': "import { Actor } from 'lucarne'\nimport { hop } from '../code/ai/hop'", 'code/ai/hop.ts': "import '../util.ts'", 'code/util.ts': '' }
+    const map = { 'maps/cave.json': '{ "tilesets": ["rock"], "actors": [{ "actor": "slime" }], "sprites": [] }', 'tiles/rock.png': png(128, 16) }
+    const all = { ...code, ...map, 'shaders/goo.glsl': draw, 'fonts/tiny.png': png(8, 8), 'songs/walk.json': '{}', 'instruments/bird.wav': '', 'instruments/bird.json': '{}', 'services/score.ts': '' }
+    const dir = store(Object.fromEntries(Object.entries({ 'item.json': ABOUT, ...all }).map(([f, d]) => [`it/${f}`, d])))
+    expect(await readStore(dir)).toMatchObject({ items: [{ files: Object.keys(all).sort() }], errors: [] })
+    fs.rmSync(root, { recursive: true, force: true })
+
+    const says = (files) => wrong({ 'item.json': ABOUT, ...files })
+    expect(await says({ ...map })).toContain('maps/cave.json uses actors/slime.ts, which is not in the item')
+    expect(await says({ ...code, 'maps/cave.json': map['maps/cave.json'] })).toContain('uses tiles/rock.png')
+    expect(await says({ 'actors/slime.ts': code['actors/slime.ts'] })).toContain('actors/slime.ts imports code/ai/hop.ts, which is not in the item')
+    expect(await says({ 'code/a.ts': "import fs from 'node:fs'" })).toContain('code/a.ts imports node:fs')
+    expect(await says({ 'services/game.ts': '' })).toContain("services/game.ts is each game's own")
+    expect(await says({ 'shaders/sprite.glsl': draw })).toContain("would replace the engine's own")
+    expect(await says({ 'shaders/goo.glsl': 'void main() {}' })).toContain('shaders/goo.glsl:1: ')
+    expect(await says({ 'instruments/flute.json': '{}' })).toContain('comes without instruments/flute.wav')
+    expect(await says({ 'tiles/rock.json': '{}' })).toContain('comes without tiles/rock.png')
+  })
+
+  it('is refused when it has no items folder', async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-store-'))
+    await expect(readStore(root)).rejects.toThrow('it is no store')
+  })
+
+  it('serves its index and the files it lists, and nothing else', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}' })
+    fs.writeFileSync(path.join(dir, 'secret'), 'secret')
+    let handler
+    lucarneStore(dir).configureServer({ middlewares: { use: (_, fn) => (handler = fn) }, config: { logger: { error() {} } } })
+    const get = async (url) => {
+      const res = { statusCode: 200, setHeader() {}, end(body) { this.body = String(body) } }
+      await handler({ url }, res)
+      return [res.statusCode, res.body]
+    }
+    expect(JSON.parse((await get('/index.json'))[1]).items[0].name).toBe('slime')
+    expect(await get('/items/slime/sounds/hop.json')).toEqual([200, '{"a":1}'])
+    for (const url of ['/secret', '/items/slime/item.json', '/items/slime/../../secret', '/items/slime/..%2f..%2fsecret']) expect((await get(url))[0]).toBe(404)
+  })
+})
+
+describe('a submission', () => {
+  const bytes = (text) => new TextEncoder().encode(text)
+  const item = (more = {}) => new Map(Object.entries({ 'item.json': ABOUT, 'sounds/hop.json': '{}', ...more }).map(([f, d]) => [f, typeof d === 'string' ? bytes(d) : d]))
+
+  it('travels as text, byte for byte', () => {
+    const files = new Map([['a', Uint8Array.from({ length: 256 }, (_, i) => i)], ['b', new Uint8Array()]])
+    expect(unpackItem(packItem(files))).toEqual(files)
+    for (const text of ['', 'null', '{}', '{"files":{"a":"é"}}']) expect(() => unpackItem(text)).toThrow('could not be read')
+  })
+
+  it('is in the store at once, under a free name', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    expect(await takeSubmission(dir, item())).toBe('slime2')
+    expect(await takeSubmission(dir, item())).toBe('slime3')
+    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime', 'slime2', 'slime3'])
+  })
+
+  it('that is no item writes nothing', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    for (const bad of [{ '../../out.json': '{}' }, { 'sounds/../../out.json': '{}' }, { 'sounds\\\\out.json': '{}' }, { 'render.ts': '' }, { 'code/../../out.ts': '' }, { 'sounds/hop.json': '{' }, { 'sounds/hop.license.txt': '' }, { 'sounds/big.json': new Uint8Array(MAX_BYTES) }]) {
+      await expect(takeSubmission(dir, item(bad)), Object.keys(bad)[0]).rejects.toThrow()
+    }
+    expect(fs.readdirSync(path.join(dir, 'items'))).toEqual(['slime'])
+  })
+
+  it('is taken as JSON only, which another site cannot send, and not too large', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    let handler
+    lucarneStore(dir).configureServer({ middlewares: { use: (_, fn) => (handler = fn) }, config: { logger: { error() {}, info() {} } } })
+    const post = async (body, type = 'application/json', method = 'POST') => {
+      const res = { statusCode: 200, setHeader() {}, end(text) { this.body = String(text) } }
+      await handler(Object.assign(Readable.from([Buffer.from(body)]), { url: '/submit', method, headers: { 'content-type': type } }), res)
+      return [res.statusCode, res.body]
+    }
+    expect(await post(packItem(item()), 'text/plain')).toEqual([405, 'A submission is a POST of JSON.'])
+    expect((await post('', 'application/json', 'GET'))[0]).toBe(405)
+    expect(await post('x'.repeat(MAX_PACKED + 1))).toEqual([400, 'it is too large.'])
+    expect((await post(packItem(new Map())))[1]).toBe('no item.json.')
+    expect(fs.readdirSync(path.join(dir, 'items'))).toEqual(['slime'])
+    expect(await post(packItem(item()))).toEqual([200, '{"name":"slime2"}'])
+  })
+})
+
+describe('a store built', () => {
+  it('is its index and the files it lists, read from any site', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/palette.json': '{}', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    fs.mkdirSync(path.join(dir, BUILD_DIR, 'old'), { recursive: true })
+    await buildStore(dir)
+    const out = path.join(dir, BUILD_DIR)
+    const written = fs.readdirSync(out, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort()
+    expect(written).toEqual(['_headers', 'index.json', 'items/gem/sounds/gem.json', 'items/slime/sounds/hop.json'])
+    expect(JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')).items.map((i) => i.name)).toEqual(['gem', 'slime'])
+    expect(fs.readFileSync(path.join(out, '_headers'), 'utf8')).toContain('Access-Control-Allow-Origin: *')
+  })
+
+  it('comes with the program that takes submissions, and every file of the engine it imports', async () => {
+    const dir = store({ 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    fs.mkdirSync(path.join(dir, WORKER_DIR, 'old'), { recursive: true })
+    await buildStore(dir)
+    const worker = path.join(dir, WORKER_DIR)
+    const files = fs.readdirSync(worker).sort()
+    expect(files).toEqual(['layout.mjs', 'names.mjs', 'shaders.mjs', 'storeformat.mjs', 'storesubmit.mjs', 'storeworker.mjs'])
+    for (const file of files) {
+      for (const [, next] of fs.readFileSync(path.join(worker, file), 'utf8').matchAll(/from '\.\/([^']+)'/g)) expect(files, `${file} imports ${next}`).toContain(next)
+    }
+    const { default: program } = await import(pathToFileURL(path.join(worker, 'storeworker.mjs')).href)
+    expect(typeof program.fetch).toBe('function')
+  })
+
+  it('is not written while any item is wrong, or has scripts', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{', 'bob/item.json': ABOUT, 'bob/actors/bob.ts': '', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    const error = await buildStore(dir).catch((err) => err.message)
+    expect(error).toContain('slime: sounds/hop.json could not be read')
+    expect(error).toContain('bob: it has scripts')
+    expect(fs.existsSync(path.join(dir, BUILD_DIR))).toBe(false)
+  })
+
+  it('is read from its address, and submits there', () => {
+    const plugin = lucarneStore('http://localhost:8787/')
+    expect(plugin.configureServer).toBeUndefined()
+    expect(plugin.transformIndexHtml()).toEqual([{ tag: 'meta', attrs: { name: 'lucarne-store', content: 'http://localhost:8787' }, injectTo: 'head' }])
+  })
+})
+
+it("the sample store's items are all right", async () => {
+  const { items, errors } = await readStore(path.join(import.meta.dirname, 'example-store'))
+  expect(errors).toEqual([])
+  expect(items.map((i) => i.name)).toEqual(['gem', 'meadow', 'menu-sounds', 'shine', 'slime', 'sparkles', 'stroll', 'treasure'])
+})

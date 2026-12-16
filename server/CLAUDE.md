@@ -30,6 +30,11 @@ editor, the tests): change both together.
   per minute, request size, rooms, joins, inbox: the constants at the top of `meet.mjs`) and
   its secrets (128 random bits for a host's key and a guest's name). Deploying is the user's
   call (`npx wrangler deploy`); see `decisions/online.md` for why there is no relay.
+- **The store** is `store.mjs`, which reads a folder of items, takes submissions (served by
+  `lucarne dev --local-store <folder>`), and builds it into static files for Cloudflare
+  (`lucarne store`), as the store's own repo does (`decisions/store.md`), with
+  `storeworker.mjs`, its program online that takes submissions into the repo (`storesubmit.mjs`). What an item may be is
+  checked in `storeformat.mjs` alone, shared with the editor: no Node in it.
 
 ## Checking a web build
 

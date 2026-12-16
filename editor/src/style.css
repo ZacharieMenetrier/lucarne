@@ -216,12 +216,16 @@ button.active {
 /* The pages, next to the menu, on a sunken strip. The one shown is a flat chip. */
 .editor-switch {
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 2px;
   padding: 3px;
   background: var(--bg);
   border-radius: var(--radius);
 }
 .editor-switch button {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -2711,6 +2715,7 @@ label.card-prop .switch {
 /* --- Settings and Build pages --------------------------------------------------- */
 
 #settings-page,
+#store-page,
 #build-page {
   position: fixed;
   inset: 0;
@@ -2723,6 +2728,7 @@ label.card-prop .switch {
   user-select: text;
 }
 body[data-page='settings'] #settings-page,
+body[data-page='store'] #store-page,
 body[data-page='build'] #build-page {
   display: flex;
 }
@@ -3804,6 +3810,159 @@ dialog.instrument-dialog {
   zoom: 2;
   image-rendering: pixelated;
   max-width: 100%;
+}
+
+/* --- Store page ------------------------------------------------------------------- */
+
+.store-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 1040px;
+  margin: 0 auto 16px;
+}
+.store-bar input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+/* What kind of items to show, side by side (.sound-segment); on a phone, the row scrolls. */
+.store-kinds {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
+  width: fit-content;
+  max-width: min(100%, 1040px);
+  box-sizing: border-box;
+  margin: 0 auto 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--panel);
+}
+.sound-segment.store-kinds button {
+  padding: 0 12px;
+}
+.store-none {
+  text-align: center;
+}
+.store-item[hidden] {
+  display: none;
+}
+/* A file of code of an item, to read. */
+.store-code-dialog {
+  width: min(760px, calc(100vw - 32px));
+}
+.store-code {
+  max-height: 60dvh;
+  margin: 0;
+  overflow: auto;
+  font-size: 12px;
+}
+.store-with {
+  margin: 0;
+  font-size: 12px;
+}
+.store-with:empty {
+  display: none;
+}
+.store-choices h3 {
+  grid-column: 1 / -1;
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.store-icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+/* What to submit: what the game has, ticked. */
+.store-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.fields label.store-choice {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text);
+  font-size: 13px;
+}
+.store-choice span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.store-choice canvas {
+  image-rendering: pixelated;
+}
+.store-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  max-width: 1040px;
+  margin: 0 auto;
+}
+.store-item {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.store-contents {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  min-height: 96px;
+}
+.store-art,
+.store-drawn,
+.store-sounds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.store-drawn {
+  font-size: 12px;
+}
+.store-item canvas {
+  image-rendering: pixelated;
+}
+.store-sounds button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.store-sounds svg {
+  width: 16px;
+  height: 16px;
+}
+.store-about {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.store-about h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.store-about p {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.store-about a {
+  color: inherit;
 }
 
 /* --- Sounds page ------------------------------------------------------------------ */

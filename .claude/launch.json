@@ -16,6 +16,15 @@
       "port": 5174
     },
     {
+      "name": "test-store",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "npm run dev -- \"${TMPDIR:-/tmp}/lucarne-test-store-game\" --port 5174 --local-store tests/example-store"
+      ],
+      "port": 5174
+    },
+    {
       "name": "web-build",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

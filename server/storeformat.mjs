@@ -1,0 +1,213 @@
+// What a store holds (decisions/store.md), anything a game folder does, and the check every item goes through, the same
+// wherever it is: as the editor submits it, as a store receives it, as a store's folder is read
+// (store.mjs). No Node and no DOM here.
+
+import { ACTORS_DIR, CODE_DIR, EDITOR_FOLDERS, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from './layout.mjs'
+import { NAME_RE, NAME_RULE } from './names.mjs'
+import { parseShader } from './shaders.mjs'
+
+/** A store's items are folders of this one: items/<name>/. */
+export const ITEMS_DIR = 'items'
+/** What an item says of itself: its title, its author and its license. */
+export const ITEM_FILE = 'item.json'
+/** The folders of an item that hold its code. */
+export const CODE_FOLDERS = [ACTORS_DIR, SERVICES_DIR, CODE_DIR]
+/** The kinds of things an item holds, as the store shows and filters them, each with its folders. */
+export const KINDS = [
+  { label: 'Sprites', folders: [SPRITES_DIR] },
+  { label: 'Tilesets', folders: [TILES_DIR] },
+  { label: 'Maps', folders: [MAPS_DIR] },
+  { label: 'Fonts', folders: [FONTS_DIR] },
+  { label: 'Music', folders: [SONGS_DIR, INSTRUMENTS_DIR] },
+  { label: 'Sounds', folders: [SOUNDS_DIR] },
+  { label: 'Shaders', folders: [SHADERS_DIR] },
+  { label: 'Scripts', folders: CODE_FOLDERS },
+]
+/** How many of these kinds do the files of an item hold? More than one: it is a pack. */
+export function kindsIn(files) {
+  return KINDS.filter((k) => files.some((f) => k.folders.some((d) => f.startsWith(`${d}/`)))).length
+}
+/** Each folder of an item. */
+export const ITEM_FOLDERS = KINDS.flatMap((k) => k.folders)
+/** The engine's base shaders (runtime/shaders/): a game's file of that name replaces one everywhere. */
+const BASE_SHADERS = ['sprite', 'fill', 'text']
+
+/** The licenses an item may have: its name for a person, what it means, and its text online. */
+export const LICENSES = {
+  'CC0-1.0': { name: 'CC0 1.0', about: 'Anyone may use it, with no conditions.', url: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+  'CC-BY-4.0': { name: 'CC BY 4.0', about: 'Anyone may use it, and must credit you.', url: 'https://creativecommons.org/licenses/by/4.0/' },
+}
+
+/** The longest title and author, in characters. */
+export const MAX_LINE = 60
+/** The most an item holds: files, and bytes in all. A recording is the largest, 32 KB a second. */
+export const MAX_FILES = 200
+export const MAX_BYTES = 4 * 1024 * 1024
+
+/**
+ * What is wrong with the path of a file of an item (item.json aside), or null. No path that
+ * passes leads out of the item's folder.
+ */
+export function fileError(file) {
+  if (file === SETTINGS_FILE) return null
+  const folder = file.slice(0, file.indexOf('/'))
+  if (!ITEM_FOLDERS.includes(folder)) return `${file} is no file of an item.`
+  if (file === `${SERVICES_DIR}/game.ts`) return `${file} is each game's own: an item cannot bring one.`
+  if (folder === CODE_DIR) return /^code\/([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts$/.test(file) ? null : `${file} is no file of an item.`
+  const [, name = '', ext = ''] = /^[^/]+\/([^/.]+)\.([^/]+)$/.exec(file) ?? []
+  if (!NAME_RE.test(name)) return `${file} is no file of an item.`
+  if (CODE_FOLDERS.includes(folder)) return ext === 'ts' && /^[a-z]/.test(name) ? null : `${file} is no file of an item.`
+  // Its license is the item's: item.json says it.
+  if (!EDITOR_FOLDERS[folder].includes(ext) || ext === 'license.txt') return `${file} is no file of an item.`
+  if (folder === SHADERS_DIR && BASE_SHADERS.includes(name)) return `${file} would replace the engine's own: name it otherwise.`
+  return null
+}
+
+/** Does it hold code (scripts; a shader is not one)? */
+export function hasCode(files) {
+  return files.some((f) => CODE_FOLDERS.some((d) => f.startsWith(`${d}/`)))
+}
+
+/**
+ * Checks an item, from all its files (path → bytes, item.json among them), and gives it as the
+ * store's index lists it. Throws what is wrong, for a person to read.
+ */
+export function checkItem(name, files) {
+  if (!NAME_RE.test(name)) throw new Error(`the name of an item is ${NAME_RULE}.`)
+  const about = readJson(files, ITEM_FILE)
+  for (const key of ['title', 'author', 'license']) {
+    // One line each: they are written in the license that goes with the files.
+    const text = about?.[key]
+    if (typeof text !== 'string' || !text.trim() || text.length > MAX_LINE || /[\u0000-\u001f\u007f]/.test(text)) throw new Error(`${ITEM_FILE} needs its "${key}", a line of text (${MAX_LINE} characters at most).`)
+  }
+  if (!Object.hasOwn(LICENSES, about.license)) throw new Error(`the license is ${Object.keys(LICENSES).join(' or ')}, not ${about.license}.`)
+
+  const listed = [...files.keys()].filter((f) => f !== ITEM_FILE).sort()
+  for (const file of listed) {
+    const error = fileError(file)
+    if (error) throw new Error(error)
+  }
+  if (!listed.some((f) => f !== SETTINGS_FILE)) throw new Error('there is nothing in it.')
+  if (listed.length > MAX_FILES) throw new Error(`it has ${listed.length} files: ${MAX_FILES} at most.`)
+  let bytes = 0
+  for (const data of files.values()) bytes += data.length
+  if (bytes > MAX_BYTES) throw new Error(`it is ${Math.ceil(bytes / 1024)} KB: ${MAX_BYTES / 1024} at most.`)
+
+  for (const file of listed) {
+    const folder = file.slice(0, file.indexOf('/'))
+    if (file.endsWith('.json')) readJson(files, file)
+    if (file.endsWith('.png')) pngSize(files, file)
+    if (folder === SPRITES_DIR) checkSprite(files, file)
+    else if (folder === MAPS_DIR) checkMap(files, file)
+    else if (folder === SHADERS_DIR) {
+      const [error] = parseShader(file.slice(SHADERS_DIR.length + 1, -'.glsl'.length), textOf(files, file)).errors
+      if (error) throw new Error(`${file}:${error.line}: ${error.message}`)
+    } else if (CODE_FOLDERS.includes(folder)) checkImports(files, file)
+    // A tileset's or an instrument's .json says more of the other file: alone, it is nothing
+    // (or, for an instrument, it would change how loud the engine's own is).
+    else if (folder === TILES_DIR) needs(files, file, '.png')
+    else if (folder === INSTRUMENTS_DIR) needs(files, file, '.wav')
+  }
+  return { name, title: about.title.trim(), author: about.author.trim(), license: about.license, files: listed }
+}
+
+/** Throws unless the item has `file` with that other ending. */
+function needs(files, file, ext) {
+  const other = file.replace(/\.[^.]+$/, ext)
+  if (!files.has(other)) throw new Error(`${file} comes without ${other}.`)
+}
+
+/** A sprite is its two files, and its sheet holds its frames exactly. */
+function checkSprite(files, file) {
+  needs(files, file, file.endsWith('.png') ? '.json' : '.png')
+  if (!file.endsWith('.png')) return
+  const { frameWidth, frameHeight, frames } = readJson(files, file.replace(/png$/, 'json')) ?? {}
+  const width = frameWidth * (frames?.length ?? 1)
+  const size = pngSize(files, file)
+  if (size.width !== width || size.height !== frameHeight) throw new Error(`${file} is ${size.width} × ${size.height}, its frames make ${width} × ${frameHeight}.`)
+}
+
+function pngSize(files, file) {
+  const data = files.get(file)
+  const png = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  if (data.length < 24 || png.getUint32(0) !== 0x89504e47) throw new Error(`${file} is no PNG.`)
+  return { width: png.getUint32(16), height: png.getUint32(20) }
+}
+
+/** A map comes with all it shows: its tilesets, its actors' code, its sprites. */
+function checkMap(files, file) {
+  const map = readJson(files, file)
+  const has = (path) => {
+    if (!files.has(path)) throw new Error(`${file} uses ${path}, which is not in the item.`)
+  }
+  for (const name of list(map?.tilesets)) has(`${TILES_DIR}/${name}.png`)
+  for (const t of list(map?.actors)) has(`${ACTORS_DIR}/${t?.actor}.ts`)
+  for (const s of list(map?.sprites)) has(`${SPRITES_DIR}/${s?.sprite}.png`)
+}
+
+const list = (v) => (Array.isArray(v) ? v : [])
+
+/** The files a file of code imports: every one is in the item, or the engine ('lucarne'). */
+function checkImports(files, file) {
+  for (const path of importsOf(file, textOf(files, file))) {
+    if (path.startsWith('.') || !files.has(path)) throw new Error(`${file} imports ${path.replace(/^\./, '')}, which is not in the item.`)
+  }
+}
+
+/**
+ * What a file of code imports but the engine, by path in the game folder (`code/ai/path.ts`);
+ * what is no path in it (a package) as it is written, after a dot.
+ */
+export function importsOf(file, text) {
+  const out = []
+  for (const [, from] of text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]/g)) {
+    if (from === 'lucarne') continue
+    if (!/^\.\.?\//.test(from)) {
+      out.push(`.${from}`)
+      continue
+    }
+    const parts = file.split('/').slice(0, -1)
+    for (const p of from.replace(/\.ts$/, '').split('/')) {
+      if (p === '..') parts.pop()
+      else if (p !== '.') parts.push(p)
+    }
+    out.push(`${parts.join('/')}.ts`)
+  }
+  return out
+}
+
+const textOf = (files, file) => new TextDecoder().decode(files.get(file))
+
+function readJson(files, file) {
+  const data = files.get(file)
+  if (!data) throw new Error(`no ${file}.`)
+  try {
+    return JSON.parse(new TextDecoder().decode(data))
+  } catch (err) {
+    throw new Error(`${file} could not be read: ${err.message}`)
+  }
+}
+
+/** The files of an item as they are submitted: JSON, each file's bytes in base64. */
+export function packItem(files) {
+  const packed = {}
+  for (const [file, data] of files) {
+    let text = ''
+    for (const byte of data) text += String.fromCharCode(byte)
+    packed[file] = btoa(text)
+  }
+  return JSON.stringify({ files: packed })
+}
+
+/** The largest a submission is, as text: base64 takes a third more than the bytes. */
+export const MAX_PACKED = Math.ceil(MAX_BYTES * 1.4) + 64 * 1024
+
+/** The files of a submission; throws when it is none. */
+export function unpackItem(text) {
+  try {
+    const { files } = JSON.parse(text)
+    return new Map(Object.entries(files).map(([file, data]) => [file, Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]))
+  } catch {
+    throw new Error('it could not be read.')
+  }
+}
