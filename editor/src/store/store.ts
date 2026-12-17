@@ -16,10 +16,10 @@ import { parseSound, type Sound } from '../../../runtime/sound/sfx'
 import { TAG_SLOTS, normalCollide, type TagSettings } from '../../../runtime/tags'
 import { ACTORS_DIR, CODE_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
 import { NAME_RE } from '../../../server/names.mjs'
-import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, LICENSES, fileError, hasCode, importsOf, type License, type StoreItem } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, LICENSES, fileError, gameSite, hasCode, importsOf, type License, type StoreGame, type StoreItem } from '../../../server/storeformat.mjs'
 import type { NewsPost } from '../../../server/storenews.mjs'
 
-export type { StoreItem }
+export type { StoreItem, StoreGame }
 export type { NewsPost }
 
 const decoder = new TextDecoder()
@@ -55,6 +55,18 @@ export function parseIndex(text: string): StoreItem[] {
     typeof i.license === 'string' && Object.hasOwn(LICENSES, i.license) &&
     Array.isArray(i.files) && i.files.every((f) => typeof f === 'string' && fileError(f) === null),
   ).map((i) => ({ ...i, description: typeof i.description === 'string' ? i.description : '' }))
+}
+
+/** The games of a store's index.json, in its order (newest first): none from a store built
+ * before it had games. One whose address is on no site games are played on is left out. */
+export function parseGames(text: string): StoreGame[] {
+  const raw = JSON.parse(text) as { games?: unknown }
+  if (!Array.isArray(raw?.games)) return []
+  return (raw.games as Partial<StoreGame>[]).filter((g): g is StoreGame =>
+    typeof g?.name === 'string' && NAME_RE.test(g.name) &&
+    typeof g.title === 'string' && typeof g.author === 'string' && typeof g.description === 'string' &&
+    typeof g.url === 'string' && gameSite(g.url) !== null,
+  )
 }
 
 /** Lucarne's releases, newest first, as the store gives them (`NEWS_PATH`). */

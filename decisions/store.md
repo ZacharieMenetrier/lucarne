@@ -128,6 +128,21 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   release would share its deployments, and a second Pages site needs another repo anyway);
   an API in front (a Worker on every request is what the free plan counts).
 
+- **Games made with Lucarne have a tab of their own, Games** (2026-12-17, the user's choice),
+  after Assets: each a picture and Play, a link to where it is played. A game is two files of the
+  store's `games/`, `<name>.json` (title, author, a sentence, its address) and `<name>.png`, checked
+  by `checkGame` and built into the index with the items. It is not a folder: a game is played
+  elsewhere, and nothing of it is downloaded.
+  - **The store's maintainers add them, in its repo** (the user's choice): there is no Submit
+    for a game. **Rejected:** submitting one from the editor, as an item is: more to build, for
+    what a maintainer adds in a minute when someone shows their game on the Discord.
+  - **Only sites made for games** (`GAME_SITES`: itch.io, Newgrounds, Game Jolt, Steam, GitHub
+    Pages), over https: a link is on every editor before anyone looks at a pull request, so it
+    leads nowhere else. **Rejected:** any https address.
+  - **A picture the maker gives** (the user's choice), shown whole and sharp at any size.
+    **Rejected:** none, a page of text; the site's own picture, which the editor would read
+    from another site, or a Worker fetch, for every game.
+
 **Open:**
 
 - The repo's workflow runs `lucarne store` from this repo's `asset-store` branch on GitHub: once

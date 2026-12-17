@@ -4214,6 +4214,9 @@ button.store-more:hover {
   grid-column: 1 / -1;
   text-align: center;
 }
+.store-items > p a {
+  color: inherit;
+}
 .store-item {
   position: relative;
   display: flex;
@@ -4308,6 +4311,34 @@ button.store-more:hover {
 }
 .store-about button {
   flex: none;
+}
+/* A game: its picture across the top of its card, whole and sharp (pixel art, at any size), and
+   Play, a link to where it is played, drawn as the cards' buttons are. */
+.store-game-picture {
+  display: block;
+  aspect-ratio: 16 / 10;
+  margin-bottom: 14px;
+  background: var(--bg);
+}
+.store-game-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.store-about a.store-play {
+  flex: none;
+  padding: 6px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #141414;
+  font-weight: 600;
+  text-decoration: none;
+}
+.store-about a.store-play:hover {
+  filter: brightness(1.1);
 }
 /* Add, and Remove under it when the game has the item: side by side, they push the text. */
 /* --- Sounds page ------------------------------------------------------------------ */

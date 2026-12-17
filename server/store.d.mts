@@ -1,6 +1,6 @@
-import type { StoreItem } from './storeformat.mjs'
+import type { StoreGame, StoreItem } from './storeformat.mjs'
 
-export function readStore(root: string): Promise<{ items: StoreItem[]; errors: string[] }>
+export function readStore(root: string): Promise<{ items: StoreItem[]; games: StoreGame[]; errors: string[] }>
 export function takeSubmission(root: string, files: ReadonlyMap<string, Uint8Array>): Promise<string>
 export const BUILD_DIR: 'dist'
 export const WORKER_DIR: 'worker'

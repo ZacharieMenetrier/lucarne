@@ -69,7 +69,9 @@ collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and sync
 `lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
 instead, to try an item. It opens on **Home**: what is new in Lucarne (its latest release, read
 from GitHub) beside the Discord, the newest assets, then the releases before and the top makers
-(press one to see what they made). **Assets** has every item. Each card is an item
+(press one to see what they made). **Assets** has every item; **Games** has games made with
+Lucarne, each with a picture and **Play**, which opens it where it is played (itch.io,
+Newgrounds, Game Jolt, Steam or GitHub Pages). On Assets, each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
 its frames, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
@@ -120,9 +122,20 @@ my-store/items/slime/
   game.json           its tags, its layers and its tile size
 ```
 
-`lucarne store my-store` checks every item and writes the store as plain files into
-`my-store/dist/`, what is put online: an item that does not pass stops it, saying why. The
-newest items come first, by the first commit of their folder (a store is a git repository; one
+A game is two files of the store's `games/`, added there by its maintainers (it is not
+submitted): what it is and where it is played, an https address on one of those sites, and a
+picture of it, a PNG of 2048 × 2048 and 1 MB at most:
+
+```
+my-store/games/
+  rally.json          { "title": "Rally", "author": "Ana", "description": "A race around a lake.",
+                        "url": "https://ana.itch.io/rally" }
+  rally.png
+```
+
+`lucarne store my-store` checks every item and game and writes the store as plain files into
+`my-store/dist/`, what is put online: an item or a game that does not pass stops it, saying why. The
+newest come first, by their first commit (a store is a git repository; one
 not committed yet comes before all). Served
 at an address (`npx wrangler dev --port 8787` in the store's folder), `--local-store
 http://localhost:8787` reads it as the editor will online, without Submit.

@@ -1,6 +1,6 @@
 // What a store holds (decisions/store.md), anything a game folder does, and the check every item goes through, the same
 // wherever it is: as the editor submits it, as a store receives it, as a store's folder is read
-// (store.mjs). No Node and no DOM here.
+// (store.mjs); and the games it shows, made with Lucarne, with their check. No Node and no DOM here.
 
 import { ACTORS_DIR, CODE_DIR, EDITOR_FOLDERS, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
@@ -42,6 +42,72 @@ export const LICENSES = {
 export const MAX_LINE = 60
 /** The longest description: one sentence, that says what the title cannot (a slime that hops toward the player). */
 export const MAX_DESCRIPTION = 120
+
+/**
+ * A store's games, made with Lucarne and played where they are: games/<name>.json says what it is
+ * and where (`{ "title", "author", "description", "url" }`), games/<name>.png is a picture of it.
+ * They are added in the store's repo by its maintainers, never submitted (decisions/store.md).
+ */
+export const GAMES_DIR = 'games'
+/**
+ * The sites a game is played on, by domain (a subdomain is one of them: ana.itch.io), with their
+ * names on a card. Sites made for games only: a link is there before anyone has looked at it, so
+ * it leads nowhere else.
+ */
+export const GAME_SITES = {
+  'itch.io': 'itch.io',
+  'newgrounds.com': 'Newgrounds',
+  'gamejolt.com': 'Game Jolt',
+  'store.steampowered.com': 'Steam',
+  'github.io': 'GitHub Pages',
+}
+/** The largest picture of a game: a screenshot, in bytes and pixels either way. */
+export const MAX_PICTURE_BYTES = 1024 * 1024
+export const MAX_PICTURE_SIZE = 2048
+
+/** The name of the site a game's address is on (`GAME_SITES`), or null when it is on none, or no https address. */
+export function gameSite(url) {
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null
+  const host = parsed.hostname.toLowerCase()
+  const domain = Object.keys(GAME_SITES).find((d) => host === d || host.endsWith(`.${d}`))
+  return domain ? GAME_SITES[domain] : null
+}
+
+/**
+ * Checks a game of the store, from its two files, and gives it as the store's index lists it.
+ * Throws what is wrong, for a person to read.
+ */
+export function checkGame(name, files) {
+  if (!NAME_RE.test(name)) throw new Error(`the name of a game is ${NAME_RULE}.`)
+  const file = `${name}.json`
+  const about = readJson(files, file)
+  needLines(about, file, [['title', MAX_LINE], ['author', MAX_LINE], ['description', MAX_DESCRIPTION]])
+  if (typeof about.url !== 'string' || !gameSite(about.url)) {
+    const sites = Object.keys(GAME_SITES)
+    throw new Error(`${file} needs its "url", an https address on ${sites.slice(0, -1).join(', ')} or ${sites.at(-1)}.`)
+  }
+  const picture = `${name}.png`
+  if (!files.has(picture)) throw new Error(`${file} comes without ${picture}, a picture of the game.`)
+  const { width, height } = pngSize(files, picture)
+  if (files.get(picture).length > MAX_PICTURE_BYTES || width > MAX_PICTURE_SIZE || height > MAX_PICTURE_SIZE) {
+    throw new Error(`${picture} is ${width} × ${height}, ${Math.ceil(files.get(picture).length / 1024)} KB: ${MAX_PICTURE_SIZE} × ${MAX_PICTURE_SIZE} and ${MAX_PICTURE_BYTES / 1024} KB at most.`)
+  }
+  return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), url: about.url }
+}
+
+/** Throws unless each of these keys of `about` (read from `file`) is a line of text, of at most so many characters. */
+function needLines(about, file, keys) {
+  for (const [key, most] of keys) {
+    const text = about?.[key]
+    if (typeof text !== 'string' || !text.trim() || text.length > most || /[\u0000-\u001f\u007f]/.test(text)) throw new Error(`${file} needs its "${key}", a line of text (${most} characters at most).`)
+  }
+}
 /** The most an item holds: files, and bytes in all. A recording is the largest, 32 KB a second. */
 export const MAX_FILES = 200
 export const MAX_BYTES = 4 * 1024 * 1024
@@ -77,11 +143,8 @@ export function hasCode(files) {
 export function checkItem(name, files) {
   if (!NAME_RE.test(name)) throw new Error(`the name of an item is ${NAME_RULE}.`)
   const about = readJson(files, ITEM_FILE)
-  for (const [key, most] of [['title', MAX_LINE], ['author', MAX_LINE], ['description', MAX_DESCRIPTION], ['license', MAX_LINE]]) {
-    // One line each: the title and the author are written in the license that goes with the files.
-    const text = about?.[key]
-    if (typeof text !== 'string' || !text.trim() || text.length > most || /[\u0000-\u001f\u007f]/.test(text)) throw new Error(`${ITEM_FILE} needs its "${key}", a line of text (${most} characters at most).`)
-  }
+  // One line each: the title and the author are written in the license that goes with the files.
+  needLines(about, ITEM_FILE, [['title', MAX_LINE], ['author', MAX_LINE], ['description', MAX_DESCRIPTION], ['license', MAX_LINE]])
   if (!Object.hasOwn(LICENSES, about.license)) throw new Error(`the license is ${Object.keys(LICENSES).join(' or ')}, not ${about.license}.`)
 
   const listed = [...files.keys()].filter((f) => f !== ITEM_FILE).sort()

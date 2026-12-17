@@ -4,6 +4,8 @@
 //   items/<name>/item.json         { "title": "Slime", "author": "…", "description": "…", "license": "CC0-1.0" }
 //   items/<name>/sprites/…, maps/…, actors/…   anything but render.ts, as in a game
 //   items/<name>/game.json         its tags, its layers and its tile size, when it uses some
+//   games/<name>.json, <name>.png  a game made with Lucarne, played elsewhere: what it is and where
+//                                  ({ "title", "author", "description", "url" }), and a picture of it
 //
 // What is wrong with an item is said by `checkItem` (storeformat.mjs), the same for all.
 // `lucarne store <folder>` makes it into plain files, `<folder>/dist/`, with the program that
@@ -11,8 +13,10 @@
 // on Cloudflare (server/storeworker.mjs). `lucarne dev --local-store <folder>` serves one on this
 // computer (`lucarneStore`), at the same paths:
 //
-//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files }] },
+//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files }],
+//                                                    games: [{ name, title, author, description, url }] },
 //                                                  newest first
+//   GET  /__lucarne/store/games/<name>.png      → a game's picture, when the index lists the game
 //   GET  /__lucarne/store/news                  → { news: [...] }: Lucarne's releases, as the store online
 //                                                  gives them (storenews.mjs), read from GitHub once an hour
 //   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
@@ -26,7 +30,7 @@ import { promisify } from 'node:util'
 import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
-import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkItem, hasCode, unpackItem } from './storeformat.mjs'
+import { CODE_FOLDERS, GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkGame, checkItem, hasCode, unpackItem } from './storeformat.mjs'
 import { NEWS_PATH, NEWS_SECONDS, readReleases } from './storenews.mjs'
 
 /** Where `buildStore` writes the store, in its folder: what is put online. */
@@ -38,11 +42,12 @@ export const WORKER_DIR = 'worker'
 const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, ENGINE_DIR]
 
 /**
- * Every item of the store in `root` that can be added, newest first, and what is wrong with the
- * others ("slime: …"), which are left out.
+ * Every item of the store in `root` that can be added and every game it shows, newest first,
+ * and what is wrong with the others ("slime: …", "games/rally: …"), which are left out.
  */
 export async function readStore(root) {
   const items = []
+  const games = []
   const errors = []
   for (const name of await folders(root, ITEMS_DIR)) {
     try {
@@ -51,30 +56,72 @@ export async function readStore(root) {
       errors.push(`${name}: ${err.message}`)
     }
   }
-  const added = await addedTimes(root)
-  const when = (item) => added.get(item.name) ?? Infinity
-  // Sorted by name before: two of the same age keep that order.
-  items.sort((a, b) => Number(when(b) > when(a)) - Number(when(b) < when(a)))
-  return { items, errors }
+  const { names, others } = await gameNames(root)
+  for (const file of others) errors.push(`${GAMES_DIR}/${file} is no file of a game: a game is <name>.json and <name>.png.`)
+  for (const name of names) {
+    try {
+      games.push(checkGame(name, await readGameFiles(root, name)))
+    } catch (err) {
+      errors.push(`${GAMES_DIR}/${name}: ${err.message}`)
+    }
+  }
+  await newestFirst(root, ITEMS_DIR, items)
+  await newestFirst(root, GAMES_DIR, games)
+  return { items, games, errors }
 }
 
 /**
- * When each item came into the store, in seconds, by its first commit: a store is a git
- * repository, and its history is the one date nobody can forget to write or get wrong. An item
- * git does not have yet (just taken) is newer than all, and without git all are the same age.
+ * Sorts these, of `dir`, newest first, by when each came into the store: its first commit. A
+ * store is a git repository, and its history is the one date nobody can forget to write or get
+ * wrong. What git does not have yet (just taken) is newer than all, and without git all are the
+ * same age: sorted by name before, two of the same age keep that order.
  */
-async function addedTimes(root) {
+async function newestFirst(root, dir, list) {
   const added = new Map()
   try {
-    const { stdout } = await promisify(execFile)('git', ['log', '--format=%ct', '--diff-filter=A', '--name-only', '--relative', '--', ITEMS_DIR], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
-    // Newest first: the last time an item is seen is when it came.
+    const { stdout } = await promisify(execFile)('git', ['log', '--format=%ct', '--diff-filter=A', '--name-only', '--relative', '--', dir], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+    // Newest first: the last time one is seen is when it came. An item is a folder, a game its
+    // files: either way, its name is the path's second part without its ending.
     let time = 0
     for (const line of stdout.split('\n')) {
       if (/^\d+$/.test(line)) time = Number(line)
-      else if (line.startsWith(`${ITEMS_DIR}/`)) added.set(line.split('/')[1], time)
+      else if (line.startsWith(`${dir}/`)) added.set(line.split('/')[1].replace(/\..*$/, ''), time)
     }
   } catch {}
-  return added
+  const when = (one) => added.get(one.name) ?? Infinity
+  list.sort((a, b) => Number(when(b) > when(a)) - Number(when(b) < when(a)))
+}
+
+/**
+ * The names of the games in games/, sorted, by their files (one without the other is wrong:
+ * `checkGame` says so), and what else is there. A store without games/ has none.
+ */
+async function gameNames(root) {
+  const entries = await fs.readdir(path.join(root, GAMES_DIR), { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return []
+    throw err
+  })
+  const names = new Set()
+  const others = []
+  for (const e of entries) {
+    if (e.name.startsWith('.')) continue
+    const [, name] = /^([^.]+)\.(?:json|png)$/.exec(e.name) ?? []
+    if (e.isFile() && name) names.add(name)
+    else others.push(e.name)
+  }
+  return { names: [...names].sort(), others: others.sort() }
+}
+
+/** A game's two files, by their names in games/, those there are. */
+async function readGameFiles(root, name) {
+  const files = new Map()
+  for (const file of [`${name}.json`, `${name}.png`]) {
+    const data = await fs.readFile(path.join(root, GAMES_DIR, file)).catch((err) => {
+      if (err.code !== 'ENOENT') throw err
+    })
+    if (data) files.set(file, data)
+  }
+  return files
 }
 
 /** The folders in items/ (there must be one), sorted. */
@@ -100,15 +147,16 @@ async function readFiles(dir, under = '') {
 
 /**
  * Writes the store in `root` as plain files into `root/dist/` (emptied first), at the paths
- * `lucarneStore` serves: `index.json`, `items/<name>/<file>`, and `_headers`, which lets the
- * editor read them from another site. Throws what is wrong, every item's, and writes nothing
- * then: an item that does not pass stops the store from being put online. Gives the items.
+ * `lucarneStore` serves: `index.json`, `items/<name>/<file>`, `games/<name>.png`, and `_headers`,
+ * which lets the editor read them from another site. Throws what is wrong, every item's and
+ * game's, and writes nothing then: one that does not pass stops the store from being put online.
+ * Gives the items.
  *
  * Online, no item holds scripts yet: a game's code still runs next to the editor's GitHub token
  * (decisions/store.md). Maps with actors wait with them, as their actors are scripts.
  */
 export async function buildStore(root) {
-  const { items, errors } = await readStore(root)
+  const { items, games, errors } = await readStore(root)
   for (const item of items) {
     if (hasCode(item.files)) errors.push(`${item.name}: it has scripts (${CODE_FOLDERS.join('/, ')}/), which the store online does not take yet.`)
   }
@@ -123,8 +171,11 @@ export async function buildStore(root) {
       await fs.writeFile(to, files.get(file))
     }
   }
+  // A game's .json is in the index: only its picture is a file of its own.
+  if (games.length) await fs.mkdir(path.join(out, GAMES_DIR), { recursive: true })
+  for (const game of games) await fs.copyFile(path.join(root, GAMES_DIR, `${game.name}.png`), path.join(out, GAMES_DIR, `${game.name}.png`))
   await fs.mkdir(out, { recursive: true })
-  await fs.writeFile(path.join(out, 'index.json'), JSON.stringify({ items }))
+  await fs.writeFile(path.join(out, 'index.json'), JSON.stringify({ items, games }))
   // Static files on Cloudflare take their headers from this file: any site may read them (the
   // editor runs on GitHub Pages, and on this computer).
   await fs.writeFile(path.join(out, '_headers'), '/*\n  Access-Control-Allow-Origin: *\n')
@@ -200,9 +251,17 @@ export function lucarneStore(place) {
       return sendJson(res, { name })
     }
     if (rel === 'index.json') {
-      const { items, errors } = await readStore(root)
-      for (const error of errors) logger.error(`[lucarne] store item ${error}`)
-      return sendJson(res, { items })
+      const { items, games, errors } = await readStore(root)
+      for (const error of errors) logger.error(`[lucarne] store: ${error}`)
+      return sendJson(res, { items, games })
+    }
+    // A game's picture, when the game is all right: its .json is in the index.
+    const [, game] = /^games\/([^/]+)\.png$/.exec(rel) ?? []
+    if (game) {
+      const { games } = await readStore(root)
+      if (!games.some((g) => g.name === game)) throw failure(404, 'Not found')
+      res.setHeader('Content-Type', 'image/png')
+      return res.end(await fs.readFile(path.join(root, GAMES_DIR, `${game}.png`)))
     }
     if (`/${rel}` === NEWS_PATH) {
       // Kept an hour, as online: GitHub answers 60 requests an hour without a token.

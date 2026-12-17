@@ -1,6 +1,7 @@
 // The Community page (#store), the store's: things made by others for their games, each item a card with what it
 // holds, its art shown in the game's own colors, and Add, which copies it into the game (store.ts,
-// decisions/store.md). Submit sends the game's own there (submit.ts). The store is the one online (`STORE`), or the one `lucarne dev --local-store`
+// decisions/store.md), and games made with Lucarne, each a picture and a link to where it is
+// played. Submit sends the game's own things there (submit.ts). The store is the one online (`STORE`), or the one `lucarne dev --local-store`
 // says in the page (server/store.mjs).
 
 import { Autosave } from '../autosave'
@@ -22,10 +23,10 @@ import type { WorldPage } from '../world/worldpage'
 import { serializeSettings, type GameSettings } from '../../../runtime/game'
 import { decodeWav, instrument, parseInstrumentFile, type Instrument, type Song } from '../../../runtime/sound/sound'
 import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
-import { CODE_FOLDERS, KINDS, LICENSES, hasCode, kindsIn } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, GAMES_DIR, KINDS, LICENSES, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
-import { SORTS, filesIn, fitItem, isFound, mainFile, matchColors, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreItem } from './store'
+import { SORTS, filesIn, fitItem, isFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem } from './store'
 import { submitToStore } from './submit'
 import { NEWS_PATH } from '../../../server/storenews.mjs'
 
@@ -85,8 +86,9 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     if (name !== null) showTab('assets')
   }
   // Home is what is new (news, the newest assets, who makes them); Assets is every item, to
-  // search. Home first: the page is a place to come back to, not only a shop.
-  const TABS = { home: 'Home', assets: 'Assets' } as const
+  // search; Games, what has been made with Lucarne. Home first: the page is a place to come back
+  // to, not only a shop.
+  const TABS = { home: 'Home', assets: 'Assets', games: 'Games' } as const
   let tab: keyof typeof TABS = 'home'
   const tabButtons = (Object.keys(TABS) as (keyof typeof TABS)[]).map((t) =>
     h('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), onclick: () => showTab(t) }, TABS[t]))
@@ -95,6 +97,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     tabButtons.forEach((b, i) => b.setAttribute('aria-selected', String(Object.keys(TABS)[i] === t)))
     home.hidden = t !== 'home'
     assets.hidden = t !== 'assets'
+    games.hidden = t !== 'games'
     home.closest('.page-body')?.scrollTo({ top: 0 })
   }
   const kinds = FILTERS.map((f) => {
@@ -122,6 +125,10 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, search), sort),
     h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button), byAuthor),
     list, none)
+  const gameList = h('div', { className: 'store-items store-games' })
+  const games = h('div', { className: 'store-assets', hidden: true },
+    h('p', { className: 'muted store-intro' }, 'Games made with Lucarne. Play one where it is, to see what yours could be.'),
+    gameList)
   // Laid out as a web page, not as an editor: what is here is others', to browse. Submit sends
   // one's own, so it is by the title, away from the search.
   document.body.append(h('div', { id: 'store-page' },
@@ -132,7 +139,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
           h('div', { className: 'store-tabs', role: 'tablist', 'aria-label': 'Community' }, ...tabButtons),
           h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit your own…')),
         home,
-        assets))))
+        assets,
+        games))))
 
   /** Copies an item into the game, fitted to it: gives what was added, the files written, and the
    * settings from before when it changed them, for Undo. */
@@ -356,6 +364,31 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return { item, el, load }
   }
 
+  // --- Games ----------------------------------------------------------------------
+
+  /** A game's card: its picture and its title lead to where it is played, as Play does. */
+  const gameCard = (game: StoreGame) => {
+    const to = { href: game.url, target: '_blank', rel: 'noreferrer' }
+    return h('article', { className: 'store-item store-game' },
+      // The same link as Play, once is enough for the keyboard and a screen reader.
+      h('a', { ...to, className: 'store-game-picture', tabIndex: -1, 'aria-hidden': 'true' },
+        h('img', { src: `${url}/${GAMES_DIR}/${game.name}.png`, alt: '', loading: 'lazy' })),
+      h('div', { className: 'store-about' },
+        h('div', {},
+          h('h2', {}, game.title),
+          game.description ? h('p', { className: 'store-description' }, game.description) : '',
+          h('p', { className: 'muted' }, `${game.author} · ${gameSite(game.url)}`)),
+        h('a', { ...to, className: 'store-play', 'aria-label': `Play “${game.title}”` }, 'Play')))
+  }
+
+  /** The games, or what there is to say when there are none. */
+  const fillGames = (list: StoreGame[], message: string | null) => {
+    const none = message === null
+      ? h('p', { className: 'muted' }, 'No games yet. Made one with Lucarne? Show it on ', h('a', { href: DISCORD, target: '_blank', rel: 'noreferrer' }, 'the Discord'), '.')
+      : h('p', { className: 'muted' }, message)
+    gameList.replaceChildren(...(list.length ? list.map(gameCard) : [none]))
+  }
+
   // --- Home -----------------------------------------------------------------------
 
   /** Home's cards: the newest assets, read as they come near the screen as the others are. */
@@ -422,11 +455,16 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     if (page !== 'store') return
     const now = ++opened
     let items: StoreItem[] = []
+    let shown: StoreGame[] = []
     let message = 'Nothing shared yet.'
+    let failed = false
     try {
-      items = parseIndex(new TextDecoder().decode(await read('index.json')))
+      const index = new TextDecoder().decode(await read('index.json'))
+      items = parseIndex(index)
+      shown = parseGames(index)
     } catch (err) {
       message = `The community page could not be read: ${(err as Error).message}`
+      failed = true
     }
     if (now !== opened) return
     running = []
@@ -444,6 +482,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     cards = items.map(card)
     list.replaceChildren(...(cards.length ? sortItems(cards, sort.value as Sort).map((c) => c.el) : [h('p', { className: 'muted' }, message)]))
     fillHome(items, message)
+    fillGames(shown, failed ? message : null)
     // Read apart from the items, which do not wait for GitHub: until then, and without them, the
     // top of Home says what the page is.
     showNews(null)

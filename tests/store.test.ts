@@ -6,7 +6,7 @@ import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
 import { Project, boardBase, soundBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
-import { cameFrom, fitItem, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
+import { cameFrom, fitItem, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
 import { parseSong } from '../runtime/sound/sound'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
@@ -42,6 +42,13 @@ describe("the store's index", () => {
   it('keeps its order, and an item of a store built before descriptions has none', () => {
     const { description: _, ...older } = { ...ITEM, name: 'older' }
     expect(parseIndex(JSON.stringify({ items: [ITEM, older] })).map((i) => [i.name, i.description])).toEqual([['slime', ITEM.description], ['older', '']])
+  })
+
+  it('lists the games, without those played on no site for games, and none in an older store', () => {
+    const game = { name: 'rally', title: 'Rally', author: 'Ana', description: 'A race.', url: 'https://ana.itch.io/rally' }
+    const games = [game, { ...game, name: 'far', url: 'https://example.com/rally' }, { ...game, name: 'plain', url: 'http://ana.itch.io/rally' }, { ...game, name: 'Not a name' }, { ...game, name: 'bare', description: 1 }, null]
+    expect(parseGames(JSON.stringify({ items: [], games }))).toEqual([game])
+    expect(parseGames(JSON.stringify({ items: [] }))).toEqual([])
   })
 
   it("reads Lucarne's releases, and leaves out what is not one", () => {

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
 import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
-import { MAX_BYTES, MAX_PACKED, packItem, unpackItem } from '../server/storeformat.mjs'
+import { MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
 afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
@@ -24,10 +24,11 @@ function png(width, height) {
   return b
 }
 
-function store(files) {
+/** A store of these items (by path in items/), and these games (by path in games/). */
+function store(files, games = {}) {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-store-'))
-  for (const [file, data] of Object.entries(files)) {
-    const abs = path.join(root, 'items', file)
+  for (const [file, data] of [...Object.entries(files).map(([f, d]) => [`items/${f}`, d]), ...Object.entries(games).map(([f, d]) => [`games/${f}`, d])]) {
+    const abs = path.join(root, file)
     fs.mkdirSync(path.dirname(abs), { recursive: true })
     fs.writeFileSync(abs, data)
   }
@@ -50,6 +51,7 @@ describe('a store', () => {
     })
     expect(await readStore(dir)).toEqual({
       items: [{ name: 'slime', title: 'Slime', author: 'Ana', description: 'A slime that hops.', license: 'CC0-1.0', files: ['game.json', 'sounds/hop.json', 'sprites/slime.json', 'sprites/slime.png'] }],
+      games: [],
       errors: [],
     })
   })
@@ -135,6 +137,70 @@ describe('a store', () => {
     expect(JSON.parse((await get('/index.json'))[1]).items[0].name).toBe('slime')
     expect(await get('/items/slime/sounds/hop.json')).toEqual([200, '{"a":1}'])
     for (const url of ['/secret', '/items/slime/item.json', '/items/slime/../../secret', '/items/slime/..%2f..%2fsecret']) expect((await get(url))[0]).toBe(404)
+  })
+})
+
+const RALLY = { title: 'Rally', author: 'Ana', description: 'A race around a lake.', url: 'https://ana.itch.io/rally' }
+
+describe("a store's games", () => {
+  it('are each a picture and where it is played', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' }, { 'rally.json': JSON.stringify(RALLY), 'rally.png': png(160, 100) })
+    expect(await readStore(dir)).toMatchObject({ games: [{ name: 'rally', ...RALLY }], errors: [] })
+  })
+
+  it('are played on a site for games, over https', () => {
+    for (const url of ['https://ana.itch.io/rally', 'https://itch.io/x', 'https://www.newgrounds.com/portal/view/1', 'https://gamejolt.com/games/rally/1', 'https://store.steampowered.com/app/1', 'https://ana.github.io/rally/']) expect(gameSite(url), url).not.toBeNull()
+    expect(gameSite('https://ana.itch.io/rally')).toBe('itch.io')
+    for (const url of ['http://ana.itch.io/rally', 'https://itch.io.example.com/', 'https://notitch.io/', 'https://ana@itch.io/', 'https://itch.io:8080/', 'javascript:alert(1)', 'https://example.com/', 'itch.io/rally', '']) expect(gameSite(url), url).toBeNull()
+  })
+
+  it('say what is wrong with one, and leave it out', async () => {
+    const wrongGame = async (about, picture = png(160, 100), more = {}) => {
+      const { games, errors } = await readStore(store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' }, { 'rally.json': JSON.stringify(about), ...(picture ? { 'rally.png': picture } : {}), ...more }))
+      fs.rmSync(root, { recursive: true, force: true })
+      expect(games).toEqual([])
+      return errors.join('\n')
+    }
+    expect(await wrongGame({ ...RALLY, url: 'https://example.com/rally' })).toContain('games/rally: rally.json needs its "url"')
+    expect(await wrongGame({ ...RALLY, title: '' })).toContain('needs its "title"')
+    expect(await wrongGame(RALLY, null)).toContain('comes without rally.png')
+    expect(await wrongGame(RALLY, Buffer.from('not a png, not a png'))).toContain('rally.png is no PNG')
+    expect(await wrongGame(RALLY, png(MAX_PICTURE_SIZE + 1, 100))).toContain('at most')
+    expect(await wrongGame(RALLY, Buffer.concat([png(160, 100), Buffer.alloc(MAX_PICTURE_BYTES)]))).toContain('at most')
+  })
+
+  it('say what else is in games/, beside the games', async () => {
+    const { games, errors } = await readStore(store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' }, { 'rally.json': JSON.stringify(RALLY), 'rally.png': png(160, 100), 'notes.txt': '', 'old/rally.png': png(8, 8) }))
+    expect(games.map((g) => g.name)).toEqual(['rally'])
+    expect(errors).toEqual(['games/notes.txt is no file of a game: a game is <name>.json and <name>.png.', 'games/old is no file of a game: a game is <name>.json and <name>.png.'])
+  })
+
+  it('are in the index, newest first, and only their pictures are served', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' }, {
+      'rally.json': JSON.stringify(RALLY), 'rally.png': png(160, 100),
+      'bad.json': JSON.stringify({ ...RALLY, url: 'https://example.com/' }), 'bad.png': png(8, 8),
+    })
+    let handler
+    lucarneStore(dir).configureServer({ middlewares: { use: (_, fn) => (handler = fn) }, config: { logger: { error() {} } } })
+    const get = async (url) => {
+      const res = { statusCode: 200, setHeader() {}, end(body) { this.body = body } }
+      await handler({ url }, res)
+      return [res.statusCode, res.body]
+    }
+    expect(JSON.parse(String((await get('/index.json'))[1])).games.map((g) => g.name)).toEqual(['rally'])
+    const [status, body] = await get('/games/rally.png')
+    expect([status, Buffer.from(body).equals(png(160, 100))]).toEqual([200, true])
+    for (const url of ['/games/bad.png', '/games/rally.json', '/games/none.png', '/games/../items/slime/item.json']) expect((await get(url))[0], url).toBe(404)
+  })
+
+  it('are built into the index, with their pictures, and stop the store while one is wrong', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' }, { 'rally.json': JSON.stringify(RALLY), 'rally.png': png(160, 100) })
+    await buildStore(dir)
+    const out = path.join(dir, BUILD_DIR)
+    expect(fs.readdirSync(path.join(out, 'games'))).toEqual(['rally.png'])
+    expect(JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')).games).toEqual([{ name: 'rally', ...RALLY }])
+    fs.writeFileSync(path.join(dir, 'games', 'rally.json'), JSON.stringify({ ...RALLY, url: 'https://example.com/' }))
+    expect(await buildStore(dir).catch((err) => err.message)).toContain('games/rally: rally.json needs its "url"')
   })
 })
 
@@ -226,4 +292,10 @@ it("the sample store's items are all right", async () => {
   const { items, errors } = await readStore(path.join(import.meta.dirname, 'example-store'))
   expect(errors).toEqual([])
   expect(items.map((i) => i.name).sort()).toEqual(['gem', 'meadow', 'menu-sounds', 'shine', 'slime', 'sparkles', 'stroll', 'treasure'])
+})
+
+it("the sample store's games are all right", async () => {
+  const { games, errors } = await readStore(path.join(import.meta.dirname, 'example-store'))
+  expect(errors).toEqual([])
+  expect(games.map((g) => g.name)).toEqual(['meadow-walk'])
 })
