@@ -4320,6 +4320,14 @@ button.store-more:hover {
   margin-bottom: 14px;
   background: var(--bg);
 }
+/* Below the picture, the card's rest: the text at its top, Play at its bottom, on one line with
+   every card's of the row however long the text. */
+.store-game .store-about {
+  flex: 1;
+}
+.store-game .store-about > div {
+  align-self: flex-start;
+}
 .store-game-picture img {
   display: block;
   width: 100%;
