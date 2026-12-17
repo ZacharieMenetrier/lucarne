@@ -6,7 +6,7 @@ import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
 import { Project, boardBase, soundBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
-import { cameFrom, fitItem, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
+import { cameFrom, fitItem, isGameFound, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeLine, withNeeds, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
 import { parseSong } from '../runtime/sound/sound'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
@@ -74,6 +74,15 @@ describe("the store's index", () => {
     expect(isFound(ITEM, 'hops ana')).toBe(true)
     expect(isFound(ITEM, 'SLIME player')).toBe(true)
     expect(isFound(ITEM, 'hops bat')).toBe(false)
+  })
+
+  it('finds a game by every word, in its title, author, description or site, and orders games as items', () => {
+    const game = { name: 'rally', title: 'Rally', author: 'Ana', description: 'A race.', url: 'https://ana.itch.io/rally' }
+    expect(isGameFound(game, 'RACE ana')).toBe(true)
+    expect(isGameFound(game, 'rally itch.io')).toBe(true)
+    expect(isGameFound(game, 'race bo')).toBe(false)
+    const cards = [{ item: game }, { item: { ...game, title: 'Glide' } }]
+    expect(sortItems(cards, 'az').map((c) => c.item.title)).toEqual(['Glide', 'Rally'])
   })
 })
 

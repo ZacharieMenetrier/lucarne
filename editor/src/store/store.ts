@@ -130,8 +130,8 @@ export async function readItem(
 export const SORTS = { newest: 'Newest', oldest: 'Oldest', az: 'Name A–Z', za: 'Name Z–A' } as const
 export type Sort = keyof typeof SORTS
 
-/** The items in that order; `items` is the store's (newest first). */
-export function sortItems<T extends { item: StoreItem }>(items: readonly T[], by: Sort): T[] {
+/** The items, or the games, in that order; `items` is the store's (newest first, as its games are). */
+export function sortItems<T extends { item: { title: string } }>(items: readonly T[], by: Sort): T[] {
   if (by === 'newest') return [...items]
   if (by === 'oldest') return [...items].reverse()
   const named = [...items].sort((a, b) => a.item.title.localeCompare(b.item.title, undefined, { sensitivity: 'base', numeric: true }))
@@ -144,6 +144,13 @@ export function sortItems<T extends { item: StoreItem }>(items: readonly T[], by
 export function isFound(item: StoreItem, words: string, folders: readonly string[] = []): boolean {
   if (folders.length && !filesIn(item, folders).length) return false
   const text = [item.title, item.author, item.description, item.name, ...item.files].join(' ').toLowerCase()
+  return words.toLowerCase().split(/\s+/).every((w) => text.includes(w))
+}
+
+/** Is this game one that `words` look for: every one of them in its title, its author, its
+ * description or the site it is on? */
+export function isGameFound(game: StoreGame, words: string): boolean {
+  const text = [game.title, game.author, game.description, game.name, gameSite(game.url) ?? ''].join(' ').toLowerCase()
   return words.toLowerCase().split(/\s+/).every((w) => text.includes(w))
 }
 

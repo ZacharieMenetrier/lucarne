@@ -4320,13 +4320,19 @@ button.store-more:hover {
   margin-bottom: 14px;
   background: var(--bg);
 }
-/* Below the picture, the card's rest: the text at its top, Play at its bottom, on one line with
-   every card's of the row however long the text. */
+/* Below the picture, the card's rest: the title at its top, who made it and Play at its bottom,
+   on one line with every card's of the row however long the text. */
 .store-game .store-about {
   flex: 1;
 }
 .store-game .store-about > div {
-  align-self: flex-start;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+.store-game .store-about > div > p:last-child {
+  margin-top: auto;
+  padding-top: 2px;
 }
 .store-game-picture img {
   display: block;

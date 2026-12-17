@@ -26,7 +26,7 @@ import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DI
 import { CODE_FOLDERS, GAMES_DIR, KINDS, LICENSES, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
-import { SORTS, filesIn, fitItem, isFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem } from './store'
+import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem } from './store'
 import { submitToStore } from './submit'
 import { NEWS_PATH } from '../../../server/storenews.mjs'
 
@@ -98,6 +98,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     home.hidden = t !== 'home'
     assets.hidden = t !== 'assets'
     games.hidden = t !== 'games'
+    submit.hidden = t !== 'assets'
     home.closest('.page-body')?.scrollTo({ top: 0 })
   }
   const kinds = FILTERS.map((f) => {
@@ -125,19 +126,35 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, search), sort),
     h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button), byAuthor),
     list, none)
+  // Games are found and ordered as the assets are, with a search and an order of their own: each
+  // tab keeps what was looked for in it.
   const gameList = h('div', { className: 'store-items store-games' })
+  const noGame = h('p', { className: 'muted store-none', hidden: true }, 'Nothing found.')
+  /** The games' cards, with their games: the search hides some. */
+  let gameCards: { item: StoreGame; el: HTMLElement }[] = []
+  const findGames = () => {
+    for (const { item, el } of gameCards) el.hidden = !isGameFound(item, gameSearch.value)
+    noGame.hidden = !gameCards.length || gameCards.some(({ el }) => !el.hidden)
+  }
+  const gameSearch = textField({ type: 'search', placeholder: 'Search', 'aria-label': 'Search the games', oninput: () => findGames() })
+  const gameSort = h('select', { className: 'card-select store-sort', 'aria-label': 'Order', onchange: () => {
+    if (gameCards.length) gameList.replaceChildren(...sortItems(gameCards, gameSort.value as Sort).map((c) => c.el))
+  } }, ...Object.entries(SORTS).map(([value, label]) => h('option', { value }, label)))
   const games = h('div', { className: 'store-assets', hidden: true },
     h('p', { className: 'muted store-intro' }, 'Games made with Lucarne. Play one where it is, to see what yours could be.'),
-    gameList)
+    h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, gameSearch), gameSort),
+    gameList, noGame)
   // Laid out as a web page, not as an editor: what is here is others', to browse. Submit sends
-  // one's own, so it is by the title, away from the search.
+  // one's own asset, so it is by the title, away from the search, and on Assets only: games are
+  // added in the store's repository.
+  const submit = h('button', { type: 'button', hidden: true, onclick: () => submitToStore() }, 'Submit your own…')
   document.body.append(h('div', { id: 'store-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Community')),
     h('main', { className: 'page-body' },
       h('div', { className: 'store-column' },
         h('div', { className: 'store-head' },
           h('div', { className: 'store-tabs', role: 'tablist', 'aria-label': 'Community' }, ...tabButtons),
-          h('button', { type: 'button', onclick: () => submitToStore() }, 'Submit your own…')),
+          submit),
         home,
         assets,
         games))))
@@ -381,12 +398,16 @@ export function buildStorePage(url: string, project: Project, session: Session, 
         h('a', { ...to, className: 'store-play', 'aria-label': `Play “${game.title}”` }, 'Play')))
   }
 
-  /** The games, or what there is to say when there are none. */
+  /** What there is to say when there are no games: where to show one, or why none could be read. */
+  const noGames = (message: string | null) => message === null
+    ? h('p', { className: 'muted' }, 'No games yet. Made one with Lucarne? Show it on ', h('a', { href: DISCORD, target: '_blank', rel: 'noreferrer' }, 'the Discord'), '.')
+    : h('p', { className: 'muted' }, message)
+
+  /** The games, in the order chosen, or what there is to say when there are none. */
   const fillGames = (list: StoreGame[], message: string | null) => {
-    const none = message === null
-      ? h('p', { className: 'muted' }, 'No games yet. Made one with Lucarne? Show it on ', h('a', { href: DISCORD, target: '_blank', rel: 'noreferrer' }, 'the Discord'), '.')
-      : h('p', { className: 'muted' }, message)
-    gameList.replaceChildren(...(list.length ? list.map(gameCard) : [none]))
+    gameCards = list.map((item) => ({ item, el: gameCard(item) }))
+    gameList.replaceChildren(...(gameCards.length ? sortItems(gameCards, gameSort.value as Sort).map((c) => c.el) : [noGames(message)]))
+    findGames()
   }
 
   // --- Home -----------------------------------------------------------------------
@@ -422,9 +443,10 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       h('span', { className: 'muted' }, r.changes[0] ?? '', r.changes.length > 1 ? ` and ${r.changes.length - 1} more` : ''))))
   }
 
-  // Top to bottom: what is new in Lucarne and where to talk of it, what is new to take, then the
+  // Top to bottom: what is new in Lucarne and where to talk of it, what is new to take and to play
+  // (the store lists its games newest first, as its items), then the
   // releases before and who makes the most.
-  const fillHome = (items: StoreItem[], message: string) => {
+  const fillHome = (items: StoreItem[], message: string, gameList: StoreGame[], gameMessage: string | null) => {
     homeCards = items.slice(0, NEWEST_ON_HOME).map(card)
     const makers = topAuthors(items).slice(0, MAKERS_ON_HOME)
     home.replaceChildren(
@@ -438,6 +460,10 @@ export function buildStorePage(url: string, project: Project, session: Session, 
         h('div', { className: 'store-widget-head' }, h('h2', {}, 'Newest assets'),
           items.length ? h('button', { type: 'button', className: 'store-more', onclick: () => showTab('assets') }, `All ${items.length} assets`) : ''),
         items.length ? h('div', { className: 'store-items' }, ...homeCards.map((c) => c.el)) : h('p', { className: 'muted' }, message)),
+      h('section', { className: 'store-widget' },
+        h('div', { className: 'store-widget-head' }, h('h2', {}, 'Newest games'),
+          gameList.length ? h('button', { type: 'button', className: 'store-more', onclick: () => showTab('games') }, `All ${gameList.length} ${gameList.length === 1 ? 'game' : 'games'}`) : ''),
+        gameList.length ? h('div', { className: 'store-items store-games' }, ...gameList.slice(0, NEWEST_ON_HOME).map(gameCard)) : noGames(gameMessage)),
       h('div', { className: 'store-home-lower' },
         earlier,
         makers.length ? h('section', { className: 'store-widget' }, h('h2', {}, 'Top makers'),
@@ -481,7 +507,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     }, { rootMargin: '600px 0px' })
     cards = items.map(card)
     list.replaceChildren(...(cards.length ? sortItems(cards, sort.value as Sort).map((c) => c.el) : [h('p', { className: 'muted' }, message)]))
-    fillHome(items, message)
+    fillHome(items, message, shown, failed ? message : null)
     fillGames(shown, failed ? message : null)
     // Read apart from the items, which do not wait for GitHub: until then, and without them, the
     // top of Home says what the page is.
