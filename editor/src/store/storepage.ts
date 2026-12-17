@@ -27,7 +27,7 @@ import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DI
 import { CODE_FOLDERS, GAMES_DIR, KINDS, LICENSES, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
-import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem, withoutCode } from './store'
+import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem, isOnlyCode, withoutCode } from './store'
 import { submitToStore } from './submit'
 import { NEWS_PATH } from '../../../server/storenews.mjs'
 
@@ -168,8 +168,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     if (Autosave.anyFailed()) throw new Error('some changes of the game could not be saved')
     // Online, the scripts stay behind: the rest of the item comes (decisions/store.md).
     if (hasCode(contents.item.files) && project.storage.kind !== 'server') {
+      if (isOnlyCode(contents.item.files)) throw new Error('it is only scripts, which need the desktop app or `lucarne dev`')
       contents = withoutCode(contents)
-      if (!contents.item.files.some((f) => f !== 'game.json')) throw new Error('it is only scripts, which need `lucarne dev`')
     }
     const dirs = [...new Set(contents.item.files.filter((f) => f.includes('/')).map((f) => f.slice(0, f.lastIndexOf('/'))))]
     const there = new Set((await Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => `${dir}/${f.replace(/\..*$/, '')}`)))).flat())
@@ -408,17 +408,25 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return out
   }
 
+  /** What a card with scripts says online, where scripts cannot come. */
+  const SCRIPTS_LEFT = 'Its scripts need the desktop app: here, the rest comes without them.'
+  const SCRIPTS_ONLY = 'Scripts only: they need the desktop app or `lucarne dev`.'
+
   /** An item's card: what it holds is read when the card comes near the screen (`load`). */
   const card = (item: StoreItem) => {
     const body = h('div', { className: 'store-contents' })
     // Always there: downloaded again, an item is a copy (slime2), for whoever wants one.
     const button = h('button', { type: 'button', className: 'primary', disabled: true, 'aria-label': `Download “${item.title}”` }, 'Download')
+    // Online, scripts cannot come (decisions/store.md): the card says so before Download is pressed.
+    const scripts = project.storage.kind !== 'server' && hasCode(item.files)
+    const onlyScripts = scripts && isOnlyCode(item.files)
     const el = h('article', { className: 'store-item' },
       body,
       h('div', { className: 'store-about' },
         h('div', {},
           h('h2', {}, item.title),
           item.description ? h('p', { className: 'store-description' }, item.description) : '',
+          scripts ? h('p', { className: 'store-scripts' }, onlyScripts ? SCRIPTS_ONLY : SCRIPTS_LEFT) : '',
           h('p', { className: 'muted' }, h('button', { type: 'button', className: 'store-author', title: `All by ${item.author}`, onclick: () => showAuthor(item.author) }, item.author), ' · ', h('a', { href: LICENSES[item.license].url, target: '_blank', rel: 'noreferrer' }, LICENSES[item.license].name))),
         button))
     let loading = false
@@ -427,12 +435,12 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       loading = true
       readItem(item, project.settings.tileSize, read, (name, files) => project.spriteFrom(name, files)).then((contents) => {
         body.append(...preview(contents))
-        button.disabled = false
+        button.disabled = onlyScripts
         button.addEventListener('click', async () => {
           button.disabled = true
           try {
             const added = await add(contents)
-            const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stay behind: they need `lucarne dev`.' : ''
+            const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stayed behind: they need the desktop app or `lucarne dev`.' : ''
             toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.${left}`, [
               ...(show(added.fitted.bases, false) ? [{ label: 'Show', run: () => void show(added.fitted.bases) }] : []),
               { label: 'Undo', run: () => void undo(item, added) },

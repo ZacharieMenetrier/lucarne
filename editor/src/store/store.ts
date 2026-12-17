@@ -191,6 +191,11 @@ export function withoutCode(contents: ItemContents): ItemContents {
   }
 }
 
+/** Whether an item is only scripts (and the game.json they name tags from): nothing of it comes online. */
+export function isOnlyCode(files: readonly string[]): boolean {
+  return files.every((f) => f === SETTINGS_FILE || CODE_FOLDERS.some((d) => f.startsWith(`${d}/`)))
+}
+
 /** Fits an item to a game; throws what stops it, before anything is written. */
 export function fitItem({ item, files, art, maps, songs, settings }: ItemContents, game: FitGame): FittedItem {
   const code = hasCode(item.files)

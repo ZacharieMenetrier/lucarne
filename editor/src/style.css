@@ -4334,6 +4334,11 @@ button.store-more:hover {
 .store-about a {
   color: inherit;
 }
+/* Online, what becomes of an item's scripts: they need the desktop app. */
+.store-about .store-scripts {
+  color: var(--muted);
+  font-style: italic;
+}
 /* A card's author: pressed, only theirs are shown. */
 .store-author {
   all: unset;

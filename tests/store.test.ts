@@ -6,7 +6,7 @@ import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
 import { Project, boardBase, soundBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
-import { cameFrom, fitItem, isGameFound, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, storeLine, withNeeds, withoutCode, type FitGame, type StoreItem } from '../editor/src/store/store'
+import { cameFrom, fitItem, isGameFound, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, isOnlyCode, storeLine, withNeeds, withoutCode, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
 import { parseSong } from '../runtime/sound/sound'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
@@ -110,6 +110,12 @@ describe('an item added', () => {
     for (const base of ['maps/field2', 'tiles/meadow2', 'sprites/tree2', 'songs/walk2', 'instruments/bird2']) expect(fitted.files.has(`${base}.license.txt`), base).toBe(true)
     expect(fitted.settings).toBe(null)
     expect(fitted.bases.sort()).toEqual(['instruments/bird2', 'maps/field2', 'songs/walk2', 'sprites/tree2', 'tiles/meadow2'])
+  })
+
+  it('is only scripts when nothing but code and its game.json is in it: nothing of it comes online', () => {
+    expect(isOnlyCode(['code/ease.ts'])).toBe(true)
+    expect(isOnlyCode(['actors/a.ts', 'code/b.ts', 'game.json'])).toBe(true)
+    expect(isOnlyCode(['actors/a.ts', 'sprites/a.png', 'sprites/a.json'])).toBe(false)
   })
 
   it('online, comes without its scripts, its art fitted as any item\'s', async () => {
