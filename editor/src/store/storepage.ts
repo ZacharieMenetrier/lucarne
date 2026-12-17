@@ -281,8 +281,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
    * own, waiting at each, so every picture comes by; it stands still under the pointer or a
    * finger, and scrolls by hand. A picture pressed opens large (`enlarge`).
    */
-  const strip = (pictures: readonly Node[], small = false) => {
-    const el = h('div', { className: small ? 'store-strip store-strip-small' : 'store-strip' }, ...pictures)
+  const strip = (pictures: readonly Node[], className = '') => {
+    const el = h('div', { className: `store-strip ${className}`.trim() }, ...pictures)
     const d: Drift = { el, at: 0, dir: 1, rest: DRIFT_REST, held: false }
     el.addEventListener('pointerenter', () => (d.held = true))
     el.addEventListener('pointerleave', () => {
@@ -355,21 +355,22 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     const colors = matchColors(art, project.palette)
     const fitted = recolored(art, colors)
     const byName = new Map(fitted.map((s) => [s.name, s]))
-    if (maps.length) out.push(strip(maps.map((m) => mapPicture(m, byName, project.settings.tileSize, settings, 220))))
+    // Every picture in one row, no taller than PICTURE_HEIGHT, so that every card is the same height.
+    // A map is fitted by its height, as it is wider than tall.
+    const mapPictures = maps.map((m) => mapPicture(m, byName, project.settings.tileSize, settings, Math.min(220, Math.round((PICTURE_HEIGHT * m.width) / Math.max(1, m.height)))))
     // A font writes a line, large enough to read; its whole sheet comes after, to open.
     const samples = fitted.filter((s) => isFont(s.name)).map((s) => {
       const sample = fontSample(s.frames[0])
       sample.title = shownName(s.name)
       return sample
     })
-    if (art.length) out.push(strip([...samples, ...pictures(fitted, 64, true)]))
-    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), true)))
-
     // On the item's own art, as it is likely made for it.
     const under = fitted.find((s) => !isFont(s.name) && !isTileset(s.name))?.frames[0]
     const shown = filesIn(item, [SHADERS_DIR]).flatMap((f) => shaderPicture(f.slice(SHADERS_DIR.length + 1, -'.glsl'.length), new TextDecoder().decode(files.get(f)), under ?? ball(), { colors: project.palette, shadows: project.shadows }) ?? [])
-    if (shown.length) out.push(strip(shown.map((s) => s.canvas)))
     running.push(...shown)
+    const all = [...mapPictures, ...samples, ...pictures(fitted, 64, true), ...shown.map((s) => s.canvas)]
+    if (all.length) out.push(strip(all))
+    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), 'store-strip-small')))
 
     const own = new Map(filesIn(item, [INSTRUMENTS_DIR]).filter((f) => f.endsWith('.wav')).map((f) => {
       const json = files.get(f.replace(/wav$/, 'json'))
@@ -399,7 +400,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
         void openDialog(f, h('pre', { className: 'store-code' }, new TextDecoder().decode(files.get(f))), [{ label: 'Close', value: 'ok' }], undefined, 'store-code-dialog'),
       }, f.replace(/^[^/]+\//, '').replace(/\.[^.]+$/, ''))),
     ]
-    if (buttons.length) out.push(h('div', { className: 'store-sounds' }, ...buttons))
+    if (buttons.length) out.push(strip(buttons, 'store-sounds'))
     return out
   }
 
@@ -582,6 +583,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
 /** How fast a strip drifts (CSS pixels a second), and how long it waits at each end and after the pointer leaves it (seconds). */
 const DRIFT_SPEED = 24
+/** How tall a picture on a card is at most (CSS pixels): every card has room for one row of them. */
+const PICTURE_HEIGHT = 96
 const DRIFT_REST = 1.5
 
 /** A strip of pictures (`strip`), where its drift is: `at` along it, `dir` the way it goes,

@@ -4208,6 +4208,8 @@ button.store-more:hover {
 .store-items {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  /* Every row as tall as the tallest card: every card the same height. */
+  grid-auto-rows: 1fr;
   gap: 16px;
 }
 .store-items > p {
@@ -4232,24 +4234,22 @@ button.store-more:hover {
   border-color: var(--line-strong);
 }
 .store-contents {
-  flex: 1;
+  flex: none;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 12px;
-  min-height: 160px;
+  /* Room for one row of pictures (PICTURE_HEIGHT, storepage.ts), the row as drawn and the row of
+     buttons, the same on every card, so that a card does not grow when its item is read. */
+  height: 208px;
+  overflow: hidden;
   padding: 18px;
 }
-.store-drawn,
-.store-sounds {
+.store-drawn {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-.store-drawn {
-  flex-wrap: nowrap;
   font-size: 12px;
 }
 .store-drawn > span {
@@ -4279,8 +4279,10 @@ button.store-more:hover {
 .store-strip-more {
   mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
 }
-.store-strip canvas {
+.store-strip > * {
   flex: none;
+}
+.store-strip canvas {
   cursor: zoom-in;
 }
 .store-strip .font-sample {

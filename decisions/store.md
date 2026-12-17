@@ -57,11 +57,13 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   it is read there. **Rejected:** a picture made by the author, one more thing to make and to
   check, which can show something else than the item.
 - **A card's pictures are one row, which drifts** (2026-12-17, the user's choice): a pack of
-  fourteen sprites made a card several times taller than the others. Each kind (maps, art, shaders,
-  as drawn) is one line, as long as it needs; longer than the card, it moves slowly from end to
-  end by itself, waiting at each, and stands still under the pointer or a finger, to scroll by
-  hand. A font writes a line, large enough to read, before its sheet. A picture pressed opens
-  large, still playing. **Rejected:** a grid cut to a few pictures with "+ 10 more", which hides
+  fourteen sprites made a card several times taller than the others. Its pictures (maps, art,
+  shaders) are one line, as long as it needs, no taller than 96 pixels, the art as drawn another
+  and its buttons a third; longer than the card, a line moves slowly from end to end by itself,
+  waiting at each, and stands still under the pointer or a finger, to scroll by hand. So every
+  card is the same height (the user's choice too), its pictures' room fixed before its item is
+  read, the rows of the grid as tall as the tallest. A font writes a line, large enough to read,
+  before its sheet. A picture pressed opens large, still playing. **Rejected:** a grid cut to a few pictures with "+ 10 more", which hides
   what a pack holds; a scrollbar, which says little at that size.
 - **It is called Community, and is in the menu** (2026-12-16, the user's choice), between Build
   and Settings: the switch in the top bar holds the editors only. It was Store, at the end of
