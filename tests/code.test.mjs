@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DRAWING, drawingLists, fileLabel, groupOf, isCodeFile, mapStack, newFileText, shaderNameError } from '../editor/src/code/code.ts'
+import { DRAWING, drawingLists, fileLabel, fileUri, groupOf, isCodeFile, mapStack, newFileText, pathInRoot, shaderNameError } from '../editor/src/code/code.ts'
 import { EditorState } from '@codemirror/state'
 import { getIndentation } from '@codemirror/language'
 import { highlightTree, tagHighlighter, tags as t } from '@lezer/highlight'
@@ -121,4 +121,20 @@ describe('the Code page', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   }, 60000)
+})
+
+describe("a game file's URI for the language server", () => {
+  it('is a valid file: URI on Windows and elsewhere, its names encoded', () => {
+    expect(fileUri('E:\\Tether')).toBe('file:///E:/Tether')
+    expect(fileUri('E:\\story smile woo\\smile-story', 'actors/hero.ts')).toBe('file:///E:/story%20smile%20woo/smile-story/actors/hero.ts')
+    expect(fileUri('/Users/ana/my game/', 'game.ts')).toBe('file:///Users/ana/my%20game/game.ts')
+  })
+
+  it("finds the path back from the server's URI, whatever case its drive letter, and none outside", () => {
+    expect(pathInRoot('E:\\Tether', 'file:///E:/Tether/actors/hero.ts')).toBe('actors/hero.ts')
+    expect(pathInRoot('E:\\Tether', 'file:///e%3A/Tether/lucarne/lucarne.d.ts')).toBe('lucarne/lucarne.d.ts')
+    expect(pathInRoot('/Users/ana/my game', 'file:///Users/ana/my%20game/a%20b.ts')).toBe('a b.ts')
+    expect(pathInRoot('E:\\Tether', 'file:///E:/Tetherx/a.ts')).toBe(null)
+    expect(pathInRoot('E:\\Tether', 'file:///E:/Other/a.ts')).toBe(null)
+  })
 })

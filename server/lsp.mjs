@@ -37,6 +37,9 @@ export function lspBridge(server, gameDir, logger = server.config.logger) {
     const read = framer((message) => client.send(EVENT, { type: 'message', message }))
     proc.stdout.on('data', read)
     proc.stderr.on('data', (d) => logger.info(`[lucarne] language server: ${String(d).trim()}`))
+    // A message sent as it dies has nowhere to go: `exit` below starts it again, and the editor
+    // must not go down with it.
+    proc.stdin.on('error', () => {})
     proc.on('exit', () => {
       if (s.stopping || servers.get(client) !== s) return
       // It died with the page still there: the page starts it again (and initializes it).

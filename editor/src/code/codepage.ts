@@ -29,7 +29,7 @@ import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtens
 import { className, NAME_RE, NAME_RULE } from '../../../server/names.mjs'
 import { SHADERS_DIR } from '../../../server/layout.mjs'
 import { versionOf } from '../../../server/version.mjs'
-import { actorOfFile, CODE_GROUPS, DRAWING, drawingLists, engineFile, fileLabel, groupOf, isCodeFile, newFileText, shaderNameError, takenOver, type DrawingRow } from './code'
+import { actorOfFile, CODE_GROUPS, DRAWING, drawingLists, engineFile, fileLabel, fileUri, groupOf, isCodeFile, newFileText, pathInRoot, shaderNameError, takenOver, type DrawingRow } from './code'
 import { setOpenCode } from './codelinks'
 import { glsl } from './glsl'
 import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
@@ -270,12 +270,11 @@ export class CodePage {
   }
 
   private uriOf(path: string) {
-    return `file://${this.rootPath}/${path}`.replace(/\/$/, '')
+    return fileUri(this.rootPath, path)
   }
 
   private pathOf(uri: string): string | null {
-    const prefix = `file://${this.rootPath}/`
-    return uri.startsWith(prefix) ? decodeURIComponent(uri.slice(prefix.length)) : null
+    return pathInRoot(this.rootPath, uri)
   }
 
   /** The URI of the file shown now. */

@@ -201,3 +201,27 @@ export function mapStack(stack: string, map: SourceMap): CodePlace[] {
   }
   return out
 }
+
+/**
+ * The `file:` URI of `path` in the game folder `root`, as the language server takes it: forward
+ * slashes, a drive letter after a third slash (`file:///E:/game`, not `file://E:\game`), and
+ * each name encoded (a space is `%20`). `path` empty is the folder itself.
+ */
+export function fileUri(root: string, path = ''): string {
+  const parts = `${root.replace(/\\/g, '/').replace(/\/$/, '')}/${path}`.replace(/\/$/, '').split('/')
+  const encoded = parts.map((p, i) => (i <= 1 && /^[A-Za-z]:$/.test(p) ? p : encodeURIComponent(p))).join('/')
+  return `file://${encoded.startsWith('/') ? '' : '/'}${encoded}`
+}
+
+/**
+ * The path in the game folder `root` of a `file:` URI the language server gives, or null for one
+ * outside it. The server may write a drive letter in either case, and its colon encoded
+ * (`file:///e%3A/game`): both are the same folder.
+ */
+export function pathInRoot(root: string, uri: string): string | null {
+  if (!uri.startsWith('file://')) return null
+  const plain = (u: string) => decodeURIComponent(u.slice('file://'.length)).replace(/^\/([A-Za-z]):/, (_, d: string) => `/${d.toLowerCase()}:`)
+  const folder = `${plain(fileUri(root))}/`
+  const file = plain(uri)
+  return file.startsWith(folder) ? file.slice(folder.length) : null
+}
