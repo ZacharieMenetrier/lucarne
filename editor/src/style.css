@@ -4240,7 +4240,6 @@ button.store-more:hover {
   min-height: 160px;
   padding: 18px;
 }
-.store-art,
 .store-drawn,
 .store-sounds {
   display: flex;
@@ -4250,7 +4249,54 @@ button.store-more:hover {
   gap: 8px;
 }
 .store-drawn {
+  flex-wrap: nowrap;
   font-size: 12px;
+}
+.store-drawn > span {
+  flex: none;
+}
+/* One line of an item's pictures, whatever their number: longer than the card, it drifts
+   (storepage.ts), its edges fading to say there is more. */
+.store-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.store-strip::-webkit-scrollbar {
+  display: none;
+}
+/* Centered when it fits, from its start when it does not (centering would cut its start off). */
+.store-strip > :first-child {
+  margin-left: auto;
+}
+.store-strip > :last-child {
+  margin-right: auto;
+}
+.store-strip-more {
+  mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+.store-strip canvas {
+  flex: none;
+  cursor: zoom-in;
+}
+.store-strip .font-sample {
+  max-width: none;
+}
+.store-big-dialog {
+  width: auto;
+  max-width: calc(100vw - 32px);
+}
+.store-big-frame {
+  max-height: 70dvh;
+  overflow: auto;
+}
+.store-big {
+  display: block;
+  margin: 0 auto;
 }
 .store-item canvas {
   image-rendering: pixelated;

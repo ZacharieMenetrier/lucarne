@@ -75,8 +75,9 @@ Newgrounds, Game Jolt, Steam or GitHub Pages), to search (titles, descriptions, 
 and order as the assets are. On Assets, each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
-its frames, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
-what the item is. The newest come first; they can
+its frames, its fonts writing a line, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
+what the item is. Its pictures stand in a row, which drifts by itself when it is longer than the
+card (the pointer on it stops it, and it scrolls by hand); press a picture to see it large. The newest come first; they can
 be ordered oldest first, or by name either way. Search
 it (titles, descriptions, authors and names of files), or show one kind, or only packs, or only
 an author's (press their name on a card).

@@ -8,6 +8,7 @@ import { Autosave } from '../autosave'
 import { openCode } from '../code/codelinks'
 import { h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
+import { fontSample } from '../font'
 import { createEditorSwitch, createMenu, onPage } from '../menu'
 import { isBuiltIn } from '../music/instruments'
 import type { MusicPage } from '../music/musicpage'
@@ -255,14 +256,67 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   // --- Shaders running ------------------------------------------------------------
 
   let running: ShaderPicture[] = []
-  /** Draws those on the screen, until the page is left or opened again (`opening`). */
+  let drifting: Drift[] = []
+  let last = 0
+  /** Draws those on the screen, and drifts the strips, until the page is left or opened again (`opening`). */
   const run = (ms: number, opening: number) => {
     if (opening !== opened || home.parentElement!.offsetParent === null) return
     for (const { canvas, draw } of running) {
       const { top, bottom, height } = canvas.getBoundingClientRect()
       if (height && bottom > 0 && top < innerHeight) draw(ms / 1000)
     }
+    // A long pause (a hidden tab) is not a jump along the strips.
+    const dt = Math.min(0.1, Math.max(0, ms - last) / 1000)
+    last = ms
+    for (const d of drifting) {
+      const { top, bottom, height } = d.el.getBoundingClientRect()
+      if (height && bottom > 0 && top < innerHeight) drift(d, dt)
+    }
     requestAnimationFrame((t) => run(t, opening))
+  }
+
+  /**
+   * A row of an item's pictures, on one line whatever their number, so that a pack of many makes
+   * no taller a card than an item of one. Longer than the card, it drifts from end to end on its
+   * own, waiting at each, so every picture comes by; it stands still under the pointer or a
+   * finger, and scrolls by hand. A picture pressed opens large (`enlarge`).
+   */
+  const strip = (pictures: readonly Node[], small = false) => {
+    const el = h('div', { className: small ? 'store-strip store-strip-small' : 'store-strip' }, ...pictures)
+    const d: Drift = { el, at: 0, dir: 1, rest: DRIFT_REST, held: false }
+    el.addEventListener('pointerenter', () => (d.held = true))
+    el.addEventListener('pointerleave', () => {
+      d.held = false
+      d.at = el.scrollLeft
+      d.rest = DRIFT_REST
+    })
+    el.addEventListener('click', (e) => {
+      const picture = (e.target as Element).closest('canvas')
+      if (picture) enlarge(picture)
+    })
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) drifting.push(d)
+    return el
+  }
+
+  /**
+   * A picture of a card, large, in a dialog: copied from the card's own canvas at every frame,
+   * so what moves there (frames, a shader) moves here too, at the largest whole scale that fits.
+   */
+  const enlarge = (source: HTMLCanvasElement) => {
+    const scale = Math.max(1, Math.floor(Math.min((innerWidth - 96) / source.width, (innerHeight * 0.7) / source.height)))
+    const big = h('canvas', { className: 'thumb store-big', width: source.width, height: source.height })
+    big.style.width = `${source.width * scale}px`
+    big.style.height = `${source.height * scale}px`
+    const ctx = big.getContext('2d')!
+    let open = true
+    const copy = () => {
+      if (!open) return
+      ctx.clearRect(0, 0, big.width, big.height)
+      ctx.drawImage(source, 0, 0)
+      requestAnimationFrame(copy)
+    }
+    copy()
+    void openDialog(source.title || 'Picture', h('div', { className: 'store-big-frame' }, big), [{ label: 'Close', value: 'ok' }], undefined, 'store-big-dialog').then(() => (open = false))
   }
 
   // --- Cards ----------------------------------------------------------------------
@@ -301,14 +355,20 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     const colors = matchColors(art, project.palette)
     const fitted = recolored(art, colors)
     const byName = new Map(fitted.map((s) => [s.name, s]))
-    if (maps.length) out.push(h('div', { className: 'store-art' }, ...maps.map((m) => mapPicture(m, byName, project.settings.tileSize, settings, 220))))
-    if (art.length) out.push(h('div', { className: 'store-art' }, ...pictures(fitted, 64, true)))
-    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, 'As drawn', ...pictures(art.filter((s) => !isFont(s.name)), 24)))
+    if (maps.length) out.push(strip(maps.map((m) => mapPicture(m, byName, project.settings.tileSize, settings, 220))))
+    // A font writes a line, large enough to read; its whole sheet comes after, to open.
+    const samples = fitted.filter((s) => isFont(s.name)).map((s) => {
+      const sample = fontSample(s.frames[0])
+      sample.title = shownName(s.name)
+      return sample
+    })
+    if (art.length) out.push(strip([...samples, ...pictures(fitted, 64, true)]))
+    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), true)))
 
     // On the item's own art, as it is likely made for it.
     const under = fitted.find((s) => !isFont(s.name) && !isTileset(s.name))?.frames[0]
     const shown = filesIn(item, [SHADERS_DIR]).flatMap((f) => shaderPicture(f.slice(SHADERS_DIR.length + 1, -'.glsl'.length), new TextDecoder().decode(files.get(f)), under ?? ball(), { colors: project.palette, shadows: project.shadows }) ?? [])
-    if (shown.length) out.push(h('div', { className: 'store-art' }, ...shown.map((s) => s.canvas)))
+    if (shown.length) out.push(strip(shown.map((s) => s.canvas)))
     running.push(...shown)
 
     const own = new Map(filesIn(item, [INSTRUMENTS_DIR]).filter((f) => f.endsWith('.wav')).map((f) => {
@@ -494,6 +554,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     }
     if (now !== opened) return
     running = []
+    drifting = []
     releaseShaders()
     // A card reads its item when it comes near the screen: a store of hundreds opens at once,
     // and reads only what is looked at. One hidden by the search is never near.
@@ -517,6 +578,38 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     find()
     requestAnimationFrame((t) => run(t, now))
   })
+}
+
+/** How fast a strip drifts (CSS pixels a second), and how long it waits at each end and after the pointer leaves it (seconds). */
+const DRIFT_SPEED = 24
+const DRIFT_REST = 1.5
+
+/** A strip of pictures (`strip`), where its drift is: `at` along it, `dir` the way it goes,
+ *  `rest` the wait left, `held` while the pointer or a finger is on it. */
+interface Drift {
+  el: HTMLElement
+  at: number
+  dir: 1 | -1
+  rest: number
+  held: boolean
+}
+
+/** Moves a strip on by `dt` seconds, when it is longer than its card; marks it so its edges fade. */
+function drift(d: Drift, dt: number) {
+  const room = d.el.scrollWidth - d.el.clientWidth
+  d.el.classList.toggle('store-strip-more', room > 1)
+  if (room <= 1 || d.held) return
+  if (d.rest > 0) {
+    d.rest -= dt
+    return
+  }
+  d.at += d.dir * DRIFT_SPEED * dt
+  if (d.at >= room || d.at <= 0) {
+    d.at = Math.min(room, Math.max(0, d.at))
+    d.dir = d.dir === 1 ? -1 : 1
+    d.rest = DRIFT_REST
+  }
+  d.el.scrollLeft = d.at
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array) {
