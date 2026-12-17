@@ -4373,17 +4373,17 @@ button.store-more:hover {
   margin-bottom: 14px;
   background: var(--bg);
 }
-/* Below the picture, the card's rest: the title at its top, who made it and Play at its bottom,
-   on one line with every card's of the row however long the text. */
-.store-game .store-about {
+/* Below the pictures, a card's rest: its text at its top, who made it and Download or Play at its
+   bottom, on one line with every card's of the row however long the text. */
+.store-item .store-about {
   flex: 1;
 }
-.store-game .store-about > div {
+.store-item .store-about > div {
   align-self: stretch;
   display: flex;
   flex-direction: column;
 }
-.store-game .store-about > div > p:last-child {
+.store-item .store-about > div > p:last-child {
   margin-top: auto;
   padding-top: 2px;
 }
