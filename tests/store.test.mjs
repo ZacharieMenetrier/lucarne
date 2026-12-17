@@ -273,12 +273,18 @@ describe('a store built', () => {
     expect(typeof program.fetch).toBe('function')
   })
 
-  it('is not written while any item is wrong, or has scripts', async () => {
-    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{', 'bob/item.json': ABOUT, 'bob/actors/bob.ts': '', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+  it('is not written while any item is wrong', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
     const error = await buildStore(dir).catch((err) => err.message)
     expect(error).toContain('slime: sounds/hop.json could not be read')
-    expect(error).toContain('bob: it has scripts')
     expect(fs.existsSync(path.join(dir, BUILD_DIR))).toBe(false)
+  })
+
+  it('builds items with scripts, which only its maintainers put in its repo', async () => {
+    const dir = store({ 'bob/item.json': ABOUT, 'bob/actors/bob.ts': '', 'bob/code/walk.ts': '' })
+    const items = await buildStore(dir)
+    expect(items.map((i) => i.name)).toEqual(['bob'])
+    expect(fs.existsSync(path.join(dir, BUILD_DIR, 'items', 'bob', 'code', 'walk.ts'))).toBe(true)
   })
 
   it('is read from its address, and submits there', () => {

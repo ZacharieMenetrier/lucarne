@@ -30,7 +30,7 @@ import { promisify } from 'node:util'
 import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
-import { CODE_FOLDERS, GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkGame, checkItem, hasCode, unpackItem } from './storeformat.mjs'
+import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkGame, checkItem, unpackItem } from './storeformat.mjs'
 import { NEWS_PATH, NEWS_SECONDS, readReleases } from './storenews.mjs'
 
 /** Where `buildStore` writes the store, in its folder: what is put online. */
@@ -152,14 +152,11 @@ async function readFiles(dir, under = '') {
  * game's, and writes nothing then: one that does not pass stops the store from being put online.
  * Gives the items.
  *
- * Online, no item holds scripts yet: a game's code still runs next to the editor's GitHub token
- * (decisions/store.md). Maps with actors wait with them, as their actors are scripts.
+ * Items with scripts are built like the others: they reach the store's repo only from its
+ * maintainers, as `/submit` refuses scripts (decisions/store.md).
  */
 export async function buildStore(root) {
   const { items, games, errors } = await readStore(root)
-  for (const item of items) {
-    if (hasCode(item.files)) errors.push(`${item.name}: it has scripts (${CODE_FOLDERS.join('/, ')}/), which the store online does not take yet.`)
-  }
   if (errors.length) throw new Error(errors.join('\n'))
   const out = path.join(root, BUILD_DIR)
   await fs.rm(out, { recursive: true, force: true })

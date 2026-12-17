@@ -16,7 +16,7 @@
 // It is open to anyone, and what it takes is online at once, so it keeps strangers from doing
 // much before someone looks: one submission a minute per address (`RATE`, a binding of
 // wrangler.toml); no more than `MAX_UNREVIEWED` whose issue is open, after which it takes nothing
-// until some are looked at; no scripts yet (decisions/store.md); and nothing an item may not
+// until some are looked at; no scripts, which only maintainers add (decisions/store.md); and nothing an item may not
 // be. On the Workers Free plan it may make 50 requests to GitHub per submission: one for each
 // picture or recording, the rest of a commit in a few more (`MAX_BINARY`).
 //

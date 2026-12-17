@@ -42,7 +42,7 @@ export async function submit(request, env, fetchFrom = fetch) {
   } catch (err) {
     throw failure(400, err.message)
   }
-  if (hasCode(item.files)) throw failure(400, 'it has scripts, which the store does not take yet.')
+  if (hasCode(item.files)) throw failure(400, 'it has scripts: the store takes scripts from its maintainers only, as a stranger\'s would run next to the GitHub token of whoever adds it.')
   const text8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   const binary = new Set([...files].filter(([, data]) => !isText(text8, data)).map(([file]) => file))
   if (binary.size > MAX_BINARY) throw failure(400, `it has ${binary.size} pictures and recordings: ${MAX_BINARY} at most, online.`)

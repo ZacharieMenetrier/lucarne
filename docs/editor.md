@@ -109,7 +109,8 @@ it: a map's tileset, sprites and actors, a song's instruments, what a script imp
 art, sounds and shaders it names. Only submit what you made; what came with a license is
 someone else's, and is not offered. It is there at once, for everyone within a minute or
 two; the store's maintainers look at it after, and take it out when it should not be there.
-Online, a submission holds no scripts yet, and 30 pictures and recordings at most. In a store on
+Online, a submission holds no scripts, and 30 pictures and recordings at most: the store's scripts
+are added by its maintainers, in its repo. In a store on
 this computer, it is a folder of the store's `items/` at once: delete it to take it out.
 
 An item is a small game folder in the store's `items/`, with its `item.json`:

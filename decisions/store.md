@@ -42,12 +42,15 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   `render.ts` or a base shader: there is one of each, and they are the game's. An item comes with
   all it needs, and a script imports only `lucarne` and the item (no npm, no `node:`). A particle
   effect is an actor: the engine has no particle system (two games want it differently).
-- **Strangers' scripts wait for the editor to be safe from them.** A game's code runs in the
-  editor's own page, next to the GitHub token, on the World page as in Play: an actor added is
-  run without Play being pressed. `server/rules.mjs` catches mistakes, not attacks, and a review
-  can miss one. So the store goes online with scripts only once a game's code runs where it
-  cannot reach the token (an origin of its own); until then, online, `checkItem` refuses
-  `CODE_FOLDERS`. On this computer, the folder is the person's own. Shaders are no such danger:
+- **Scripts come from the store's maintainers only** (2026-12-17, the user's choice). A game's
+  code runs in the editor's own page, next to the GitHub token, on the World page as in Play: an
+  actor added is run without Play being pressed. `server/rules.mjs` catches mistakes, not
+  attacks, and a review after the fact comes too late. So `/submit` (and Submit in the editor)
+  refuses `CODE_FOLDERS`, while `lucarne store` builds items with scripts like the others: the
+  only way one reaches the repo is a maintainer's push, so whoever writes the store's scripts is
+  someone with the keys already. **Rejected:** scripts from anyone, looked at after (the token of
+  whoever adds one first is the stranger's); waiting for game code to run in an origin of its
+  own, which is still the way to take strangers' scripts one day. On this computer, the folder is the person's own. Shaders are no such danger:
   they read only what they are given (at worst, a slow one freezes the picture).
 - **A card shows a shader running**, on the item's first sprite, or a ball when it has none, its
   values the file's defaults (`editor/src/store/shaderart.ts`). A script never runs for its card:
