@@ -151,6 +151,8 @@ export interface MenuAction {
   label: string
   run: () => void
   danger?: boolean
+  /** A line above it, where another kind of action starts. */
+  separated?: boolean
 }
 
 /** A ⋮ button with a drop-down list of actions, opening below it towards the left,
@@ -177,7 +179,8 @@ export function createActionsMenu(title: string, actions: MenuAction[]): { el: H
     items.style.right = `${window.innerWidth - r.right}px`
   })
   items.append(
-    ...actions.map((a) =>
+    ...actions.flatMap((a) => [
+      ...(a.separated ? [h('hr')] : []),
       h('button', {
         type: 'button',
         role: 'menuitem',
@@ -187,7 +190,7 @@ export function createActionsMenu(title: string, actions: MenuAction[]): { el: H
           a.run()
         },
       }, a.label),
-    ),
+    ]),
   )
   return { el: wrap, button }
 }
@@ -200,6 +203,8 @@ export function dropdown(wrap: HTMLElement, button: HTMLButtonElement, items: HT
   }
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
+      // Only the menu closes, not a dialog it is in.
+      e.preventDefault()
       close()
       button.focus()
     }
