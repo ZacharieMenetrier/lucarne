@@ -27,7 +27,7 @@ import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DI
 import { CODE_FOLDERS, GAMES_DIR, KINDS, LICENSES, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
-import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem } from './store'
+import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem, withoutCode } from './store'
 import { submitToStore } from './submit'
 import { NEWS_PATH } from '../../../server/storenews.mjs'
 
@@ -166,7 +166,11 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     // Written over nothing: what the pages hold is saved first, and what is there is read now.
     await session.saveAll()
     if (Autosave.anyFailed()) throw new Error('some changes of the game could not be saved')
-    if (hasCode(contents.item.files) && project.storage.kind !== 'server') throw new Error('it has scripts, which need `lucarne dev`')
+    // Online, the scripts stay behind: the rest of the item comes (decisions/store.md).
+    if (hasCode(contents.item.files) && project.storage.kind !== 'server') {
+      contents = withoutCode(contents)
+      if (!contents.item.files.some((f) => f !== 'game.json')) throw new Error('it is only scripts, which need `lucarne dev`')
+    }
     const dirs = [...new Set(contents.item.files.filter((f) => f.includes('/')).map((f) => f.slice(0, f.lastIndexOf('/'))))]
     const there = new Set((await Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => `${dir}/${f.replace(/\..*$/, '')}`)))).flat())
     const maps = [...(await project.loadMaps()).values()].map((m) => {
@@ -428,7 +432,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
           button.disabled = true
           try {
             const added = await add(contents)
-            toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.`, [
+            const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stay behind: they need `lucarne dev`.' : ''
+            toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.${left}`, [
               ...(show(added.fitted.bases, false) ? [{ label: 'Show', run: () => void show(added.fitted.bases) }] : []),
               { label: 'Undo', run: () => void undo(item, added) },
             ])

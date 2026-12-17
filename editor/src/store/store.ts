@@ -178,6 +178,19 @@ export interface FittedItem {
   bases: string[]
 }
 
+/**
+ * An item without its scripts: what the editor online adds, as it syncs no code with GitHub and
+ * builds none. Its art, maps, songs and sounds still come, and fit the game as any item's do.
+ */
+export function withoutCode(contents: ItemContents): ItemContents {
+  const isCode = (f: string) => CODE_FOLDERS.some((d) => f.startsWith(`${d}/`))
+  return {
+    ...contents,
+    item: { ...contents.item, files: contents.item.files.filter((f) => !isCode(f)) },
+    files: new Map([...contents.files].filter(([f]) => !isCode(f))),
+  }
+}
+
 /** Fits an item to a game; throws what stops it, before anything is written. */
 export function fitItem({ item, files, art, maps, songs, settings }: ItemContents, game: FitGame): FittedItem {
   const code = hasCode(item.files)

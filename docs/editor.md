@@ -91,7 +91,8 @@ an author's (press their name on a card).
   which.
 - A shader or a script does nothing until the game uses it: place the actor on a map, or draw
   with `shader('shine')`. Scripts need `lucarne dev`, which builds the code: the editor online
-  cannot add them.
+  adds the rest of the item (its art, maps, songs and sounds), without its scripts, and an item
+  that is only scripts not at all.
 - An item with tiles or maps fits a game of the same tile size only.
 
 Once downloaded, **Show** in the message at the bottom opens what came (its map on the World

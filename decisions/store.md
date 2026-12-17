@@ -52,6 +52,12 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   whoever adds one first is the stranger's); waiting for game code to run in an origin of its
   own, which is still the way to take strangers' scripts one day. On this computer, the folder is the person's own. Shaders are no such danger:
   they read only what they are given (at worst, a slow one freezes the picture).
+- **Online, an item comes without its scripts** (2026-12-17, the user's choice). The editor
+  online syncs no code with GitHub and builds none, so the scripts would go nowhere; the rest of
+  the item (its art, maps, songs, sounds) is fitted as any item's, its names numbered when taken,
+  and the message says the scripts stayed behind. An item that is only scripts is refused there.
+  So one item serves both: no art-only copy of a pack with scripts. **Rejected:** refusing such
+  items online (half the store out of reach of a tablet); an art-only twin of each.
 - **A card shows a shader running**, on the item's first sprite, or a ball when it has none, its
   values the file's defaults (`editor/src/store/shaderart.ts`). A script never runs for its card:
   it is read there. **Rejected:** a picture made by the author, one more thing to make and to
