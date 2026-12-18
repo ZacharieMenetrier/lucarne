@@ -69,8 +69,14 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   waiting at each, and stands still under the pointer or a finger, to scroll by hand. So every
   card is the same height (the user's choice too), its pictures' room fixed before its item is
   read, the rows of the grid as tall as the tallest. A font writes a line, large enough to read,
-  before its sheet. A picture pressed opens large, still playing. **Rejected:** a grid cut to a few pictures with "+ 10 more", which hides
+  before its sheet. **Rejected:** a grid cut to a few pictures with "+ 10 more", which hides
   what a pack holds; a scrollbar, which says little at that size.
+- **A card pressed opens its details** (2026-12-18, the user's choice): a dialog with what the
+  card says and all the item holds, larger, at a whole scale (pixel art stays sharp), under the
+  kind of each, each with its name, its sounds to hear and its code to read, then Download and
+  Close. A picture pressed there opens larger still, playing. The card is pressed anywhere but on
+  its buttons and links (its title is the one for the keyboard), its pictures too: they opened
+  large before, which the details now do with all of them at once.
 - **It is called Community, and is in the menu** (2026-12-16, the user's choice), between Build
   and Settings: the switch in the top bar holds the editors only. It was Store, at the end of
   that switch. The code, the CLI (`lucarne store`, `--local-store`) and these decisions still

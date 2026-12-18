@@ -77,7 +77,9 @@ made by others for their games: sprites, tilesets, maps, fonts, music, sounds, s
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
 its frames, its fonts writing a line, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
 what the item is. Its pictures stand in a row, which drifts by itself when it is longer than the
-card (the pointer on it stops it, and it scrolls by hand); press a picture to see it large. The newest come first; they can
+card (the pointer on it stops it, and it scrolls by hand). Press a card to see its details:
+all it holds, larger, under the kind of each, with **Download** and **Close**; press a picture
+there to see it larger still. The newest come first; they can
 be ordered oldest first, or by name either way. Search
 it (titles, descriptions, authors and names of files), or show one kind, or only packs, or only
 an author's (press their name on a card).

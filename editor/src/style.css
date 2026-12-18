@@ -4233,6 +4233,120 @@ button.store-more:hover {
 .store-item:hover {
   border-color: var(--line-strong);
 }
+/* Pressed, a card opens its item's details. */
+.store-item:not(.store-game) {
+  cursor: pointer;
+}
+.store-about button.store-title {
+  all: unset;
+  cursor: pointer;
+}
+.store-title:hover,
+.store-title:focus-visible {
+  text-decoration: underline;
+}
+/* An item's details: what the card says, then a section for each kind it holds, its pictures in
+   tiles of one size (a wide one on a row of its own), its sounds and code in a list; a picture
+   pressed opens larger still. */
+.store-detail-dialog {
+  width: min(880px, calc(100vw - 32px));
+}
+.store-detail {
+  max-height: 70dvh;
+  margin: 0 -20px;
+  padding: 0 20px;
+  overflow-y: auto;
+}
+/* Focused when the dialog opens (it scrolls), as the dialog is: no ring around all of it. */
+.store-detail:focus-visible {
+  outline: none;
+}
+.store-detail-about {
+  padding-bottom: 16px;
+}
+.store-detail-about p {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.store-detail-about p:last-child {
+  margin: 0;
+  font-size: 13px;
+}
+.store-detail-about a {
+  color: inherit;
+}
+.store-detail-about .store-scripts {
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+}
+.store-detail-kind {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.store-detail-kind:last-child {
+  padding-bottom: 0;
+}
+.store-detail h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.store-tiles,
+.store-detail-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+.store-tiles + .store-detail-buttons {
+  margin-top: 10px;
+}
+.store-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.store-tile-wide {
+  grid-column: 1 / -1;
+}
+/* The picture centered in its room, every tile of a row as tall. */
+.store-tile > div {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: 16px;
+  overflow: auto;
+}
+.store-tile figcaption {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Whole, however large: a picture wider than its tile is narrowed, keeping its shape. */
+.store-tile canvas {
+  max-width: 100%;
+  height: auto !important;
+  image-rendering: pixelated;
+  cursor: zoom-in;
+}
+.store-detail-buttons button {
+  justify-content: flex-start;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .store-contents {
   flex: none;
   display: flex;
@@ -4281,9 +4395,6 @@ button.store-more:hover {
 }
 .store-strip > * {
   flex: none;
-}
-.store-strip canvas {
-  cursor: zoom-in;
 }
 .store-strip .font-sample {
   max-width: none;

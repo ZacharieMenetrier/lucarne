@@ -283,7 +283,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
    * A row of an item's pictures, on one line whatever their number, so that a pack of many makes
    * no taller a card than an item of one. Longer than the card, it drifts from end to end on its
    * own, waiting at each, so every picture comes by; it stands still under the pointer or a
-   * finger, and scrolls by hand. A picture pressed opens large (`enlarge`).
+   * finger, and scrolls by hand.
    */
   const strip = (pictures: readonly Node[], className = '') => {
     const el = h('div', { className: `store-strip ${className}`.trim() }, ...pictures)
@@ -293,10 +293,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       d.held = false
       d.at = el.scrollLeft
       d.rest = DRIFT_REST
-    })
-    el.addEventListener('click', (e) => {
-      const picture = (e.target as Element).closest('canvas')
-      if (picture) enlarge(picture)
     })
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) drifting.push(d)
     return el
@@ -344,75 +340,143 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     }
   }
 
-  /** Its pictures, each playing its frames for as long as each lasts (when it has several,
+  /** A sprite's picture, each frame playing for as long as it lasts (when it has several,
    *  `animate`): moving art says what an item is better than its first frame. */
-  const pictures = (art: readonly Sprite[], size: number, animate = false) => art.map((s) => {
+  const picture = (s: Sprite, size: number, animate = false) => {
     const thumb = makeThumb(s.frames[0], size)
     if (animate && s.frames.length > 1) running.push(frameByFrame(thumb, s))
     thumb.title = shownName(s.name)
     return thumb
-  })
+  }
+  const pictures = (art: readonly Sprite[], size: number, animate = false) => art.map((s) => picture(s, size, animate))
 
-  /** What an item holds, on its card. */
-  const preview = ({ item, files, art, maps, songs, sounds: effects, settings }: ItemContents): Node[] => {
-    const out: Node[] = []
-    const colors = matchColors(art, project.palette)
-    const fitted = recolored(art, colors)
+  /**
+   * Each thing an item holds, with the folder it is of: its pictures (maps, a font's line, art,
+   * shaders running) and its buttons (songs, instruments and sounds to hear, code to read), in
+   * the game's colors (`fitted`). Small for its card, every picture as tall as a row of the card
+   * allows; `big` for its details, each at the largest whole scale BIG allows (pixel art stays sharp).
+   */
+  const partsOf = ({ item, files, maps, songs, sounds: effects, settings }: ItemContents, fitted: readonly Sprite[], big: boolean): Part[] => {
+    const out: Part[] = []
+    const t = project.settings.tileSize
     const byName = new Map(fitted.map((s) => [s.name, s]))
-    // Every picture in one row, no taller than PICTURE_HEIGHT, so that every card is the same height.
-    // A map is fitted by its height, as it is wider than tall.
-    const mapPictures = maps.map((m) => mapPicture(m, byName, project.settings.tileSize, settings, Math.min(220, Math.round((PICTURE_HEIGHT * m.width) / Math.max(1, m.height)))))
+    // On a card, a map is fitted by its height, as it is wider than tall.
+    for (const m of maps) {
+      const width = big ? m.width * t * wholeScale(m.width * t, m.height * t, BIG.map) : Math.min(220, Math.round((PICTURE_HEIGHT * m.width) / Math.max(1, m.height)))
+      out.push({ folder: MAPS_DIR, picture: mapPicture(m, byName, t, settings, width) })
+    }
     // A font writes a line, large enough to read; its whole sheet comes after, to open.
-    const samples = fitted.filter((s) => isFont(s.name)).map((s) => {
+    for (const s of fitted.filter((s) => isFont(s.name))) {
       const sample = fontSample(s.frames[0])
       sample.title = shownName(s.name)
-      return sample
-    })
+      out.push({ folder: FONTS_DIR, picture: sample })
+    }
+    for (const s of fitted) {
+      const { width, height } = s.frames[0]
+      out.push({ folder: isFont(s.name) ? FONTS_DIR : isTileset(s.name) ? TILES_DIR : SPRITES_DIR, picture: picture(s, big ? Math.max(width, height) * wholeScale(width, height, BIG.art) : 64, true) })
+    }
     // On the item's own art, as it is likely made for it.
-    const under = fitted.find((s) => !isFont(s.name) && !isTileset(s.name))?.frames[0]
-    const shown = filesIn(item, [SHADERS_DIR]).flatMap((f) => shaderPicture(f.slice(SHADERS_DIR.length + 1, -'.glsl'.length), new TextDecoder().decode(files.get(f)), under ?? ball(), { colors: project.palette, shadows: project.shadows }) ?? [])
-    running.push(...shown)
-    const all = [...mapPictures, ...samples, ...pictures(fitted, 64, true), ...shown.map((s) => s.canvas)]
-    if (all.length) out.push(strip(all))
-    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), 'store-strip-small')))
+    const under = fitted.find((s) => !isFont(s.name) && !isTileset(s.name))?.frames[0] ?? ball()
+    for (const f of filesIn(item, [SHADERS_DIR])) {
+      const shown = shaderPicture(f.slice(SHADERS_DIR.length + 1, -'.glsl'.length), new TextDecoder().decode(files.get(f)), under, { colors: project.palette, shadows: project.shadows })
+      if (!shown) continue
+      running.push(shown)
+      if (big) shown.canvas.style.width = `${under.width * wholeScale(under.width, under.height, BIG.art)}px`
+      out.push({ folder: SHADERS_DIR, picture: shown.canvas })
+    }
 
     const own = new Map(filesIn(item, [INSTRUMENTS_DIR]).filter((f) => f.endsWith('.wav')).map((f) => {
       const json = files.get(f.replace(/wav$/, 'json'))
       const { note, volume } = json ? parseInstrumentFile(new TextDecoder().decode(json)) : { note: null, volume: undefined }
       return [f.slice(INSTRUMENTS_DIR.length + 1, -4), instrument(decodeWav(files.get(f)!).data, note, volume)] as const
     }))
-    const buttons = [
-      ...[...songs].map(([name, song]) => songButton(name, song, own)),
-      // An instrument is heard on a note of its own, or a hit.
-      ...[...own].map(([name, i]) => songButton(name, { tempo: 120, time: '4/4', instruments: [{ instrument: name, notes: [{ step: 0, pitch: i.note, length: 8 }] }] }, own)),
-      ...[...effects].map(([name, sound]) => {
-        const button = h('button', { type: 'button', className: 'small', title: `Play ${name}`, 'aria-pressed': 'false', html: icon('play'), onclick: () => {
-          const again = playing === button
-          stop()
-          if (again) return
-          playing = button
-          showPlaying(button, true)
-          sounds.listen(sound, () => {
-            if (playing !== button) return
-            showPlaying(button, false)
-            playing = null
-          })
-        } }, name)
-        return button
-      }),
-      ...filesIn(item, [SHADERS_DIR, ...CODE_FOLDERS]).map((f) => h('button', { type: 'button', className: 'small', title: `Read ${f}`, html: icon('code'), onclick: () =>
+    for (const [name, song] of songs) out.push({ folder: SONGS_DIR, button: songButton(name, song, own) })
+    // An instrument is heard on a note of its own, or a hit.
+    for (const [name, i] of own) out.push({ folder: INSTRUMENTS_DIR, button: songButton(name, { tempo: 120, time: '4/4', instruments: [{ instrument: name, notes: [{ step: 0, pitch: i.note, length: 8 }] }] }, own) })
+    for (const [name, sound] of effects) {
+      const button = h('button', { type: 'button', className: 'small', title: `Play ${name}`, 'aria-pressed': 'false', html: icon('play'), onclick: () => {
+        const again = playing === button
+        stop()
+        if (again) return
+        playing = button
+        showPlaying(button, true)
+        sounds.listen(sound, () => {
+          if (playing !== button) return
+          showPlaying(button, false)
+          playing = null
+        })
+      } }, name)
+      out.push({ folder: SOUNDS_DIR, button })
+    }
+    for (const f of filesIn(item, [SHADERS_DIR, ...CODE_FOLDERS])) {
+      out.push({ folder: f.slice(0, f.indexOf('/')), button: h('button', { type: 'button', className: 'small', title: `Read ${f}`, html: icon('code'), onclick: () =>
         void openDialog(f, h('pre', { className: 'store-code' }, new TextDecoder().decode(files.get(f))), [{ label: 'Close', value: 'ok' }], undefined, 'store-code-dialog'),
-      }, f.replace(/^[^/]+\//, '').replace(/\.[^.]+$/, ''))),
-    ]
+      }, f.replace(/^[^/]+\//, '').replace(/\.[^.]+$/, '')) })
+    }
+    return out
+  }
+
+  /** What an item holds, on its card: one row of pictures, one of them as drawn when the game's
+   *  colors changed them, one of buttons. */
+  const preview = (contents: ItemContents): Node[] => {
+    const { art } = contents
+    const out: Node[] = []
+    const colors = matchColors(art, project.palette)
+    const parts = partsOf(contents, recolored(art, colors), false)
+    const all = parts.flatMap((p) => p.picture ?? [])
+    if (all.length) out.push(strip(all))
+    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), 'store-strip-small')))
+    const buttons = parts.flatMap((p) => p.button ?? [])
     if (buttons.length) out.push(strip(buttons, 'store-sounds'))
     return out
+  }
+
+  /**
+   * An item's details, in a dialog: what the card says, and all it holds, larger, under the kind
+   * of each (a pack's sprites, then its maps…), a picture pressed opening larger still. Download
+   * there does what the card's does; Close, or Escape, leaves.
+   */
+  const details = async (contents: ItemContents, about: (Node | string)[], canDownload: boolean) => {
+    const parts = partsOf(contents, recolored(contents.art, matchColors(contents.art, project.palette)), true)
+    // Each kind a section: its pictures in tiles of one size, a wide one (a map, a tileset, a
+    // font) on a row of its own; its sounds and code in a list of buttons under them.
+    const kinds = KINDS.flatMap((k) => {
+      const of = parts.filter((p) => k.folders.includes(p.folder))
+      if (!of.length) return []
+      const tiles = of.flatMap((p) => p.picture
+        ? [h('figure', { className: WIDE.includes(p.folder) ? 'store-tile store-tile-wide' : 'store-tile' }, h('div', {}, p.picture), h('figcaption', {}, p.picture.title))]
+        : [])
+      const buttons = of.flatMap((p) => p.button ?? [])
+      // A font's line and its sheet are one font; a shader's picture and its code, one shader.
+      const count = new Set(of.map((p) => p.picture?.title ?? p.button!.textContent)).size
+      return [h('section', { className: 'store-detail-kind' },
+        h('h3', {}, k.label, h('span', { className: 'store-count' }, String(count))),
+        tiles.length ? h('div', { className: 'store-tiles' }, ...tiles) : '',
+        buttons.length ? h('div', { className: 'store-detail-buttons store-sounds' }, ...buttons) : '')]
+    })
+    const body = h('div', { className: 'store-detail' }, h('header', { className: 'store-detail-about' }, ...about), ...kinds)
+    body.addEventListener('click', (e) => {
+      const canvas = (e.target as Element).closest('figure canvas')
+      if (canvas) enlarge(canvas as HTMLCanvasElement)
+    })
+    const res = await openDialog(contents.item.title, body, [
+      { label: 'Close', value: 'cancel' },
+      ...(canDownload ? [{ label: 'Download', value: 'download', kind: 'primary' as const }] : []),
+    ], undefined, 'store-detail-dialog')
+    // What played or ran there stops with it.
+    stop()
+    running = running.filter((p) => p.canvas.isConnected)
+    return res === 'download'
   }
 
   /** What a card with scripts says online, where scripts cannot come. */
   const SCRIPTS_LEFT = 'Its scripts need the desktop app: here, the rest comes without them.'
   const SCRIPTS_ONLY = 'Scripts only: they need the desktop app or `lucarne dev`.'
 
-  /** An item's card: what it holds is read when the card comes near the screen (`load`). */
+  /**
+   * An item's card: what it holds is read when the card comes near the screen (`load`). Pressed
+   * anywhere but on a button or a link, or on its title, it opens the item's details.
+   */
   const card = (item: StoreItem) => {
     const body = h('div', { className: 'store-contents' })
     // Always there: downloaded again, an item is a copy (slime2), for whoever wants one.
@@ -420,37 +484,57 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     // Online, scripts cannot come (decisions/store.md): the card says so before Download is pressed.
     const scripts = project.storage.kind !== 'server' && hasCode(item.files)
     const onlyScripts = scripts && isOnlyCode(item.files)
+    const license = () => h('a', { href: LICENSES[item.license].url, target: '_blank', rel: 'noreferrer' }, LICENSES[item.license].name)
     const el = h('article', { className: 'store-item' },
       body,
       h('div', { className: 'store-about' },
         h('div', {},
-          h('h2', {}, item.title),
+          h('h2', {}, h('button', { type: 'button', className: 'store-title', title: 'See all it holds', onclick: () => void open() }, item.title)),
           item.description ? h('p', { className: 'store-description' }, item.description) : '',
           scripts ? h('p', { className: 'store-scripts' }, onlyScripts ? SCRIPTS_ONLY : SCRIPTS_LEFT) : '',
-          h('p', { className: 'muted' }, h('button', { type: 'button', className: 'store-author', title: `All by ${item.author}`, onclick: () => showAuthor(item.author) }, item.author), ' · ', h('a', { href: LICENSES[item.license].url, target: '_blank', rel: 'noreferrer' }, LICENSES[item.license].name))),
+          h('p', { className: 'muted' }, h('button', { type: 'button', className: 'store-author', title: `All by ${item.author}`, onclick: () => showAuthor(item.author) }, item.author), ' · ', license())),
         button))
-    let loading = false
-    const load = () => {
-      if (loading) return
-      loading = true
-      readItem(item, project.settings.tileSize, read, (name, files) => project.spriteFrom(name, files)).then((contents) => {
-        body.append(...preview(contents))
-        button.disabled = onlyScripts
-        button.addEventListener('click', async () => {
-          button.disabled = true
-          try {
-            const added = await add(contents)
-            const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stayed behind: they need the desktop app or `lucarne dev`.' : ''
-            toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.${left}`, [
-              ...(show(added.fitted.bases, false) ? [{ label: 'Show', run: () => void show(added.fitted.bases) }] : []),
-              { label: 'Undo', run: () => void undo(item, added) },
-            ])
-          } catch (err) {
-            toast(`Could not download “${item.title}”: ${(err as Error).message}.`)
-          }
-          button.disabled = false
-        })
-      }).catch((err: Error) => body.replaceChildren(h('p', { className: 'muted' }, `This item cannot be downloaded: ${err.message}.`)))
+    el.addEventListener('click', (e) => {
+      if (!(e.target as Element).closest('button, a')) void open()
+    })
+    /** Copies it into the game, and says what came, with Show and Undo. */
+    const download = async (contents: ItemContents) => {
+      button.disabled = true
+      try {
+        const added = await add(contents)
+        const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stayed behind: they need the desktop app or `lucarne dev`.' : ''
+        toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.${left}`, [
+          ...(show(added.fitted.bases, false) ? [{ label: 'Show', run: () => void show(added.fitted.bases) }] : []),
+          { label: 'Undo', run: () => void undo(item, added) },
+        ])
+      } catch (err) {
+        toast(`Could not download “${item.title}”: ${(err as Error).message}.`)
+      }
+      button.disabled = false
+    }
+    let loaded: Promise<ItemContents> | null = null
+    const load = () => (loaded ??= readItem(item, project.settings.tileSize, read, (name, files) => project.spriteFrom(name, files)).then((contents) => {
+      body.append(...preview(contents))
+      button.disabled = onlyScripts
+      button.addEventListener('click', () => void download(contents))
+      return contents
+    }, (err: Error) => {
+      body.replaceChildren(h('p', { className: 'muted' }, `This item cannot be downloaded: ${err.message}.`))
+      throw err
+    }))
+    const open = async () => {
+      let contents: ItemContents
+      try {
+        contents = await load()
+      } catch {
+        return
+      }
+      const about = [
+        item.description ? h('p', {}, item.description) : '',
+        scripts ? h('p', { className: 'store-scripts' }, onlyScripts ? SCRIPTS_ONLY : SCRIPTS_LEFT) : '',
+        h('p', { className: 'muted' }, `by ${item.author} · `, license()),
+      ]
+      if (await details(contents, about, !onlyScripts)) void download(contents)
     }
     return { item, el, load }
   }
@@ -577,7 +661,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       for (const e of entries) {
         if (!e.isIntersecting) continue
         seen!.unobserve(e.target)
-        ;[...cards, ...homeCards].find((c) => c.el === e.target)?.load()
+        // A card that cannot be read says why on itself.
+        ;[...cards, ...homeCards].find((c) => c.el === e.target)?.load().catch(() => {})
       }
     }, { rootMargin: '600px 0px' })
     cards = items.map(card)
@@ -599,6 +684,25 @@ const DRIFT_SPEED = 24
 /** How tall a picture on a card is at most (CSS pixels): every card has room for one row of them. */
 const PICTURE_HEIGHT = 96
 const DRIFT_REST = 1.5
+
+/** How large an item's details show its pictures (CSS pixels): art and shaders within `art` (a
+ *  tileset is wide), a map within `map`, each at the largest whole scale that fits. */
+const BIG = { art: { width: 480, height: 160 }, map: { width: 720, height: 360 } }
+
+/** What is wider than tall, in an item's details: shown across their whole width. */
+const WIDE: readonly string[] = [MAPS_DIR, TILES_DIR, FONTS_DIR]
+
+/** The largest whole scale at which `width`×`height` fits in `box`, 1 at least. */
+function wholeScale(width: number, height: number, box: { width: number; height: number }) {
+  return Math.max(1, Math.floor(Math.min(box.width / width, box.height / height)))
+}
+
+/** One thing an item holds (`partsOf`), of `folder` (sprites, songs…): a picture or a button. */
+interface Part {
+  folder: string
+  picture?: HTMLCanvasElement
+  button?: HTMLButtonElement
+}
 
 /** A strip of pictures (`strip`), where its drift is: `at` along it, `dir` the way it goes,
  *  `rest` the wait left, `held` while the pointer or a finger is on it. */
