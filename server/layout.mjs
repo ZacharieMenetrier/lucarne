@@ -46,6 +46,8 @@ export const SHADERS_DIR = 'shaders'
 export const RENDER_FILE = 'render.ts'
 
 export const SPRITES_DIR = 'sprites'
+/** The sprite that is the game's icon on a phone, when the game has one (see android.mjs). */
+export const ICON_SPRITE = 'icon'
 export const TILES_DIR = 'tiles'
 export const FONTS_DIR = 'fonts'
 export const MAPS_DIR = 'maps'

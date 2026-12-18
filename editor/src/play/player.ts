@@ -129,6 +129,12 @@ async function main() {
     fit()
     window.focus()
   })
+  // Out of sight (another tab, another app on a phone), no update runs: without a pause, the
+  // music would go on alone.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') runner.pause()
+    else runner.resume()
+  })
   fit()
   window.focus()
   await runner.start()

@@ -2,14 +2,20 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import zlib from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { gameBuilder } from '../server/build.mjs'
-import { exportGame, lastBuild, zipOf } from '../server/export.mjs'
+import { exportGame as exportWith, lastBuild as lastWith } from '../server/export.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
+import { unzip as entriesOf, zipOf } from '../server/zip.mjs'
 
 const quiet = { info() {}, error() {} }
 let root = ''
+
+/** Builds a game, its key kept with it rather than in the person's own folder. */
+const exportGame = (dir, builder, kinds = ['zip', 'apk']) => exportWith(dir, builder, kinds, path.join(root, 'keys'))
+const lastBuild = (dir) => lastWith(dir, path.join(root, 'keys'))
+/** Every file of a zip, by path. */
+const unzip = (zip) => new Map(entriesOf(zip))
 
 /** A game folder named `name`, with these files. */
 async function game(files, name = 'my-game') {
@@ -21,27 +27,6 @@ async function game(files, name = 'my-game') {
   }
   await writeGameTypes(dir)
   return dir
-}
-
-/** Every file of a zip, by path, read from its central directory. */
-function unzip(zip) {
-  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
-  const count = zip.readUInt16LE(end + 10)
-  let at = zip.readUInt32LE(end + 16)
-  const files = new Map()
-  for (let i = 0; i < count; i++) {
-    expect(zip.readUInt32LE(at)).toBe(0x02014b50)
-    const method = zip.readUInt16LE(at + 10)
-    const size = zip.readUInt32LE(at + 20)
-    const nameLength = zip.readUInt16LE(at + 28)
-    const local = zip.readUInt32LE(at + 42)
-    const name = zip.subarray(at + 46, at + 46 + nameLength).toString('utf8')
-    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
-    const body = zip.subarray(start, start + size)
-    files.set(name, method === 8 ? zlib.inflateRawSync(body) : body)
-    at += 46 + nameLength
-  }
-  return files
 }
 
 const HERO = "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n"
@@ -75,8 +60,10 @@ describe('the web build', () => {
       'shaders/smoke.glsl': 'vec4 draw(vec2 at) { return vec4(1.0); }\n',
     })
     const result = await exportGame(dir, gameBuilder(dir, quiet))
-    expect(result).toMatchObject({ ok: true, path: 'build/my-game.zip' })
-    expect(await lastBuild(dir)).toEqual({ path: result.path, size: result.size, time: result.time })
+    expect(result).toMatchObject({ ok: true, zip: { path: 'build/my-game.zip' } })
+    expect(await lastBuild(dir)).toEqual({ zip: result.zip, apk: result.apk })
+    expect(result.apk).toEqual({ path: 'build/my-game.apk', size: fs.statSync(path.join(dir, 'build/my-game.apk')).size, time: expect.any(Number), key: path.join(root, 'keys', 'lucarne.my_game.pem') })
+    expect(fs.existsSync(result.apk.key)).toBe(true)
     // build/ keeps itself out of git: nothing to add to the game's .gitignore.
     expect(fs.readFileSync(path.join(dir, 'build/.gitignore'), 'utf8')).toBe('*\n')
 
@@ -90,6 +77,9 @@ describe('the web build', () => {
 
     const inGame = [...files.keys()].filter((f) => f.startsWith('game/')).sort()
     expect(inGame).toEqual(['game/files.json', 'game/game.js', 'game/game.json', 'game/maps/town.json', 'game/palette.json', 'game/shaders/smoke.glsl', 'game/sprites/hero.json', 'game/sprites/hero.png'])
+    // The Android app plays these very files.
+    const app = unzip(fs.readFileSync(path.join(dir, 'build/my-game.apk')))
+    for (const [file, data] of files) expect(app.get(`assets/web/${file}`)?.equals(data), file).toBe(true)
     expect(files.get('game/sprites/hero.png').equals(PNG)).toBe(true)
     expect(files.get('game/game.js').toString('utf8')).toBe(fs.readFileSync(path.join(dir, 'game.js'), 'utf8'))
     expect(JSON.parse(files.get('game/files.json').toString('utf8'))).toEqual({
@@ -106,13 +96,24 @@ describe('the web build', () => {
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result.ok).toBe(false)
     expect(result.typeErrors).toEqual([expect.objectContaining({ file: 'actors/hero.ts', line: 3 })])
-    expect(await lastBuild(dir)).toEqual({ path: first.path, size: first.size, time: first.time })
+    expect(await lastBuild(dir)).toEqual({ zip: first.zip, apk: first.apk })
+  })
+
+  it('makes only what is asked for, and leaves the other as it was', async () => {
+    const dir = await game({ 'palette.json': '{ "colors": [] }', 'actors/hero.ts': HERO })
+    const builder = gameBuilder(dir, quiet)
+    const web = await exportGame(dir, builder, ['zip'])
+    expect(web).toEqual({ ok: true, zip: expect.objectContaining({ path: 'build/my-game.zip' }), apk: null })
+    // No app, no key: none is made before it signs something.
+    expect(fs.existsSync(path.join(root, 'keys'))).toBe(false)
+    const app = await exportGame(dir, builder, ['apk'])
+    expect(app).toEqual({ ok: true, zip: web.zip, apk: expect.objectContaining({ path: 'build/my-game.apk' }) })
   })
 
   it('is refused without code', async () => {
     const dir = await game({ 'palette.json': '{ "colors": [] }' })
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result).toEqual({ ok: false, error: expect.stringContaining('no code') })
-    expect(await lastBuild(dir)).toBe(null)
+    expect(await lastBuild(dir)).toEqual({ zip: null, apk: null })
   })
 })
