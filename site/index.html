@@ -77,8 +77,10 @@
   .wrap { width: min(1160px, 100% - 48px); margin: 0 auto; }
 
   /* --- The top: the night ---------------------------------------------------------------- */
-  .hero { position: relative; color: #fff; background: linear-gradient(180deg, var(--night), var(--night-2));
-    padding-bottom: 104px; overflow: hidden; }
+  .hero { position: relative; color: #fff; padding-bottom: 104px; overflow: hidden;
+    background: radial-gradient(ellipse 78% clamp(140px, 17vw, 240px) at 72% 100% in oklab,
+        #b93753, #842b4c 38%, transparent 100%),
+      linear-gradient(in oklab, var(--night), var(--night-2) calc(100% - 130px), #492441); }
   /* Stars: small round dots, many at the top of the night, none by the middle. */
   .sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: auto; }
   /* A shooting star now and then: a bright head and a tail that fades behind it. */
@@ -158,6 +160,11 @@
   h2 { font-size: clamp(32px, 4vw, 46px); letter-spacing: -0.025em; margin: 0 0 16px; line-height: 1.08; font-weight: 800; }
   .sub { color: var(--muted); font-size: 19.5px; margin: 0 0 48px; max-width: 660px; }
 
+  .editor-intro { padding: clamp(88px, 10vw, 144px) 0; background: var(--cream-2); text-align: center; }
+  .editor-intro h2 { max-width: 22ch; margin-inline: auto; font-size: clamp(38px, 6vw, 76px);
+    text-wrap: balance; }
+  .editor-intro .sub { margin: 0 auto; text-wrap: balance; }
+
   /* Under the hood: each claim, why, and the few lines of a game that show it. */
   .why .claim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center;
     padding: 44px 0; border-top: 1px solid rgba(0, 0, 0, .1); }
@@ -173,21 +180,21 @@
   .why pre { margin: 0; background: #161616; border-radius: 16px; padding: 24px 26px; font-size: 14.5px;
     box-shadow: 0 24px 48px -24px rgba(22, 22, 22, .5); }
 
-  /* Plain files: what a game is made of on disk, beside what that allows. */
-  .files-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 56px; align-items: center; }
-  .facts { display: grid; gap: 22px; }
+  /* Plain files: what a game is made of on disk and what that allows. */
+  .files { padding-top: 136px; }
+  .facts { display: grid; gap: 22px; max-width: 660px; }
   .facts h3 { margin: 0 0 4px; font-size: 19px; letter-spacing: -0.01em; }
   .facts p { margin: 0; color: var(--muted); }
-  .tree { margin: 0; background: #161616; color: #d8d8d8; border-radius: 16px; padding: 26px 28px; font-size: 14.5px;
-    line-height: 1.75; overflow-x: auto; box-shadow: 0 24px 48px -24px rgba(22, 22, 22, .5); }
-  .stack { display: grid; gap: 16px; }
-  .tree b { color: #fff; }
-  .tree i { font-style: normal; color: #707070; }
 
   .alt { background: var(--cream-2); }
   /* The editor, a section for each of its pages: what it does on the left, centered on a drawing
      of it on the right. Where both don't fit, one column: the drawing comes before the points. */
-  .pages { padding: 104px 0; }
+  .pages { --tour-padding: 104px; position: relative; isolation: isolate;
+    padding: var(--tour-padding) 0; background: var(--cream-2); }
+  .pages::before { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--cream);
+    clip-path: polygon(0 0, 76% 0, 48% 100%, 0 100%);
+    mask-image: linear-gradient(transparent, black var(--tour-padding),
+      black calc(100% - var(--tour-padding)), transparent); }
   .pages .wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 112px; }
   .pages section { padding: 0; scroll-margin-top: 48px; display: grid; column-gap: 56px;
     grid-template-columns: minmax(0, 1fr) minmax(684px, 1.85fr); grid-template-rows: 1fr auto auto auto 1fr; }
@@ -244,6 +251,8 @@
   .textures button.on { background: #3a3a3a; color: #fff; }
   .stage { position: relative; background: #1a1a1a; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 429px; padding: 22px 28px; }
   .stage pre { margin: 0; width: 100%; font-size: 16px; }
+  [data-script] .cue { display: inline-block; width: 100%; vertical-align: top; white-space: pre-wrap; }
+  [data-script] .cue.active { background: #35282c; box-shadow: inset 2px 0 var(--flame); }
   /* The world, and the Music and Sounds pages' grids, run from edge to edge. */
   .stage.filled { padding: 0; justify-items: start; }
   .stage.filled:has(+ .bar) { min-height: 0; }
@@ -317,7 +326,6 @@
     h1 { font-size: 80px; }
     .top { padding-top: 24px; }
     .why .claim { grid-template-columns: 1fr; gap: 24px; padding: 36px 0; }
-    .files-grid { grid-template-columns: 1fr; gap: 40px; }
     .source { grid-template-columns: 1fr; gap: 40px; }
   }
   @media (max-width: 640px) {
@@ -326,7 +334,10 @@
     nav a.discord span { display: none; }   /* the logo alone, so the header fits */
     h1 { font-size: 48px; }
     .hero { padding-bottom: 72px; }
-    section, .pages { padding: 72px 0; }
+    section { padding: 72px 0; }
+    .files { padding-top: 96px; }
+    .pages { --tour-padding: 72px; }
+    .pages::before { clip-path: polygon(0 0, 87% 0, 68% 100%, 0 100%); }
     .pages .wrap { gap: 88px; }
     .sub, .pages .sub { margin-bottom: 32px; }
     .points { margin-top: 28px; }
@@ -342,7 +353,7 @@
     .textures button { font-size: 14.5px; }
     .button { height: 52px; font-size: 17px; }
     .term { font-size: 13px; }
-    .why pre, .tree { font-size: 12.5px; padding: 18px; }
+    .why pre { font-size: 12.5px; padding: 18px; }
     .term .lines { padding: 18px 16px 22px; }
     .repo small { display: none; }
   }
@@ -388,6 +399,13 @@
 </header>
 
 <main>
+  <section class="editor-intro" aria-labelledby="editor-heading">
+    <div class="wrap">
+      <h2 id="editor-heading">Draw, compose, code and play in one place</h2>
+      <p class="sub">A game engine built for pixel art. Create, tweak and play your game in a workflow designed for rapid iteration.</p>
+    </div>
+  </section>
+
   <!-- The editor, a section for each of its pages. -->
   <div class="pages">
     <div class="wrap">
@@ -451,19 +469,12 @@
         <h2>TypeScript that runs fast.</h2>
         <p class="sub">Play, click an actor, open its code, tweak a value, play again. Zero waiting time.</p>
         <div class="editor">
-          <div class="stage"><pre data-ts>// actors/coin.ts: a coin has no script,
-// the hero calls collect() when it touches one
-export default class Coin extends Actor.with({
-  box: sprite('coin').box('solid'),
-  value: number(1),
-}) {
-  collect() {
-    use(Purse).add(this.value)
-    sound('coin').play(this)
-    this.remove()
-  }
-
-  draw() { screen.sprite(sprite('coin')) }
+          <div class="stage"><pre data-ts data-script>*talk(input: Button): Script {
+  this.line = 'Here take this sword.'
+  yield press(input)
+  sound('fanfare').play(this)
+  yield wait(30)
+  this.line = "It's dangerous to go alone!"
 }</pre></div>
         </div>
         <ul class="points">
@@ -476,41 +487,22 @@ export default class Coin extends Actor.with({
   </div>
 
   <section class="files alt" id="files">
-    <div class="wrap files-grid">
-      <div>
-        <h2>Plain files all the way down.</h2>
-        <p class="sub">A game is a folder you can read. Maps, music, sound effects and code are all
-          plain text files. Modify them in the editor, in your own tools, or with an agent.</p>
-        <div class="facts">
-          <div><h3>Test it in a browser.</h3>
-            <p>Run a game from a fixed seed, step it update by update, and inspect its actors
-              and UI from a browser console or an automation script.</p></div>
-          <div><h3>No guessing.</h3>
-            <p>The game folder includes the running engine's guide and documented types, along
-              with a link to the release source.</p></div>
-          <div><h3>No lock-in.</h3>
-            <p>No prompt box, no subscription, nothing sent to a model. Use AI or not, every
-              file is yours to edit.</p></div>
-        </div>
+    <div class="wrap">
+      <h2>Plain files all the way down.</h2>
+      <p class="sub">A game is a folder you can read. Maps, music, sound effects and code are all
+        plain text files. Modify them in the editor, in your own tools, or with an agent.</p>
+      <div class="facts">
+        <div><h3>Playable without a bridge.</h3>
+          <p>The game runs on a web page, so an agent drives it with its native browser. No
+            plugin, no MCP server, nothing to install, fewer tokens.</p></div>
+        <div><h3>No guessing.</h3>
+          <p>Direct access to the docs, every documented call, and the engine's own source at
+            the exact version your game runs on. An agent can look at how everything works,
+            down to the source code.</p></div>
+        <div><h3>No lock-in.</h3>
+          <p>No prompt box, no subscription, nothing sent to a model. Use AI or not, every
+            file is yours to edit.</p></div>
       </div>
-<div class="stack">
-<pre class="tree"><b>my-game/</b>
-  AGENTS.md        <i># the game's instructions</i>
-  actors/hero.ts
-  services/game.ts
-  maps/town.json
-  songs/theme.json
-  sounds/coin.json
-  sprites/hero.png
-  palette.json
-  lucarne/
-    docs/          <i># the guide</i>
-    lucarne.d.ts   <i># every call, documented</i></pre>
-<pre class="tree" data-ts>// an agent, in the game's page
-await lucarne.step(60, ['right'])  // 1 s
-lucarne.actors()                   // all
-await lucarne.picture()            // a PNG</pre>
-</div>
     </div>
   </section>
 
@@ -1134,13 +1126,39 @@ hero.player = player   // that's all</pre>
       requestAnimationFrame(frame)
     })
   }
-  // The claims' code, colored like the rest: keywords, strings, comments, calls, classes.
+  // Color keywords, strings, comments, calls, and classes. Indented lines in the scene are its cues.
   for (const pre of document.querySelectorAll('pre[data-ts]')) {
     const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    pre.innerHTML = esc(pre.textContent).replace(
-      /(\/\/.*)|('[^']*')|\b(export|default|class|extends|const|if|yield|this|for|of|await)\b|\b([A-Z]\w*)\b|\b(\w+)(?=\()|\b(\d+)\b/g,
+    const colored = esc(pre.textContent).replace(
+      /(\/\/.*)|('[^'\n]*'|"[^"\n]*")|\b(export|default|class|extends|const|if|yield|this|for|of|await)\b|\b([A-Z]\w*)\b|\b(\w+)(?=\()|\b(\d+)\b/g,
       (m, c, str, k, t, f, n) => `<span class="${c ? 'c' : str ? 's' : k ? 'k' : t ? 't' : f ? 'f' : 'n'}">${m}</span>`)
+    pre.innerHTML = pre.hasAttribute('data-script')
+      ? colored.split('\n').map((line) => line.startsWith('  ') ? `<span class="cue">${line}</span>` : line).join('\n')
+      : colored
   }
+
+  const scene = document.querySelector('[data-script]')
+  const cues = [...scene.querySelectorAll('.cue')]
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  let sceneVisible = false
+  let cueTimer
+  function runCues() {
+    clearInterval(cueTimer)
+    for (const cue of cues) cue.classList.remove('active')
+    if (!sceneVisible || reducedMotion.matches) return
+    let index = 0
+    cues[index].classList.add('active')
+    cueTimer = setInterval(() => {
+      cues[index].classList.remove('active')
+      index = (index + 1) % cues.length
+      cues[index].classList.add('active')
+    }, 1000)
+  }
+  new IntersectionObserver(([entry]) => {
+    sceneVisible = entry.intersectionRatio >= 0.5
+    runCues()
+  }, { threshold: 0.5 }).observe(scene)
+  reducedMotion.addEventListener('change', runCues)
 </script>
 </body>
 </html>
