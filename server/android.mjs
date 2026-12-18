@@ -68,7 +68,7 @@ export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
     return [file, manifest]
   })
   for (const [file, data] of webFiles) entries.push([`assets/web/${file}`, data])
-  return signApk(zipOf(entries, { date: now, stored: ['resources.arsc'] }), await gameKey(path.join(keys, `${id}.pem`), name))
+  return signApk(zipOf(entries, { date: now, stored: ['resources.arsc'] }), await gameKey(keyPath(gameDir, keys), name))
 }
 
 /** The id of a game's app: lowercase letters, digits and "_", starting with a letter. */
@@ -77,6 +77,11 @@ export function appId(name) {
   // A name in another alphabet has none of these letters: its bytes tell it from the others.
   if (!word) return `lucarne.game_${crypto.createHash('sha256').update(name).digest('hex').slice(0, 8)}`
   return `lucarne.${/^[a-z]/.test(word) ? word : `game_${word}`}`
+}
+
+/** Where the game's key is: named after the app's id. */
+export function keyPath(gameDir, keys = KEYS_DIR) {
+  return path.join(keys, `${appId(path.basename(gameDir))}.pem`)
 }
 
 /** The game's key, in the file `file`: made the first time, and never written over. */

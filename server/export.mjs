@@ -22,7 +22,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { androidApp } from './android.mjs'
+import { androidApp, keyPath } from './android.mjs'
 import { BOARD_FILE, EDITOR_FILES, EDITOR_FOLDERS, GAME_CODE_FILE, isEditorFile } from './layout.mjs'
 import { zipOf } from './zip.mjs'
 
@@ -38,15 +38,16 @@ export function buildPath(gameDir, ending = 'zip') {
 
 /**
  * The last build: the path and the size of the web build and of the Android app (null when an
- * older engine made the build, without one), and when it was made; or null if there is none.
+ * older engine made the build, without one), with where the key that signs it is, and when it
+ * was made; or null if there is none.
  */
-export async function lastBuild(gameDir) {
+export async function lastBuild(gameDir, keys) {
   const file = async (rel) => {
     const stat = await fs.stat(path.join(gameDir, rel)).catch(() => null)
     return stat && { path: rel, size: stat.size, time: stat.mtimeMs }
   }
   const [web, apk] = await Promise.all([file(buildPath(gameDir)), file(buildPath(gameDir, 'apk'))])
-  return web && { ...web, apk: apk && { path: apk.path, size: apk.size } }
+  return web && { ...web, apk: apk && { path: apk.path, size: apk.size, key: keyPath(gameDir, keys) } }
 }
 
 /**
@@ -89,7 +90,7 @@ export async function exportGame(gameDir, builder, keys) {
     await fs.writeFile(tmp, data)
     await fs.rename(tmp, out)
   }
-  return { ok: true, ...(await lastBuild(gameDir)) }
+  return { ok: true, ...(await lastBuild(gameDir, keys)) }
 }
 
 /**

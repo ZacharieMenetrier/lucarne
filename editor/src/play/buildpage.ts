@@ -15,8 +15,8 @@ interface Built {
   path: string
   size: number
   time: number
-  /** The Android app made with it; null in a build from before the engine made one. */
-  apk: { path: string; size: number } | null
+  /** The Android app made with it, and where its key is; null in a build from before the engine made one. */
+  apk: { path: string; size: number; key: string } | null
 }
 
 type ExportResult = ({ ok: true } & Built) | { ok: false; error: string; typeErrors?: TypeError[] }
@@ -35,6 +35,8 @@ export function buildBuildPage(project: Project, session: Session) {
   const errors = h('pre', { className: 'build-errors', hidden: true })
   const zipName = h('strong', {})
   const apkName = h('strong', {})
+  const keyFile = h('strong', {})
+  const keyNote = h('p', { hidden: true }, 'Keep a copy of ', keyFile, ', the game’s key: without it, no new build installs over the app.')
   const viewport = h('strong', {})
 
   /** The build in build/ now, if any: a new one replaces it. */
@@ -50,6 +52,8 @@ export function buildBuildPage(project: Project, session: Session) {
       ? [line(built.path, built.size), ...(built.apk ? [line(built.apk.path, built.apk.size)] : [])]
       : [h('span', { className: 'muted' }, 'No build yet')]))
     reveal.hidden = !built
+    keyFile.textContent = built?.apk?.key ?? ''
+    keyNote.hidden = !built?.apk
   }
   const showViewport = () => {
     const size = screenSize({ ...DEFAULT_SETTINGS, ...project.settings })
@@ -111,7 +115,9 @@ export function buildBuildPage(project: Project, session: Session) {
     h('h2', {}, 'On Android'),
     h('ol', {},
       h('li', {}, 'Send ', apkName, ' to the phone or tablet: by cable, by email, or from a page it is downloaded from.'),
-      h('li', {}, 'Open it there, and let the app it is opened from ', h('strong', {}, 'install unknown apps'), ' when Android asks.')))
+      h('li', {}, 'Open it there, and let the app it is opened from ', h('strong', {}, 'install unknown apps'), ' when Android asks.')),
+    h('p', {}, 'A phone has no keys: the game needs touch controls of its own, drawn on its screen.'),
+    keyNote)
 
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),

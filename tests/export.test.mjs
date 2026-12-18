@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { gameBuilder } from '../server/build.mjs'
-import { exportGame as exportWith, lastBuild } from '../server/export.mjs'
+import { exportGame as exportWith, lastBuild as lastWith } from '../server/export.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 import { unzip as entriesOf, zipOf } from '../server/zip.mjs'
 
@@ -13,6 +13,7 @@ let root = ''
 
 /** Builds a game, its key kept with it rather than in the person's own folder. */
 const exportGame = (dir, builder) => exportWith(dir, builder, path.join(root, 'keys'))
+const lastBuild = (dir) => lastWith(dir, path.join(root, 'keys'))
 /** Every file of a zip, by path. */
 const unzip = (zip) => new Map(entriesOf(zip))
 
@@ -61,7 +62,8 @@ describe('the web build', () => {
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result).toMatchObject({ ok: true, path: 'build/my-game.zip' })
     expect(await lastBuild(dir)).toEqual({ path: result.path, size: result.size, time: result.time, apk: result.apk })
-    expect(result.apk).toEqual({ path: 'build/my-game.apk', size: fs.statSync(path.join(dir, 'build/my-game.apk')).size })
+    expect(result.apk).toEqual({ path: 'build/my-game.apk', size: fs.statSync(path.join(dir, 'build/my-game.apk')).size, key: path.join(root, 'keys', 'lucarne.my_game.pem') })
+    expect(fs.existsSync(result.apk.key)).toBe(true)
     // build/ keeps itself out of git: nothing to add to the game's .gitignore.
     expect(fs.readFileSync(path.join(dir, 'build/.gitignore'), 'utf8')).toBe('*\n')
 

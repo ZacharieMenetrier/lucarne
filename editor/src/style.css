@@ -3072,6 +3072,12 @@ body[data-page='build'] #build-page {
   font-size: 13px;
   line-height: 1.45;
 }
+.build-steps p {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .build-steps li::marker {
   color: var(--muted);
 }
