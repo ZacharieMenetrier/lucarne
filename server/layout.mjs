@@ -65,6 +65,12 @@ export const EDITOR_FOLDERS = {
   [SOUNDS_DIR]: ['json', 'license.txt'],
 }
 
+/**
+ * The largest picture the editor draws, in pixels either way: a sprite's frame, a tileset, a
+ * font. A store takes no larger (storeformat.mjs), since no editor could open it.
+ */
+export const MAX_ART_SIZE = 512
+
 /** The files the editor reads and writes at the top of the folder. */
 export const EDITOR_FILES = [SETTINGS_FILE, PALETTE_FILE, BOARD_FILE]
 

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
 import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
+import { MAX_ART_SIZE } from '../server/layout.mjs'
 import { MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
@@ -96,6 +97,19 @@ describe('a store', () => {
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE })).toContain('comes without sprites/slime.png')
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE, 'sprites/slime.png': 'a picture, says its name' })).toContain('is no PNG')
     expect(await wrong({ 'item.json': ABOUT, 'sprites/slime.json': SPRITE, 'sprites/slime.png': png(8, 8) })).toContain('is 8 × 8, its frames make 16 × 8')
+  })
+
+  it('refuses art larger than the editor opens', async () => {
+    const sky = JSON.stringify({ frameWidth: 960, frameHeight: 176, frames: [{}] })
+    expect(await wrong({ 'item.json': ABOUT, 'sprites/sky.json': sky, 'sprites/sky.png': png(960, 176) })).toBe(
+      `it: sprites/sky.png has frames of 960 × 176: the editor opens none larger than ${MAX_ART_SIZE} × ${MAX_ART_SIZE}.`,
+    )
+    expect(await wrong({ 'item.json': ABOUT, 'tiles/rock.png': png(64, MAX_ART_SIZE + 1) })).toContain(`tiles/rock.png is 64 × ${MAX_ART_SIZE + 1}`)
+    expect(await wrong({ 'item.json': ABOUT, 'fonts/big.png': png(MAX_ART_SIZE + 1, 8) })).toContain('fonts/big.png is')
+
+    // As large as the editor opens: a sprite's frames side by side, an autotile's square frames.
+    const largest = { 'item.json': ABOUT, 'sprites/sky.json': JSON.stringify({ frameWidth: MAX_ART_SIZE, frameHeight: MAX_ART_SIZE, frames: [{}, {}] }), 'sprites/sky.png': png(2 * MAX_ART_SIZE, MAX_ART_SIZE), 'tiles/grass.json': '{ "format": "dual" }', 'tiles/grass.png': png(4 * 64, 64), 'fonts/big.png': png(MAX_ART_SIZE, MAX_ART_SIZE) }
+    expect(await readStore(store(Object.fromEntries(Object.entries(largest).map(([f, d]) => [`it/${f}`, d]))))).toMatchObject({ errors: [] })
   })
 
   it('takes anything a game folder holds that comes with what it needs', async () => {

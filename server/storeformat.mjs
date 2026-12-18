@@ -2,7 +2,7 @@
 // wherever it is: as the editor submits it, as a store receives it, as a store's folder is read
 // (store.mjs); and the games it shows, made with Lucarne, with their check. No Node and no DOM here.
 
-import { ACTORS_DIR, CODE_DIR, EDITOR_FOLDERS, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from './layout.mjs'
+import { ACTORS_DIR, CODE_DIR, EDITOR_FOLDERS, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, MAX_ART_SIZE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { parseShader } from './shaders.mjs'
 
@@ -172,6 +172,7 @@ export function checkItem(name, files) {
     // (or, for an instrument, it would change how loud the engine's own is).
     else if (folder === TILES_DIR) needs(files, file, '.png')
     else if (folder === INSTRUMENTS_DIR) needs(files, file, '.wav')
+    if ([SPRITES_DIR, TILES_DIR, FONTS_DIR].includes(folder) && file.endsWith('.png')) checkArtSize(files, file)
   }
   return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed }
 }
@@ -190,6 +191,23 @@ function checkSprite(files, file) {
   const width = frameWidth * (frames?.length ?? 1)
   const size = pngSize(files, file)
   if (size.width !== width || size.height !== frameHeight) throw new Error(`${file} is ${size.width} × ${size.height}, its frames make ${width} × ${frameHeight}.`)
+}
+
+/**
+ * Throws unless the editor can open this picture (MAX_ART_SIZE), as it refuses an item on
+ * download otherwise: a sprite by its frames (its .json), an autotile tileset by its square
+ * frames side by side, a plain tileset or a font whole.
+ */
+function checkArtSize(files, file) {
+  const json = file.replace(/png$/, 'json')
+  const meta = files.has(json) ? readJson(files, json) : null
+  const sprite = file.startsWith(`${SPRITES_DIR}/`)
+  let { width, height } = pngSize(files, file)
+  if (sprite) [width, height] = [meta?.frameWidth, meta?.frameHeight]
+  else if (file.startsWith(`${TILES_DIR}/`) && meta?.format) width = height
+  if (width > MAX_ART_SIZE || height > MAX_ART_SIZE) {
+    throw new Error(`${file} ${sprite ? 'has frames of' : 'is'} ${width} × ${height}: the editor opens none larger than ${MAX_ART_SIZE} × ${MAX_ART_SIZE}.`)
+  }
 }
 
 function pngSize(files, file) {

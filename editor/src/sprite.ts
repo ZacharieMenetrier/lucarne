@@ -25,6 +25,9 @@ import { TILESET_COLUMNS, type TileAnimation, type TileBox, type TileCell, type 
 import type { BoxData } from '../../runtime/sprites'
 import { isLayerName } from '../../runtime/layers'
 import { TAG_SLOTS } from '../../runtime/tags'
+import { MAX_ART_SIZE } from '../../server/layout.mjs'
+
+export { MAX_ART_SIZE }
 
 export type { TileAnimation, TileBox, TileCell, TileLayer }
 
@@ -153,8 +156,6 @@ export function isStillImage(sprite: Sprite) {
 export function shownName(boardName: string) {
   return isTileset(boardName) ? tilesetName(boardName) : isFont(boardName) ? fontName(boardName) : boardName
 }
-
-export const MAX_SIZE = 512
 
 export function defaultMeta(frameWidth: number, frameHeight: number): SpriteMeta {
   return {

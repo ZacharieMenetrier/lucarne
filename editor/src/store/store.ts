@@ -7,7 +7,7 @@ import { replaceColors } from '../bitmap'
 import { colorToHex, hexToColor, type Color } from '../color'
 import { parseMap, reframe, renameSprite, renameTileset, serializeMap, type GameMap } from '../map'
 import { boardBase } from '../project'
-import { MAX_SIZE, boxTags, isFont, isTileset, parseMeta, parseTilesetTiles, type Sprite } from '../sprite'
+import { MAX_ART_SIZE, boxTags, isFont, isTileset, parseMeta, parseTilesetTiles, type Sprite } from '../sprite'
 import { parseSettings, serializeSettings, type GameSettings } from '../../../runtime/game'
 import { MAX_LAYERS, type LayerSettings } from '../../../runtime/layers'
 import { oklab } from '../../../runtime/palette'
@@ -111,7 +111,7 @@ export async function readItem(
   const each = (dir: string, ext: string) => filesIn(item, [dir]).map(partsOf).filter((p) => p.ext === ext)
   const art = await Promise.all([SPRITES_DIR, TILES_DIR, FONTS_DIR].flatMap((dir) => each(dir, 'png')).map(async ({ dir, base, name }) => {
     const sprite = await makeSprite(dir === SPRITES_DIR ? name : base, { png: files.get(`${base}.png`)!, json: text(`${base}.json`) })
-    if (sprite.frames.some((f) => f.width > MAX_SIZE || f.height > MAX_SIZE)) throw new Error(`${name} is larger than ${MAX_SIZE} pixels`)
+    if (sprite.frames.some((f) => f.width > MAX_ART_SIZE || f.height > MAX_ART_SIZE)) throw new Error(`${name} is larger than ${MAX_ART_SIZE} pixels`)
     return sprite
   }))
   return {
