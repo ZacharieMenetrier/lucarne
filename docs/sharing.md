@@ -1,10 +1,10 @@
 # Building and syncing
 
-In the menu, with `lucarne dev`, **Build** makes two files in the game folder: its web build,
-`build/<folder>.zip` (`build/my-game.zip`), and its Android app, `build/<folder>.apk`. Each
-plays the game and nothing else. Each build replaces
-the one before (after asking), and **Show the file** shows it in its folder. `build/` keeps itself out of git (its own
-`.gitignore`). A build reads the game folder as Play
+In the menu, with `lucarne dev`, **Build** makes one file in the game folder for each box
+ticked: **Web**, `build/<folder>.zip` (`build/my-game.zip`), and **Android**,
+`build/<folder>.apk`. Each plays the game and nothing else. A build replaces the one before
+of its kind (after asking), and **Show the file** shows the newest in its folder. `build/`
+keeps itself out of git (its own `.gitignore`). A build reads the game folder as Play
 does, after saving what the editor has not saved yet, and is refused while the code does not
 build or has type errors.
 

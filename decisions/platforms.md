@@ -36,9 +36,9 @@
   builds the three apps under fixed names (so the landing page's `releases/latest/download/…`
   links never change), makes the release, publishes to npm (trusted publishing, no token) and
   deploys the site. The online editor is therefore always the released one.
-- **An Android app with nothing to install** (2026-12-18): one Build makes the web build and
-  `build/<folder>.apk`. The app is a WebView playing the web build (`android/`), compiled once
-  and committed as `server/android-player.apk`; `server/android.mjs` copies it for each game,
+- **An Android app with nothing to install** (2026-12-18): the Build page makes the
+  web build, `build/<folder>.apk`, or both, as ticked (both at first). The app is a WebView
+  playing the web build (`android/`), compiled once and committed as `server/android-player.apk`; `server/android.mjs` copies it for each game,
   writes the game's files, id, name, version and icon into it, and signs it, all in Node.
   **Why:** the people who make games here do not have Android Studio. A WebView is the browser
   the web build already plays in, so there is no second player to keep working.
@@ -46,8 +46,9 @@
   committed, anyone who reads the repo could sign as the game. The cost is a file to copy to
   another computer. **The icon** is the sprite named `icon`: a fixed name, drawn in the editor.
   **Rejected:** Capacitor or a Gradle project written into the game (several GB of tools for
-  everyone who builds); a Trusted Web Activity (a site to host, nothing offline); a button or a
-  setting of its own (the build takes half a second, so it is always made).
+  everyone who builds); a Trusted Web Activity (a site to host, nothing offline); always
+  making both, as a build takes half a second (a person who shares in one place gets a file, and
+  a key to keep, for nothing).
   **Open:** Google Play, which takes new apps only as bundles (AAB), another format.
 - **The site is a landing page** (2026-12-11): `site/` at the root of GitHub Pages, the editor
   online under `/editor/`. Between releases, a push to main that changes `site/` deploys the

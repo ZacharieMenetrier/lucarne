@@ -1,7 +1,7 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
-// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs), shows them in
-// their folder, and gives the settings the web build takes on itch.io. A build is made from the files on disk: what the editor has not saved yet
-// is saved first, as Play does.
+// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs): those ticked.
+// It shows them in their folder, and says what to do with each. A build is made from the files
+// on disk: what the editor has not saved yet is saved first, as Play does.
 
 import { confirmDialog, h } from '../dialog'
 import { createEditorSwitch, createMenu, onPage } from '../menu'
@@ -10,16 +10,33 @@ import type { Project } from '../project'
 import type { Session } from '../session'
 import { DEFAULT_SETTINGS, screenSize } from '../../../runtime/game'
 
-/** The last build, as the server says (GET /__lucarne/export). */
+/** What a game is built into, by the ending of its file, as a person knows it. */
+const KINDS = { zip: 'Web', apk: 'Android' } as const
+type Kind = keyof typeof KINDS
+const ALL = Object.keys(KINDS) as Kind[]
+
+/** A build, as the server says (GET /__lucarne/export); the Android app's says where its key is. */
 interface Built {
   path: string
   size: number
   time: number
-  /** The Android app made with it, and where its key is; null in a build from before the engine made one. */
-  apk: { path: string; size: number; key: string } | null
+  key?: string
 }
 
-type ExportResult = ({ ok: true } & Built) | { ok: false; error: string; typeErrors?: TypeError[] }
+type Builds = Record<Kind, Built | null>
+type ExportResult = ({ ok: true } & Builds) | { ok: false; error: string; typeErrors?: TypeError[] }
+
+/** What was ticked last on this computer, for every game: where a person shares their games. */
+const KINDS_KEY = 'lucarne-build-kinds'
+
+/** The kinds ticked last: all of them the first time. */
+function lastKinds(): Kind[] {
+  try {
+    const kept = localStorage.getItem(KINDS_KEY)
+    if (kept !== null) return ALL.filter((kind) => kept.split(',').includes(kind))
+  } catch {}
+  return ALL
+}
 
 /**
  * The largest an itch.io page shows a game well: its column is 960 pixels wide. The viewport
@@ -29,7 +46,6 @@ const ITCH_MAX = { width: 960, height: 720 }
 
 export function buildBuildPage(project: Project, session: Session) {
   const button = h('button', { type: 'button', className: 'primary' }, 'Build')
-  const file = h('span', { className: 'build-file' })
   const reveal = h('button', { type: 'button', className: 'small', hidden: true }, 'Show the file')
   const status = h('p', { className: 'build-status', role: 'status', hidden: true })
   const errors = h('pre', { className: 'build-errors', hidden: true })
@@ -39,21 +55,35 @@ export function buildBuildPage(project: Project, session: Session) {
   const keyNote = h('p', { hidden: true }, 'Keep a copy of ', keyFile, ', the game’s key: without it, no new build installs over the app.')
   const viewport = h('strong', {})
 
-  /** The build in build/ now, if any: a new one replaces it. */
-  let current: Built | null = null
+  /** The builds in build/ now: a new one replaces the one of its kind. */
+  let current: Builds = { zip: null, apk: null }
 
-  const showLast = (built: Built | null) => {
-    current = built
+  // One line for each kind: ticked or not, its name, and its last build.
+  const lines = ALL.map((kind) => {
+    const tick = h('input', { type: 'checkbox', checked: lastKinds().includes(kind) })
+    const last = h('span', { className: 'muted' })
+    tick.addEventListener('change', () => {
+      button.disabled = !ticked().length
+      try {
+        localStorage.setItem(KINDS_KEY, ticked().join(','))
+      } catch {}
+    })
+    return { kind, tick, last, row: h('label', { className: 'build-kind' }, tick, h('strong', {}, KINDS[kind]), last) }
+  })
+  const ticked = () => lines.filter((l) => l.tick.checked).map((l) => l.kind)
+  button.disabled = !ticked().length
+
+  const showLast = (builds: Builds) => {
+    current = builds
     zipName.textContent = `${project.name}.zip`
     apkName.textContent = `${project.name}.apk`
-    const line = (path: string, size: number) =>
-      h('span', {}, h('strong', {}, path.split('/').pop()!), h('span', { className: 'muted' }, `${formatSize(size)} · ${formatTime(built!.time)}`))
-    file.replaceChildren(...(built
-      ? [line(built.path, built.size), ...(built.apk ? [line(built.apk.path, built.apk.size)] : [])]
-      : [h('span', { className: 'muted' }, 'No build yet')]))
-    reveal.hidden = !built
-    keyFile.textContent = built?.apk?.key ?? ''
-    keyNote.hidden = !built?.apk
+    for (const { kind, last } of lines) {
+      const built = builds[kind]
+      last.textContent = built ? `${built.path.split('/').pop()} · ${formatSize(built.size)} · ${formatTime(built.time)}` : 'No build yet'
+    }
+    reveal.hidden = ALL.every((kind) => !builds[kind])
+    keyFile.textContent = builds.apk?.key ?? ''
+    keyNote.hidden = !builds.apk
   }
   const showViewport = () => {
     const size = screenSize({ ...DEFAULT_SETTINGS, ...project.settings })
@@ -74,18 +104,21 @@ export function buildBuildPage(project: Project, session: Session) {
   }
 
   button.addEventListener('click', async () => {
-    if (current) {
-      const replace = await confirmDialog('Replace the build?', `${[current.path, current.apk?.path].filter(Boolean).join(' and ')} will be replaced by the new build.`, 'Replace', true)
+    const kinds = ticked()
+    const replaced = kinds.flatMap((kind) => current[kind]?.path ?? [])
+    if (replaced.length) {
+      const replace = await confirmDialog('Replace the build?', `${replaced.join(' and ')} will be replaced by the new build.`, 'Replace', true)
       if (!replace) return
     }
     button.disabled = true
+    for (const { tick } of lines) tick.disabled = true
     button.textContent = 'Building…'
     const started = performance.now()
     status.hidden = errors.hidden = true
     try {
       // What the pages hold but have not written yet goes to disk first: a build reads the folder.
       await session.saveAll()
-      const res = await fetch('/__lucarne/export', { method: 'POST' })
+      const res = await fetch(`/__lucarne/export?kinds=${kinds.join(',')}`, { method: 'POST' })
       if (!res.ok) throw new Error((await res.text()) || `Error ${res.status}`)
       const result = (await res.json()) as ExportResult
       if (result.ok) {
@@ -96,6 +129,7 @@ export function buildBuildPage(project: Project, session: Session) {
       fail(`The build failed: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
       button.disabled = false
+      for (const { tick } of lines) tick.disabled = false
       button.textContent = 'Build'
     }
   })
@@ -123,7 +157,8 @@ export function buildBuildPage(project: Project, session: Session) {
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },
       h('div', { className: 'build-sheet' },
-        h('div', { className: 'build-row' }, button, file, reveal),
+        ...lines.map((l) => l.row),
+        h('div', { className: 'build-row' }, button, reveal),
         status,
         errors,
         itch,
@@ -135,10 +170,10 @@ export function buildBuildPage(project: Project, session: Session) {
     if (p !== 'build') return
     status.hidden = errors.hidden = true
     showViewport()
-    showLast(null)
+    showLast({ zip: null, apk: null })
     try {
       const res = await fetch('/__lucarne/export', { cache: 'no-store' })
-      if (res.ok) showLast((await res.json()) as Built | null)
+      if (res.ok) showLast((await res.json()) as Builds)
     } catch {
       // The server is gone: the build button says so when pressed.
     }

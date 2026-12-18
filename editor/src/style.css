@@ -3023,24 +3023,23 @@ body[data-page='build'] #build-page {
   align-items: center;
   gap: 12px;
 }
-.build-file {
-  flex: 1;
-  min-width: 0;
+.build-kind {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   font-size: 13px;
-  white-space: nowrap;
 }
-.build-file span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.build-kind input {
+  margin: 0;
 }
-.build-file strong + .muted {
-  margin-left: 8px;
-}
-.build-file strong {
+.build-kind strong {
   font-weight: 600;
+}
+.build-kind .muted {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .build-status {
   margin: 0;

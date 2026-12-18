@@ -10,10 +10,10 @@
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
-//   GET    /__lucarne/export            → { path, size, time, apk } of the last build, or null
-//   POST   /__lucarne/export            → builds the game, writes its web build and its Android app (see export.mjs)
-//                                         → { ok, path?, size?, time?, apk?, error?, typeErrors? }
-//   POST   /__lucarne/export/reveal     → { shown }: the last build, shown in its folder
+//   GET    /__lucarne/export            → { zip, apk }: the last web build and Android app, { path, size, time } each, or null
+//   POST   /__lucarne/export?kinds=zip,apk → builds the game into its web build, its Android app or both (see export.mjs)
+//                                         → { ok, zip?, apk?, error?, typeErrors? }
+//   POST   /__lucarne/export/reveal     → { shown }: the newest build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -32,7 +32,7 @@ import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gameBuilder } from './build.mjs'
-import { exportGame, lastBuild, revealBuild } from './export.mjs'
+import { BUILD_KINDS, exportGame, lastBuild, revealBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
 import { SHADERS_DIR } from './layout.mjs'
 import { gameSources } from './rules.mjs'
@@ -48,8 +48,8 @@ const SETTLE_MS = 30
 export function lucarneFs(gameDir) {
   const root = path.resolve(gameDir)
   let builder = null
-  /** The build under way: a second press waits for it rather than building alongside. */
-  let exporting = null
+  /** The build under way, if any: the next one waits for it rather than building alongside. */
+  let exporting = Promise.resolve()
   /** The write or delete under way on each file: the next one waits for it (see `alone`). */
   const busy = new Map()
   let writes = 0
@@ -126,8 +126,11 @@ export function lucarneFs(gameDir) {
     }
 
     if (route === '/export' && req.method === 'POST') {
-      exporting ??= exportGame(root, builder).finally(() => (exporting = null))
-      return sendJson(res, await exporting)
+      const kinds = (url.searchParams.get('kinds') ?? '').split(',')
+      if (!kinds.every((kind) => BUILD_KINDS.includes(kind))) throw httpError(400, `kinds: ${BUILD_KINDS.join(', ')} or both`)
+      const made = exporting.then(() => exportGame(root, builder, kinds))
+      exporting = made.catch(() => {})
+      return sendJson(res, await made)
     }
 
     if (route === '/export/reveal' && req.method === 'POST') {
