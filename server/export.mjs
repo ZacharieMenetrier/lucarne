@@ -1,7 +1,8 @@
 // A game's web build: build/<folder>.zip in the game folder, a page that plays the game and
 // nothing else, for itch.io (an HTML game: upload the zip, played in the browser) or any
-// static host. Made on the Mac by the Build page (POST /__lucarne/export), each build
-// replacing the one before.
+// static host; and its Android app, build/<folder>.apk, which holds the same files (see
+// android.mjs). Both are made by the Build page (POST /__lucarne/export), each build replacing
+// the one before. The zip:
 //
 //   index.html        the player (editor/player.html and editor/src/play/player.ts), with the
 //   assets/…          engine and the engine's instruments, bundled by Vite
@@ -13,15 +14,17 @@
 // The game's files are copied as they are, not converted: the player reads them the way the
 // editor does (gamedata.ts), so a build plays what Play plays. The game's code is built and
 // type-checked first, and a build is refused while it does not build or has type errors, as
-// Play is. The zip is written whole and then renamed, so build/ never holds half a build.
+// Play is. Each file is written whole and then renamed, once both are
+// made, so build/ never holds half a build.
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import zlib from 'node:zlib'
+import { androidApp } from './android.mjs'
 import { BOARD_FILE, EDITOR_FILES, EDITOR_FOLDERS, GAME_CODE_FILE, isEditorFile } from './layout.mjs'
+import { zipOf } from './zip.mjs'
 
 /** Where builds go in the game folder: a fixed place, never set by a game. */
 export const BUILD_DIR = 'build'
@@ -29,15 +32,21 @@ export const BUILD_DIR = 'build'
 const editorRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../editor')
 
 /** The build's path in the game folder: named after the folder, as an upload is known by it. */
-export function buildPath(gameDir) {
-  return `${BUILD_DIR}/${path.basename(gameDir)}.zip`
+export function buildPath(gameDir, ending = 'zip') {
+  return `${BUILD_DIR}/${path.basename(gameDir)}.${ending}`
 }
 
-/** The last build: its path, its size and when it was made, or null if there is none. */
+/**
+ * The last build: the path and the size of the web build and of the Android app (null when an
+ * older engine made the build, without one), and when it was made; or null if there is none.
+ */
 export async function lastBuild(gameDir) {
-  const rel = buildPath(gameDir)
-  const stat = await fs.stat(path.join(gameDir, rel)).catch(() => null)
-  return stat ? { path: rel, size: stat.size, time: stat.mtimeMs } : null
+  const file = async (rel) => {
+    const stat = await fs.stat(path.join(gameDir, rel)).catch(() => null)
+    return stat && { path: rel, size: stat.size, time: stat.mtimeMs }
+  }
+  const [web, apk] = await Promise.all([file(buildPath(gameDir)), file(buildPath(gameDir, 'apk'))])
+  return web && { ...web, apk: apk && { path: apk.path, size: apk.size } }
 }
 
 /**
@@ -57,26 +66,29 @@ export async function revealBuild(gameDir) {
 }
 
 /**
- * Builds the game (game.js first, with `builder`, see build.mjs) and writes its zip.
- * → { ok: true, path, size, time } | { ok: false, error, typeErrors? }
+ * Builds the game (game.js first, with `builder`, see build.mjs) and writes its zip and its
+ * Android app, signed with its key in `keys` (the person's own folder, but in tests).
+ * → { ok: true, path, size, time, apk } | { ok: false, error, typeErrors? }
  */
-export async function exportGame(gameDir, builder) {
+export async function exportGame(gameDir, builder, keys) {
   const code = await builder.build()
   if (code.missing) return { ok: false, error: 'The game has no code yet: write an actor in actors/ first.' }
   if (!code.ok) return { ok: false, error: `The game's code does not build:\n\n${code.error}` }
   if (code.typeErrors?.length) return { ok: false, error: 'Fix the type errors first:', typeErrors: code.typeErrors }
 
   const entries = [...(await playerFiles(gameDir)), ...(await gameFiles(gameDir))]
-  const zip = zipOf(entries)
-  const rel = buildPath(gameDir)
-  const out = path.join(gameDir, rel)
-  await fs.mkdir(path.dirname(out), { recursive: true })
+  const made = [[buildPath(gameDir, 'apk'), await androidApp(gameDir, entries, keys)], [buildPath(gameDir), zipOf(entries)]]
+  const dir = path.join(gameDir, BUILD_DIR)
+  await fs.mkdir(dir, { recursive: true })
   // build/ holds builds, not the game: it keeps itself out of git, with no line in the game's own
   // .gitignore to remember.
-  await fs.writeFile(path.join(path.dirname(out), '.gitignore'), '*\n')
-  const tmp = path.join(path.dirname(out), `.${path.basename(out)}.${process.pid}.tmp`)
-  await fs.writeFile(tmp, zip)
-  await fs.rename(tmp, out)
+  await fs.writeFile(path.join(dir, '.gitignore'), '*\n')
+  for (const [rel, data] of made) {
+    const out = path.join(gameDir, rel)
+    const tmp = path.join(dir, `.${path.basename(out)}.${process.pid}.tmp`)
+    await fs.writeFile(tmp, data)
+    await fs.rename(tmp, out)
+  }
   return { ok: true, ...(await lastBuild(gameDir)) }
 }
 
@@ -157,82 +169,4 @@ async function walk(root, dir = '') {
 
 function escapeHtml(text) {
   return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-}
-
-// ---------------------------------------------------------------------------
-// Zip
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-  return c >>> 0
-})
-
-function crc32(data) {
-  let c = 0xffffffff
-  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
-
-/** The DOS time and date of a zip entry: the build's own time, the same for every file. */
-function dosTime(date) {
-  return {
-    time: (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1),
-    date: ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
-  }
-}
-
-/**
- * A zip of `entries` ([path, bytes], paths with "/"): each file deflated, or stored when that
- * is no smaller (PNGs, already compressed).
- */
-export function zipOf(entries, date = new Date()) {
-  const { time, date: day } = dosTime(date)
-  const locals = []
-  const centrals = []
-  let offset = 0
-  for (const [name, data] of entries) {
-    const nameBytes = Buffer.from(name, 'utf8')
-    const deflated = zlib.deflateRawSync(data, { level: 9 })
-    const stored = deflated.length >= data.length
-    const body = stored ? data : deflated
-    const crc = crc32(data)
-    const local = Buffer.alloc(30)
-    local.writeUInt32LE(0x04034b50, 0)
-    local.writeUInt16LE(20, 4) // version needed: 2.0
-    local.writeUInt16LE(0x0800, 6) // names in UTF-8
-    local.writeUInt16LE(stored ? 0 : 8, 8)
-    local.writeUInt16LE(time, 10)
-    local.writeUInt16LE(day, 12)
-    local.writeUInt32LE(crc, 14)
-    local.writeUInt32LE(body.length, 18)
-    local.writeUInt32LE(data.length, 22)
-    local.writeUInt16LE(nameBytes.length, 26)
-    local.writeUInt16LE(0, 28)
-    locals.push(local, nameBytes, body)
-
-    const central = Buffer.alloc(46)
-    central.writeUInt32LE(0x02014b50, 0)
-    central.writeUInt16LE(20, 4) // made by: 2.0
-    central.writeUInt16LE(20, 6)
-    central.writeUInt16LE(0x0800, 8)
-    central.writeUInt16LE(stored ? 0 : 8, 10)
-    central.writeUInt16LE(time, 12)
-    central.writeUInt16LE(day, 14)
-    central.writeUInt32LE(crc, 16)
-    central.writeUInt32LE(body.length, 20)
-    central.writeUInt32LE(data.length, 24)
-    central.writeUInt16LE(nameBytes.length, 28)
-    central.writeUInt32LE(offset, 42)
-    centrals.push(central, nameBytes)
-    offset += local.length + nameBytes.length + body.length
-  }
-  const centralSize = centrals.reduce((n, b) => n + b.length, 0)
-  const end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50, 0)
-  end.writeUInt16LE(entries.length, 8)
-  end.writeUInt16LE(entries.length, 10)
-  end.writeUInt32LE(centralSize, 12)
-  end.writeUInt32LE(offset, 16)
-  return Buffer.concat([...locals, ...centrals, end])
 }

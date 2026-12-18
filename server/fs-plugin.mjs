@@ -10,10 +10,10 @@
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
-//   GET    /__lucarne/export            → { path, size, time } of the last web build, or null
-//   POST   /__lucarne/export            → builds the game and writes its web build (see export.mjs)
-//                                         → { ok, path?, size?, time?, error?, typeErrors? }
-//   POST   /__lucarne/export/reveal     → { shown }: the last web build, shown in its folder
+//   GET    /__lucarne/export            → { path, size, time, apk } of the last build, or null
+//   POST   /__lucarne/export            → builds the game, writes its web build and its Android app (see export.mjs)
+//                                         → { ok, path?, size?, time?, apk?, error?, typeErrors? }
+//   POST   /__lucarne/export/reveal     → { shown }: the last build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -48,7 +48,7 @@ const SETTLE_MS = 30
 export function lucarneFs(gameDir) {
   const root = path.resolve(gameDir)
   let builder = null
-  /** The web build under way: a second press waits for it rather than building alongside. */
+  /** The build under way: a second press waits for it rather than building alongside. */
   let exporting = null
   /** The write or delete under way on each file: the next one waits for it (see `alone`). */
   const busy = new Map()

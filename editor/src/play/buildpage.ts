@@ -1,6 +1,6 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
-// the game folder (see server/export.mjs), shows it in its folder, and gives the settings it
-// takes on itch.io. A build is made from the files on disk: what the editor has not saved yet
+// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs), shows them in
+// their folder, and gives the settings the web build takes on itch.io. A build is made from the files on disk: what the editor has not saved yet
 // is saved first, as Play does.
 
 import { confirmDialog, h } from '../dialog'
@@ -15,6 +15,8 @@ interface Built {
   path: string
   size: number
   time: number
+  /** The Android app made with it; null in a build from before the engine made one. */
+  apk: { path: string; size: number } | null
 }
 
 type ExportResult = ({ ok: true } & Built) | { ok: false; error: string; typeErrors?: TypeError[] }
@@ -32,6 +34,7 @@ export function buildBuildPage(project: Project, session: Session) {
   const status = h('p', { className: 'build-status', role: 'status', hidden: true })
   const errors = h('pre', { className: 'build-errors', hidden: true })
   const zipName = h('strong', {})
+  const apkName = h('strong', {})
   const viewport = h('strong', {})
 
   /** The build in build/ now, if any: a new one replaces it. */
@@ -39,10 +42,12 @@ export function buildBuildPage(project: Project, session: Session) {
 
   const showLast = (built: Built | null) => {
     current = built
-    const name = (built?.path ?? `build/${project.name}.zip`).split('/').pop()!
-    zipName.textContent = name
+    zipName.textContent = `${project.name}.zip`
+    apkName.textContent = `${project.name}.apk`
+    const line = (path: string, size: number) =>
+      h('span', {}, h('strong', {}, path.split('/').pop()!), h('span', { className: 'muted' }, `${formatSize(size)} · ${formatTime(built!.time)}`))
     file.replaceChildren(...(built
-      ? [h('strong', {}, name), h('span', { className: 'muted' }, `${formatSize(built.size)} · ${formatTime(built.time)}`)]
+      ? [line(built.path, built.size), ...(built.apk ? [line(built.apk.path, built.apk.size)] : [])]
       : [h('span', { className: 'muted' }, 'No build yet')]))
     reveal.hidden = !built
   }
@@ -66,7 +71,7 @@ export function buildBuildPage(project: Project, session: Session) {
 
   button.addEventListener('click', async () => {
     if (current) {
-      const replace = await confirmDialog('Replace the build?', `${current.path} will be deleted and replaced by the new one.`, 'Replace', true)
+      const replace = await confirmDialog('Replace the build?', `${[current.path, current.apk?.path].filter(Boolean).join(' and ')} will be replaced by the new build.`, 'Replace', true)
       if (!replace) return
     }
     button.disabled = true
@@ -95,12 +100,18 @@ export function buildBuildPage(project: Project, session: Session) {
   })
 
   // The steps on itch.io's page for a new project, its settings named as it names them.
-  const itch = h('section', { className: 'build-itch' },
+  const itch = h('section', { className: 'build-steps' },
     h('h2', {}, 'On itch.io'),
     h('ol', {},
       h('li', {}, 'Create a new project, with Kind of project: ', h('strong', {}, 'HTML'), '.'),
       h('li', {}, 'Upload ', zipName, ' and tick ', h('strong', {}, 'This file will be played in the browser'), '.'),
       h('li', {}, 'In Embed options, set the viewport to ', viewport, ' and tick ', h('strong', {}, 'Fullscreen button'), '.')))
+
+  const android = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On Android'),
+    h('ol', {},
+      h('li', {}, 'Send ', apkName, ' to the phone or tablet: by cable, by email, or from a page it is downloaded from.'),
+      h('li', {}, 'Open it there, and let the app it is opened from ', h('strong', {}, 'install unknown apps'), ' when Android asks.')))
 
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
@@ -109,7 +120,8 @@ export function buildBuildPage(project: Project, session: Session) {
         h('div', { className: 'build-row' }, button, file, reveal),
         status,
         errors,
-        itch)),
+        itch,
+        android)),
   )
   document.body.append(page)
 

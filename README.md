@@ -63,7 +63,7 @@ and [syncing with GitHub](docs/sharing.md#syncing-with-github).
 
 [docs/](docs/README.md) explains how a game works and every part of the editor, one topic per
 page: actors, scripts, maps, music, sounds, playing online, testing a game from a script,
-building it for itch.io. `lucarne dev` also copies it into each game folder, as
+building it for itch.io and Android. `lucarne dev` also copies it into each game folder, as
 `lucarne/docs/`, with the engine's documented types. Open the game folder in your agent and
 start with its `AGENTS.md`. It leads to the running engine's guide and API. The same browser
 test interface works from an agent or a script. [Testing a game](docs/testing.md)

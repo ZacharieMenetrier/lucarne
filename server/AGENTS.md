@@ -35,3 +35,11 @@ The Build page calls `export.mjs`, which writes `build/<folder>.zip` in the game
 it and run `npm run preview:web-build -- "path/to/export"` from the engine checkout. It serves
 the extracted folder on port 5175 over HTTP, as itch.io would. The `web-build` launch entry
 uses `lucarne-test-build` in the system's temporary directory.
+
+## Checking an Android app
+
+The same build writes `build/<folder>.apk` (`android.mjs`), from `android-player.apk`: compiled
+from `android/` by `npm run android` (Android Studio needed) and committed, so commit both
+together. With Android's build tools, `apksigner verify -v` and `aapt2 dump badging` read an app
+as a phone does; `adb install -r` puts it on one. A build signs with a key in `~/.lucarne/android/`,
+made when missing: never delete one that is not a test game's, its game could not be updated.
