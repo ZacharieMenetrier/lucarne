@@ -38,7 +38,7 @@ uses `lucarne-test-build` in the system's temporary directory.
 
 ## Checking an Android app
 
-With **Android** ticked, the Build page writes `build/<folder>.apk` (`android.mjs`), from `android-player.apk`: compiled
+From the **Android** tab, the Build page writes `build/<folder>.apk` (`android.mjs`), from `android-player.apk`: compiled
 from `android/` by `npm run android` (Android Studio needed) and committed, so commit both
 together. With Android's build tools, `apksigner verify -v` and `aapt2 dump badging` read an app
 as a phone does; `adb install -r` puts it on one. A build signs with a key in `~/.lucarne/android/`,

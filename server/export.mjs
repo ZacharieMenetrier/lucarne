@@ -1,7 +1,7 @@
 // A game's web build: build/<folder>.zip in the game folder, a page that plays the game and
 // nothing else, for itch.io (an HTML game: upload the zip, played in the browser) or any
 // static host; and its Android app, build/<folder>.apk, which holds the same files (see
-// android.mjs). The Build page makes either or both (POST /__lucarne/export), each replacing
+// android.mjs). The Build page makes one platform at a time (POST /__lucarne/export), each replacing
 // the one before. The zip:
 //
 //   index.html        the player (editor/player.html and editor/src/play/player.ts), with the
@@ -53,13 +53,13 @@ export async function lastBuild(gameDir, keys) {
 }
 
 /**
- * Shows the newest build in the system's file manager, selected where it can be. False when
+ * Shows the selected build in the system's file manager, selected where it can be. False when
  * there is none.
  */
-export async function revealBuild(gameDir) {
-  const newest = Object.values(await lastBuild(gameDir)).filter(Boolean).sort((a, b) => b.time - a.time)[0]
-  if (!newest) return false
-  const abs = path.join(gameDir, newest.path)
+export async function revealBuild(gameDir, kind) {
+  const built = (await lastBuild(gameDir))[kind]
+  if (!built) return false
+  const abs = path.join(gameDir, built.path)
   const [cmd, args] =
     process.platform === 'darwin' ? ['open', ['-R', abs]]
     : process.platform === 'win32' ? ['explorer', [`/select,${abs}`]]

@@ -3018,25 +3018,57 @@ body[data-page='build'] #build-page {
   max-width: 560px;
   margin: 0 auto;
 }
+.build-sheet > .tabs {
+  gap: 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.build-sheet > .tabs button {
+  position: relative;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.build-sheet > .tabs button.active::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+  pointer-events: none;
+}
 .build-row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.build-kind {
+.build-reveal {
+  flex: none;
+}
+.build-reveal[hidden] {
+  display: inline-block;
+  visibility: hidden;
+}
+.build-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  justify-content: flex-end;
+  gap: 12px;
 }
-.build-kind input {
-  margin: 0;
+.build-platform {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.build-kind strong {
-  font-weight: 600;
-}
-.build-kind .muted {
+.build-last {
   min-width: 0;
+  margin: 0;
+  font-size: 13px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -3047,6 +3079,9 @@ body[data-page='build'] #build-page {
   line-height: 1.45;
   white-space: pre-wrap;
   color: var(--danger);
+}
+.build-status[data-kind='pending'] {
+  color: var(--muted);
 }
 .build-status[data-kind='ok'] {
   color: #a7f070;

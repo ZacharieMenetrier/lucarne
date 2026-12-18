@@ -11,9 +11,9 @@
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
 //   GET    /__lucarne/export            → { zip, apk }: the last web build and Android app, { path, size, time } each, or null
-//   POST   /__lucarne/export?kinds=zip,apk → builds the game into its web build, its Android app or both (see export.mjs)
+//   POST   /__lucarne/export?kinds=zip → builds the game for one platform (see export.mjs)
 //                                         → { ok, zip?, apk?, error?, typeErrors? }
-//   POST   /__lucarne/export/reveal     → { shown }: the newest build, shown in its folder
+//   POST   /__lucarne/export/reveal?kind=zip → { shown }: the selected build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -127,14 +127,16 @@ export function lucarneFs(gameDir) {
 
     if (route === '/export' && req.method === 'POST') {
       const kinds = (url.searchParams.get('kinds') ?? '').split(',')
-      if (!kinds.every((kind) => BUILD_KINDS.includes(kind))) throw httpError(400, `kinds: ${BUILD_KINDS.join(', ')} or both`)
+      if (kinds.length !== 1 || !BUILD_KINDS.includes(kinds[0])) throw httpError(400, `kinds: ${BUILD_KINDS.join(' or ')}`)
       const made = exporting.then(() => exportGame(root, builder, kinds))
       exporting = made.catch(() => {})
       return sendJson(res, await made)
     }
 
     if (route === '/export/reveal' && req.method === 'POST') {
-      return sendJson(res, { shown: await revealBuild(root) })
+      const kind = url.searchParams.get('kind')
+      if (!BUILD_KINDS.includes(kind)) throw httpError(400, `kind: ${BUILD_KINDS.join(' or ')}`)
+      return sendJson(res, { shown: await revealBuild(root, kind) })
     }
 
     if (route === '/code' && req.method === 'GET') {

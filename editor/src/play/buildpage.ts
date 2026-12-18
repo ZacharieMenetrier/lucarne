@@ -1,5 +1,5 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
-// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs): those ticked.
+// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs), one platform at a time.
 // It shows them in their folder, and says what to do with each. A build is made from the files
 // on disk: what the editor has not saved yet is saved first, as Play does.
 
@@ -26,18 +26,6 @@ interface Built {
 type Builds = Record<Kind, Built | null>
 type ExportResult = ({ ok: true } & Builds) | { ok: false; error: string; typeErrors?: TypeError[] }
 
-/** What was ticked last on this computer, for every game: where a person shares their games. */
-const KINDS_KEY = 'lucarne-build-kinds'
-
-/** The kinds ticked last: all of them the first time. */
-function lastKinds(): Kind[] {
-  try {
-    const kept = localStorage.getItem(KINDS_KEY)
-    if (kept !== null) return ALL.filter((kind) => kept.split(',').includes(kind))
-  } catch {}
-  return ALL
-}
-
 /**
  * The largest an itch.io page shows a game well: its column is 960 pixels wide. The viewport
  * suggested is the game times the largest whole number that fits, so it shows crisp.
@@ -46,7 +34,7 @@ const ITCH_MAX = { width: 960, height: 720 }
 
 export function buildBuildPage(project: Project, session: Session) {
   const button = h('button', { type: 'button', className: 'primary' }, 'Build')
-  const reveal = h('button', { type: 'button', className: 'small', hidden: true }, 'Show the file')
+  const reveal = h('button', { type: 'button', className: 'small build-reveal', hidden: true }, 'Show the file')
   const status = h('p', { className: 'build-status', role: 'status', hidden: true })
   const errors = h('pre', { className: 'build-errors', hidden: true })
   const zipName = h('strong', {})
@@ -58,67 +46,78 @@ export function buildBuildPage(project: Project, session: Session) {
   /** The builds in build/ now: a new one replaces the one of its kind. */
   let current: Builds = { zip: null, apk: null }
 
-  // One line for each kind: ticked or not, its name, and its last build.
-  const lines = ALL.map((kind) => {
-    const tick = h('input', { type: 'checkbox', checked: lastKinds().includes(kind) })
-    const last = h('span', { className: 'muted' })
-    tick.addEventListener('change', () => {
-      button.disabled = !ticked().length
-      try {
-        localStorage.setItem(KINDS_KEY, ticked().join(','))
-      } catch {}
-    })
-    return { kind, tick, last, row: h('label', { className: 'build-kind' }, tick, h('strong', {}, KINDS[kind]), last) }
-  })
-  const ticked = () => lines.filter((l) => l.tick.checked).map((l) => l.kind)
-  button.disabled = !ticked().length
+  let selected: Kind = 'zip'
+  const last = h('p', { className: 'build-last muted' })
+  const tabs = ALL.map((kind, index) => h('button', {
+    type: 'button', role: 'tab', id: `build-tab-${kind}`, 'aria-controls': 'build-platform',
+    onclick: () => select(kind),
+    onkeydown: (event: KeyboardEvent) => {
+      const next = {
+        ArrowLeft: (index + ALL.length - 1) % ALL.length,
+        ArrowRight: (index + 1) % ALL.length,
+        Home: 0,
+        End: ALL.length - 1,
+      }[event.key]
+      if (next === undefined || button.disabled) return
+      event.preventDefault()
+      select(ALL[next])
+      tabs[next].focus()
+    },
+  }, KINDS[kind]))
 
   const showLast = (builds: Builds) => {
     current = builds
-    zipName.textContent = `${project.name}.zip`
-    apkName.textContent = `${project.name}.apk`
-    for (const { kind, last } of lines) {
-      const built = builds[kind]
-      last.textContent = built ? `${built.path.split('/').pop()} · ${formatSize(built.size)} · ${formatTime(built.time)}` : 'No build yet'
-    }
-    reveal.hidden = ALL.every((kind) => !builds[kind])
+    const built = builds[selected]
+    last.textContent = built ? `${built.path.split('/').pop()} · ${formatSize(built.size)} · ${formatTime(built.time)}` : 'No build yet'
+    last.title = last.textContent
+    reveal.hidden = !built
     keyFile.textContent = builds.apk?.key ?? ''
     keyNote.hidden = !builds.apk
+  }
+  const select = (kind: Kind) => {
+    if (kind !== selected) status.hidden = errors.hidden = true
+    selected = kind
+    tabs.forEach((tab, index) => {
+      const active = ALL[index] === kind
+      tab.classList.toggle('active', active)
+      tab.setAttribute('aria-selected', String(active))
+      tab.tabIndex = active ? 0 : -1
+    })
+    panel.setAttribute('aria-labelledby', `build-tab-${kind}`)
+    itch.hidden = kind !== 'zip'
+    android.hidden = kind !== 'apk'
+    showLast(current)
   }
   const showViewport = () => {
     const size = screenSize({ ...DEFAULT_SETTINGS, ...project.settings })
     const scale = Math.max(1, Math.floor(Math.min(ITCH_MAX.width / size.width, ITCH_MAX.height / size.height)))
     viewport.textContent = `${size.width * scale} × ${size.height * scale}`
   }
-  const say = (text: string, kind: 'ok' | 'error') => {
+  const say = (text: string, kind: 'ok' | 'error' | 'pending') => {
     status.textContent = text
     status.dataset.kind = kind
     status.hidden = false
   }
   const fail = (text: string, typeErrors?: TypeError[]) => {
-    say(text, 'error')
-    if (typeErrors?.length) {
-      errors.textContent = formatTypeErrors(typeErrors)
-      errors.hidden = false
-    }
+    say('Build failed.', 'error')
+    errors.textContent = typeErrors?.length ? `${text}\n\n${formatTypeErrors(typeErrors)}` : text
+    errors.hidden = false
   }
 
   button.addEventListener('click', async () => {
-    const kinds = ticked()
-    const replaced = kinds.flatMap((kind) => current[kind]?.path ?? [])
-    if (replaced.length) {
-      const replace = await confirmDialog('Replace the build?', `${replaced.join(' and ')} will be replaced by the new build.`, 'Replace', true)
-      if (!replace) return
-    }
+    if (button.disabled) return
+    const kind = selected
     button.disabled = true
-    for (const { tick } of lines) tick.disabled = true
-    button.textContent = 'Building…'
-    const started = performance.now()
-    status.hidden = errors.hidden = true
+    for (const tab of tabs) tab.disabled = true
     try {
+      const replaced = current[kind]?.path
+      if (replaced && !(await confirmDialog('Replace the build?', `${replaced} will be replaced by the new build.`, 'Replace', true))) return
+      const started = performance.now()
+      errors.hidden = true
+      say('Building…', 'pending')
       // What the pages hold but have not written yet goes to disk first: a build reads the folder.
       await session.saveAll()
-      const res = await fetch(`/__lucarne/export?kinds=${kinds.join(',')}`, { method: 'POST' })
+      const res = await fetch(`/__lucarne/export?kinds=${kind}`, { method: 'POST' })
       if (!res.ok) throw new Error((await res.text()) || `Error ${res.status}`)
       const result = (await res.json()) as ExportResult
       if (result.ok) {
@@ -129,12 +128,11 @@ export function buildBuildPage(project: Project, session: Session) {
       fail(`The build failed: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
       button.disabled = false
-      for (const { tick } of lines) tick.disabled = false
-      button.textContent = 'Build'
+      for (const tab of tabs) tab.disabled = false
     }
   })
   reveal.addEventListener('click', () => {
-    void fetch('/__lucarne/export/reveal', { method: 'POST' }).catch(() => {})
+    void fetch(`/__lucarne/export/reveal?kind=${selected}`, { method: 'POST' }).catch(() => {})
   })
 
   // The steps on itch.io's page for a new project, its settings named as it names them.
@@ -150,30 +148,34 @@ export function buildBuildPage(project: Project, session: Session) {
     h('ol', {},
       h('li', {}, 'Send ', apkName, ' to the phone or tablet: by cable, by email, or from a page it is downloaded from.'),
       h('li', {}, 'Open it there, and let the app it is opened from ', h('strong', {}, 'install unknown apps'), ' when Android asks.')),
-    h('p', {}, 'A phone has no keys: the game needs touch controls of its own, drawn on its screen.'),
     keyNote)
 
+  zipName.textContent = `${project.name}.zip`
+  apkName.textContent = `${project.name}.apk`
+  const panel = h('div', { id: 'build-platform', className: 'build-platform', role: 'tabpanel' },
+    h('div', { className: 'build-row' }, last, reveal),
+    h('div', { className: 'build-actions' }, status, button),
+    itch, android, errors)
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },
       h('div', { className: 'build-sheet' },
-        ...lines.map((l) => l.row),
-        h('div', { className: 'build-row' }, button, reveal),
-        status,
-        errors,
-        itch,
-        android)),
+        h('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Build platform' }, ...tabs),
+        panel)),
   )
+  select(selected)
   document.body.append(page)
 
   onPage(async (p) => {
     if (p !== 'build') return
-    status.hidden = errors.hidden = true
     showViewport()
-    showLast({ zip: null, apk: null })
+    if (button.disabled) return
     try {
       const res = await fetch('/__lucarne/export', { cache: 'no-store' })
-      if (res.ok) showLast((await res.json()) as Builds)
+      if (res.ok) {
+        const builds = (await res.json()) as Builds
+        if (!button.disabled) showLast(builds)
+      }
     } catch {
       // The server is gone: the build button says so when pressed.
     }
