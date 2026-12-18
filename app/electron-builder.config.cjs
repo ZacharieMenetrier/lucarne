@@ -50,6 +50,7 @@ module.exports = {
     'editor/**',
     'runtime/**',
     'docs/**',
+    '!**/AGENTS.md',
     '!**/CLAUDE.md',
     '!**/*.d.mts',
   ],

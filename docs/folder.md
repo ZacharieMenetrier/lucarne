@@ -36,23 +36,23 @@ my-game/
                      drawing in place of the engine's (rendering.md)
   game.js            built from actors/, services/, code/ and render.ts by `lucarne dev`: commit it, never edit it
   tsconfig.json      written by `lucarne dev`, never edited: how the code is type-checked
+  AGENTS.md          the game's own instructions, seeded with a link to the engine guide
+  CLAUDE.md          a one-line import of AGENTS.md for Claude Code
   lucarne/           written by `lucarne dev`, never edited: what the engine gives the game
+    AGENTS.md          the engine's instructions, version and guide index
     lucarne.d.ts       the types of what the game imports, each documented
     docs/              this guide, for the engine the game runs on
     shaders/           the engine's shaders, to read: lucarne.glsl (what every shader starts
                        with), sprite.glsl, fill.glsl, text.glsl
     render.ts          the engine's pipeline, to read, and to copy to render.ts to own it
-  .claude/rules/lucarne.md   written by `lucarne dev`: the guide's index and a link to the engine's
-                             source at its version, which Claude Code reads at the start of every
-                             session in the game folder
 ```
 In actors/ and services/, the class is named after its file in PascalCase (`hero.ts` gives
 `Hero`, `big-slime.ts` gives `BigSlime`), and a file name starts with a letter: the build
-refuses anything else (see [Checking the code](#checking-the-code)). `tsconfig.json`, `lucarne/` and
-`.claude/rules/lucarne.md` are written again each time `lucarne dev` starts, so they always
-match the engine; commit them too, so an AI or an editor in a fresh clone type-checks, and
-reads the guide, without running anything. Write the game's own notes for AIs in its own
-`CLAUDE.md`, never in these.
+refuses anything else (see [Checking the code](#checking-the-code)). Lucarne refreshes
+`tsconfig.json` and `lucarne/` at startup so they match the running engine. Commit them and the
+two root instruction files so a fresh clone already has the guide and the types. Lucarne
+seeds the root files with the first guide and preserves any files already there. Put
+game-specific notes in the root `AGENTS.md`.
 
 Every change is saved automatically, about 0.4 s after the last stroke.
 

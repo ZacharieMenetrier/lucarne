@@ -201,3 +201,43 @@ export function mapStack(stack: string, map: SourceMap): CodePlace[] {
   }
   return out
 }
+
+/** The game folder or one of its files, as a file URI for the language server. */
+export function fileUri(root: string, path = ''): string {
+  const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(root)
+  const folder = windows ? root.replace(/\\/g, '/') : root
+  const parts = (path ? `${folder.replace(/\/$/, '')}/${path}` : folder).split('/')
+  if (windows) {
+    if (folder.startsWith('//')) {
+      const [, , host, ...names] = parts
+      return `file://${host}/${names.map(encodeURIComponent).join('/')}`
+    }
+    const [drive, ...names] = parts
+    return `file:///${drive}/${names.map(encodeURIComponent).join('/')}`
+  }
+  return `file://${parts.map(encodeURIComponent).join('/')}`
+}
+
+/** The path inside the game of a file URI returned by the language server. */
+export function pathInRoot(root: string, uri: string): string | null {
+  try {
+    const file = new URL(uri)
+    const folder = new URL(fileUri(root))
+    if (file.protocol !== 'file:' || file.host !== folder.host || file.search || file.hash) return null
+    // TypeScript can lowercase the drive letter and send its colon as %3A.
+    const drive = /^[A-Za-z]:[\\/]/.test(root)
+    const parts = (url: URL) => {
+      const names = url.pathname.split('/').map(decodeURIComponent)
+      if (drive) names[1] = names[1]?.toLowerCase() ?? ''
+      return names
+    }
+    const parent = parts(folder)
+    if (parent.at(-1) === '') parent.pop()
+    const child = parts(file)
+    if (!parent.every((name, i) => child[i] === name)) return null
+    const path = child.slice(parent.length)
+    return path.length && path.every((name) => name && !name.includes('/') && name !== '.' && name !== '..') ? path.join('/') : null
+  } catch {
+    return null
+  }
+}

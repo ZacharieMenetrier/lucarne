@@ -64,18 +64,18 @@ and [syncing with GitHub](docs/sharing.md#syncing-with-github).
 [docs/](docs/README.md) explains how a game works and every part of the editor, one topic per
 page: actors, scripts, maps, music, sounds, playing online, testing a game from a script,
 building it for itch.io. `lucarne dev` also copies it into each game folder, as
-`lucarne/docs/`, with the engine's documented types: an AI working on a game reads the guide
-of the very engine it runs on.
+`lucarne/docs/`, with the engine's documented types. Open the game folder in your agent and
+start with its `AGENTS.md`. It leads to the running engine's guide and API. The same browser
+test interface works from an agent or a script. [Testing a game](docs/testing.md)
 
 ## How it's made
 
-Heavy use of AI, staying in control of every design and architecture decision. Most of the
-code is written by Claude, and its commits say so; what the engine does, how it is built and
-what it refuses are decided by a person.
+AI coding agents help write the code. A person decides what the engine does, how it is built,
+and where its boundaries are.
 
 - Every choice is recorded in [decisions/](decisions/README.md): the rule, why, and what was
   rejected, so that it is not argued again by whoever comes next, a person or an AI.
-- The rules every change follows are in [CLAUDE.md](CLAUDE.md) and in each folder's own,
+- The rules every change follows are in [AGENTS.md](AGENTS.md) and in each area's instructions,
   read before working there.
 - Nearly 600 tests and the type check run after every change, and again before each release.
 
@@ -92,9 +92,8 @@ npm run app                 # the desktop app, from this checkout
 npm run release             # a new version, committed: push it, CI tests, builds, publishes
 ```
 
-[CLAUDE.md](CLAUDE.md) is where to start, for a person or an AI: how the engine is built, its
-rules, and where everything is. [decisions/](decisions/README.md) keeps why the engine is the
-way it is.
+Start with [AGENTS.md](AGENTS.md) for the engine's layout, rules, and preview commands.
+[decisions/](decisions/README.md) records why the engine is built that way.
 
 MIT license. Icons come from [Material Symbols](https://fonts.google.com/icons) (Google,
 Apache 2.0 license).

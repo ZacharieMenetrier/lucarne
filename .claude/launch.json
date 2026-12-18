@@ -8,29 +8,23 @@
     },
     {
       "name": "test-editor",
-      "runtimeExecutable": "sh",
-      "runtimeArgs": [
-        "-c",
-        "npm run dev -- \"${TMPDIR:-/tmp}/lucarne-test-game\" --port 5174"
-      ],
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview:test-editor"],
+      "autoPort": false,
       "port": 5174
     },
     {
       "name": "web-build",
-      "runtimeExecutable": "sh",
-      "runtimeArgs": [
-        "-c",
-        "npx vite preview --outDir \"${TMPDIR:-/tmp}/lucarne-test-build\" --port 5175 --strictPort"
-      ],
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview:web-build"],
+      "autoPort": false,
       "port": 5175
     },
     {
       "name": "site",
-      "runtimeExecutable": "sh",
-      "runtimeArgs": [
-        "-c",
-        "npx vite preview --outDir ../dist --port 5176 --strictPort"
-      ],
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview:site"],
+      "autoPort": false,
       "port": 5176
     }
   ]

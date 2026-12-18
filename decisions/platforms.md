@@ -43,8 +43,8 @@
   npm package. **Rejected:** deploying main's editor with it, which would put unreleased
   engine changes online.
 - **A game links to the engine's source, it gets no copy** (2026-12-12): the
-  `.claude/rules/lucarne.md` every game gets names the engine's repository at the tag of the
-  version it runs on, for an AI to read when the guide does not answer.
+  generated `lucarne/AGENTS.md` names the tagged release source. When running unreleased
+  code, the local engine checkout is the source to consult.
   **Why:** an AI that can read the engine understands it exactly; a link costs nothing to keep
   in sync and adds nothing to a game's history. The guide stays the way in: a question only
   the source answers is a page the guide is missing.
@@ -57,9 +57,9 @@
   while the AI writes any file, the art and maps included, and plays the game at `?play`.
   Three rules hold it: the editor saves each edit at once, and every write replaces only the
   version it read (a file changed on disk wins, and the change refused stays in undo, said by
-  name); `?play` is the game alone and writes nothing; the guide tells an AI to write over
-  what is on disk now, never over a copy read earlier (Claude Code's edit tools refuse a file
-  changed since they read it, a script reads and writes at once).
+  name). `?play` leaves authored files alone, and the guide tells an AI to read the current
+  file before applying a change. Use edit tools that check freshness or a script that reads
+  and writes within the same operation.
   **Why:** with autosave, the editor holds an unsaved edit for 0.4 s at most: the risk is not
   the editor, but an AI writing back a copy it read minutes before. Only the AI knows what it
   read, so only how it writes can prevent that.

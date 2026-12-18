@@ -7,6 +7,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { makeTypes } from '../scripts/dts.mjs'
 import { ENGINE_GUIDE, ENGINE_SOURCE, ENGINE_TYPES, typeCheck, writeGameGuide, writeGameTypes } from '../server/gametypes.mjs'
+import { ENGINE_AGENTS_FILE, GAME_AGENTS_FILE, GAME_CLAUDE_FILE } from '../server/layout.mjs'
 
 let dir = ''
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -246,20 +247,42 @@ export function render(frame: Frame) {
     expect((await typeCheck(d)).map((e) => e.message).join('\n')).toContain('Only a game with its own render.ts has values')
   }, 60000)
 
-  it('copies the guide, and gives Claude Code its index with links into lucarne/docs/ and the source of its version', async () => {
+  it('copies the guide, seeds the root notes, and links to the types and release source', async () => {
     const d = await folder({ 'lucarne/docs/gone.md': 'a page the engine no longer has\n' })
-    await writeGameGuide(d)
+    await Promise.all([writeGameGuide(d), writeGameGuide(d)])
     const pages = fs.readdirSync(ENGINE_GUIDE).filter((n) => n.endsWith('.md')).sort()
     expect(fs.readdirSync(path.join(d, 'lucarne', 'docs')).sort()).toEqual(pages)
     for (const n of pages) expect(fs.readFileSync(path.join(d, 'lucarne', 'docs', n), 'utf8')).toBe(fs.readFileSync(path.join(ENGINE_GUIDE, n), 'utf8'))
-    const rules = fs.readFileSync(path.join(d, '.claude', 'rules', 'lucarne.md'), 'utf8')
-    expect(rules).toContain('[actors.md](lucarne/docs/actors.md)')
+    const rules = fs.readFileSync(path.join(d, ENGINE_AGENTS_FILE), 'utf8')
+    const starter = fs.readFileSync(path.join(d, GAME_AGENTS_FILE), 'utf8')
+    expect(starter).toContain(`](${ENGINE_AGENTS_FILE})`)
+    expect(fs.readFileSync(path.join(d, GAME_CLAUDE_FILE), 'utf8')).toBe(`@${GAME_AGENTS_FILE}\n`)
+    expect(fs.existsSync(path.join(d, '.claude'))).toBe(false)
+    expect(fs.existsSync(path.join(d, '.agents'))).toBe(false)
+    expect(rules).toContain('[actors.md](docs/actors.md)')
+    expect(rules).toContain('](lucarne.d.ts)')
     const { version } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'))
     expect(ENGINE_SOURCE).toBe(`https://github.com/ZacharieMenetrier/lucarne/tree/v${version}`)
     expect(rules).toContain(`Lucarne ${version}.`)
     expect(rules).toContain(ENGINE_SOURCE)
     for (const [, link] of rules.matchAll(/\]\(([^)#]+)/g)) {
-      if (!/^https?:/.test(link)) expect(fs.existsSync(path.join(d, link)), link).toBe(true)
+      if (!/^https?:/.test(link)) expect(fs.existsSync(path.resolve(d, path.dirname(ENGINE_AGENTS_FILE), link)), link).toBe(true)
     }
+  })
+
+  it('leaves root notes game-owned across starts while refreshing the generated reference', async () => {
+    const d = await folder({ [GAME_AGENTS_FILE]: '# My instructions\r\n', [GAME_CLAUDE_FILE]: '# My import\n' })
+    await writeGameGuide(d)
+    const rulePath = path.join(d, ENGINE_AGENTS_FILE)
+    const first = fs.readFileSync(rulePath, 'utf8')
+    fs.writeFileSync(rulePath, 'Old reference')
+    await writeGameGuide(d)
+    expect(fs.readFileSync(rulePath, 'utf8')).toBe(first)
+    expect(fs.readFileSync(path.join(d, GAME_AGENTS_FILE), 'utf8')).toBe('# My instructions\r\n')
+    expect(fs.readFileSync(path.join(d, GAME_CLAUDE_FILE), 'utf8')).toBe('# My import\n')
+
+    fs.unlinkSync(path.join(d, GAME_CLAUDE_FILE))
+    await writeGameGuide(d)
+    expect(fs.existsSync(path.join(d, GAME_CLAUDE_FILE))).toBe(false)
   })
 })

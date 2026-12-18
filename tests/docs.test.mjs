@@ -1,5 +1,5 @@
 // The docs stay true to the repo: every link of the guide (docs/), the decisions, the README,
-// the CLAUDE.md files and the skills leads somewhere, and every engine path they or the code's
+// the AGENTS.md files and the skills leads somewhere, and every engine path they or the code's
 // comments name exists. A doc that points to nothing is worse than none: an AI follows it.
 
 import fs from 'node:fs'
@@ -24,10 +24,11 @@ function files(dir, keep) {
 }
 
 const docs = [
-  'README.md', 'CLAUDE.md',
+  'README.md', 'AGENTS.md',
   ...files('docs', (n) => n.endsWith('.md')),
   ...files('decisions', (n) => n.endsWith('.md')),
-  ...['runtime', 'editor', 'server', 'tests'].map((d) => `${d}/CLAUDE.md`),
+  ...['runtime', 'editor', 'server', 'tests'].map((d) => `${d}/AGENTS.md`),
+  ...files('.agents/skills', (n) => n === 'SKILL.md'),
   ...files('.claude/skills', (n) => n === 'SKILL.md'),
 ]
 const sources = ['runtime', 'editor/src', 'server', 'bin', 'scripts', 'tests'].flatMap((d) => files(d, (n) => /\.(ts|mts|mjs)$/.test(n) && !n.endsWith('lucarne.d.ts')))

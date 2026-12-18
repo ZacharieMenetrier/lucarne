@@ -255,7 +255,7 @@
   /* Open source: the repository on the left, a terminal with every way in on the right. */
   .source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: start; }
   .source .sub { margin-bottom: 32px; }
-  /* Under the repository's links, which show it: CLAUDE.md, decisions/, the README. */
+  /* Under the repository's links to AGENTS.md, decisions/, and the README. */
   .source .made { margin: 24px 0 0; color: var(--muted); font-size: 15.5px; }
   .source .made b { color: var(--ink); }
   .discord-join { margin: -16px 0 40px; }
@@ -482,13 +482,12 @@ export default class Coin extends Actor.with({
         <p class="sub">A game is a folder you can read. Maps, music, sound effects and code are all
           plain text files. Modify them in the editor, in your own tools, or with an agent.</p>
         <div class="facts">
-          <div><h3>Playable without a bridge.</h3>
-            <p>The game runs on a web page, so an agent drives it with its native browser. No
-              plugin, no MCP server, nothing to install, fewer tokens.</p></div>
+          <div><h3>Test it in a browser.</h3>
+            <p>Run a game from a fixed seed, step it update by update, and inspect its actors
+              and UI from a browser console or an automation script.</p></div>
           <div><h3>No guessing.</h3>
-            <p>Direct access to the docs, every documented call, and the engine's own source at
-              the exact version your game runs on. An agent can look at how everything works,
-              down to the source code.</p></div>
+            <p>The game folder includes the running engine's guide and documented types, along
+              with a link to the release source.</p></div>
           <div><h3>No lock-in.</h3>
             <p>No prompt box, no subscription, nothing sent to a model. Use AI or not, every
               file is yours to edit.</p></div>
@@ -496,6 +495,7 @@ export default class Coin extends Actor.with({
       </div>
 <div class="stack">
 <pre class="tree"><b>my-game/</b>
+  AGENTS.md        <i># the game's instructions</i>
   actors/hero.ts
   services/game.ts
   maps/town.json
@@ -588,7 +588,7 @@ hero.player = player   // that's all</pre>
         <ul class="repo">
           <li><a href="https://github.com/ZacharieMenetrier/lucarne/issues"><span>Issues</span><small>Report a bug, ask for a feature</small></a></li>
           <li><a href="https://github.com/ZacharieMenetrier/lucarne/pulls"><span>Pull requests</span><small>Send a change</small></a></li>
-          <li><a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/CLAUDE.md"><span>CLAUDE.md</span><small>Where to start, for a person or an AI</small></a></li>
+          <li><a href="https://github.com/ZacharieMenetrier/lucarne/blob/main/AGENTS.md"><span>AGENTS.md</span><small>Where to start, for a person or an AI</small></a></li>
           <li><a href="https://github.com/ZacharieMenetrier/lucarne/tree/main/decisions"><span>decisions/</span><small>Why the engine is the way it is</small></a></li>
           <li><a href="https://github.com/ZacharieMenetrier/lucarne#how-its-made"><span>README.md</span><small>How it's made, in full</small></a></li>
         </ul>

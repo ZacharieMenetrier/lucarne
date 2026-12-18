@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DRAWING, drawingLists, fileLabel, groupOf, isCodeFile, mapStack, newFileText, shaderNameError } from '../editor/src/code/code.ts'
+import { DRAWING, drawingLists, fileLabel, fileUri, groupOf, isCodeFile, mapStack, newFileText, pathInRoot, shaderNameError } from '../editor/src/code/code.ts'
 import { EditorState } from '@codemirror/state'
 import { getIndentation } from '@codemirror/language'
 import { highlightTree, tagHighlighter, tags as t } from '@lezer/highlight'
@@ -18,6 +18,24 @@ import { gameBuilder } from '../server/build.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 
 describe('the Code page', () => {
+  it('sends valid workspace and document URIs on Windows and macOS', () => {
+    expect(fileUri('E:\\Game')).toBe('file:///E:/Game')
+    expect(fileUri('E:\\')).toBe('file:///E:/')
+    expect(fileUri('E:\\Å game #1', 'code/hero.ts')).toBe('file:///E:/%C3%85%20game%20%231/code/hero.ts')
+    expect(fileUri('\\\\server\\Share\\My game', 'code/hero.ts')).toBe('file://server/Share/My%20game/code/hero.ts')
+    expect(fileUri('/Users/ana/My %20 game', 'code/hero.ts')).toBe('file:///Users/ana/My%20%2520%20game/code/hero.ts')
+  })
+
+  it('maps TypeScript URIs back to files inside the game', () => {
+    expect(pathInRoot('E:\\Game', 'file:///e%3A/Game/code/hero.ts')).toBe('code/hero.ts')
+    expect(pathInRoot('E:\\', 'file:///e:/code/hero.ts')).toBe('code/hero.ts')
+    expect(pathInRoot('E:\\Game', 'file:///E:/Game%20Backup/code/hero.ts')).toBeNull()
+    expect(pathInRoot('\\\\server\\Share\\Game', 'file://SERVER/Share/Game/code/hero.ts')).toBe('code/hero.ts')
+    expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code/a%20b.ts')).toBe('code/a b.ts')
+    expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code/%zz.ts')).toBeNull()
+    expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code%2Fhero.ts')).toBeNull()
+  })
+
   it('makes new files with only what makes them valid', () => {
     expect(newFileText('actors/big-slime.ts')).toBe("import { Actor } from 'lucarne'\n\nexport default class BigSlime extends Actor {}\n")
     expect(newFileText('services/hud.ts')).toBe("import { Service } from 'lucarne'\n\nexport default class Hud extends Service {}\n")

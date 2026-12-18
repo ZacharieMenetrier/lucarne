@@ -31,8 +31,7 @@ export async function start({ gameDir, port, localMeet = false, cacheDir }) {
     throw new Error('The game folder must be outside the Lucarne repo, e.g. `npm run dev -- ../my-game`.')
   }
   await fs.mkdir(gameDir, { recursive: true })
-  // tsconfig.json, lucarne/ and the guide's index, written again at each start: they always
-  // match this engine (see gametypes.mjs).
+  // The generated types and guide match this engine. The first guide also seeds the game's notes.
   await writeGameTypes(gameDir)
   await writeGameGuide(gameDir)
 

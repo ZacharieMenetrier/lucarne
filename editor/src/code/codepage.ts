@@ -29,7 +29,7 @@ import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtens
 import { className, NAME_RE, NAME_RULE } from '../../../server/names.mjs'
 import { SHADERS_DIR } from '../../../server/layout.mjs'
 import { versionOf } from '../../../server/version.mjs'
-import { actorOfFile, CODE_GROUPS, DRAWING, drawingLists, engineFile, fileLabel, groupOf, isCodeFile, newFileText, shaderNameError, takenOver, type DrawingRow } from './code'
+import { actorOfFile, CODE_GROUPS, DRAWING, drawingLists, engineFile, fileLabel, fileUri, groupOf, isCodeFile, newFileText, pathInRoot, shaderNameError, takenOver, type DrawingRow } from './code'
 import { setOpenCode } from './codelinks'
 import { glsl } from './glsl'
 import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
@@ -57,6 +57,7 @@ function newLabel(dir: string): string {
 class SocketTransport implements Transport {
   private readonly handlers = new Set<(value: string) => void>()
   onRestart: () => void = () => {}
+  onUnavailable: () => void = () => {}
 
   constructor() {
     import.meta.hot?.on(LSP_EVENT, (data: { type: string; message?: string }) => {
@@ -67,6 +68,7 @@ class SocketTransport implements Transport {
         if (m.id !== undefined && m.method === 'client/registerCapability') return this.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: null }))
         for (const h of this.handlers) h(data.message!)
       } else if (data.type === 'restart') this.onRestart()
+      else if (data.type === 'unavailable') this.onUnavailable()
     })
   }
 
@@ -97,6 +99,11 @@ class Files extends Workspace {
     private readonly page: CodePage,
   ) {
     super(client)
+  }
+
+  connected() {
+    this.syncFiles()
+    super.connected()
   }
 
   syncFiles() {
@@ -253,28 +260,29 @@ export class CodePage {
       extensions: languageServerExtensions(),
       timeout: 10000,
     })
-    transport.onRestart = () => {
-      // The server died: a new one, initialized again, with the files open.
-      client.disconnect()
+    const start = () => {
       transport.open()
       client.connect(transport)
+      // Apply the formatting settings to every server, including after a restart.
+      void client.initializing.then(() => client.notification('workspace/didChangeConfiguration', {
+        settings: { typescript: { format: { semicolons: 'remove', indentSize: 2, tabSize: 2, convertTabsToSpaces: true } } },
+      }), () => {})
     }
-    transport.open()
-    client.connect(transport)
-    // One style, the repository's, never a setting: 2 spaces, no semicolons.
-    void client.initializing.then(() => client.notification('workspace/didChangeConfiguration', {
-      settings: { typescript: { format: { semicolons: 'remove', indentSize: 2, tabSize: 2, convertTabsToSpaces: true } } },
-    }))
+    transport.onRestart = () => {
+      client.disconnect()
+      start()
+    }
+    transport.onUnavailable = () => toast('The TypeScript language server stopped. Reopen the project to try again.')
+    start()
     this.client = client
   }
 
   private uriOf(path: string) {
-    return `file://${this.rootPath}/${path}`.replace(/\/$/, '')
+    return fileUri(this.rootPath, path)
   }
 
   private pathOf(uri: string): string | null {
-    const prefix = `file://${this.rootPath}/`
-    return uri.startsWith(prefix) ? decodeURIComponent(uri.slice(prefix.length)) : null
+    return pathInRoot(this.rootPath, uri)
   }
 
   /** The URI of the file shown now. */
@@ -612,7 +620,6 @@ export class CodePage {
     const textOf = async (p: string) => edits.get(p) ?? (await original(p)) ?? ''
     this.connect()
     const client = this.client!
-    await client.initializing
     try {
       // The imports first, while the file still has its old name.
       const importEdit = await client.request<unknown, WorkspaceEdit | null>('workspace/willRenameFiles', { files: [{ oldUri: this.uriOf(path), newUri: this.uriOf(to) }] })
