@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
 import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
 import { MAX_ART_SIZE } from '../server/layout.mjs'
-import { MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
+import { MAX_THUMBNAIL_BYTES, MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
 afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
@@ -110,6 +110,20 @@ describe('a store', () => {
     // As large as the editor opens: a sprite's frames side by side, an autotile's square frames.
     const largest = { 'item.json': ABOUT, 'sprites/sky.json': JSON.stringify({ frameWidth: MAX_ART_SIZE, frameHeight: MAX_ART_SIZE, frames: [{}, {}] }), 'sprites/sky.png': png(2 * MAX_ART_SIZE, MAX_ART_SIZE), 'tiles/grass.json': '{ "format": "dual" }', 'tiles/grass.png': png(4 * 64, 64), 'fonts/big.png': png(MAX_ART_SIZE, MAX_ART_SIZE) }
     expect(await readStore(store(Object.fromEntries(Object.entries(largest).map(([f, d]) => [`it/${f}`, d]))))).toMatchObject({ errors: [] })
+  })
+
+  it('may come with a picture of it, of one size, which is not one of its files', async () => {
+    const sounds = { 'it/item.json': ABOUT, 'it/sounds/hop.json': '{}' }
+    const { items } = await readStore(store({ ...sounds, 'it/thumbnail.png': png(64, 64) }))
+    fs.rmSync(root, { recursive: true, force: true })
+    expect(items[0]).toMatchObject({ files: ['sounds/hop.json'], thumbnail: true })
+
+    const files = { 'item.json': ABOUT, 'sounds/hop.json': '{}' }
+    expect(await wrong({ ...files, 'thumbnail.png': png(64, 32) })).toContain('thumbnail.png is 64 × 32: it must be 64 × 64')
+    expect(await wrong({ ...files, 'thumbnail.png': 'a picture, says its name' })).toContain('thumbnail.png is no PNG')
+    expect(await wrong({ ...files, 'thumbnail.png': Buffer.concat([png(64, 64), Buffer.alloc(MAX_THUMBNAIL_BYTES)]) })).toContain('33 KB: 32 at most')
+    expect(await wrong({ 'item.json': ABOUT, 'thumbnail.png': png(64, 64) })).toContain('there is nothing in it')
+    expect(await wrong({ ...files, 'other.png': png(64, 64) })).toContain('other.png is no file of an item')
   })
 
   it('takes anything a game folder holds that comes with what it needs', async () => {
@@ -263,12 +277,12 @@ describe('a submission', () => {
 
 describe('a store built', () => {
   it('is its index and the files it lists, read from any site', async () => {
-    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/palette.json': '{}', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/thumbnail.png': png(64, 64), 'slime/palette.json': '{}', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
     fs.mkdirSync(path.join(dir, BUILD_DIR, 'old'), { recursive: true })
     await buildStore(dir)
     const out = path.join(dir, BUILD_DIR)
     const written = fs.readdirSync(out, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort()
-    expect(written).toEqual(['_headers', 'index.json', 'items/gem/sounds/gem.json', 'items/slime/sounds/hop.json'])
+    expect(written).toEqual(['_headers', 'index.json', 'items/gem/sounds/gem.json', 'items/slime/sounds/hop.json', 'items/slime/thumbnail.png'])
     expect(JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')).items.map((i) => i.name)).toEqual(['gem', 'slime'])
     expect(fs.readFileSync(path.join(out, '_headers'), 'utf8')).toContain('Access-Control-Allow-Origin: *')
   })

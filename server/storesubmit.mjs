@@ -4,7 +4,7 @@
 // its handler only.
 
 import { nameFromFile, uniqueName } from './names.mjs'
-import { ITEMS_DIR, MAX_PACKED, checkItem, hasCode, unpackItem } from './storeformat.mjs'
+import { ITEMS_DIR, MAX_PACKED, THUMBNAIL_FILE, checkItem, hasCode, unpackItem } from './storeformat.mjs'
 
 /** The store's repo on GitHub: one store, as there is one address (`STORE`, the editor's). */
 export const STORE_REPO = 'lillaiwazz/lucarne-store'
@@ -97,7 +97,7 @@ function issueBody(name, item) {
   return [
     `${code(item.title)}, by ${code(item.author)} (${item.license}), was submitted from the editor and is in the store now, as [${ITEMS_DIR}/${name}](${folder}):`,
     '',
-    ...item.files.map((f) => `- ${f}`),
+    ...[...item.files, ...(item.thumbnail ? [THUMBNAIL_FILE] : [])].map((f) => `- ${f}`),
     '',
     'Fine: close this issue. Not fine: delete its folder (its page, ⋯, Delete directory), then close this issue.',
     `The store takes no more submissions while ${MAX_UNREVIEWED} of these are open.`,

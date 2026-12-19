@@ -4359,6 +4359,15 @@ button.store-more:hover {
   overflow: hidden;
   padding: 18px;
 }
+/* The picture of an item with nothing to draw, twice its pixels: with the row of buttons, it fills the room. */
+.store-thumbnail {
+  flex: none;
+  align-self: center;
+  width: 128px;
+  height: 128px;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
 .store-drawn {
   display: flex;
   align-items: center;

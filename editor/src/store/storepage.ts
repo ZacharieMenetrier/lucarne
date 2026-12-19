@@ -24,7 +24,7 @@ import type { WorldPage } from '../world/worldpage'
 import { serializeSettings, type GameSettings } from '../../../runtime/game'
 import { decodeWav, instrument, parseInstrumentFile, type Instrument, type Song } from '../../../runtime/sound/sound'
 import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
-import { CODE_FOLDERS, GAMES_DIR, KINDS, LICENSES, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, GAMES_DIR, ITEMS_DIR, KINDS, LICENSES, THUMBNAIL_FILE, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
 import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem, isOnlyCode, withoutCode } from './store'
@@ -416,7 +416,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return out
   }
 
-  /** What an item holds, on its card: one row of pictures, one of them as drawn when the game's
+  /** What an item holds, on its card: one row of pictures (its thumbnail, when it has none to draw), one of them as drawn when the game's
    *  colors changed them, one of buttons. */
   const preview = (contents: ItemContents): Node[] => {
     const { art } = contents
@@ -425,6 +425,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     const parts = partsOf(contents, recolored(art, colors), false)
     const all = parts.flatMap((p) => p.picture ?? [])
     if (all.length) out.push(strip(all))
+    else if (contents.item.thumbnail) out.push(h('img', { className: 'store-thumbnail', src: `${url}/${ITEMS_DIR}/${contents.item.name}/${THUMBNAIL_FILE}`, alt: '' }))
     if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), 'store-strip-small')))
     const buttons = parts.flatMap((p) => p.button ?? [])
     if (buttons.length) out.push(strip(buttons, 'store-sounds'))

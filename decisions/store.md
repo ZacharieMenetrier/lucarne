@@ -60,8 +60,15 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   items online (half the store out of reach of a tablet); an art-only twin of each.
 - **A card shows a shader running**, on the item's first sprite, or a ball when it has none, its
   values the file's defaults (`editor/src/store/shaderart.ts`). A script never runs for its card:
-  it is read there. **Rejected:** a picture made by the author, one more thing to make and to
-  check, which can show something else than the item.
+  it is read there. **Rejected:** a picture made by the author in place of what the item holds, one
+  more thing to make and to check, which can show something else than the item.
+- **An item may come with a thumbnail, for a card with nothing to draw** (2026-12-19, Zacharie's
+  idea): sounds, songs and scripts made cards with only a row of buttons. `thumbnail.png`, 64 × 64,
+  shows there at twice its size, and only there: art, maps, fonts and shaders are shown as they
+  are, playing. It is the store's, not the game's, so it is never downloaded, and the index says
+  `thumbnail: true` beside `files` rather than in it: an editor leaves out an item with a file it
+  does not know, so in `files` it would have emptied the store of every editor before this one.
+  **Rejected:** asking for one in Submit, one more thing to make.
 - **A card's pictures are one row, which drifts** (2026-12-17, the user's choice): a pack of
   fourteen sprites made a card several times taller than the others. Its pictures (maps, art,
   shaders) are one line, as long as it needs, no taller than 96 pixels, the art as drawn another

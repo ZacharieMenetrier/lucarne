@@ -76,7 +76,8 @@ and order as the assets are. On Assets, each card is an item
 made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
 (actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
 its frames, its fonts writing a line, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
-what the item is. Its pictures stand in a row, which drifts by itself when it is longer than the
+what the item is. An item with nothing to draw (sounds, music, scripts) shows its thumbnail, when it
+has one. Its pictures stand in a row, which drifts by itself when it is longer than the
 card (the pointer on it stops it, and it scrolls by hand). Press a card to see its details:
 all it holds, larger, under the kind of each, with **Download** and **Close**; press a picture
 there to see it larger still. The newest come first; they can
@@ -126,7 +127,10 @@ my-store/items/slime/
   sprites/slime.png, slime.json
   sounds/slime-hop.json
   game.json           its tags, its layers and its tile size
+  thumbnail.png       for its card, when nothing in it can be drawn: 64 × 64, 32 KB at most
 ```
+
+`thumbnail.png` may be left out. It is the store's: **Download** does not copy it into the game.
 
 A game is two files of the store's `games/`, added there by its maintainers (it is not
 submitted): what it is and where it is played, an https address on one of those sites, and a

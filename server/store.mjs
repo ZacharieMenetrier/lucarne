@@ -4,6 +4,7 @@
 //   items/<name>/item.json         { "title": "Slime", "author": "…", "description": "…", "license": "CC0-1.0" }
 //   items/<name>/sprites/…, maps/…, actors/…   anything but render.ts, as in a game
 //   items/<name>/game.json         its tags, its layers and its tile size, when it uses some
+//   items/<name>/thumbnail.png     a picture of it, for its card, when nothing in it can be drawn
 //   games/<name>.json, <name>.png  a game made with Lucarne, played elsewhere: what it is and where
 //                                  ({ "title", "author", "description", "url" }), and a picture of it
 //
@@ -13,13 +14,14 @@
 // on Cloudflare (server/storeworker.mjs). `lucarne dev --local-store <folder>` serves one on this
 // computer (`lucarneStore`), at the same paths:
 //
-//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files }],
+//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files, thumbnail? }],
 //                                                    games: [{ name, title, author, description, url }] },
 //                                                  newest first
 //   GET  /__lucarne/store/games/<name>.png      → a game's picture, when the index lists the game
 //   GET  /__lucarne/store/news                  → { news: [...] }: Lucarne's releases, as the store online
 //                                                  gives them (storenews.mjs), read from GitHub once an hour
-//   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
+//   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it (thumbnail.png too,
+//                                                  when it says there is one)
 //   POST /__lucarne/store/submit                → { name }: the item sent (see `packItem`) is
 //                                                  items/<name>/ (400: what is wrong with it)
 
@@ -30,7 +32,7 @@ import { promisify } from 'node:util'
 import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
-import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkGame, checkItem, unpackItem } from './storeformat.mjs'
+import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, THUMBNAIL_FILE, checkGame, checkItem, unpackItem } from './storeformat.mjs'
 import { NEWS_PATH, NEWS_SECONDS, readReleases } from './storenews.mjs'
 
 /** Where `buildStore` writes the store, in its folder: what is put online. */
@@ -162,7 +164,7 @@ export async function buildStore(root) {
   await fs.rm(out, { recursive: true, force: true })
   for (const item of items) {
     const files = await readFiles(path.join(root, ITEMS_DIR, item.name))
-    for (const file of item.files) {
+    for (const file of [...item.files, ...(item.thumbnail ? [THUMBNAIL_FILE] : [])]) {
       const to = path.join(out, ITEMS_DIR, item.name, file)
       await fs.mkdir(path.dirname(to), { recursive: true })
       await fs.writeFile(to, files.get(file))

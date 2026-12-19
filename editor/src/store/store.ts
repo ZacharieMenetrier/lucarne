@@ -54,7 +54,7 @@ export function parseIndex(text: string): StoreItem[] {
     typeof i.title === 'string' && typeof i.author === 'string' &&
     typeof i.license === 'string' && Object.hasOwn(LICENSES, i.license) &&
     Array.isArray(i.files) && i.files.every((f) => typeof f === 'string' && fileError(f) === null),
-  ).map((i) => ({ ...i, description: typeof i.description === 'string' ? i.description : '' }))
+  ).map(({ thumbnail, ...i }) => ({ ...i, description: typeof i.description === 'string' ? i.description : '', ...(thumbnail === true ? { thumbnail } : {}) }))
 }
 
 /** The games of a store's index.json, in its order (newest first): none from a store built
