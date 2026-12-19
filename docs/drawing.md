@@ -187,8 +187,8 @@ pencil's **Darker** and **Lighter** follow it ([Editor](editor.md)), and a game 
 draw its shadows (a shader's `shadowOf()`, see [Rendering](rendering.md#shaders)). A color's
 dialog (the pencil above the palette, then the color) picks it, among the palette's colors,
 the color itself to leave it as it is; a swatch's title names it. A new color starts with a
-guess, kept until another is picked: of the palette's colors of the same opacity darker than
-it, the closest to it (in a ramp, the one just below). The shadows are saved in
+guess, kept until another is picked: of the palette's colors of the same opacity, the closest
+to it made darker, by hue before lightness (in a ramp, the one just below). The shadows are saved in
 `palette.json`, by color; a plain list of colors, as other tools write it, has them all
 guessed.
 

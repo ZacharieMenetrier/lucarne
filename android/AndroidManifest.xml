@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Android player (see scripts/android.mjs): one activity, a WebView playing the game's web
+     build. The package, the label, the version and the orientation written here are
+     placeholders: server/android.mjs writes each game's own into the compiled manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lucarne.player"
+    android:versionCode="1" android:versionName="Lucarne Player Version">
+  <!-- Online play goes through the meeting point, then WebRTC. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+  <!-- Played with a pad or keys on a TV box as well as by touch. -->
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+  <application
+      android:label="Lucarne Player Label"
+      android:icon="@mipmap/icon"
+      android:allowBackup="true"
+      android:isGame="true"
+      android:hardwareAccelerated="true"
+      android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <!-- Every change of configuration is the page's to handle (it fills its window again): the
+         activity is never made again, which would start the game over. -->
+    <activity
+        android:name="lucarne.player.MainActivity"
+        android:exported="true"
+        android:screenOrientation="sensorLandscape"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale|touchscreen|colorMode"
+        android:launchMode="singleTask">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

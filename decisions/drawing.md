@@ -135,8 +135,8 @@ is reversible.
     too, either way round; picked in the color dialog, used by the pencil's Darker and Lighter
     and by `shadowOf()`. A new color's guessed shadow looks only among colors of its opacity.
   - No shade ink: a see-through palette color does it. Art keeps its black-at-half pixels; the
-    editor adds `#00000080` once to a palette that lacks it while the art uses it. No shadow
-    band on the swatches.
+    editor adds `#00000080` once to a palette that lacks it while the art uses it. The swatches
+    show each shadow as a band along their bottom.
   - A game wanting palette shadows writes them in its `render.ts` (`keep` and `shadowOf()`);
     the guide shows how, the engine ships nothing.
 

@@ -1,6 +1,6 @@
 {
   "name": "lucarne2d",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "A pixel art game engine where you draw, compose, code and play in one place.",
   "keywords": [
     "game engine",
@@ -34,10 +34,15 @@
     "editor",
     "runtime",
     "docs",
+    "!**/AGENTS.md",
     "!**/CLAUDE.md"
   ],
   "scripts": {
     "dev": "node bin/lucarne.mjs dev",
+    "preview:test-editor": "node scripts/preview.mjs test-editor",
+    "preview:web-build": "node scripts/preview.mjs web-build",
+    "preview:site": "node scripts/preview.mjs site",
+    "smoke:browser": "node scripts/smoke-browser.mjs",
     "app": "npm --prefix app install --no-audit --no-fund --silent && npm --prefix app start",
     "build": "node scripts/dts.mjs && vite build && node scripts/site.mjs",
     "typecheck": "tsc --noEmit",
@@ -46,6 +51,7 @@
     "dts": "node scripts/dts.mjs",
     "icons": "node scripts/icons.mjs",
     "og": "node scripts/og.mjs",
+    "android": "node scripts/android.mjs",
     "prepublishOnly": "npm run dts",
     "release": "npm version patch -m 'Release %s'"
   },
@@ -67,6 +73,7 @@
     "vite": "^8.3.8"
   },
   "devDependencies": {
+    "playwright": "^1.66.1",
     "rolldown-plugin-dts": "^0.30.4",
     "vitest": "^5.1.0"
   }

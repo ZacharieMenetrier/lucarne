@@ -1,13 +1,14 @@
 # Building and syncing
 
-## Building for the web
-
-In the menu, with `lucarne dev`, **Build** makes the game's web build: `build/<folder>.zip` in the game
-folder (`build/my-game.zip`), a page that plays the game and nothing else. Each build replaces
-the one before (after asking), and **Show the file** shows it in its folder. `build/` keeps itself out of git (its own
-`.gitignore`). A build reads the game folder as Play
+In the menu, with `lucarne dev`, open **Build** and select a platform. **Web** makes
+`build/<folder>.zip` (`build/my-game.zip`) and **Android** makes `build/<folder>.apk`.
+The editor builds one platform at a time. Each plays the game and nothing else. A build replaces the one before
+of its kind (after asking), and **Show the file** shows the selected platform’s build in its folder. `build/`
+keeps itself out of git (its own `.gitignore`). A build reads the game folder as Play
 does, after saving what the editor has not saved yet, and is refused while the code does not
 build or has type errors.
+
+## On the web
 
 On itch.io, create a project of kind **HTML**, upload the zip and tick **This file will be
 played in the browser**. In the embed options, set the viewport the Build page gives (the game
@@ -18,10 +19,32 @@ The zip holds `index.html` and `assets/` (the player: the engine and its instrum
 and the editor's folders; not `board.json`, not the sources) and `game/files.json`, which lists
 them. The page fills its window with the game, scaled by whole numbers with black bars, as Play
 does, and nothing more: the game starts at once (its sound with the first key or touch, as the
-browser wants), each launch has a fresh seed, saves are kept in that browser, and there is no
+browser wants), it waits while its page is out of sight, each launch has a fresh seed, saves are kept in that browser, and there is no
 `window.lucarne`. Online play goes through the engine's meeting point, as in the editor: a
 build plays with other copies of it, and with the editor holding the same game. It is served over HTTP (itch.io, any static host): opened from the
 disk (`file://`), the browser refuses to read its files.
+
+## On Android
+
+`build/<folder>.apk` is an app for phones and tablets with Android 8 or later: the same files as
+the web build, played full screen, with or without a connection. There is nothing to install to
+make it. Send it to the phone, open it there, and let the app it is opened from install unknown
+apps when Android asks. A phone has no keys: the game needs touch controls of its own
+([Input](input.md)).
+
+- **Its name** is the game folder's, and its id is made from it: `my-game` is `lucarne.my_game`.
+  A folder renamed is another app, installed next to the first.
+- **Its icon** is the first frame of the sprite named `icon`, on black, when the game has one;
+  otherwise Lucarne's logo. A square sprite fills it; many phones cut its corners round.
+- **The phone is held** upright when the game's screen is taller than wide, sideways otherwise.
+- **A new build** installs over the one before, and keeps its saves.
+
+Android takes an update only when it is signed with the same key as the app it replaces. The
+first build makes the game's key, outside its folder so that it never goes to GitHub:
+`.lucarne/android/<id>.pem` in your own folder (`~` on a Mac or Linux, `C:\Users\you` on Windows).
+Keep a copy of it, and tell nobody: without it, or from another computer that does not have it,
+a new build only installs once the old app is removed, and its saves with it. Google Play takes
+new apps in another format (AAB), which Lucarne does not make.
 
 ## Syncing with GitHub
 

@@ -1,19 +1,22 @@
 // The palette on the Pixels page: its colors to draw with (1 to 9 on the keyboard), see-through
 // ones (#rrggbbaa) shown over the checkerboard, and the dialogs that change the palette (a
-// color and its shadow, rows of 8, a palette imported from Lospec, the palette simplified to
-// fewer colors: see simplify.ts).
+// color and its shadow, rows of 8, a palette imported from Lospec or sampled from the images,
+// the palette simplified to fewer colors (see simplify.ts), its shadows guessed again).
 //
 // Every change of the palette is a step of the board's undo, with the pixels it changed
 // (`Editor.changePalette`): undo brings back the palette and the sprites as they were together.
 //
 // Each color has a shadow, any color of the palette (see runtime/palette.ts): art data, which
-// the pencil's Darker and Lighter follow and a game may draw its shadows with. A color's
-// dialog picks it; a swatch's title names it.
+// the pencil's Darker and Lighter follow and a game may draw its shadows with. Every swatch
+// shows it as a band along its bottom, as a shadow lies at the foot of what casts it, so the
+// palette's ramps, and a shadow that leaves its hue, are seen at a glance. A color's dialog
+// picks it; a swatch's title names it.
 
 import { TRANSPARENT, colorToHex, hexToColor, isHex, type Color } from '../color'
 import { confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import type { Editor } from './editor'
 import { icon } from '../icons'
+import { createActionsMenu } from '../menu'
 import { fetchLospecPalette, lospecSlug, type LospecPalette } from './lospec'
 import { BUNDLED_PALETTES, bundledColors } from './palettes'
 import { PALETTE_WARNING, normalizeHex, type Project } from '../project'
@@ -49,10 +52,18 @@ export class PalettePanel {
     const count = h('span', { className: 'rows-count' })
     const less = h('button', { type: 'button', className: 'small icon-btn', title: 'Remove the last row', 'aria-label': 'Remove a row', html: icon('remove') })
     const more = h('button', { type: 'button', className: 'small icon-btn', title: 'Add a row', 'aria-label': 'Add a row', html: icon('add') })
-    // Import and Simplify sit in the footer, on the left, opposite Done. Simplify, discreet,
-    // only for a palette of more than a row.
-    const lospec = h('button', { type: 'button', className: 'ghost', title: 'Import a palette: popular ones or any from lospec.com', onclick: () => void this.importLospec().then(fill) }, 'Import…')
-    const simpler = h('button', { type: 'button', className: 'ghost left', title: 'Fewer colors: each color removed turns into the closest one kept, in every image', onclick: () => void this.simplify().then(fill) }, 'Simplify…')
+    // The colors are what the dialog is for. What changes the whole palette at once is rare:
+    // in one menu, on the title's line (another palette in its place, then this one reworked).
+    const then = (run: () => Promise<unknown>) => () => void run().then(fill)
+    const menu = createActionsMenu('Palette actions', [
+      { label: 'Import from Lospec…', run: then(() => this.importLospec()) },
+      { label: 'Use image colors…', run: then(() => this.sample()) },
+      { label: 'Simplify…', run: then(() => this.simplify()), separated: true },
+      { label: 'Regenerate shadows…', run: then(() => this.autoShadows()) },
+    ])
+    menu.el.classList.add('palette-menu')
+    const simpler = [...menu.el.querySelectorAll<HTMLElement>('.menu-item')][2]
+    const rowsControl = h('div', { className: 'rows-control' }, less, count, more)
     const fill = () => {
       const palette = this.project.palette
       const rows = this.paletteRows
@@ -80,13 +91,10 @@ export class PalettePanel {
       fill()
     })
     fill()
-    const body = h('div', { className: 'fields' },
-      h('div', { className: 'rows-control' }, less, count, more),
-      grid,
-      h('p', { className: 'muted palette-hint' }, 'Click a color to change it or pick its shadow, which Darker and Lighter follow.'),
-    )
+    const body = h('div', { className: 'fields' }, menu.el, grid)
     const done = openDialog('Palette', body, [{ label: 'Done', value: 'ok', kind: 'primary' }], undefined, 'palette-dialog')
-    document.querySelector('dialog.palette-dialog .dialog-actions')?.append(simpler, lospec)
+    // The rows at the foot, across from Done.
+    document.querySelector('dialog.palette-dialog .dialog-actions')?.append(rowsControl)
     // No button should look selected when it opens.
     const dialog = document.querySelector<HTMLElement>('dialog.palette-dialog')
     if (dialog) {
@@ -161,6 +169,38 @@ export class PalettePanel {
     toast(`Palette "${found.name}" imported`)
   }
 
+  /** Replaces the palette with every color the images are drawn in, once confirmed. */
+  private async sample() {
+    const colors = this.editor.imageColors()
+    if (!colors.length) return toast('Nothing is drawn yet: no colors to sample')
+    const ok = await confirmDialog(
+      'Replace the palette?',
+      `Your whole palette is replaced by the ${plural(colors.length, 'color')} of your sprites, tilesets and fonts. Undo (⌘Z) brings it back.`,
+      'Replace',
+    )
+    if (!ok) return
+    // The colors that stay keep the shadow picked for them; `change` guesses the others'.
+    this.change(colors, this.project.shadows, null)
+    toast(`Palette sampled: ${plural(colors.length, 'color')}`)
+  }
+
+  /** Guesses every shadow again (`shadowsOf`) from the colors as they are now, over those picked
+   * or guessed when the palette was another, once confirmed. */
+  private async autoShadows() {
+    const { palette, shadows } = this.project
+    const guessed = shadowsOf(palette)
+    const changed = palette.filter((c) => guessed[c] !== shadows[c]).length
+    if (!changed) return toast('Every shadow is already the automatic one')
+    const ok = await confirmDialog(
+      'Regenerate the shadows?',
+      `${plural(changed, 'color')} of the palette ${changed === 1 ? 'gets another shadow' : 'get another shadow'}: a darker color of a close hue, over any you picked. Undo (⌘Z) brings them back.`,
+      'Regenerate',
+    )
+    if (!ok) return
+    this.change(palette, {}, this.paletteRows)
+    toast(`Shadows regenerated: ${plural(changed, 'color')} changed`)
+  }
+
   /**
    * A color's dialog: the color (#rrggbb, or #rrggbbaa for a see-through one), its shadow
    * (picked among the palette's colors, see-through ones too), and, for a color already in
@@ -181,7 +221,8 @@ export class PalettePanel {
     const typed = () => (isHex(hex.value) ? colorToHex(hexToColor(hex.value)) : initial)
     const shadow = () =>
       picked === ITSELF ? typed() : picked ?? shadowsOf([...this.project.palette, typed()])[typed()] ?? typed()
-    // The color's well: the color picker, hidden over the swatch as the palette will show it.
+    // The color's well: the color picker, hidden over the swatch as the palette will show it,
+    // its shadow as the band along its bottom.
     const well = h('span', { className: 'swatch color-well' }, picker)
     const named = h('span', { className: 'shadow-name' })
     const choice = (c: string, title: string) =>
@@ -205,7 +246,7 @@ export class PalettePanel {
       const s = shadow()
       const itself = s === color
       self.setAttribute('style', `--c: ${color}`)
-      well.setAttribute('style', `--c: ${color}`)
+      well.setAttribute('style', this.styleOf(color, s))
       named.textContent = itself ? 'Itself' : s
       for (const b of choices) b.classList.toggle('active', b.dataset.hex === (itself ? ITSELF : s))
     }
@@ -321,7 +362,7 @@ export class PalettePanel {
         grid.append(h('span', {
           className: 'swatch',
           title: from.length ? `${named}, and ${from.join(', ')} turning into it` : named,
-          style: `--c: ${c}`,
+          style: this.styleOf(c, shadow),
         }))
       }
       for (let k = s.colors.length; k < slots; k++) grid.append(h('span', { className: 'swatch empty' }))
@@ -401,8 +442,9 @@ export class PalettePanel {
     return this.editor.changePalette({ colors, shadows: shadowsOf(colors, shadows), rows }, recolor)
   }
 
-  private styleOf(hex: string) {
-    return `--c: ${hex}`
+  /** A swatch's colors: its own, and its shadow as a band along its bottom (none when it is its own). */
+  private styleOf(hex: string, shadow = this.project.shadows[hex]) {
+    return shadow && shadow !== hex ? `--c: ${hex}; --s: ${shadow}` : `--c: ${hex}`
   }
 
   private titleOf(hex: string) {

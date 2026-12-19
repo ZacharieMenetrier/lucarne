@@ -22,6 +22,12 @@ describe('the next darker color', () => {
     expect(hex(darker(rgb('#ef7d57')))).toBe('#b13e53')
   })
 
+  it('is a shade darker in its hue, not a gray hardly darker', () => {
+    const darker = darkerIn(['#8b9bb4', '#38965a', '#97695a', '#4a5773', '#63b8a6'])
+    expect(hex(darker(rgb('#63b8a6')))).toBe('#38965a')
+    expect(hex(darker(rgb('#38965a')))).toBe('#4a5773')
+  })
+
   it('is half as bright without a palette', () => {
     expect(hex(darkerIn([])(rgb('#80ff40')))).toBe('#407f20')
   })

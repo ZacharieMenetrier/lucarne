@@ -18,6 +18,26 @@ import { gameBuilder } from '../server/build.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 
 describe('the Code page', () => {
+  it('sends valid workspace and document URIs on Windows and macOS', () => {
+    expect(fileUri('E:\\Game')).toBe('file:///E:/Game')
+    expect(fileUri('E:\\')).toBe('file:///E:/')
+    expect(fileUri('E:\\Å game #1', 'code/hero.ts')).toBe('file:///E:/%C3%85%20game%20%231/code/hero.ts')
+    expect(fileUri('\\\\server\\Share\\My game', 'code/hero.ts')).toBe('file://server/Share/My%20game/code/hero.ts')
+    expect(fileUri('/Users/ana/My %20 game', 'code/hero.ts')).toBe('file:///Users/ana/My%20%2520%20game/code/hero.ts')
+    expect(fileUri('/Users/ana/my game/', 'game.ts')).toBe('file:///Users/ana/my%20game/game.ts')
+  })
+
+  it('maps TypeScript URIs back to files inside the game', () => {
+    expect(pathInRoot('E:\\Game', 'file:///e%3A/Game/code/hero.ts')).toBe('code/hero.ts')
+    expect(pathInRoot('E:\\', 'file:///e:/code/hero.ts')).toBe('code/hero.ts')
+    expect(pathInRoot('E:\\Game', 'file:///E:/Game%20Backup/code/hero.ts')).toBeNull()
+    expect(pathInRoot('E:\\Game', 'file:///E:/Other/code/hero.ts')).toBeNull()
+    expect(pathInRoot('\\\\server\\Share\\Game', 'file://SERVER/Share/Game/code/hero.ts')).toBe('code/hero.ts')
+    expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code/a%20b.ts')).toBe('code/a b.ts')
+    expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code/%zz.ts')).toBeNull()
+    expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code%2Fhero.ts')).toBeNull()
+  })
+
   it('makes new files with only what makes them valid', () => {
     expect(newFileText('actors/big-slime.ts')).toBe("import { Actor } from 'lucarne'\n\nexport default class BigSlime extends Actor {}\n")
     expect(newFileText('services/hud.ts')).toBe("import { Service } from 'lucarne'\n\nexport default class Hud extends Service {}\n")
@@ -121,20 +141,4 @@ describe('the Code page', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   }, 60000)
-})
-
-describe("a game file's URI for the language server", () => {
-  it('is a valid file: URI on Windows and elsewhere, its names encoded', () => {
-    expect(fileUri('E:\\Tether')).toBe('file:///E:/Tether')
-    expect(fileUri('E:\\story smile woo\\smile-story', 'actors/hero.ts')).toBe('file:///E:/story%20smile%20woo/smile-story/actors/hero.ts')
-    expect(fileUri('/Users/ana/my game/', 'game.ts')).toBe('file:///Users/ana/my%20game/game.ts')
-  })
-
-  it("finds the path back from the server's URI, whatever case its drive letter, and none outside", () => {
-    expect(pathInRoot('E:\\Tether', 'file:///E:/Tether/actors/hero.ts')).toBe('actors/hero.ts')
-    expect(pathInRoot('E:\\Tether', 'file:///e%3A/Tether/lucarne/lucarne.d.ts')).toBe('lucarne/lucarne.d.ts')
-    expect(pathInRoot('/Users/ana/my game', 'file:///Users/ana/my%20game/a%20b.ts')).toBe('a b.ts')
-    expect(pathInRoot('E:\\Tether', 'file:///E:/Tetherx/a.ts')).toBe(null)
-    expect(pathInRoot('E:\\Tether', 'file:///E:/Other/a.ts')).toBe(null)
-  })
 })

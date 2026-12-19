@@ -2,18 +2,25 @@
 
 An AI checks a game the way a player would, without the keyboard or screenshots:
 
-- Play it at `http://localhost:5173/?play` (`?play&seed=42` for a fixed seed), served by the
-  `lucarne dev` the person keeps running, or at `http://localhost:5172/?play` when the game is
-  open in the app. Never start another server on those ports, never stop theirs; if neither
-  is running, ask.
-- `?play` only plays: it writes no file, so it stays open next to the person's editor, and
-  `lucarne.play()` plays the files as they are now. Never open the editor without `?play`:
-  the person's is the one editing. Change files as the [guide's index](README.md) says.
+- For a live game, use the person's running `lucarne dev` at `http://localhost:5173/?play`,
+  or `http://localhost:5172/?play` when the game is open in the app. Ask before starting a live
+  session yourself. Keep those ports reserved for the person's editors.
+- Use `?play` alongside the person's editor. It leaves authored game files alone. The server
+  can refresh generated files during Play, and each browser profile has its own game saves.
+  Change files as the [guide's index](README.md) says.
 - Drive the game from the page's JavaScript with `window.lucarne` (below): it steps exactly,
   even with the page hidden. `lucarne.typeErrors()` says what blocks Play.
 - Smoothness and feel on the person's display can't be judged from pictures: ask them.
 
 ## Driving a game from a script
+
+For an isolated test, serve a disposable copy of the game on port 5174. Use the same
+Lucarne version as the game. To test against an engine checkout, run
+`npm run dev -- ../my-game-copy --port 5174` from that checkout. Open
+`http://localhost:5174/?play&seed=42` in a fresh browser profile. Evaluate the calls below in
+the browser's JavaScript console or through browser automation such as Playwright's
+`page.evaluate`. Call `lucarne.typeErrors()` if Play fails, and use `lucarne.step()` to check
+the actors, sounds, or UI affected by your change.
 
 `?play` at the end of the editor's address opens the game alone, without the editor
 (`?play&seed=42` with that seed); Stop opens the editor. In play mode, `window.lucarne` drives it, one update at a time, the same way

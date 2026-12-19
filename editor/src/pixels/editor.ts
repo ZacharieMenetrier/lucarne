@@ -2651,6 +2651,22 @@ export class Editor extends Model {
     return usage
   }
 
+  /** Every color of the sprites, tilesets and fonts, each once, from the darkest to the lightest,
+   * the see-through ones after the opaque: the palette sampled from the art. */
+  imageColors(): string[] {
+    const colors = new Set(this.colorUsage().keys())
+    // A selection being moved is out of its image until it is put down.
+    for (const c of this.floating?.bmp.data ?? []) colors.add(c)
+    colors.delete(TRANSPARENT)
+    return [...colors]
+      .map((c) => {
+        const hex = colorToHex(c)
+        return { hex, seeThrough: c >>> 24 < 255 ? 1 : 0, light: oklab(parseInt(hex.slice(1, 7), 16))[0] }
+      })
+      .sort((a, b) => a.seeThrough - b.seeThrough || a.light - b.light || a.hex.localeCompare(b.hex))
+      .map((c) => c.hex)
+  }
+
   private setPaletteState(p: PaletteState) {
     // The rows are board.json's.
     if (p.rows !== this.paletteRows) {

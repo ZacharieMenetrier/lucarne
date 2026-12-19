@@ -2,7 +2,8 @@
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
 //   game.json  palette.json  board.json  game.js  tsconfig.json  render.ts
-//   lucarne/ (lucarne.d.ts, docs/, shaders/, render.ts)  .claude/rules/lucarne.md: the engine's, written by `lucarne dev`
+//   lucarne/ (lucarne.d.ts, docs/, shaders/, render.ts, AGENTS.md): written by `lucarne dev`
+//   AGENTS.md  CLAUDE.md: seeded with the guide, then owned by the game
 //   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)   shaders/<name>.glsl
 //   sprites/  tiles/  fonts/  maps/  instruments/  songs/  sounds/
 
@@ -27,8 +28,11 @@ export const GUIDE_DIR = 'lucarne/docs'
 export const ENGINE_SHADERS_DIR = 'lucarne/shaders'
 /** The engine's pipeline (runtime/render.ts), readable: a game copies it to RENDER_FILE to own it. */
 export const ENGINE_RENDER_FILE = 'lucarne/render.ts'
-/** The guide's index, where Claude Code loads it at the start of every session in the folder. */
-export const AGENT_RULES_FILE = '.claude/rules/lucarne.md'
+/** The game's own instructions and the import for Claude Code. */
+export const GAME_AGENTS_FILE = 'AGENTS.md'
+export const GAME_CLAUDE_FILE = 'CLAUDE.md'
+/** The engine's instructions and guide index, refreshed with the guide. */
+export const ENGINE_AGENTS_FILE = 'lucarne/AGENTS.md'
 
 export const ACTORS_DIR = 'actors'
 export const SERVICES_DIR = 'services'
@@ -42,6 +46,8 @@ export const SHADERS_DIR = 'shaders'
 export const RENDER_FILE = 'render.ts'
 
 export const SPRITES_DIR = 'sprites'
+/** The sprite that is the game's icon on a phone, when the game has one (see android.mjs). */
+export const ICON_SPRITE = 'icon'
 export const TILES_DIR = 'tiles'
 export const FONTS_DIR = 'fonts'
 export const MAPS_DIR = 'maps'

@@ -4,8 +4,8 @@
 // engine draws nothing with them; it draws the art as saved (see decisions/drawing.md).
 //
 // Any color of the palette may be a shadow and have one, see-through colors (#rrggbbaa)
-// included, either way round. A color with no shadow chosen gets a guess: the next darker
-// color among the palette's colors of its own opacity.
+// included, either way round. A color with no shadow chosen gets a guess: a darker color of
+// a close hue among the palette's colors of its own opacity.
 
 /**
  * Each color of a palette and its shadow (lowercase "#rrggbb" or "#rrggbbaa" both): the one
@@ -40,13 +40,18 @@ function rgbOf(hex: string) {
   return parseInt(hex.replace('#', '').slice(0, 6), 16)
 }
 
+/** How much darker a shadow aims to be, and the least that reads as one (Oklab lightness). */
+const SHADOW_DROP = 0.12
+const SHADOW_STEP = 0.05
+
 /**
- * The guess of a shadow, for any color: the next darker color of a palette: of the palette's colors darker than it,
- * the closest to it. In a ramp, that is the one just below; in a palette of several hues, the
- * darker shade of the same hue, rather than a darker color of another one. The darkest color
- * stays as it is: nothing in the palette is darker. Distances and lightness are measured in
- * Oklab, where they match what the eye sees. Without a palette, half as bright. Colors are
- * compared by their red, green and blue only: give it colors of one opacity.
+ * The guess of a shadow, for any color: the palette's color closest to that color made darker,
+ * its hue and saturation counting more than its lightness, so a teal is shaded by a darker
+ * green, not by a gray hardly darker than it. In a ramp, that is the one just below. Only
+ * colors darker by a shade are looked at; with none, any darker one; the darkest stays as it
+ * is. Distances are measured in Oklab, where they match what the eye sees. Without a palette,
+ * half as bright. Colors are compared by their red, green and blue only: give it colors of one
+ * opacity.
  */
 export function darkerIn(palette: readonly string[]): (rgb: number) => number {
   if (!palette.length) return halve
@@ -55,19 +60,23 @@ export function darkerIn(palette: readonly string[]): (rgb: number) => number {
     return { rgb, lab: oklab(rgb) }
   })
   return (rgb) => {
-    const lab = oklab(rgb)
-    let best = rgb
-    let bestDistance = Infinity
-    for (const c of colors) {
-      // Darker by a visible step: a color barely darker is the same color.
-      if (c.lab[0] > lab[0] - 0.02) continue
-      const d = (c.lab[0] - lab[0]) ** 2 + (c.lab[1] - lab[1]) ** 2 + (c.lab[2] - lab[2]) ** 2
-      if (d < bestDistance) {
-        bestDistance = d
-        best = c.rgb
+    const [l, a, b] = oklab(rgb)
+    // The closest to the darker color aimed at, among those darker by `step` at least.
+    const closest = (step: number) => {
+      let best: number | null = null
+      let bestDistance = Infinity
+      for (const c of colors) {
+        if (c.lab[0] > l - step) continue
+        const d = (c.lab[0] - (l - SHADOW_DROP)) ** 2 + 2 * ((c.lab[1] - a) ** 2 + (c.lab[2] - b) ** 2)
+        if (d < bestDistance) {
+          bestDistance = d
+          best = c.rgb
+        }
       }
+      return best
     }
-    return best
+    // Barely darker (0.02) is the same color: never a shadow.
+    return closest(SHADOW_STEP) ?? closest(0.02) ?? rgb
   }
 }
 

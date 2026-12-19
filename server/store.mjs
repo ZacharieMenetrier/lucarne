@@ -29,7 +29,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
+import { BOARD_FILE, ENGINE_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
 import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, THUMBNAIL_FILE, checkGame, checkItem, unpackItem } from './storeformat.mjs'
@@ -41,7 +41,7 @@ export const BUILD_DIR = 'dist'
 export const WORKER_DIR = 'worker'
 
 /** What the editor and `lucarne dev` write in any game folder: no part of the item. */
-const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, ENGINE_DIR]
+const NOT_THE_ITEMS = [PALETTE_FILE, BOARD_FILE, GAME_CODE_FILE, TSCONFIG_FILE, ENGINE_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE]
 
 /**
  * Every item of the store in `root` that can be added and every game it shows, newest first,

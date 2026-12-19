@@ -47,7 +47,8 @@ async function wrong(files) {
 describe('a store', () => {
   it('lists its items and their files, without what the editor writes in any game', async () => {
     const dir = store({
-      'slime/item.json': ABOUT, 'slime/game.json': '{}', 'slime/palette.json': '{}', 'slime/board.json': '{}', 'slime/lucarne/lucarne.d.ts': '', 'slime/.claude/x': '',
+      'slime/item.json': ABOUT, 'slime/game.json': '{}', 'slime/palette.json': '{}', 'slime/board.json': '{}',
+      'slime/lucarne/lucarne.d.ts': '', 'slime/.claude/x': '', 'slime/AGENTS.md': '', 'slime/CLAUDE.md': '@AGENTS.md\n',
       'slime/sprites/slime.png': png(16, 8), 'slime/sprites/slime.json': SPRITE, 'slime/sounds/hop.json': '{}',
     })
     expect(await readStore(dir)).toEqual({

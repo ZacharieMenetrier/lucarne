@@ -428,6 +428,18 @@ describe('board', () => {
     expect(ed.colorUsage().get(RED)).toBe(1)
   })
 
+  it('samples the colors of every image, darkest first, each once', () => {
+    const ed = board()
+    expect(ed.imageColors()).toEqual([])
+    click(ed, 0, 0) // focus hero
+    click(ed, 0, 0)
+    expect(ed.imageColors()).toEqual([colorToHex(RED)])
+    ed.sprites.get('slime')!.sprite.frames[0].set(1, 1, hexToColor('#00000080'))
+    ed.sprites.get('slime')!.sprite.frames[0].set(2, 2, hexToColor('#ffffff'))
+    ed.sprites.get('slime')!.sprite.frames[0].set(3, 3, RED)
+    expect(ed.imageColors()).toEqual([colorToHex(RED), '#ffffff', '#00000080'])
+  })
+
   it('keeps the drawing in place when resizing from the center', () => {
     const ed = board()
     ed.activate('slime')

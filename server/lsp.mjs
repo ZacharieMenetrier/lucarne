@@ -11,6 +11,8 @@ import { spawn } from 'node:child_process'
 import { tscPath } from './gametypes.mjs'
 
 const EVENT = 'lucarne:lsp'
+const MAX_RESTARTS = 2
+const STABLE_MS = 10_000
 
 /**
  * Relays the language server for each Code page connected to Vite's websocket `server.ws`.
@@ -18,50 +20,69 @@ const EVENT = 'lucarne:lsp'
  * @param {string} gameDir
  */
 export function lspBridge(server, gameDir, logger = server.config.logger) {
-  /** The language server of each page's websocket client. */
+  /** Each client's process and the number of consecutive quick restarts. */
   const servers = new Map()
 
   const stop = (client) => {
     const s = servers.get(client)
     if (!s) return
     servers.delete(client)
-    s.stopping = true
-    s.proc.kill()
+    s.proc?.kill()
   }
 
   const start = (client) => {
-    stop(client)
-    const proc = spawn(tscPath(), ['--lsp', '--stdio'], { cwd: gameDir, stdio: ['pipe', 'pipe', 'pipe'] })
-    const s = { proc, stopping: false }
+    const previous = servers.get(client)
+    const s = { proc: null, restarts: previous?.proc ? 0 : previous?.restarts ?? 0 }
     servers.set(client, s)
-    const read = framer((message) => client.send(EVENT, { type: 'message', message }))
-    proc.stdout.on('data', read)
-    proc.stderr.on('data', (d) => logger.info(`[lucarne] language server: ${String(d).trim()}`))
-    // A message sent as it dies has nowhere to go: `exit` below starts it again, and the editor
-    // must not go down with it.
-    proc.stdin.on('error', () => {})
-    proc.on('exit', () => {
-      if (s.stopping || servers.get(client) !== s) return
-      // It died with the page still there: the page starts it again (and initializes it).
-      servers.delete(client)
-      client.send(EVENT, { type: 'restart' })
+    previous?.proc?.kill()
+    const started = performance.now()
+
+    const failed = (reason, kill = false) => {
+      if (servers.get(client) !== s) return
+      const restarts = performance.now() - started >= STABLE_MS ? 0 : s.restarts
+      const retry = restarts < MAX_RESTARTS
+      if (retry) servers.set(client, { proc: null, restarts: restarts + 1 })
+      else servers.delete(client)
+      if (kill) s.proc?.kill()
+      logger.warn(`[lucarne] language server ${reason}${retry ? '' : '. Restart limit reached.'}`)
+      client.send(EVENT, { type: retry ? 'restart' : 'unavailable' })
+    }
+
+    let proc
+    try {
+      proc = spawn(tscPath(), ['--lsp', '--stdio'], { cwd: gameDir, stdio: ['pipe', 'pipe', 'pipe'] })
+    } catch (error) {
+      failed(`could not start: ${error.message}`)
+      return
+    }
+    s.proc = proc
+    proc.on('error', (error) => failed(`process error: ${error.message}`, true))
+    proc.on('exit', (code, signal) => failed(`exited (${signal ?? `code ${code}`})`))
+    // The child can close its end of a pipe before Node reports the exit.
+    for (const [name, stream] of [['stdin', proc.stdin], ['stdout', proc.stdout], ['stderr', proc.stderr]]) {
+      stream?.on('error', (error) => failed(`${name} failed: ${error.message}`, true))
+    }
+    const read = framer((message) => {
+      if (servers.get(client) === s) client.send(EVENT, { type: 'message', message })
     })
+    proc.stdout?.on('data', read)
+    proc.stderr?.on('data', (d) => logger.info(`[lucarne] language server: ${String(d).trim()}`))
   }
 
   server.ws.on(EVENT, (data, client) => {
     if (data?.type === 'open') start(client)
     else if (data?.type === 'close') stop(client)
     else if (data?.type === 'message' && typeof data.message === 'string') {
-      const s = servers.get(client)
-      if (!s) return
+      const stdin = servers.get(client)?.proc?.stdin
+      if (!stdin?.writable) return
       const body = Buffer.from(data.message, 'utf8')
-      s.proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`)
-      s.proc.stdin.write(body)
+      const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`)
+      stdin.write(Buffer.concat([header, body]))
     }
   })
   server.ws.on('vite:client:disconnect', (_data, client) => stop(client))
   server.httpServer?.on('close', () => {
-    for (const client of [...servers.keys()]) stop(client)
+    for (const client of servers.keys()) stop(client)
   })
 }
 

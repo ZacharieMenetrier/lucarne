@@ -202,26 +202,42 @@ export function mapStack(stack: string, map: SourceMap): CodePlace[] {
   return out
 }
 
-/**
- * The `file:` URI of `path` in the game folder `root`, as the language server takes it: forward
- * slashes, a drive letter after a third slash (`file:///E:/game`, not `file://E:\game`), and
- * each name encoded (a space is `%20`). `path` empty is the folder itself.
- */
+/** The game folder or one of its files, as a file URI for the language server. */
 export function fileUri(root: string, path = ''): string {
-  const parts = `${root.replace(/\\/g, '/').replace(/\/$/, '')}/${path}`.replace(/\/$/, '').split('/')
-  const encoded = parts.map((p, i) => (i <= 1 && /^[A-Za-z]:$/.test(p) ? p : encodeURIComponent(p))).join('/')
-  return `file://${encoded.startsWith('/') ? '' : '/'}${encoded}`
+  const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(root)
+  const folder = windows ? root.replace(/\\/g, '/') : root
+  const parts = (path ? `${folder.replace(/\/$/, '')}/${path}` : folder).split('/')
+  if (windows) {
+    if (folder.startsWith('//')) {
+      const [, , host, ...names] = parts
+      return `file://${host}/${names.map(encodeURIComponent).join('/')}`
+    }
+    const [drive, ...names] = parts
+    return `file:///${drive}/${names.map(encodeURIComponent).join('/')}`
+  }
+  return `file://${parts.map(encodeURIComponent).join('/')}`
 }
 
-/**
- * The path in the game folder `root` of a `file:` URI the language server gives, or null for one
- * outside it. The server may write a drive letter in either case, and its colon encoded
- * (`file:///e%3A/game`): both are the same folder.
- */
+/** The path inside the game of a file URI returned by the language server. */
 export function pathInRoot(root: string, uri: string): string | null {
-  if (!uri.startsWith('file://')) return null
-  const plain = (u: string) => decodeURIComponent(u.slice('file://'.length)).replace(/^\/([A-Za-z]):/, (_, d: string) => `/${d.toLowerCase()}:`)
-  const folder = `${plain(fileUri(root))}/`
-  const file = plain(uri)
-  return file.startsWith(folder) ? file.slice(folder.length) : null
+  try {
+    const file = new URL(uri)
+    const folder = new URL(fileUri(root))
+    if (file.protocol !== 'file:' || file.host !== folder.host || file.search || file.hash) return null
+    // TypeScript can lowercase the drive letter and send its colon as %3A.
+    const drive = /^[A-Za-z]:[\\/]/.test(root)
+    const parts = (url: URL) => {
+      const names = url.pathname.split('/').map(decodeURIComponent)
+      if (drive) names[1] = names[1]?.toLowerCase() ?? ''
+      return names
+    }
+    const parent = parts(folder)
+    if (parent.at(-1) === '') parent.pop()
+    const child = parts(file)
+    if (!parent.every((name, i) => child[i] === name)) return null
+    const path = child.slice(parent.length)
+    return path.length && path.every((name) => name && !name.includes('/') && name !== '.' && name !== '..') ? path.join('/') : null
+  } catch {
+    return null
+  }
 }
