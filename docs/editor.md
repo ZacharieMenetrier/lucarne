@@ -122,11 +122,16 @@ An item is a small game folder in the store's `items/`, with its `item.json`:
 my-store/items/slime/
   item.json           { "title": "Slime", "author": "Ana", "description": "A slime that hops toward the player.",
                         "license": "CC0-1.0" }   or "CC-BY-4.0"
+  thumbnail.png       optional 64 × 64 pixel cover
   actors/slime.ts
   sprites/slime.png, slime.json
   sounds/slime-hop.json
   game.json           its tags, its layers and its tile size
 ```
+
+To give an asset a cover, export a 64 × 64 pixel PNG and commit it as `thumbnail.png` next
+to `item.json`. The store picks it up automatically when it builds. The editor scales it up
+for the card. Without the file, the card shows a muted placeholder in the preview square.
 
 A game is two files of the store's `games/`, added there by its maintainers (it is not
 submitted): what it is and where it is played, an https address on one of those sites, and a

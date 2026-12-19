@@ -1,5 +1,6 @@
 export const ITEMS_DIR: 'items'
 export const ITEM_FILE: 'item.json'
+export const THUMBNAIL_FILE: 'thumbnail.png'
 export const CODE_FOLDERS: string[]
 export const KINDS: { label: string; folders: string[] }[]
 export function kindsIn(files: readonly string[]): number
@@ -23,6 +24,8 @@ export interface StoreItem {
   description: string
   license: License
   files: string[]
+  /** The store serves a thumbnail.png for this item. */
+  thumbnail?: true
 }
 export function checkItem(name: string, files: ReadonlyMap<string, Uint8Array>): StoreItem
 export const GAMES_DIR: 'games'

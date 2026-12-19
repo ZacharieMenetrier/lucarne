@@ -48,6 +48,7 @@ const STROKES: Record<string, string> = {
   goto: 'M300-660H660V-300M660-660 260-260', // an arrow up and to the right: go there
   links: 'M200-240Q240-720 720-720M620-820 720-720 620-620M140-240a60 60 0 1 0 120 0a60 60 0 1 0 -120 0', // an arrow bending from a ring: a link
   search: 'M400-340a220 220 0 1 1 0-440a220 220 0 1 1 0 440M556-404 780-180', // a magnifying glass
+  imageOff: 'M290-750H810V-300M670-210H150V-650M150-330l180-180 170 170M620-390l80-80 110 110M650-600h0M110-850l740 740', // a picture crossed out
   info: 'M480-120a360 360 0 1 0 0-720a360 360 0 1 0 0 720M480-450v160M480-630v4', // a circled i
   restart: 'M480-200A280 280 0 1 0 200-480M310-590 200-480 90-590', // rotate, the other way round: back to the start
   up: 'M480-200V-740M280-540 480-740 680-540', // an arrow up: a layer over the next

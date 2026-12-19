@@ -3841,6 +3841,31 @@ dialog.instrument-dialog {
 
 /* --- Store page ------------------------------------------------------------------- */
 
+/* A still version of the Hub's sky, fading into the editor grey below the Community tabs. */
+#store-page .page-body {
+  --sky-star: rgba(215, 227, 255, 0.36);
+  background-image:
+    radial-gradient(circle at 4% 29%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 12% 9%, var(--sky-star), transparent 1.1px),
+    radial-gradient(circle at 24% 20%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 37% 7%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 50% 27%, var(--sky-star), transparent 1.1px),
+    radial-gradient(circle at 65% 13%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 73% 41%, var(--sky-star), transparent 1.2px),
+    radial-gradient(circle at 82% 23%, rgba(251, 231, 184, 0.46), transparent 1.4px),
+    radial-gradient(circle at 90% 51%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 96% 12%, var(--sky-star), transparent 1px),
+    radial-gradient(ellipse 90% 100% at 58% 0%, #242d43, #1d222d 45%, transparent 100%);
+  background-repeat: no-repeat;
+  background-size: 100% 240px;
+  background-attachment: local;
+}
+@media (max-width: 640px) {
+  #store-page .page-body {
+    background-size: 100% 280px;
+  }
+}
+
 /* A web page to browse, not an editor: one centered column, what it is, a large search, the
    kinds, then the items. */
 .store-column {
@@ -3947,11 +3972,6 @@ dialog.instrument-dialog {
 .store-assets[hidden] {
   display: none;
 }
-.store-intro {
-  margin: 0 0 14px;
-}
-/* Home: what is new in Lucarne and the Discord, side by side, the newest assets across, then the
-   releases before and the top makers. */
 .store-home {
   display: flex;
   flex-direction: column;
@@ -3959,39 +3979,47 @@ dialog.instrument-dialog {
 }
 .store-home-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 16px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
 }
-@media (max-width: 820px) {
+@media (max-width: 640px) {
   .store-home-top {
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
 }
-/* What's new and the Discord: two panels side by side, in the columns of the row below. */
 .store-panel {
-  padding: 22px 24px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
 }
-.store-discord-panel {
-  display: flex;
-  flex-direction: column;
+.store-panel-flame svg {
+  display: block;
+  width: 16px;
+  height: 18px;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 0 4px rgba(255, 170, 70, 0.55));
 }
-.store-discord-panel h2 {
-  margin: 0 0 6px;
-  font-size: 16px;
+/* Match the candle animation in site/index.html. */
+@media (prefers-reduced-motion: no-preference) {
+  .store-panel-flame svg {
+    animation: store-flame-flicker 2.6s ease-in-out infinite;
+  }
 }
-.store-discord-panel p {
-  flex: 1;
-  margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 1.5;
+@keyframes store-flame-flicker {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); filter: drop-shadow(0 0 4px rgba(255, 170, 70, 0.55)); }
+  18% { transform: scale(0.97, 1.04) skewX(-2deg); filter: drop-shadow(0 0 5px rgba(255, 170, 70, 0.7)); }
+  33% { transform: scale(1.02, 0.97) skewX(1.5deg); filter: drop-shadow(0 0 3px rgba(255, 170, 70, 0.45)); }
+  52% { transform: scale(0.98, 1.06) skewX(-1deg); filter: drop-shadow(0 0 6px rgba(255, 170, 70, 0.75)); }
+  71% { transform: scale(1.01, 0.98) skewX(2deg); filter: drop-shadow(0 0 4px rgba(255, 170, 70, 0.5)); }
+  86% { transform: scale(0.99, 1.03) skewX(-1.5deg); filter: drop-shadow(0 0 5px rgba(255, 170, 70, 0.65)); }
 }
 .store-latest-text h2 {
   margin: 0 0 8px;
-  font-size: 20px;
+  font-size: 17px;
 }
 .store-latest-text h2 time {
   margin-left: 6px;
@@ -4004,10 +4032,14 @@ dialog.instrument-dialog {
   line-height: 1.5;
 }
 .store-label {
-  margin: 0 0 4px !important;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
   color: var(--muted);
-  font-size: 12px !important;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.5;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -4026,26 +4058,43 @@ dialog.instrument-dialog {
   line-clamp: 2;
   overflow: hidden;
 }
-.store-discord {
+.store-discord-cta {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 6px;
-  background: #5865f2;
-  color: #ffffff;
+  text-align: right;
+}
+.store-discord-cta p {
+  max-inline-size: 26ch;
+  margin: 0;
   font-size: 14px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+a.store-discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-in);
+  background: #4350d8;
+  color: #fff;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
 }
-.store-discord:hover {
-  filter: brightness(1.1);
+a.store-discord:hover {
+  background: #4b57df;
+}
+a.store-discord:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
 }
 .store-discord svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 .store-widget h2 {
   margin: 0 0 4px;
@@ -4060,14 +4109,6 @@ dialog.instrument-dialog {
 }
 .store-widget-head h2 {
   margin: 0;
-}
-.store-widget .store-items {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-@media (max-width: 820px) {
-  .store-widget .store-items {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .store-home-lower {
   display: grid;
@@ -4142,7 +4183,7 @@ button.store-more:hover {
 .store-none {
   text-align: center;
 }
-.store-item[hidden] {
+.store-card[hidden] {
   display: none;
 }
 /* A file of code of an item, to read. */
@@ -4207,10 +4248,8 @@ button.store-more:hover {
 }
 .store-items {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  /* Every row as tall as the tallest card: every card the same height. */
-  grid-auto-rows: 1fr;
-  gap: 16px;
+  align-items: start;
+  gap: 24px 16px;
 }
 .store-items > p {
   grid-column: 1 / -1;
@@ -4219,37 +4258,121 @@ button.store-more:hover {
 .store-items > p a {
   color: inherit;
 }
-.store-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+.store-asset-items {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.store-games {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 860px) {
+  .store-asset-items,
+  .store-games {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .store-asset-items,
+  .store-games {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.store-card {
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  transition: border-color 0.12s;
 }
-.store-item:hover {
-  border-color: var(--line-strong);
+.store-card h2,
+.store-widget .store-card h2 {
+  margin: 0;
+  font-size: 15px;
 }
-/* Pressed, a card opens its item's details. */
-.store-item:not(.store-game) {
-  cursor: pointer;
+.store-card p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
 }
-.store-about button.store-title {
+.store-card .store-title,
+.store-card .store-author {
   all: unset;
   cursor: pointer;
 }
-.store-title:hover,
-.store-title:focus-visible {
+.store-card .store-title {
+  display: block;
+  width: 100%;
+}
+.store-cover {
+  display: block;
+  margin-bottom: 10px;
+  background: var(--panel-2);
+}
+img.store-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 16 / 9;
+  image-rendering: pixelated;
+}
+.store-asset-cover {
+  aspect-ratio: 1;
+}
+.store-asset-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.store-missing-preview {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: color-mix(in srgb, var(--muted) 70%, var(--panel));
+}
+.store-card-line {
+  display: block;
+  max-width: 100%;
+  min-height: 1lh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-card .store-author {
+  color: var(--muted);
+}
+.store-title:hover .store-card-line,
+.store-card .store-author:hover {
+  color: var(--text);
   text-decoration: underline;
+}
+.store-card :is(button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-in);
 }
 /* An item's details: what the card says, then a section for each kind it holds, its pictures in
    tiles of one size (a wide one on a row of its own), its sounds and code in a list; a picture
    pressed opens larger still. */
+.store-detail-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
 .store-detail-dialog {
   width: min(880px, calc(100vw - 32px));
+  background: var(--bg);
+}
+.store-detail-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.store-detail-dialog h2 {
+  margin-bottom: 6px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.store-detail-dialog .dialog-actions {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .store-detail {
   max-height: 70dvh;
@@ -4267,6 +4390,7 @@ button.store-more:hover {
 .store-detail-about p {
   margin: 0 0 6px;
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .store-detail-about p:last-child {
   margin: 0;
@@ -4295,109 +4419,120 @@ button.store-more:hover {
 .store-tiles,
 .store-detail-buttons {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 10px;
+}
+.store-tiles {
+  gap: 20px 16px;
+}
+@media (max-width: 480px) {
+  .store-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
+  }
 }
 .store-tiles + .store-detail-buttons {
   margin-top: 10px;
 }
 .store-tile {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
 }
 .store-tile-wide {
   grid-column: 1 / -1;
 }
-/* The picture centered in its room, every tile of a row as tall. */
-.store-tile > div {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  padding: 16px;
-  overflow: auto;
-}
-.store-tile figcaption {
-  padding: 8px 12px;
-  border-top: 1px solid var(--line);
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Whole, however large: a picture wider than its tile is narrowed, keeping its shape. */
-.store-tile canvas {
-  max-width: 100%;
-  height: auto !important;
-  image-rendering: pixelated;
+.store-tile .store-cover {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   cursor: zoom-in;
 }
+.store-tile:not(.store-tile-wide) .store-cover {
+  aspect-ratio: 1;
+}
+.store-tile .store-cover:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.store-tile figcaption {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.store-tile canvas {
+  max-width: 100%;
+  max-height: 100%;
+  height: auto !important;
+  object-fit: contain;
+}
 .store-detail-buttons button {
+  display: flex;
   justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.store-contents {
+.store-detail-buttons svg {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+.store-audio-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.store-audio-list li + li {
+  border-top: 1px solid var(--line);
+}
+.store-audio-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: 12px;
-  /* Room for one row of pictures (PICTURE_HEIGHT, storepage.ts), the row as drawn and the row of
-     buttons, the same on every card, so that a card does not grow when its item is read. */
-  height: 208px;
-  overflow: hidden;
-  padding: 18px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 10px 6px 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
 }
-.store-drawn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 12px;
+.store-audio-row:hover:not(:disabled),
+.store-audio-row[aria-pressed='true'] {
+  background: var(--panel);
 }
-.store-drawn > span {
-  flex: none;
+.store-audio-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
-/* One line of an item's pictures, whatever their number: longer than the card, it drifts
-   (storepage.ts), its edges fading to say there is more. */
-.store-strip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
+.store-audio-control {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--panel-2);
 }
-.store-strip::-webkit-scrollbar {
-  display: none;
+.store-audio-control svg {
+  width: 18px;
+  height: 18px;
 }
-/* Centered when it fits, from its start when it does not (centering would cut its start off). */
-.store-strip > :first-child {
-  margin-left: auto;
+.store-audio-row[aria-pressed='true'] .store-audio-control {
+  background: var(--accent);
+  color: #141414;
 }
-.store-strip > :last-child {
-  margin-right: auto;
+.store-audio-name {
+  font-weight: 600;
 }
-.store-strip-more {
-  mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
-}
-.store-strip > * {
-  flex: none;
-}
-.store-strip .font-sample {
-  max-width: none;
+.store-audio-duration {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .store-big-dialog {
   width: auto;
@@ -4410,55 +4545,6 @@ button.store-more:hover {
 .store-big {
   display: block;
   margin: 0 auto;
-}
-.store-item canvas {
-  image-rendering: pixelated;
-}
-.store-sounds button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.store-sounds svg {
-  width: 16px;
-  height: 16px;
-}
-/* The button at the bottom, at one height on every card of a row, however long the text. */
-.store-about {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px 16px;
-}
-.store-about > div {
-  min-width: 0;
-}
-.store-about h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.store-about p {
-  margin: 2px 0 0;
-  font-size: 12px;
-}
-.store-about a {
-  color: inherit;
-}
-/* Online, what becomes of an item's scripts: they need the desktop app. */
-.store-about .store-scripts {
-  color: var(--muted);
-  font-style: italic;
-}
-/* A card's author: pressed, only theirs are shown. */
-.store-author {
-  all: unset;
-  cursor: pointer;
-}
-.store-author:hover,
-.store-author:focus-visible {
-  color: var(--text);
-  text-decoration: underline;
 }
 /* Which author is shown, beside the kinds: pressed, everyone's again. */
 .store-kinds .store-author-filter {
@@ -4473,52 +4559,6 @@ button.store-more:hover {
   width: 14px;
   height: 14px;
 }
-.store-about button {
-  flex: none;
-}
-/* A game: its picture across the top of its card, whole and sharp (pixel art, at any size), and
-   Play, a link to where it is played, drawn as the cards' buttons are. */
-.store-game-picture {
-  display: block;
-  aspect-ratio: 16 / 10;
-  margin-bottom: 14px;
-  background: var(--bg);
-}
-/* Below the pictures, a card's rest: its text at its top, who made it and Download or Play at its
-   bottom, on one line with every card's of the row however long the text. */
-.store-item .store-about {
-  flex: 1;
-}
-.store-item .store-about > div {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-}
-.store-item .store-about > div > p:last-child {
-  margin-top: auto;
-  padding-top: 2px;
-}
-.store-game-picture img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  image-rendering: pixelated;
-}
-.store-about a.store-play {
-  flex: none;
-  padding: 6px 14px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--accent);
-  color: #141414;
-  font-weight: 600;
-  text-decoration: none;
-}
-.store-about a.store-play:hover {
-  filter: brightness(1.1);
-}
-/* Add, and Remove under it when the game has the item: side by side, they push the text. */
 /* --- Sounds page ------------------------------------------------------------------ */
 
 /* Laid out like the Music page (.music-body): the tools, the sound with Play under it, its

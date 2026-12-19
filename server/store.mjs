@@ -2,6 +2,7 @@
 // (decisions/store.md). What is submitted is one of them at once, as in the store online.
 //
 //   items/<name>/item.json         { "title": "Slime", "author": "…", "description": "…", "license": "CC0-1.0" }
+//   items/<name>/thumbnail.png     optional 64 × 64 picture for the card
 //   items/<name>/sprites/…, maps/…, actors/…   anything but render.ts, as in a game
 //   items/<name>/game.json         its tags, its layers and its tile size, when it uses some
 //   games/<name>.json, <name>.png  a game made with Lucarne, played elsewhere: what it is and where
@@ -13,7 +14,7 @@
 // on Cloudflare (server/storeworker.mjs). `lucarne dev --local-store <folder>` serves one on this
 // computer (`lucarneStore`), at the same paths:
 //
-//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files }],
+//   GET  /__lucarne/store/index.json            → { items: [{ name, title, author, description, license, files, thumbnail? }],
 //                                                    games: [{ name, title, author, description, url }] },
 //                                                  newest first
 //   GET  /__lucarne/store/games/<name>.png      → a game's picture, when the index lists the game
@@ -30,7 +31,7 @@ import { promisify } from 'node:util'
 import { BOARD_FILE, ENGINE_DIR, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
-import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, checkGame, checkItem, unpackItem } from './storeformat.mjs'
+import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, THUMBNAIL_FILE, checkGame, checkItem, unpackItem } from './storeformat.mjs'
 import { NEWS_PATH, NEWS_SECONDS, readReleases } from './storenews.mjs'
 
 /** Where `buildStore` writes the store, in its folder: what is put online. */
@@ -162,7 +163,7 @@ export async function buildStore(root) {
   await fs.rm(out, { recursive: true, force: true })
   for (const item of items) {
     const files = await readFiles(path.join(root, ITEMS_DIR, item.name))
-    for (const file of item.files) {
+    for (const file of item.thumbnail ? [...item.files, THUMBNAIL_FILE] : item.files) {
       const to = path.join(out, ITEMS_DIR, item.name, file)
       await fs.mkdir(path.dirname(to), { recursive: true })
       await fs.writeFile(to, files.get(file))
@@ -275,7 +276,7 @@ export function lucarneStore(place) {
     if (!name || !(await folders(root, ITEMS_DIR)).includes(name)) throw failure(404, 'Not found')
     const files = await readFiles(path.join(root, ITEMS_DIR, name))
     if (file === ITEM_FILE || !files.has(file)) throw failure(404, 'Not found')
-    res.setHeader('Content-Type', 'application/octet-stream')
+    res.setHeader('Content-Type', file === THUMBNAIL_FILE ? 'image/png' : 'application/octet-stream')
     res.end(files.get(file))
   }
   return {

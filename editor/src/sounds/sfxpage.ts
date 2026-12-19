@@ -397,10 +397,9 @@ export class SoundsPage {
     await this.add(input.value.trim(), chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
-  /** A preset heard in the dialog, or a sound of the store's on its page: `ended` is called when
-   *  it ends by itself (not when stopped). */
-  listen(s: Sound, ended?: () => void) {
-    const data = renderSound(s)
+  /** Hear a preset or rendered samples at RATE. `ended` is called when playback finishes. */
+  listen(sound: Sound | Float32Array, ended?: () => void) {
+    const data = sound instanceof Float32Array ? sound : renderSound(sound)
     if (!data) return ended?.()
     this.stop()
     const source = this.start(data, 1)

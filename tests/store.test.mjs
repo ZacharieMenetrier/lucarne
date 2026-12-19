@@ -91,6 +91,9 @@ describe('a store', () => {
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', description: 'D', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', description: 'C', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
     expect(await wrong({ 'item.json': ABOUT })).toContain('nothing in it')
+    expect(await wrong({ 'item.json': ABOUT, 'thumbnail.png': png(64, 64) })).toContain('nothing in it')
+    expect(await wrong({ 'item.json': ABOUT, ...sound, 'thumbnail.png': 'not a picture' })).toContain('thumbnail.png is no PNG')
+    expect(await wrong({ 'item.json': ABOUT, ...sound, 'thumbnail.png': png(64, 128) })).toContain('needs to be 64 × 64 pixels')
     expect(await wrong({ 'item.json': ABOUT, ...sound, 'render.ts': '' })).toContain('render.ts is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/hop.json': '{' })).toContain('could not be read')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/My Hop.json': '{}' })).toContain('is no file of an item')
@@ -139,7 +142,8 @@ describe('a store', () => {
   })
 
   it('serves its index and the files it lists, and nothing else', async () => {
-    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}' })
+    const thumbnail = png(64, 64)
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/thumbnail.png': thumbnail })
     fs.writeFileSync(path.join(dir, 'secret'), 'secret')
     let handler
     lucarneStore(dir).configureServer({ middlewares: { use: (_, fn) => (handler = fn) }, config: { logger: { error() {} } } })
@@ -148,8 +152,9 @@ describe('a store', () => {
       await handler({ url }, res)
       return [res.statusCode, res.body]
     }
-    expect(JSON.parse((await get('/index.json'))[1]).items[0].name).toBe('slime')
+    expect(JSON.parse((await get('/index.json'))[1]).items[0]).toMatchObject({ name: 'slime', thumbnail: true, files: ['sounds/hop.json'] })
     expect(await get('/items/slime/sounds/hop.json')).toEqual([200, '{"a":1}'])
+    expect(await get('/items/slime/thumbnail.png')).toEqual([200, String(thumbnail)])
     for (const url of ['/secret', '/items/slime/item.json', '/items/slime/../../secret', '/items/slime/..%2f..%2fsecret']) expect((await get(url))[0]).toBe(404)
   })
 })
@@ -263,13 +268,21 @@ describe('a submission', () => {
 
 describe('a store built', () => {
   it('is its index and the files it lists, read from any site', async () => {
-    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/palette.json': '{}', 'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}' })
+    const thumbnail = png(64, 64)
+    const dir = store({
+      'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{"a":1}', 'slime/palette.json': '{}', 'slime/thumbnail.png': thumbnail,
+      'gem/item.json': ABOUT, 'gem/sounds/gem.json': '{}',
+    })
     fs.mkdirSync(path.join(dir, BUILD_DIR, 'old'), { recursive: true })
     await buildStore(dir)
     const out = path.join(dir, BUILD_DIR)
     const written = fs.readdirSync(out, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort()
-    expect(written).toEqual(['_headers', 'index.json', 'items/gem/sounds/gem.json', 'items/slime/sounds/hop.json'])
-    expect(JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')).items.map((i) => i.name)).toEqual(['gem', 'slime'])
+    expect(written).toEqual(['_headers', 'index.json', 'items/gem/sounds/gem.json', 'items/slime/sounds/hop.json', 'items/slime/thumbnail.png'])
+    const { items } = JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8'))
+    expect(items.map((i) => i.name)).toEqual(['gem', 'slime'])
+    expect(items[0]).not.toHaveProperty('thumbnail')
+    expect(items[1]).toMatchObject({ thumbnail: true, files: ['sounds/hop.json'] })
+    expect(fs.readFileSync(path.join(out, 'items/slime/thumbnail.png'))).toEqual(thumbnail)
     expect(fs.readFileSync(path.join(out, '_headers'), 'utf8')).toContain('Access-Control-Allow-Origin: *')
   })
 

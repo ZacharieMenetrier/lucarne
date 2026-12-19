@@ -1,8 +1,6 @@
-// The Community page (#store), the store's: things made by others for their games, each item a card with what it
-// holds, its art shown in the game's own colors, and Add, which copies it into the game (store.ts,
-// decisions/store.md), and games made with Lucarne, each a picture and a link to where it is
-// played. Submit sends the game's own things there (submit.ts). The store is the one online (`STORE`), or the one `lucarne dev --local-store`
-// says in the page (server/store.mjs).
+// The Community page (#store): assets with details and downloads, and games made with Lucarne,
+// each a picture and a link to where it is played. Submit sends the game's own things there
+// (submit.ts). The store is online (`STORE`) or served by `lucarne dev --local-store` (server/store.mjs).
 
 import { Autosave } from '../autosave'
 import { openCode } from '../code/codelinks'
@@ -22,9 +20,10 @@ import { makeThumb } from '../thumbs'
 import { toImageData } from '../png'
 import type { WorldPage } from '../world/worldpage'
 import { serializeSettings, type GameSettings } from '../../../runtime/game'
-import { decodeWav, instrument, parseInstrumentFile, type Instrument, type Song } from '../../../runtime/sound/sound'
+import { RATE, decodeWav, instrument, parseInstrumentFile, renderNote, songSteps, stepSeconds, type Instrument, type Song } from '../../../runtime/sound/sound'
+import { renderSound } from '../../../runtime/sound/sfx'
 import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
-import { CODE_FOLDERS, GAMES_DIR, KINDS, LICENSES, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, GAMES_DIR, ITEMS_DIR, KINDS, LICENSES, THUMBNAIL_FILE, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
 import { SORTS, filesIn, fitItem, isFound, isGameFound, mainFile, matchColors, parseGames, parseIndex, parseNews, readItem, recolored, sortItems, topAuthors, type FittedItem, type ItemContents, type NewsPost, type Sort, type StoreGame, type StoreItem, isOnlyCode, withoutCode } from './store'
@@ -39,16 +38,28 @@ export interface StorePages {
   sounds: SoundsPage
 }
 
-/** Of what an item adds, what Show opens: the first there is of these, the most to look at first. */
-/** How much of what is new Home shows: the newest assets, the latest release's changes (all are
+/** How much Home shows: the newest assets and games, the latest release's changes (all are
  *  on GitHub), and the makers with the most. */
-const NEWEST_ON_HOME = 3
-const CHANGES_ON_HOME = 4
+const NEWEST_ASSETS_ON_HOME = 4
+const NEWEST_GAMES_ON_HOME = 3
+const CHANGES_ON_HOME = 2
 const MAKERS_ON_HOME = 8
+/** Lucarne's flame, as drawn in the Hub. */
+const LUCARNE_FLAME = `<svg viewBox="52 2 42 47" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <path id="store-flame-shape" transform="translate(73 47) scale(1.27 1) translate(-73 -47)" d="M77 4C73 12 88 19 88 32a15 15 0 0 1-30 0C58 20 70 15 77 4Z"/>
+    <clipPath id="store-flame-clip"><use href="#store-flame-shape"/></clipPath>
+    <filter id="store-flame-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5.5"/></filter>
+  </defs>
+  <use href="#store-flame-shape" fill="#E8505E"/>
+  <g clip-path="url(#store-flame-clip)"><circle cx="73" cy="36.5" r="13" fill="#FFE45C" filter="url(#store-flame-glow)"/></g>
+  <circle cx="73" cy="36.5" r="5.5" fill="#FFD23F"/>
+</svg>`
 /** The community's Discord, on Home. */
 const DISCORD = 'https://discord.gg/y462yxMGdr'
 /** Discord's mark, beside the link to it (their brand asks for it as it is). */
 const DISCORD_LOGO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.44.87-.61 1.25a18.27 18.27 0 0 0-5.49 0 12.64 12.64 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.89 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.23-1.99a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.89.08.08 0 0 1-.01-.13l.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.07 0a.07.07 0 0 1 .08.01l.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.65-1.87.89a.08.08 0 0 0-.04.11c.36.7.77 1.36 1.22 1.99a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.67-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>'
+/** Of what an item adds, Show opens the first kind in this order. */
 const SHOWN_FIRST = [MAPS_DIR, SPRITES_DIR, TILES_DIR, FONTS_DIR, SONGS_DIR, SOUNDS_DIR, ...CODE_FOLDERS, SHADERS_DIR]
 
 export function buildStorePage(url: string, project: Project, session: Session, pages: StorePages) {
@@ -59,7 +70,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return new Uint8Array(await res.arrayBuffer())
   }
 
-  const list = h('div', { className: 'store-items' })
+  const list = h('div', { className: 'store-items store-asset-items' })
   /** Home's widgets, made again each time the page opens (`fillHome`). */
   const home = h('div', { className: 'store-home' })
   const none = h('p', { className: 'muted store-none', hidden: true }, 'Nothing found.')
@@ -123,7 +134,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     none.hidden = !cards.length || cards.some(({ el }) => !el.hidden)
   }
   const assets = h('div', { className: 'store-assets', hidden: true },
-    h('p', { className: 'muted store-intro' }, 'Things made by others for their games. Download one into yours, then change it as you like.'),
     h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, search), sort),
     h('div', { className: 'store-kinds', role: 'group', 'aria-label': 'Show' }, ...kinds.map((k) => k.button), byAuthor),
     list, none)
@@ -142,7 +152,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     if (gameCards.length) gameList.replaceChildren(...sortItems(gameCards, gameSort.value as Sort).map((c) => c.el))
   } }, ...Object.entries(SORTS).map(([value, label]) => h('option', { value }, label)))
   const games = h('div', { className: 'store-assets', hidden: true },
-    h('p', { className: 'muted store-intro' }, 'Games made with Lucarne. Play one where it is, to see what yours could be.'),
     h('div', { className: 'store-find' }, h('label', { className: 'store-search', html: icon('search') }, gameSearch), gameSort),
     gameList, noGame)
   // Laid out as a web page, not as an editor: what is here is others', to browse. Submit sends
@@ -226,15 +235,14 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
   // --- What the game has already ------------------------------------------------
 
-  // --- Playing a song -------------------------------------------------------------
+  // --- Audio previews -------------------------------------------------------------
 
   const player = new MusicPlayer()
-  /** The button of what plays, a song or a sound: it shows stop, and pressed again, it stops. */
-  let playing: HTMLButtonElement | null = null
-  const showPlaying = (button: HTMLButtonElement, on: boolean) => {
+  let playing: { button: HTMLButtonElement; name: string } | null = null
+  const showPlaying = ({ button, name }: NonNullable<typeof playing>, on: boolean) => {
     button.setAttribute('aria-pressed', String(on))
     button.querySelector('svg')!.outerHTML = icon(on ? 'stop' : 'play')
-    button.title = `${on ? 'Stop' : 'Play'} ${button.textContent}`
+    button.title = `${on ? 'Stop' : 'Play'} ${name}`
   }
   const stop = () => {
     player.stop()
@@ -242,64 +250,46 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     if (playing) showPlaying(playing, false)
     playing = null
   }
-  const songButton = (name: string, song: Song, own: ReadonlyMap<string, Instrument>) => {
-    const button = h('button', { type: 'button', className: 'small', title: `Play ${name}`, 'aria-pressed': 'false', html: icon('play'), onclick: async () => {
-      const again = playing === button
-      stop()
-      if (again) return
-      playing = button
-      showPlaying(button, true)
+  const audioButton = (name: string, seconds: number, play?: (active: () => boolean, ended: () => void) => void | Promise<void>) => {
+    const rounded = Math.round(seconds)
+    const duration = seconds < 10 ? `${seconds.toFixed(2)} s` : `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`
+    const button = h('button', {
+      type: 'button', className: 'store-audio-row', disabled: !play, title: `Play ${name}`,
+      'aria-label': `Preview ${name}`, 'aria-description': `Duration ${duration}`, 'aria-pressed': 'false',
+      onclick: async () => {
+        const again = playing?.button === button
+        stop()
+        if (again || !play) return
+        const current = { button, name }
+        playing = current
+        showPlaying(current, true)
+        const active = () => playing === current
+        try {
+          await play(active, () => { if (active()) stop() })
+        } catch (err) {
+          if (!active()) return
+          stop()
+          toast(`Could not play “${name}”: ${(err as Error).message}.`)
+        }
+      },
+    },
+    h('span', { className: 'store-audio-control', html: icon('play') }),
+    h('span', { className: 'store-card-line store-audio-name' }, name),
+    h('time', { className: 'store-audio-duration muted', dateTime: `PT${seconds}S` }, duration))
+    return button
+  }
+  const songButton = (name: string, song: Song, own: ReadonlyMap<string, Instrument>) =>
+    audioButton(name, songSteps(song) * stepSeconds(song.tempo), async (active) => {
       // Safari lets sound start only from the press itself, not after the wait.
       player.audio()
       await music.readInstruments()
-      if (playing === button) player.play(song, (n) => own.get(n) ?? music.instruments.get(n), 0)
-    } }, name)
-    return button
-  }
-
-  // --- Shaders running ------------------------------------------------------------
-
-  let running: ShaderPicture[] = []
-  let drifting: Drift[] = []
-  let last = 0
-  /** Draws those on the screen, and drifts the strips, until the page is left or opened again (`opening`). */
-  const run = (ms: number, opening: number) => {
-    if (opening !== opened || home.parentElement!.offsetParent === null) return
-    for (const { canvas, draw } of running) {
-      const { top, bottom, height } = canvas.getBoundingClientRect()
-      if (height && bottom > 0 && top < innerHeight) draw(ms / 1000)
-    }
-    // A long pause (a hidden tab) is not a jump along the strips.
-    const dt = Math.min(0.1, Math.max(0, ms - last) / 1000)
-    last = ms
-    for (const d of drifting) {
-      const { top, bottom, height } = d.el.getBoundingClientRect()
-      if (height && bottom > 0 && top < innerHeight) drift(d, dt)
-    }
-    requestAnimationFrame((t) => run(t, opening))
-  }
-
-  /**
-   * A row of an item's pictures, on one line whatever their number, so that a pack of many makes
-   * no taller a card than an item of one. Longer than the card, it drifts from end to end on its
-   * own, waiting at each, so every picture comes by; it stands still under the pointer or a
-   * finger, and scrolls by hand.
-   */
-  const strip = (pictures: readonly Node[], className = '') => {
-    const el = h('div', { className: `store-strip ${className}`.trim() }, ...pictures)
-    const d: Drift = { el, at: 0, dir: 1, rest: DRIFT_REST, held: false }
-    el.addEventListener('pointerenter', () => (d.held = true))
-    el.addEventListener('pointerleave', () => {
-      d.held = false
-      d.at = el.scrollLeft
-      d.rest = DRIFT_REST
+      if (active()) player.play(song, (n) => own.get(n) ?? music.instruments.get(n), 0)
     })
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) drifting.push(d)
-    return el
-  }
+  const clipButton = (name: string, data: Float32Array | null) =>
+    audioButton(name, (data?.length ?? 0) / RATE, data?.length ? (_, ended) => sounds.listen(data, ended) : undefined)
 
   /**
-   * A picture of a card, large, in a dialog: copied from the card's own canvas at every frame,
+   * A picture from the asset details, large, in a dialog: copied from its canvas at every frame,
    * so what moves there (frames, a shader) moves here too, at the largest whole scale that fits.
    */
   const enlarge = (source: HTMLCanvasElement) => {
@@ -321,7 +311,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
   // --- Cards ----------------------------------------------------------------------
 
-  /** Draws a sprite's frame of the moment on its thumbnail, in the drawing loop (`run`). */
+  /** Draws the current frame of an animated sprite in the asset details. */
   const frameByFrame = (canvas: HTMLCanvasElement, s: Sprite): ShaderPicture => {
     const images = s.frames.map(toImageData)
     const ends: number[] = []
@@ -340,29 +330,13 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     }
   }
 
-  /** A sprite's picture, each frame playing for as long as it lasts (when it has several,
-   *  `animate`): moving art says what an item is better than its first frame. */
-  const picture = (s: Sprite, size: number, animate = false) => {
-    const thumb = makeThumb(s.frames[0], size)
-    if (animate && s.frames.length > 1) running.push(frameByFrame(thumb, s))
-    thumb.title = shownName(s.name)
-    return thumb
-  }
-  const pictures = (art: readonly Sprite[], size: number, animate = false) => art.map((s) => picture(s, size, animate))
-
-  /**
-   * Each thing an item holds, with the folder it is of: its pictures (maps, a font's line, art,
-   * shaders running) and its buttons (songs, instruments and sounds to hear, code to read), in
-   * the game's colors (`fitted`). Small for its card, every picture as tall as a row of the card
-   * allows; `big` for its details, each at the largest whole scale BIG allows (pixel art stays sharp).
-   */
-  const partsOf = ({ item, files, maps, songs, sounds: effects, settings }: ItemContents, fitted: readonly Sprite[], big: boolean): Part[] => {
+  /** The pictures and controls in an asset's details, grouped by the folder they come from. */
+  const partsOf = ({ item, files, maps, songs, sounds: effects, settings }: ItemContents, fitted: readonly Sprite[], running: ShaderPicture[]): Part[] => {
     const out: Part[] = []
     const t = project.settings.tileSize
     const byName = new Map(fitted.map((s) => [s.name, s]))
-    // On a card, a map is fitted by its height, as it is wider than tall.
     for (const m of maps) {
-      const width = big ? m.width * t * wholeScale(m.width * t, m.height * t, BIG.map) : Math.min(220, Math.round((PICTURE_HEIGHT * m.width) / Math.max(1, m.height)))
+      const width = m.width * t * wholeScale(m.width * t, m.height * t, BIG.map)
       out.push({ folder: MAPS_DIR, picture: mapPicture(m, byName, t, settings, width) })
     }
     // A font writes a line, large enough to read; its whole sheet comes after, to open.
@@ -372,8 +346,13 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       out.push({ folder: FONTS_DIR, picture: sample })
     }
     for (const s of fitted) {
+      const folder = isFont(s.name) ? FONTS_DIR : isTileset(s.name) ? TILES_DIR : SPRITES_DIR
       const { width, height } = s.frames[0]
-      out.push({ folder: isFont(s.name) ? FONTS_DIR : isTileset(s.name) ? TILES_DIR : SPRITES_DIR, picture: picture(s, big ? Math.max(width, height) * wholeScale(width, height, BIG.art) : 64, true) })
+      const box = folder === TILES_DIR ? BIG.tiles : BIG.art
+      const picture = makeThumb(s.frames[0], Math.max(width, height) * wholeScale(width, height, box))
+      picture.title = shownName(s.name)
+      if (s.frames.length > 1) running.push(frameByFrame(picture, s))
+      out.push({ folder, picture })
     }
     // On the item's own art, as it is likely made for it.
     const under = fitted.find((s) => !isFont(s.name) && !isTileset(s.name))?.frames[0] ?? ball()
@@ -381,7 +360,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       const shown = shaderPicture(f.slice(SHADERS_DIR.length + 1, -'.glsl'.length), new TextDecoder().decode(files.get(f)), under, { colors: project.palette, shadows: project.shadows })
       if (!shown) continue
       running.push(shown)
-      if (big) shown.canvas.style.width = `${under.width * wholeScale(under.width, under.height, BIG.art)}px`
+      shown.canvas.style.width = `${under.width * wholeScale(under.width, under.height, BIG.art)}px`
       out.push({ folder: SHADERS_DIR, picture: shown.canvas })
     }
 
@@ -391,22 +370,12 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       return [f.slice(INSTRUMENTS_DIR.length + 1, -4), instrument(decodeWav(files.get(f)!).data, note, volume)] as const
     }))
     for (const [name, song] of songs) out.push({ folder: SONGS_DIR, button: songButton(name, song, own) })
-    // An instrument is heard on a note of its own, or a hit.
-    for (const [name, i] of own) out.push({ folder: INSTRUMENTS_DIR, button: songButton(name, { tempo: 120, time: '4/4', instruments: [{ instrument: name, notes: [{ step: 0, pitch: i.note, length: 8 }] }] }, own) })
+    // An instrument is heard once at its recorded pitch and length.
+    for (const [name, i] of own) {
+      out.push({ folder: INSTRUMENTS_DIR, button: clipButton(name, renderNote(i, i.note, i.data.length / RATE, RATE)) })
+    }
     for (const [name, sound] of effects) {
-      const button = h('button', { type: 'button', className: 'small', title: `Play ${name}`, 'aria-pressed': 'false', html: icon('play'), onclick: () => {
-        const again = playing === button
-        stop()
-        if (again) return
-        playing = button
-        showPlaying(button, true)
-        sounds.listen(sound, () => {
-          if (playing !== button) return
-          showPlaying(button, false)
-          playing = null
-        })
-      } }, name)
-      out.push({ folder: SOUNDS_DIR, button })
+      out.push({ folder: SOUNDS_DIR, button: clipButton(name, renderSound(sound)) })
     }
     for (const f of filesIn(item, [SHADERS_DIR, ...CODE_FOLDERS])) {
       out.push({ folder: f.slice(0, f.indexOf('/')), button: h('button', { type: 'button', className: 'small', title: `Read ${f}`, html: icon('code'), onclick: () =>
@@ -416,90 +385,98 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return out
   }
 
-  /** What an item holds, on its card: one row of pictures, one of them as drawn when the game's
-   *  colors changed them, one of buttons. */
-  const preview = (contents: ItemContents): Node[] => {
-    const { art } = contents
-    const out: Node[] = []
-    const colors = matchColors(art, project.palette)
-    const parts = partsOf(contents, recolored(art, colors), false)
-    const all = parts.flatMap((p) => p.picture ?? [])
-    if (all.length) out.push(strip(all))
-    if (colors.size) out.push(h('div', { className: 'store-drawn muted' }, h('span', {}, 'As drawn'), strip(pictures(art.filter((s) => !isFont(s.name)), 24), 'store-strip-small')))
-    const buttons = parts.flatMap((p) => p.button ?? [])
-    if (buttons.length) out.push(strip(buttons, 'store-sounds'))
-    return out
-  }
-
-  /**
-   * An item's details, in a dialog: what the card says, and all it holds, larger, under the kind
-   * of each (a pack's sprites, then its maps…), a picture pressed opening larger still. Download
-   * there does what the card's does; Close, or Escape, leaves.
-   */
+  /** An asset's full description, license, contents, and Download. */
   const details = async (contents: ItemContents, about: (Node | string)[], canDownload: boolean) => {
-    const parts = partsOf(contents, recolored(contents.art, matchColors(contents.art, project.palette)), true)
-    // Each kind a section: its pictures in tiles of one size, a wide one (a map, a tileset, a
-    // font) on a row of its own; its sounds and code in a list of buttons under them.
+    const running: ShaderPicture[] = []
+    const parts = partsOf(contents, recolored(contents.art, matchColors(contents.art, project.palette)), running)
+    // Each kind has a grid of pictures, with maps and fonts on their own rows. Sounds and
+    // code are buttons under the pictures.
     const kinds = KINDS.flatMap((k) => {
       const of = parts.filter((p) => k.folders.includes(p.folder))
       if (!of.length) return []
-      const tiles = of.flatMap((p) => p.picture
-        ? [h('figure', { className: WIDE.includes(p.folder) ? 'store-tile store-tile-wide' : 'store-tile' }, h('div', {}, p.picture), h('figcaption', {}, p.picture.title))]
-        : [])
+      const tiles = of.flatMap(({ folder, picture }) => {
+        if (!picture) return []
+        return [h('figure', { className: WIDE.includes(folder) ? 'store-tile store-tile-wide' : 'store-tile' },
+          h('button', { type: 'button', className: 'store-cover', 'aria-label': `Enlarge ${picture.title}`, onclick: () => enlarge(picture) }, picture),
+          h('figcaption', { className: 'store-card-line muted', title: picture.title }, picture.title))]
+      })
       const buttons = of.flatMap((p) => p.button ?? [])
+      const audio = k.folders.includes(SONGS_DIR) || k.folders.includes(SOUNDS_DIR)
       // A font's line and its sheet are one font; a shader's picture and its code, one shader.
-      const count = new Set(of.map((p) => p.picture?.title ?? p.button!.textContent)).size
+      const count = audio ? buttons.length : new Set(of.map((p) => p.picture?.title ?? p.button!.textContent)).size
+      const controls = audio
+        ? h('ul', { className: 'store-audio-list' }, ...buttons.map((button) => h('li', {}, button)))
+        : h('div', { className: 'store-detail-buttons' }, ...buttons)
       return [h('section', { className: 'store-detail-kind' },
         h('h3', {}, k.label, h('span', { className: 'store-count' }, String(count))),
         tiles.length ? h('div', { className: 'store-tiles' }, ...tiles) : '',
-        buttons.length ? h('div', { className: 'store-detail-buttons store-sounds' }, ...buttons) : '')]
+        buttons.length ? controls : '')]
     })
-    const body = h('div', { className: 'store-detail' }, h('header', { className: 'store-detail-about' }, ...about), ...kinds)
-    body.addEventListener('click', (e) => {
-      const canvas = (e.target as Element).closest('figure canvas')
-      if (canvas) enlarge(canvas as HTMLCanvasElement)
-    })
-    const res = await openDialog(contents.item.title, body, [
+    const body = h('div', { className: 'store-detail', tabIndex: -1, autofocus: true },
+      h('header', { className: 'store-detail-about' }, ...about), ...kinds)
+    const dialog = openDialog(contents.item.title, body, [
       { label: 'Close', value: 'cancel' },
       ...(canDownload ? [{ label: 'Download', value: 'download', kind: 'primary' as const }] : []),
     ], undefined, 'store-detail-dialog')
-    // What played or ran there stops with it.
-    stop()
-    running = running.filter((p) => p.canvas.isConnected)
-    return res === 'download'
+    const draw = (ms: number) => {
+      if (!body.isConnected) return
+      for (const { canvas, draw } of running) {
+        const { top, bottom, height } = canvas.getBoundingClientRect()
+        if (height && bottom > 0 && top < innerHeight) draw(ms / 1000)
+      }
+      requestAnimationFrame(draw)
+    }
+    if (running.length) requestAnimationFrame(draw)
+    return (await dialog.finally(stop)) === 'download'
   }
 
   /** What a card with scripts says online, where scripts cannot come. */
   const SCRIPTS_LEFT = 'Its scripts need the desktop app: here, the rest comes without them.'
   const SCRIPTS_ONLY = 'Scripts only: they need the desktop app or `lucarne dev`.'
 
-  /**
-   * An item's card: what it holds is read when the card comes near the screen (`load`). Pressed
-   * anywhere but on a button or a link, or on its title, it opens the item's details.
-   */
+  let openingAsset = false
+
+  const previewCard = (
+    { title, description }: Pick<StoreItem, 'title' | 'description'>,
+    open: HTMLButtonElement | HTMLAnchorElement,
+    cover: HTMLElement,
+    author: HTMLElement,
+  ) => {
+    open.classList.add('store-title')
+    open.append(cover, h('span', { className: 'store-card-line', title }, title))
+    return h('article', { className: 'store-card' },
+      h('h2', {}, open),
+      h('p', { className: 'store-card-line muted', title: description || undefined }, description),
+      h('p', {}, author))
+  }
+
   const card = (item: StoreItem) => {
-    const body = h('div', { className: 'store-contents' })
-    // Always there: downloaded again, an item is a copy (slime2), for whoever wants one.
-    const button = h('button', { type: 'button', className: 'primary', disabled: true, 'aria-label': `Download “${item.title}”` }, 'Download')
-    // Online, scripts cannot come (decisions/store.md): the card says so before Download is pressed.
     const scripts = project.storage.kind !== 'server' && hasCode(item.files)
     const onlyScripts = scripts && isOnlyCode(item.files)
-    const license = () => h('a', { href: LICENSES[item.license].url, target: '_blank', rel: 'noreferrer' }, LICENSES[item.license].name)
-    const el = h('article', { className: 'store-item' },
-      body,
-      h('div', { className: 'store-about' },
-        h('div', {},
-          h('h2', {}, h('button', { type: 'button', className: 'store-title', title: 'See all it holds', onclick: () => void open() }, item.title)),
-          item.description ? h('p', { className: 'store-description' }, item.description) : '',
-          scripts ? h('p', { className: 'store-scripts' }, onlyScripts ? SCRIPTS_ONLY : SCRIPTS_LEFT) : '',
-          h('p', { className: 'muted' }, h('button', { type: 'button', className: 'store-author', title: `All by ${item.author}`, onclick: () => showAuthor(item.author) }, item.author), ' · ', license())),
-        button))
-    el.addEventListener('click', (e) => {
-      if (!(e.target as Element).closest('button, a')) void open()
-    })
+    const title = h('button', { type: 'button', onclick: () => void open() })
+    const cover = h('span', { className: 'store-cover store-asset-cover' })
+    const showMissingPreview = () => {
+      const label = 'Preview unavailable'
+      title.setAttribute('aria-description', label)
+      cover.replaceChildren(h('span', { className: 'store-missing-preview', title: label, html: icon('imageOff') }))
+    }
+    if (item.thumbnail === true) {
+      cover.append(h('img', {
+        src: `${url}/${ITEMS_DIR}/${item.name}/${THUMBNAIL_FILE}`,
+        alt: '',
+        loading: 'lazy',
+        onerror: showMissingPreview,
+      }))
+    } else {
+      showMissingPreview()
+    }
+    const el = previewCard(item,
+      title,
+      cover,
+      h('button', { type: 'button', className: 'store-author store-card-line muted', title: `All by ${item.author}`, onclick: () => showAuthor(item.author) }, item.author))
+
     /** Copies it into the game, and says what came, with Show and Undo. */
     const download = async (contents: ItemContents) => {
-      button.disabled = true
       try {
         const added = await add(contents)
         const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stayed behind: they need the desktop app or `lucarne dev`.' : ''
@@ -510,50 +487,41 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       } catch (err) {
         toast(`Could not download “${item.title}”: ${(err as Error).message}.`)
       }
-      button.disabled = false
     }
-    let loaded: Promise<ItemContents> | null = null
-    const load = () => (loaded ??= readItem(item, project.settings.tileSize, read, (name, files) => project.spriteFrom(name, files)).then((contents) => {
-      body.append(...preview(contents))
-      button.disabled = onlyScripts
-      button.addEventListener('click', () => void download(contents))
-      return contents
-    }, (err: Error) => {
-      body.replaceChildren(h('p', { className: 'muted' }, `This item cannot be downloaded: ${err.message}.`))
-      throw err
-    }))
+    let contents: ItemContents | undefined
     const open = async () => {
-      let contents: ItemContents
+      if (openingAsset) return
+      openingAsset = true
       try {
-        contents = await load()
-      } catch {
-        return
+        contents ??= await readItem(item, project.settings.tileSize, read, (name, files) => project.spriteFrom(name, files))
+        if (!el.getClientRects().length) return
+        const license = LICENSES[item.license]
+        const about = [
+          item.description ? h('p', { className: 'muted' }, item.description) : '',
+          scripts ? h('p', { className: 'store-scripts' }, onlyScripts ? SCRIPTS_ONLY : SCRIPTS_LEFT) : '',
+          h('p', { className: 'muted' }, `by ${item.author} · `,
+            h('a', { href: license.url, target: '_blank', rel: 'noreferrer' }, license.name)),
+        ]
+        if (await details(contents, about, !onlyScripts)) await download(contents)
+      } catch (err) {
+        toast(`Could not open “${item.title}”: ${(err as Error).message}.`)
+      } finally {
+        releaseShaders()
+        openingAsset = false
       }
-      const about = [
-        item.description ? h('p', {}, item.description) : '',
-        scripts ? h('p', { className: 'store-scripts' }, onlyScripts ? SCRIPTS_ONLY : SCRIPTS_LEFT) : '',
-        h('p', { className: 'muted' }, `by ${item.author} · `, license()),
-      ]
-      if (await details(contents, about, !onlyScripts)) void download(contents)
     }
-    return { item, el, load }
+    return { item, el }
   }
 
   // --- Games ----------------------------------------------------------------------
 
-  /** A game's card: its picture and its title lead to where it is played, as Play does. */
+  /** One link for the picture and title of a game, leading to where it is played. */
   const gameCard = (game: StoreGame) => {
-    const to = { href: game.url, target: '_blank', rel: 'noreferrer' }
-    return h('article', { className: 'store-item store-game' },
-      // The same link as Play, once is enough for the keyboard and a screen reader.
-      h('a', { ...to, className: 'store-game-picture', tabIndex: -1, 'aria-hidden': 'true' },
-        h('img', { src: `${url}/${GAMES_DIR}/${game.name}.png`, alt: '', loading: 'lazy' })),
-      h('div', { className: 'store-about' },
-        h('div', {},
-          h('h2', {}, game.title),
-          game.description ? h('p', { className: 'store-description' }, game.description) : '',
-          h('p', { className: 'muted' }, `${game.author} · ${gameSite(game.url)}`)),
-        h('a', { ...to, className: 'store-play', 'aria-label': `Play “${game.title}”` }, 'Play')))
+    const byline = `${game.author} · ${gameSite(game.url)}`
+    return previewCard(game,
+      h('a', { href: game.url, target: '_blank', rel: 'noreferrer', 'aria-label': `Play “${game.title}”` }),
+      h('img', { className: 'store-cover', src: `${url}/${GAMES_DIR}/${game.name}.png`, alt: '', loading: 'lazy' }),
+      h('span', { className: 'store-card-line muted', title: byline }, byline))
   }
 
   /** What there is to say when there are no games: where to show one, or why none could be read. */
@@ -570,10 +538,11 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
   // --- Home -----------------------------------------------------------------------
 
-  /** Home's cards: the newest assets, read as they come near the screen as the others are. */
-  let homeCards: ReturnType<typeof card>[] = []
   /** What is new in Lucarne, at the top of Home: its latest release, filled when it is read. */
   const latest = h('div', { className: 'store-latest-text' })
+  const discord = h('div', { className: 'store-discord-cta' },
+    h('a', { className: 'store-discord', href: DISCORD, target: '_blank', rel: 'noreferrer', html: DISCORD_LOGO }, 'Discord'),
+    h('p', { className: 'muted' }, 'Join the Lucarne community.'))
   /** The releases before it, under the newest assets. */
   const earlier = h('section', { className: 'store-widget store-earlier', hidden: true })
   const when = (date: number) => h('time', { className: 'muted', dateTime: new Date(date * 1000).toISOString() },
@@ -590,7 +559,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     } else {
       const shown = last.changes.slice(0, CHANGES_ON_HOME)
       latest.replaceChildren(
-        h('p', { className: 'store-label' }, "What's new"),
         h('h2', {}, last.title, ' ', when(last.date)),
         shown.length ? h('ul', { className: 'store-changes' }, ...shown.map((c) => h('li', { title: c }, h('span', {}, c)))) : '',
         onGitHub(last, last.changes.length > shown.length ? `All ${last.changes.length} changes on GitHub` : 'On GitHub'))
@@ -605,23 +573,24 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   // (the store lists its games newest first, as its items), then the
   // releases before and who makes the most.
   const fillHome = (items: StoreItem[], message: string, gameList: StoreGame[], gameMessage: string | null) => {
-    homeCards = items.slice(0, NEWEST_ON_HOME).map(card)
+    const homeCards = items.slice(0, NEWEST_ASSETS_ON_HOME).map(card)
     const makers = topAuthors(items).slice(0, MAKERS_ON_HOME)
     home.replaceChildren(
       h('div', { className: 'store-home-top' },
-        h('section', { className: 'store-panel' }, latest),
-        h('section', { className: 'store-panel store-discord-panel' },
-          h('h2', {}, 'Discord'),
-          h('p', { className: 'muted' }, 'Show what you made, ask, and help others making games with Lucarne.'),
-          h('a', { className: 'store-discord', href: DISCORD, target: '_blank', rel: 'noreferrer', html: `${DISCORD_LOGO}Join the Discord` }))),
+        h('section', { className: 'store-panel' },
+          h('p', { className: 'store-label' },
+            h('span', { className: 'store-panel-flame', 'aria-hidden': 'true', html: LUCARNE_FLAME }),
+            "What's new"),
+          latest),
+        discord),
       h('section', { className: 'store-widget' },
         h('div', { className: 'store-widget-head' }, h('h2', {}, 'Newest assets'),
           items.length ? h('button', { type: 'button', className: 'store-more', onclick: () => showTab('assets') }, `All ${items.length} assets`) : ''),
-        items.length ? h('div', { className: 'store-items' }, ...homeCards.map((c) => c.el)) : h('p', { className: 'muted' }, message)),
+        items.length ? h('div', { className: 'store-items store-asset-items' }, ...homeCards.map((c) => c.el)) : h('p', { className: 'muted' }, message)),
       h('section', { className: 'store-widget' },
         h('div', { className: 'store-widget-head' }, h('h2', {}, 'Newest games'),
           gameList.length ? h('button', { type: 'button', className: 'store-more', onclick: () => showTab('games') }, `All ${gameList.length} ${gameList.length === 1 ? 'game' : 'games'}`) : ''),
-        gameList.length ? h('div', { className: 'store-items store-games' }, ...gameList.slice(0, NEWEST_ON_HOME).map(gameCard)) : noGames(gameMessage)),
+        gameList.length ? h('div', { className: 'store-items store-games' }, ...gameList.slice(0, NEWEST_GAMES_ON_HOME).map(gameCard)) : noGames(gameMessage)),
       h('div', { className: 'store-home-lower' },
         earlier,
         makers.length ? h('section', { className: 'store-widget' }, h('h2', {}, 'Top makers'),
@@ -631,8 +600,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
   /** Counts the times the page opened: an answer to an older one is not shown. */
   let opened = 0
-  /** Tells each card when it comes near the screen. */
-  let seen: IntersectionObserver | null = null
   // Read again each time it opens: the store, and the palette its art is shown in, may have changed.
   onPage(async (page) => {
     stop()
@@ -651,20 +618,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       failed = true
     }
     if (now !== opened) return
-    running = []
-    drifting = []
-    releaseShaders()
-    // A card reads its item when it comes near the screen: a store of hundreds opens at once,
-    // and reads only what is looked at. One hidden by the search is never near.
-    seen?.disconnect()
-    seen = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue
-        seen!.unobserve(e.target)
-        // A card that cannot be read says why on itself.
-        ;[...cards, ...homeCards].find((c) => c.el === e.target)?.load().catch(() => {})
-      }
-    }, { rootMargin: '600px 0px' })
     cards = items.map(card)
     list.replaceChildren(...(cards.length ? sortItems(cards, sort.value as Sort).map((c) => c.el) : [h('p', { className: 'muted' }, message)]))
     fillHome(items, message, shown, failed ? message : null)
@@ -673,24 +626,15 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     // top of Home says what the page is.
     showNews(null)
     read(NEWS_PATH.slice(1)).then((data) => now === opened && showNews(parseNews(new TextDecoder().decode(data))), () => {})
-    for (const c of [...cards, ...homeCards]) seen.observe(c.el)
     find()
-    requestAnimationFrame((t) => run(t, now))
   })
 }
 
-/** How fast a strip drifts (CSS pixels a second), and how long it waits at each end and after the pointer leaves it (seconds). */
-const DRIFT_SPEED = 24
-/** How tall a picture on a card is at most (CSS pixels): every card has room for one row of them. */
-const PICTURE_HEIGHT = 96
-const DRIFT_REST = 1.5
+/** Preview bounds in CSS pixels. Each picture uses the largest whole scale that fits. */
+const BIG = { art: { width: 480, height: 160 }, tiles: { width: 256, height: 192 }, map: { width: 720, height: 360 } }
 
-/** How large an item's details show its pictures (CSS pixels): art and shaders within `art` (a
- *  tileset is wide), a map within `map`, each at the largest whole scale that fits. */
-const BIG = { art: { width: 480, height: 160 }, map: { width: 720, height: 360 } }
-
-/** What is wider than tall, in an item's details: shown across their whole width. */
-const WIDE: readonly string[] = [MAPS_DIR, TILES_DIR, FONTS_DIR]
+/** Which previews get a row of their own in an item's details. */
+const WIDE: readonly string[] = [MAPS_DIR, FONTS_DIR]
 
 /** The largest whole scale at which `width`×`height` fits in `box`, 1 at least. */
 function wholeScale(width: number, height: number, box: { width: number; height: number }) {
@@ -702,34 +646,6 @@ interface Part {
   folder: string
   picture?: HTMLCanvasElement
   button?: HTMLButtonElement
-}
-
-/** A strip of pictures (`strip`), where its drift is: `at` along it, `dir` the way it goes,
- *  `rest` the wait left, `held` while the pointer or a finger is on it. */
-interface Drift {
-  el: HTMLElement
-  at: number
-  dir: 1 | -1
-  rest: number
-  held: boolean
-}
-
-/** Moves a strip on by `dt` seconds, when it is longer than its card; marks it so its edges fade. */
-function drift(d: Drift, dt: number) {
-  const room = d.el.scrollWidth - d.el.clientWidth
-  d.el.classList.toggle('store-strip-more', room > 1)
-  if (room <= 1 || d.held) return
-  if (d.rest > 0) {
-    d.rest -= dt
-    return
-  }
-  d.at += d.dir * DRIFT_SPEED * dt
-  if (d.at >= room || d.at <= 0) {
-    d.at = Math.min(room, Math.max(0, d.at))
-    d.dir = d.dir === 1 ? -1 : 1
-    d.rest = DRIFT_REST
-  }
-  d.el.scrollLeft = d.at
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array) {

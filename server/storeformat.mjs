@@ -10,6 +10,8 @@ import { parseShader } from './shaders.mjs'
 export const ITEMS_DIR = 'items'
 /** What an item says of itself: its title, its author, what it is (its description) and its license. */
 export const ITEM_FILE = 'item.json'
+/** The optional 64 × 64 picture of an item for its card. */
+export const THUMBNAIL_FILE = 'thumbnail.png'
 /** The folders of an item that hold its code. */
 export const CODE_FOLDERS = [ACTORS_DIR, SERVICES_DIR, CODE_DIR]
 /** The kinds of things an item holds, as the store shows and filters them, each with its folders. */
@@ -147,7 +149,13 @@ export function checkItem(name, files) {
   needLines(about, ITEM_FILE, [['title', MAX_LINE], ['author', MAX_LINE], ['description', MAX_DESCRIPTION], ['license', MAX_LINE]])
   if (!Object.hasOwn(LICENSES, about.license)) throw new Error(`the license is ${Object.keys(LICENSES).join(' or ')}, not ${about.license}.`)
 
-  const listed = [...files.keys()].filter((f) => f !== ITEM_FILE).sort()
+  const thumbnail = files.has(THUMBNAIL_FILE)
+  if (thumbnail) {
+    const { width, height } = pngSize(files, THUMBNAIL_FILE)
+    if (width !== 64 || height !== 64) throw new Error(`${THUMBNAIL_FILE} is ${width} × ${height}, but needs to be 64 × 64 pixels.`)
+  }
+
+  const listed = [...files.keys()].filter((f) => f !== ITEM_FILE && f !== THUMBNAIL_FILE).sort()
   for (const file of listed) {
     const error = fileError(file)
     if (error) throw new Error(error)
@@ -174,7 +182,7 @@ export function checkItem(name, files) {
     else if (folder === INSTRUMENTS_DIR) needs(files, file, '.wav')
     if ([SPRITES_DIR, TILES_DIR, FONTS_DIR].includes(folder) && file.endsWith('.png')) checkArtSize(files, file)
   }
-  return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed }
+  return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed, ...(thumbnail ? { thumbnail: true } : {}) }
 }
 
 /** Throws unless the item has `file` with that other ending. */
