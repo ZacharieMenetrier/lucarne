@@ -31,6 +31,8 @@ export interface Heard {
   volume: number
   pan: number
   start: boolean
+  /** This player's own `steer` method played it: a guest heard it already (see net/predict.ts). */
+  own?: boolean
 }
 
 interface Ringing {
@@ -97,7 +99,7 @@ export function mixSounds() {
       ring.set(e.sound, { at: e.at, until: now + Math.ceil(e.sound.seconds * TICK_RATE), volume, pan })
       // Played twice in one update: heard once, the last one.
       for (let i = heard.length - 1; i >= 0; i--) if (heard[i].sound === e.sound) heard.splice(i, 1)
-      heard.push({ sound: e.sound, volume, pan, start: true })
+      heard.push({ sound: e.sound, volume, pan, start: true, own: e.by === p })
     }
     out.set(p, heard)
     if (isQuiet()) {

@@ -209,7 +209,7 @@ export class Runner implements Watcher {
       // The display's period too: on one that updates fall on evenly, a guest shows whole pictures.
       if (last) this.measure(time - last)
       last = time
-      view.sendInput(time)
+      view.sendInput(time, false, this.period)
       this.present()
       this.frame = requestAnimationFrame(frame)
     }

@@ -9,7 +9,7 @@
 // `random.state` reads and sets the state, so a game that wants the same loot after loading a
 // save keeps it in the save.
 
-import { currentPhase } from './phase'
+import { checkShared, currentPhase } from './phase'
 
 let a = 0
 let b = 0
@@ -18,6 +18,7 @@ let d = 0
 
 /** Stops `random()` where drawing would make it depend on how often the screen refreshes. */
 function checkPhase() {
+  checkShared('random()')
   const p = currentPhase()
   if (p === 'draw' || p === 'ui') throw new Error('random() while drawing would change the game: draw from values set in a script.')
   if (p === 'condition') throw new Error('random() in an until() condition: an until() condition only reads.')

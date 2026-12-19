@@ -58,7 +58,7 @@ export default class Game extends Service {
 Playing together online needs no networking code in the game: the host runs the only copy of
 the game, and each guest's machine shows what the host sends it (each player's picture, see
 [Players](#players)), and sends its buttons back. The guest's machine runs none of the game's code
-meanwhile: it paints those pictures with its own copy of the game's sprites, fonts, maps,
+meanwhile, but what their own actor does by itself ([below](#moving-at-once)): it paints those pictures with its own copy of the game's sprites, fonts, maps,
 shaders and `render.ts` (the host sends which maps there are, and the tiles the game changed that the guest sees),
 and plays the sounds and music it is told, by name. So joining works at any time, a guest's
 bad connection only ever hurts that guest, and a game for one player plays online as it is.
@@ -120,6 +120,84 @@ An actor is sent again only when what it draws changes; a shader's values are pa
 an effect that plays over time passes when it started and lets the shader count from its `time`
 (`shader('flash').with({ since: this.hitAt })`, [Drawing](drawing.md#shaders)), rather than a
 value that changes at every update.
+
+### Moving at once
+
+A guest's buttons go to the host, and the picture comes back: with a script that reads
+`player.input`, they see their hero move a tenth of a second late. `steer` takes that away:
+
+```ts
+// actors/hero.ts
+import { Actor, animation, number, sprite, type Controls, type Player } from 'lucarne'
+
+export default class Hero extends Actor.with({ box: sprite('hero').box('solid'), speed: number(1.25) }) {
+  body = animation(sprite('hero'))
+
+  join(player: Player) {
+    player.camera.follow(this)
+    this.steer(player, this.walk)               // the method, without the ()
+  }
+
+  walk(controls: Controls) {                    // every update, with that player's buttons
+    this.body.play(sprite(controls.x || controls.y ? 'hero-walk' : 'hero'))
+    this.move(controls.x * this.speed, controls.y * this.speed)
+  }
+}
+```
+
+The host calls `walk` at every update. A guest's machine also calls it for the hero they steer,
+ahead of the host, so it moves the moment they press. **The host decides**: a guest only ever
+sends buttons, and the host takes one step of them per update. When it finds the hero elsewhere
+(someone pushed it), the guest's screen slides to the right place. So a guest who changes their
+copy of the game moves no faster, and goes through no wall.
+
+Their machine draws the hero too, and plays the sounds of `walk`: an attack starts the moment it
+is pressed, and the host says what it hit.
+
+```ts
+  walk(controls: Controls) {
+    if (controls.pressed('west')) {
+      this.swing = 12                           // seen and heard at once
+      sound('slash').play(this)
+    } else if (this.swing > 0) this.swing--
+    this.move(controls.x * this.speed, controls.y * this.speed)
+  }
+
+  *fight(): Script {                            // a script, on the host only: what it hits
+    for (;;) {
+      if (this.swing > 0) this.occupy('blade', this.body.sprite.box('blade'))
+      for (const s of this.touching(Slime, 'blade', 'hurt')) s.hurtBy(this)
+      yield wait()
+    }
+  }
+
+  draw() {
+    screen.sprite(this.body.sprite)
+    if (this.swing > 0) screen.sprite(sprite('sword'))
+  }
+```
+
+- `walk` is what the actor does by itself: it reads `controls` (`x`, `y`, `down`, `pressed`) and the
+  actor's own fields, calls `move` or `place`, sets `x`, `y`, `box` and those fields, plays an
+  animation or a sound. `mapAt()` and `tileAt()` work (a ladder, ice). Anything else throws, in a
+  game for one player too: `find()`, `use()`, `spawn()`, `touching()`, `random()`, `time`. Count time
+  in a field.
+- The fields a guest's machine gets are numbers, texts, flags, null, lists and objects of them,
+  the actor's animations, sprites, and players. Another actor, a signal or a `#private` field is
+  not sent: `walk` must not need it.
+- `draw()` may read anything on the host. When it reads what a guest's machine does not have
+  (`find()`, `use()`, another actor), that guest sees the hero drawn by the host, late, and the
+  browser's console says why. Keep what it draws in the actor's fields.
+- Hits, coins, doors and what an attack does stay in scripts, which only the host runs: they are
+  seen when it answers. So is what is an actor of its own, an arrow or a sword with a file in `actors/`.
+- The other actors are seen a moment late: a guest may be hit by what they just dodged.
+- A player steers one actor at a time, the last one given (a boat, then the hero again).
+  `steer` returns its script: `.stop()` ends it. A frozen actor is not steered.
+- Buttons a game holds with `player.input.hold()` (touch controls it draws) steer too, but from the
+  host: they are seen late, as everything else.
+
+### What a guest feels
+
 A guest feels the time its buttons take to reach the host and the picture to come back. It
 sends a key or a touch the moment it is pressed or let go, and paints the pictures on a
 steady clock of its own, just late enough for nearly all of them to be there, so that motion

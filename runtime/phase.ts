@@ -9,7 +9,11 @@
 // Outside every phase (`idle`) the engine itself is working: loading a game, a test, the AI
 // handle between steps. Nothing is refused then.
 
-export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'condition' | 'camera' | 'draw' | 'ui' | 'picture' | 'render'
+// An actor's `steer` method has two phases of its own: it runs in the game (`steer`), and ahead of
+// it on the machine of the guest who steers (`predict`, see net/predict.ts), where there is no
+// world but the walls. Both refuse the same things, so a game finds out playing alone.
+
+export type Phase = 'idle' | 'top-level' | 'start' | 'update' | 'steer' | 'predict' | 'condition' | 'camera' | 'draw' | 'ui' | 'picture' | 'render'
 
 let phase: Phase = 'idle'
 
@@ -43,6 +47,51 @@ export function checkChange(what: string) {
   throw new Error(refusal(what))
 }
 
+/** As `checkChange`, for what an actor's `steer` method may do too: moving itself, playing a sound. */
+export function checkSteer(what: string) {
+  if (phase !== 'steer' && phase !== 'predict') checkChange(what)
+}
+
+/** Throws in an actor's `steer` method, for what differs on the machine of the guest who steers. */
+export function checkSteered(what: string) {
+  if (phase === 'steer' || phase === 'predict') throw new Error(refusal(what))
+}
+
+/** As `checkSteered`, and in that actor's `draw()` there too: what only the host's world has. */
+export function checkShared(what: string) {
+  checkSteered(what)
+  if (drawingAhead) throw new Error(`${what} in draw()`)
+}
+
+let drawingAhead = false
+
+/** Runs an actor's `draw()` on the machine of the guest who steers it (see net/predict.ts). */
+export function drawAhead(fn: () => void) {
+  drawingAhead = true
+  try {
+    inPhase('draw', fn)
+  } finally {
+    drawingAhead = false
+  }
+}
+
+let steerer: unknown = null
+
+/** Runs a player's `steer` method: the sounds it plays are theirs to hear at once (see `steererNow`). */
+export function steeredBy(player: unknown, fn: () => void) {
+  steerer = player
+  try {
+    inPhase('steer', fn)
+  } finally {
+    steerer = null
+  }
+}
+
+/** The player whose `steer` method runs now, if any. */
+export function steererNow(): unknown {
+  return steerer
+}
+
 /**
  * Throws in render.ts, which sees the frame and never the world: it runs for every displayed
  * frame, on every machine, so what it read there would differ from one display to another.
@@ -64,6 +113,9 @@ export function refusal(what: string): string {
       return `${what} in an until() condition: an until() condition only reads.`
     case 'camera':
       return `${what} in the look of camera.follow(actor, look): it only says where to look. Change the game in a script.`
+    case 'steer':
+    case 'predict':
+      return `${what} in the method given to steer(): it also runs ahead on the machine of the guest who steers, which has the walls and this actor's own fields, nothing else. Do it in a script, and leave what the method needs in a field.`
     case 'picture':
       return `${what} while the editor draws actors: a field initializer only sets the actor's own state. Do it in create().`
     case 'render':

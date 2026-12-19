@@ -26,7 +26,7 @@
 //   listed instead (`heardSounds`), so a script still knows what was played.
 
 import { audioContext, bufferOf, fade, soundsChannel } from './audio'
-import { checkChange } from '../phase'
+import { checkChange, checkSteer, currentPhase, steererNow } from '../phase'
 import type { Player } from '../players'
 import { RATE } from './sound'
 import { renderSound, type Sound as Drawing } from './sfx'
@@ -50,6 +50,8 @@ export interface Played {
   sound: Sound
   at: Where
   to: Player | null
+  /** Whose `steer` method played it, if one did. */
+  by: Player | null
 }
 
 /** Played since the last mix (see hearing.ts). */
@@ -95,19 +97,25 @@ export class Sound {
    * there.
    */
   play(at?: { readonly x: number; readonly y: number }) {
-    checkChange('play()')
+    checkSteer('play()')
     if (at !== undefined && (typeof at !== 'object' || at === null || typeof at.x !== 'number' || typeof at.y !== 'number')) {
       throw new Error(`${this.name}.play(${String(at)}): play() takes an actor or a point { x, y }, or nothing.`)
     }
+    const e: Played = { sound: this, at: at ?? null, to: null, by: steererNow() as Player | null }
+    // Run ahead on a guest's machine: it is heard there at once, or again (see net/predict.ts).
+    if (currentPhase() === 'predict') {
+      ahead.push(e)
+      return
+    }
     this.make()
-    played.push({ sound: this, at: at ?? null, to: null })
+    played.push(e)
   }
 
   /** @internal Played for one player alone (`player.play(s)`). */
   playFor(player: Player) {
     checkChange('play()')
     this.make()
-    played.push({ sound: this, at: null, to: player })
+    played.push({ sound: this, at: null, to: player, by: null })
   }
 
   /** @internal How long it rings, in seconds (its first take). */
@@ -178,6 +186,16 @@ let worker: Worker | null = null
 export function takePlayed(): Played[] {
   const out = played
   played = []
+  return out
+}
+
+/** What an actor's `steer` method played ahead of the host, on the machine of the guest who steers. */
+let ahead: Played[] = []
+
+/** @internal What was played ahead since the last call. */
+export function takeAhead(): Played[] {
+  const out = ahead
+  ahead = []
   return out
 }
 

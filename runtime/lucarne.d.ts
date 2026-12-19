@@ -91,6 +91,21 @@ type Button = 'left' | 'right' | 'up' | 'down' | 'south' | 'east' | 'west' | 'no
  */
 type Device = 'keyboard' | 'xbox' | 'playstation' | 'nintendo' | 'gamepad' | 'touch' | 'mouse';
 /**
+ * The buttons given to the method of `actor.steer(player, this.walk)`: the same for that update
+ * on the machine running the game and on the player's own.
+ */
+declare class Controls {
+  private before;
+  /** Horizontal direction: -1 (left), 0 or 1 (right). */
+  get x(): number;
+  /** Vertical direction: -1 (up), 0 or 1 (down). */
+  get y(): number;
+  /** Is the button held? */
+  down(button: Button): boolean;
+  /** Was the button pressed just now (true for one update only)? A script that takes the press (`yield press(button)`) does not hide it here. */
+  pressed(button: Button): boolean;
+}
+/**
  * A finger on the screen, or the mouse: where it is, on the screen, in game pixels. The same
  * object for as long as it touches, so a script can follow a drag:
  *
@@ -236,6 +251,101 @@ declare class Signal extends Waiting {
 }
 /** A new signal: usually a field of a service or an actor. */
 export declare function signal(): Signal;
+/** One of the game's songs (songs/<name>.json): what `player.music` takes. */
+declare class Song {
+  readonly name: string;
+}
+/** The song named `name` (songs/<name>.json). */
+export declare function song(name: string): Song;
+declare class Sound {
+  readonly name: string;
+  private buffers;
+  private last;
+  private playing;
+  /**
+   * Plays the sound from its start (if it was still ringing for a player, it starts over).
+   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
+   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
+   * there.
+   */
+  play(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): void;
+  /** Any take but the last one played. */
+  private pick;
+}
+/** The sound named `name` (sounds/<name>.json). */
+export declare function sound(name: string): Sound;
+/**
+ * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
+ * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
+ *
+ *   player.volume.music = 0.5
+ *
+ * Each player has their own, heard on their machine: a guest's options menu, drawn by the
+ * host's game, sets theirs. Nothing remembers it: a fresh game starts at 1. A game that lets
+ * players change it keeps it in its saves and sets it again when it starts (or when they
+ * join, under `player.id`).
+ */
+declare class Volume {
+  private levels;
+  /** All of it: the music and the sounds. */
+  get all(): number;
+  set all(v: number);
+  /** The songs (`player.music`). */
+  get music(): number;
+  set music(v: number);
+  /** The sounds (`sound(…).play()`). */
+  get sounds(): number;
+  set sounds(v: number);
+}
+/** Someone playing: player 1 at the machine running the game, the others online. */
+declare class Player {
+  /** What this player holds and presses. Player 1's is `input`. */
+  readonly input: Input;
+  /** What this player's screen shows. Player 1's is `camera`. */
+  readonly camera: Camera;
+  /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
+  readonly volume: Volume;
+  private song;
+  /**
+   * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
+   * The machine running the game is 1.
+   */
+  get number(): number;
+  /**
+   * Who they are, the same every time they play on that machine: keep their own things in the
+   * game's saves under it (`saves.write(\`player-${player.id}\`, …)`), to find them when they
+   * come back.
+   */
+  get id(): string;
+  /**
+   * The song this player hears (null: none). Setting the song already playing changes
+   * nothing; another one fades the old one out quickly and starts from its beginning.
+   * Music for everyone is a loop over `players`.
+   */
+  get music(): Song | null;
+  set music(s: Song | null);
+  /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
+  play(s: Sound): void;
+  /** Waits until this player presses the button (as `press()` does for player 1). */
+  press(button: Button): Waitable;
+  /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
+  tap(area?: ScreenArea): Script<Pointer>;
+  /** Whose a wait is, for `lucarne.scripts()`: nobody's name for player 1. */
+  private whose;
+}
+export declare const players: readonly Player[];
+/**
+ * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
+ * Each player is given once (one script usually waits for them, in a loop). After
+ * `game.restart()`, the players still online join again, in number order. Player 1 never
+ * joins: they are there from the start (`players[0]`).
+ */
+export declare function joined(): Script<Player>;
+/** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
+export declare function left(): Script<Player>;
 /**
  * One frame of a sprite, at a place: what `sprite()` and `anim.sprite` give, and what
  * `screen.sprite()` draws. It never changes; `at()` gives another.
@@ -426,6 +536,23 @@ export declare class Actor {
    */
   start(script: Generator<unknown, unknown, unknown>): ScriptHandle;
   /**
+   * A player steers this actor: `step`, one of its methods, is called at every update from the
+   * next one with their buttons. Online, the machine of a guest who steers also runs it ahead,
+   * at once, so that their own actor answers without waiting for the host, whose game still
+   * decides: what it finds otherwise is put right on their screen.
+   *
+   *   create() { this.steer(this.player, this.walk) }
+   *   walk(controls: Controls) { this.move(controls.x * this.speed, controls.y * this.speed) }
+   *
+   * So `step` is only what the actor does by itself: it reads the buttons and the actor's own
+   * fields, moves the actor, sets those fields (a sword swinging for 12 updates), plays its
+   * animation and sounds. Their machine draws the actor too, so all of it shows at once. Hits,
+   * coins and everything else are a script's. A player steers one
+   * actor at a time, the last one given to them. Stops with the script it returns, and waits
+   * while the actor is frozen.
+   */
+  steer(player: Player, step: (controls: Controls) => void): ScriptHandle;
+  /**
    * Moves by (dx, dy), drawn smoothly between its two positions. An actor with a `box`
    * slides along the walls and the other actors' boxes whose tags collide with its own, and
    * around the corners it only clips. Returns whether it went the whole way (false: something
@@ -589,101 +716,6 @@ interface Area {
 export declare function actorsIn(area: Area): Actor[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[];
-/** One of the game's songs (songs/<name>.json): what `player.music` takes. */
-declare class Song {
-  readonly name: string;
-}
-/** The song named `name` (songs/<name>.json). */
-export declare function song(name: string): Song;
-declare class Sound {
-  readonly name: string;
-  private buffers;
-  private last;
-  private playing;
-  /**
-   * Plays the sound from its start (if it was still ringing for a player, it starts over).
-   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
-   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
-   * there.
-   */
-  play(at?: {
-    readonly x: number;
-    readonly y: number;
-  }): void;
-  /** Any take but the last one played. */
-  private pick;
-}
-/** The sound named `name` (sounds/<name>.json). */
-export declare function sound(name: string): Sound;
-/**
- * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
- * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
- *
- *   player.volume.music = 0.5
- *
- * Each player has their own, heard on their machine: a guest's options menu, drawn by the
- * host's game, sets theirs. Nothing remembers it: a fresh game starts at 1. A game that lets
- * players change it keeps it in its saves and sets it again when it starts (or when they
- * join, under `player.id`).
- */
-declare class Volume {
-  private levels;
-  /** All of it: the music and the sounds. */
-  get all(): number;
-  set all(v: number);
-  /** The songs (`player.music`). */
-  get music(): number;
-  set music(v: number);
-  /** The sounds (`sound(…).play()`). */
-  get sounds(): number;
-  set sounds(v: number);
-}
-/** Someone playing: player 1 at the machine running the game, the others online. */
-declare class Player {
-  /** What this player holds and presses. Player 1's is `input`. */
-  readonly input: Input;
-  /** What this player's screen shows. Player 1's is `camera`. */
-  readonly camera: Camera;
-  /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
-  readonly volume: Volume;
-  private song;
-  /**
-   * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
-   * The machine running the game is 1.
-   */
-  get number(): number;
-  /**
-   * Who they are, the same every time they play on that machine: keep their own things in the
-   * game's saves under it (`saves.write(\`player-${player.id}\`, …)`), to find them when they
-   * come back.
-   */
-  get id(): string;
-  /**
-   * The song this player hears (null: none). Setting the song already playing changes
-   * nothing; another one fades the old one out quickly and starts from its beginning.
-   * Music for everyone is a loop over `players`.
-   */
-  get music(): Song | null;
-  set music(s: Song | null);
-  /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
-  play(s: Sound): void;
-  /** Waits until this player presses the button (as `press()` does for player 1). */
-  press(button: Button): Waitable;
-  /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
-  tap(area?: ScreenArea): Script<Pointer>;
-  /** Whose a wait is, for `lucarne.scripts()`: nobody's name for player 1. */
-  private whose;
-}
-export declare const players: readonly Player[];
-/**
- * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
- * Each player is given once (one script usually waits for them, in a loop). After
- * `game.restart()`, the players still online join again, in number order. Player 1 never
- * joins: they are there from the start (`players[0]`).
- */
-export declare function joined(): Script<Player>;
-/** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
-export declare function left(): Script<Player>;
 interface TextOptions {
   /** The font to write with (the game's font by default). */
   font?: Font;
@@ -1070,4 +1102,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Controls, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

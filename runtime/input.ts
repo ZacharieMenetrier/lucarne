@@ -153,6 +153,51 @@ export interface Held {
   device?: Device
   /** What their letter keys print, in LETTER_BUTTONS' order: unchanged when not given. */
   keys?: string
+  /** What `steer` takes for this update, as bits: a guest's buttons step by step (see net/predict.ts). `buttons` when not given. */
+  steer?: number
+}
+
+/** Buttons as bits, in BUTTONS' order: as they go over the network. */
+export function bitsOf(buttons: Iterable<Button>): number {
+  let bits = 0
+  for (const b of buttons) bits |= 1 << BUTTONS.indexOf(b)
+  return bits
+}
+
+/**
+ * The buttons given to the method of `actor.steer(player, this.walk)`: the same for that update
+ * on the machine running the game and on the player's own.
+ */
+export class Controls {
+  /** @internal What is held, and what was the update before, as bits. */
+  bits = 0
+  private before = 0
+
+  /** Horizontal direction: -1 (left), 0 or 1 (right). */
+  get x(): number {
+    return (this.down('right') ? 1 : 0) - (this.down('left') ? 1 : 0)
+  }
+
+  /** Vertical direction: -1 (up), 0 or 1 (down). */
+  get y(): number {
+    return (this.down('down') ? 1 : 0) - (this.down('up') ? 1 : 0)
+  }
+
+  /** Is the button held? */
+  down(button: Button): boolean {
+    return (this.bits & (1 << BUTTONS.indexOf(button))) !== 0
+  }
+
+  /** Was the button pressed just now (true for one update only)? A script that takes the press (`yield press(button)`) does not hide it here. */
+  pressed(button: Button): boolean {
+    return this.down(button) && (this.before & (1 << BUTTONS.indexOf(button))) === 0
+  }
+
+  /** @internal What is held for the next update. */
+  feed(bits: number) {
+    this.before = this.bits
+    this.bits = bits
+  }
 }
 
 /**
@@ -235,6 +280,8 @@ export class Input {
   /** What the game's code holds for the next update (see `hold`). */
   private readonly holding = new Set<Button>()
   private list: Pointer[] = []
+  /** @internal The same buttons for `actor.steer` (see `Controls`). */
+  readonly controls = new Controls()
 
   /**
    * The fingers on the screen, and the mouse when it is over it, in the order they came: each
@@ -299,6 +346,8 @@ export class Input {
   feed(held: Held) {
     this.before = this.now
     this.now = new Set(held.buttons)
+    // What the game's code holds steers too: a guest's touch controls are the game's, run here.
+    this.controls.feed((held.steer ?? bitsOf(this.now)) | bitsOf(this.holding))
     for (const b of this.holding) this.now.add(b)
     this.holding.clear()
     this.taken.clear()
@@ -337,6 +386,8 @@ export class Input {
     this.list = []
     this.x = 0
     this.y = 0
+    this.controls.feed(0)
+    this.controls.feed(0)
   }
 }
 

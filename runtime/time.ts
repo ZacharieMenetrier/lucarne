@@ -10,6 +10,7 @@
 // update, drawn the same way (see "Motion" in world.ts).
 
 import { TICK_RATE } from './game'
+import { checkSteered } from './phase'
 
 /** The update under way, or the last one done: 0 before the first. */
 let update = 0
@@ -17,15 +18,30 @@ let update = 0
 let updating = false
 
 /** Updates done: during an update, the ones before it. */
-const done = () => (updating ? update - 1 : update)
+const done = () => ahead ?? (updating ? update - 1 : update)
+
+/** The host's count, while a guest's machine draws the actor they steer (see net/predict.ts). */
+let ahead: number | null = null
+
+/** Runs `fn` with the clock at `updates`. */
+export function atUpdate(updates: number, fn: () => void) {
+  ahead = updates
+  try {
+    fn()
+  } finally {
+    ahead = null
+  }
+}
 
 export const time = {
   /** Updates since the game started (60 per second). */
   get ticks() {
+    checkSteered('time')
     return done()
   },
   /** Milliseconds since the game started. */
   get ms() {
+    checkSteered('time')
     return (done() * 1000) / TICK_RATE
   },
 }

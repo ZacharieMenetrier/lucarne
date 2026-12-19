@@ -24,7 +24,7 @@ import { checkChange } from './phase'
 import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
 import { Song } from './sound/music'
 import type { Sound } from './sound/sounds'
-import { Camera, addCamera, camera, dropCamera } from './world'
+import { Camera, addCamera, camera, dropCamera, type Steering } from './world'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
 export const MAX_PLAYERS = 8
@@ -93,6 +93,8 @@ export class Player {
   /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
   readonly volume = new Volume()
   private song: Song | null = null
+  /** @internal The actor they steer, if any (see `Actor.steer`). */
+  steers: Steering | null = null
   /** @internal Still in the game. */
   here = true
 

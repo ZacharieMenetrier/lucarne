@@ -20,6 +20,8 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   `render.ts`'s `render()`.
   There is no `update()`: what runs over time is a script, a `function*` started with
   `this.start()`, which yields what it waits for (`wait()`, `press('south')`, `until(…)`).
+- Online, the hero each player moves is steered (`this.steer(player, this.walk)`), so that a
+  guest sees it move at once ([Moving at once](players.md#moving-at-once)).
 - An actor draws only itself; only `services/game.ts` draws the ground (`draw()`) and the UI
   (`ui()`). The engine has no dialogue box, menu or HUD: they are the game's own code.
 - `draw()` says how a thing looks: a color, or a shader (`shaders/<name>.glsl`) wherever a
@@ -65,7 +67,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [world.md](world.md) | The World page, placing actors and sprites on maps, ids |
 | [boxes.md](boxes.md) | Boxes and tags, walls and the collision matrix, hits and hurts |
 | [input.md](input.md) | Buttons, devices, pointers and touch |
-| [players.md](players.md) | Players, each one's screen, playing online |
+| [players.md](players.md) | Players, each one's screen, playing online, moving at once |
 | [music.md](music.md) | The Music page, songs, instruments, playing music |
 | [sounds.md](sounds.md) | The Sounds page, sound effects, volume |
 | [testing.md](testing.md) | Playing and checking a game from a script (`window.lucarne`) |

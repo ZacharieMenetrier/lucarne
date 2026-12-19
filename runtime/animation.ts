@@ -71,7 +71,7 @@ class Playing implements Animation {
 
   constructor(
     s: Sprite,
-    private readonly clock: Clock,
+    readonly clock: Clock,
     speed: number,
   ) {
     this.art = s.art
@@ -117,6 +117,19 @@ class Playing implements Animation {
   /** How far it has played, in milliseconds of its sprite. */
   position(): number {
     return this.anchorPos + (this.now() - this.anchorAt) * this._speed
+  }
+
+  /** The same while it plays on: sent only when something changes. */
+  text(): AnimationText {
+    return [this.art.name, this.anchorPos - this.anchorAt * this._speed, this._speed, this._x, this._y, this._flipX]
+  }
+
+  from(start: number, x: number, y: number, flipX: boolean) {
+    this.anchorAt = 0
+    this.anchorPos = start
+    this._x = x
+    this._y = y
+    this._flipX = flipX
   }
 
   get frame(): number {
@@ -178,6 +191,21 @@ function checkChanging(what: string) {
   const p = currentPhase()
   if (p === 'draw' || p === 'ui') throw new Error(`${what} during draw: draw() and ui() only draw. Play animations in a script.`)
   if (p === 'condition') throw new Error(`${what} in an until() condition: an until() condition only reads.`)
+}
+
+/** @internal An animation as sent to the guest who steers its actor: its sprite, where it was when its clock was at 0, speed, x, y, flipX. */
+export type AnimationText = [string, number, number, number, number, boolean]
+
+/** @internal What an animation on that clock is now; null for one on another (a service's): it is not sent. */
+export function animationText(a: Animation, clock: OwnerState): AnimationText | null {
+  return (a as Playing).clock === clock ? (a as Playing).text() : null
+}
+
+/** @internal The same animation, on this clock. */
+export function animationFrom(art: Art, [, start, speed, x, y, flipX]: AnimationText, clock: OwnerState): Animation {
+  const a = new Playing(art.stills[0], clock, speed)
+  a.from(start, x, y, flipX)
+  return a
 }
 
 /** Until a sprite played once from a `play()`, or another play replaced it. */

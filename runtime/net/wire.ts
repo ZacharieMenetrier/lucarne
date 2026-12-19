@@ -25,6 +25,8 @@ export interface Wire {
   cam: [number, number, number, number]
   ground: string
   ui: string
+  /** The actor this player steers, as text (see predict.ts): '' for none. */
+  steers?: string
   /** Which maps are in the world (see `worldText` in maps.ts). */
   world: string
   /** The changed cells seen, `"<map> <place>"` to what each holds (see `editedCells` in maps.ts). */
@@ -42,6 +44,8 @@ export interface Delta {
   ground?: string
   ui?: string
   world?: string
+  /** Who they steer, when it changed. */
+  steers?: string
   /** Changed cells seen that the guest does not have so: [key, what it holds]. None if left out. */
   cells?: [string, string][]
   /** Cells no longer sent: as their file has them again, or out of sight. None if left out. */
@@ -206,6 +210,7 @@ export function diff(base: Wire | null, next: Wire): Delta {
   if (!base || base.ground !== next.ground) d.ground = next.ground
   if (!base || base.ui !== next.ui) d.ui = next.ui
   if (!base || base.world !== next.world) d.world = next.world
+  if ((base?.steers ?? '') !== (next.steers ?? '')) d.steers = next.steers ?? ''
   // A game that changes no tile sends neither.
   for (const [k, text] of next.cells) if (base?.cells.get(k) !== text) (d.cells ??= []).push([k, text])
   if (base) for (const k of base.cells.keys()) if (!next.cells.has(k)) (d.plain ??= []).push(k)
@@ -228,7 +233,7 @@ export function apply(base: Wire | null, d: Delta): Wire {
   }
   for (const [order, x, y, fx, fy, layer] of d.at) at.set(order, [x, y, fx, fy, layer])
   for (const [order, text] of d.calls) calls.set(order, text)
-  return { ms: d.ms, cam: d.cam, ground: d.ground ?? base?.ground ?? '[]', ui: d.ui ?? base?.ui ?? '[]', world: d.world ?? base?.world ?? EMPTY_WORLD, cells, at, calls }
+  return { ms: d.ms, cam: d.cam, ground: d.ground ?? base?.ground ?? '[]', ui: d.ui ?? base?.ui ?? '[]', world: d.world ?? base?.world ?? EMPTY_WORLD, steers: d.steers ?? base?.steers, cells, at, calls }
 }
 
 /**

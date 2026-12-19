@@ -30,9 +30,11 @@
 import { clearLine, collide, type Box, type Rect, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
 import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, turnedAround, type Home, type MapRect, type Placement, type Turn } from './maps'
-import { blame, checkChange, checkWorld, currentPhase, inPhase } from './phase'
+import type { Controls } from './input'
+import { blame, checkChange, checkShared, checkSteer, checkWorld, currentPhase, inPhase, steeredBy } from './phase'
+import type { Player } from './players'
 import { screen } from './screen'
-import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
+import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, wait, type Script, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
 import { artLayer, defaultLayer, layerIndex, layerName, type Layer } from './layers'
 import { bit, collidesWith, tagName, tagSlot, type Tag } from './tags'
@@ -386,7 +388,7 @@ export class Actor {
     return this[track].x
   }
   set x(v: number) {
-    checkChange('setting x')
+    checkSteer('setting x')
     checkPosition(this, 'x', v)
     const k = this[track]
     moving(k)
@@ -398,7 +400,7 @@ export class Actor {
     return this[track].y
   }
   set y(v: number) {
-    checkChange('setting y')
+    checkSteer('setting y')
     checkPosition(this, 'y', v)
     const k = this[track]
     moving(k)
@@ -420,7 +422,7 @@ export class Actor {
     return this[track].box
   }
   set box(v: Box | BoxInit | null) {
-    checkChange('setting box')
+    checkSteer('setting box')
     const k = this[track]
     k.box = boxReach(checkBox(v, `${nameOf(this)}.box = ${JSON.stringify(v)}`))
     relist(k)
@@ -485,6 +487,33 @@ export class Actor {
   }
 
   /**
+   * A player steers this actor: `step`, one of its methods, is called at every update from the
+   * next one with their buttons. Online, the machine of a guest who steers also runs it ahead,
+   * at once, so that their own actor answers without waiting for the host, whose game still
+   * decides: what it finds otherwise is put right on their screen.
+   *
+   *   create() { this.steer(this.player, this.walk) }
+   *   walk(controls: Controls) { this.move(controls.x * this.speed, controls.y * this.speed) }
+   *
+   * So `step` is only what the actor does by itself: it reads the buttons and the actor's own
+   * fields, moves the actor, sets those fields (a sword swinging for 12 updates), plays its
+   * animation and sounds. Their machine draws the actor too, so all of it shows at once. Hits,
+   * coins and everything else are a script's. A player steers one
+   * actor at a time, the last one given to them. Stops with the script it returns, and waits
+   * while the actor is frozen.
+   */
+  steer(player: Player, step: (controls: Controls) => void): ScriptHandle {
+    checkLive(this)
+    checkChange('steer()')
+    const name = typeof step === 'function' ? step.name : ''
+    if (!name || (this as unknown as Record<string, unknown>)[name] !== step) {
+      throw new Error(`${nameOf(this)}.steer(player, step): step is one of its methods, without the (): this.steer(player, this.walk).`)
+    }
+    if (!player?.input?.controls) throw new Error(`${nameOf(this)}.steer(player, this.${name}): the first one is a player, players[0] or the one joined() gave.`)
+    return startScript(this[track], steering({ actor: this, method: name }, player, step))
+  }
+
+  /**
    * Moves by (dx, dy), drawn smoothly between its two positions. An actor with a `box`
    * slides along the walls and the other actors' boxes whose tags collide with its own, and
    * around the corners it only clips. Returns whether it went the whole way (false: something
@@ -492,7 +521,7 @@ export class Actor {
    */
   move(dx: number, dy: number): boolean {
     checkLive(this)
-    checkChange('move()')
+    checkSteer('move()')
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error(`${nameOf(this)}.move(${dx}, ${dy}): a move is two numbers.`)
     const k = this[track]
     const box = k.box
@@ -563,7 +592,7 @@ export class Actor {
    */
   place(x: number, y: number) {
     checkLive(this)
-    checkChange('place()')
+    checkSteer('place()')
     checkPosition(this, 'x', x)
     checkPosition(this, 'y', y)
     const k = this[track]
@@ -608,6 +637,7 @@ export class Actor {
   touching<T extends Actor>(Type: ActorClass<T>, mine: Tag, theirs: Tag): T[]
   touching<T extends Actor = Actor>(Type?: ActorClass<T>, mine?: Tag, theirs?: Tag): T[] {
     checkLive(this)
+    checkShared('touching()')
     const k = this[track]
     if (mine !== undefined || theirs !== undefined) return areasTouching(this, Type, mine, theirs) as T[]
     const b = k.box
@@ -627,11 +657,31 @@ export class Actor {
   }
 }
 
+/** @internal Who a player steers, and with which of its methods. */
+export interface Steering {
+  readonly actor: Actor
+  readonly method: string
+}
+
+function* steering(s: Steering, player: Player, step: (controls: Controls) => void): Script {
+  player.steers = s
+  try {
+    for (;;) {
+      yield wait()
+      if (player.steers !== s) return
+      steeredBy(player, () => step.call(s.actor, player.input.controls))
+    }
+  } finally {
+    if (player.steers === s) player.steers = null
+  }
+}
+
 /** A link's property: the target, looked up on every read (null once it is removed). */
 function defineLink(actor: Actor, name: string, id: string | null) {
   let target = id
   Object.defineProperty(actor, name, {
     enumerable: true,
+    configurable: true,
     get: () => (target === null || currentPhase() === 'picture' ? null : (ids.get(target) ?? null)),
     set: (v: unknown) => {
       checkChange(`setting ${name}`)
@@ -1038,6 +1088,43 @@ export function placeSprites() {
 /** The placed sprites the grid found near a move (kept, not to allocate). */
 const sceneryNearMove: Scenery[] = []
 
+/** An actor's box in the world: its left, top, width, height, and its tag's slot. */
+export type WallBox = readonly [number, number, number, number, number]
+
+/** The other actors' boxes around the one a guest steers, as the host sent them: there are no actors on its machine. */
+let hostWalls: readonly WallBox[] | null = null
+
+/** @internal Runs `fn` with the host's actors as walls, instead of this machine's (see net/predict.ts). */
+export function amongWalls(list: readonly WallBox[], fn: () => void) {
+  hostWalls = list
+  try {
+    fn()
+  } finally {
+    hostWalls = null
+  }
+}
+
+/** @internal The boxes of the other actors that stop this one, at most `reach` pixels from its own. */
+export function wallsAround(actor: Actor, reach: number): WallBox[] {
+  const me = actor[track]
+  const b = me.box
+  if (!b) return []
+  const mask = collidesWith(b.slot)
+  const left = me.x + b.x - reach
+  const top = me.y + b.y - reach
+  const right = me.x + b.x + b.width + reach
+  const bottom = me.y + b.y + b.height + reach
+  const out: WallBox[] = []
+  for (const k of grid.near(left, top, right, bottom)) {
+    const o = k.box
+    if (!o || k === me || !(mask & bit(o.slot))) continue
+    const x = k.x + o.x
+    const y = k.y + o.y
+    if (x <= right && x + o.width >= left && y <= bottom && y + o.height >= top) out.push([x, y, o.width, o.height, o.slot])
+  }
+  return out
+}
+
 /** The actor moving (its own box is not a wall to it). */
 let mover: Actor | null = null
 /** The tags the box moving (or asking `canReach`) collides with, as a mask (see tags.ts). */
@@ -1053,6 +1140,13 @@ let moverMask = 0
 function walls(left: number, top: number, right: number, bottom: number, out: Rects) {
   fixedWalls(left, top, right, bottom, out)
   nearMove.length = 0
+  if (hostWalls) {
+    for (const [x, y, width, height, slot] of hostWalls) {
+      if (!(moverMask & bit(slot)) || x > right || x + width < left || y > bottom || y + height < top) continue
+      out.add(x, y, width, height)
+    }
+    return
+  }
   for (const k of grid.near(left, top, right, bottom, nearMove)) {
     const b = k.box
     if (!b || k.actor === mover || !(moverMask & bit(b.slot))) continue
@@ -1215,6 +1309,13 @@ export function shownAt(c: Camera): Point {
   return { x: c.x + o.x, y: c.y + o.y }
 }
 
+/** @internal The top left of a screen with `at` in the middle, kept inside a map. */
+export function cornerOf(at: Point, m: MapRect | null): Point {
+  const x = at.x - screen.width / 2
+  const y = at.y - screen.height / 2
+  return m ? { x: within(x, m.x, m.x + m.width - screen.width), y: within(y, m.y, m.y + m.height - screen.height) } : { x, y }
+}
+
 /**
  * Centers a camera on its actor, or where its `look` says, inside the actor's map. Returns
  * whether it changed map.
@@ -1222,13 +1323,10 @@ export function shownAt(c: Camera): Point {
 function centerOn(c: Camera, actor: Actor | null) {
   if (!actor) return false
   const at = c.aim ? aimOf(c.aim) : actor
-  c.x = at.x - screen.width / 2
-  c.y = at.y - screen.height / 2
   const m = mapAt(actor.x, actor.y)
-  if (m) {
-    c.x = within(c.x, m.x, m.x + m.width - screen.width)
-    c.y = within(c.y, m.y, m.y + m.height - screen.height)
-  }
+  const to = cornerOf(at, m)
+  c.x = to.x
+  c.y = to.y
   const changed = (m?.name ?? null) !== c.inMap
   c.inMap = m?.name ?? null
   return changed
@@ -1275,6 +1373,7 @@ export function worldActors(): readonly Actor[] {
  */
 export function find<T extends Actor>(Type: abstract new (...a: any) => T): T | null {
   checkWorld('find()')
+  checkShared('find()')
   let kinds = kindsOf.get(Type)
   if (!kinds) {
     kinds = [...byClass.keys()].filter((c) => c === Type || c.prototype instanceof Type)
@@ -1299,6 +1398,7 @@ export function byId(id: string): Actor | null
 export function byId<T extends Actor>(id: string, Type: abstract new (...a: any) => T): T | null
 export function byId(id: string, Type?: abstract new (...a: any) => Actor): Actor | null {
   checkWorld('byId()')
+  checkShared('byId()')
   if (currentPhase() === 'picture') return null
   const a = ids.get(id) ?? null
   if (a && Type && !(a instanceof Type)) throw new Error(`byId(${JSON.stringify(id)}, ${Type.name}): that is ${nameOf(a)}, no ${typeName(Type)}.`)
@@ -1337,6 +1437,7 @@ export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[]
 export function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[]
 export function actorsIn(area: Area, Type?: ActorClass<Actor>, tag?: Tag): Actor[] {
   checkWorld('actorsIn()')
+  checkShared('actorsIn()')
   if (tag !== undefined) {
     const slot = tagSlot(tag, `actorsIn(area, ${Type?.name ?? 'Actor'}, ${JSON.stringify(tag)})`)
     return inOrder(areasIn(area.x, area.y, area.x + area.width, area.y + area.height, slot, Type ?? null, null, [], new Set()))
