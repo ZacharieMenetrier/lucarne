@@ -216,12 +216,16 @@ button.active {
 /* The pages, next to the menu, on a sunken strip. The one shown is a flat chip. */
 .editor-switch {
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 2px;
   padding: 3px;
   background: var(--bg);
   border-radius: var(--radius);
 }
 .editor-switch button {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1313,6 +1317,16 @@ input[type='checkbox'] {
 #toast.visible {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+/* Its buttons (Show, Undo) can be pressed while it is there. */
+#toast.with-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+}
+#toast.with-actions.visible {
+  pointer-events: auto;
 }
 
 .fatal {
@@ -2739,6 +2753,7 @@ label.card-prop .switch {
 /* --- Settings and Build pages --------------------------------------------------- */
 
 #settings-page,
+#store-page,
 #build-page {
   position: fixed;
   inset: 0;
@@ -2751,6 +2766,7 @@ label.card-prop .switch {
   user-select: text;
 }
 body[data-page='settings'] #settings-page,
+body[data-page='store'] #store-page,
 body[data-page='build'] #build-page {
   display: flex;
 }
@@ -3879,6 +3895,726 @@ dialog.instrument-dialog {
   max-width: 100%;
 }
 
+/* --- Store page ------------------------------------------------------------------- */
+
+/* A still version of the Hub's sky, fading into the editor grey below the Community tabs. */
+#store-page .page-body {
+  --sky-star: rgba(215, 227, 255, 0.36);
+  background-image:
+    radial-gradient(circle at 4% 29%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 12% 9%, var(--sky-star), transparent 1.1px),
+    radial-gradient(circle at 24% 20%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 37% 7%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 50% 27%, var(--sky-star), transparent 1.1px),
+    radial-gradient(circle at 65% 13%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 73% 41%, var(--sky-star), transparent 1.2px),
+    radial-gradient(circle at 82% 23%, rgba(251, 231, 184, 0.46), transparent 1.4px),
+    radial-gradient(circle at 90% 51%, var(--sky-star), transparent 1px),
+    radial-gradient(circle at 96% 12%, var(--sky-star), transparent 1px),
+    radial-gradient(ellipse 90% 100% at 58% 0%, #242d43, #1d222d 45%, transparent 100%);
+  background-repeat: no-repeat;
+  background-size: 100% 240px;
+  background-attachment: local;
+}
+@media (max-width: 640px) {
+  #store-page .page-body {
+    background-size: 100% 280px;
+  }
+}
+
+/* A web page to browse, not an editor: one centered column, what it is, a large search, the
+   kinds, then the items. */
+.store-column {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+.store-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+}
+.store-head p {
+  margin: 0;
+}
+.store-search {
+  position: relative;
+  display: block;
+  flex: 1;
+}
+/* The search, and the order of the cards beside it. */
+.store-find {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.store-sort {
+  flex: none;
+  width: auto;
+}
+.store-search svg {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.store-search input {
+  width: 100%;
+  height: 44px;
+  padding: 0 18px 0 46px;
+  background: var(--panel);
+}
+/* As the switch between the editors: a strip, the kind shown a flat chip. It scrolls when
+   it does not fit. */
+.store-kinds {
+  display: flex;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 24px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--panel);
+  border-radius: var(--radius);
+}
+.store-kinds button {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-in);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.store-kinds button:hover {
+  color: var(--text);
+}
+.store-kinds button[aria-pressed='true'] {
+  background: var(--panel-2);
+  color: #ffffff;
+}
+/* Home and Assets, as the page's own tabs. */
+.store-tabs {
+  display: flex;
+  gap: 4px;
+}
+.store-tabs button {
+  padding: 6px 2px;
+  margin-right: 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 600;
+}
+.store-tabs button:hover {
+  color: var(--text);
+}
+.store-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+.store-home[hidden],
+.store-assets[hidden] {
+  display: none;
+}
+.store-home {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.store-home-top {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+@media (max-width: 640px) {
+  .store-home-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+.store-panel {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.store-panel-flame svg {
+  display: block;
+  width: 16px;
+  height: 18px;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 0 4px rgba(255, 170, 70, 0.55));
+}
+/* Match the candle animation in site/index.html. */
+@media (prefers-reduced-motion: no-preference) {
+  .store-panel-flame svg {
+    animation: store-flame-flicker 2.6s ease-in-out infinite;
+  }
+}
+@keyframes store-flame-flicker {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); filter: drop-shadow(0 0 4px rgba(255, 170, 70, 0.55)); }
+  18% { transform: scale(0.97, 1.04) skewX(-2deg); filter: drop-shadow(0 0 5px rgba(255, 170, 70, 0.7)); }
+  33% { transform: scale(1.02, 0.97) skewX(1.5deg); filter: drop-shadow(0 0 3px rgba(255, 170, 70, 0.45)); }
+  52% { transform: scale(0.98, 1.06) skewX(-1deg); filter: drop-shadow(0 0 6px rgba(255, 170, 70, 0.75)); }
+  71% { transform: scale(1.01, 0.98) skewX(2deg); filter: drop-shadow(0 0 4px rgba(255, 170, 70, 0.5)); }
+  86% { transform: scale(0.99, 1.03) skewX(-1.5deg); filter: drop-shadow(0 0 5px rgba(255, 170, 70, 0.65)); }
+}
+.store-latest-text h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.store-latest-text h2 time {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.store-latest-text > p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.store-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.store-changes {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+/* Two lines at most each, the whole in its tooltip: a long commit title keeps the panel's size.
+   On the text, not the item, which keeps its bullet. */
+.store-changes li > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.store-discord-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  text-align: right;
+}
+.store-discord-cta p {
+  max-inline-size: 26ch;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+a.store-discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-in);
+  background: #4350d8;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+a.store-discord:hover {
+  background: #4b57df;
+}
+a.store-discord:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.store-discord svg {
+  width: 18px;
+  height: 18px;
+}
+.store-widget h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.store-widget-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.store-widget-head h2 {
+  margin: 0;
+}
+.store-home-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 32px;
+  align-items: start;
+}
+@media (max-width: 820px) {
+  .store-home-lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.store-earlier[hidden] {
+  display: none;
+}
+.store-release {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+.store-release time {
+  margin-left: 6px;
+  font-size: 12px;
+}
+.store-release:hover strong {
+  text-decoration: underline;
+}
+a.store-more,
+button.store-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+a.store-more:hover,
+button.store-more:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.store-makers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.store-makers button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+}
+.store-makers button:hover span:first-child {
+  text-decoration: underline;
+}
+.store-count {
+  margin-left: 6px;
+  opacity: 0.55;
+  font-weight: 400;
+}
+.store-none {
+  text-align: center;
+}
+.store-card[hidden] {
+  display: none;
+}
+/* A file of code of an item, to read. */
+.store-code-dialog {
+  width: min(760px, calc(100vw - 32px));
+}
+.store-code {
+  max-height: 60dvh;
+  margin: 0;
+  overflow: auto;
+  font-size: 12px;
+}
+.store-with {
+  margin: 0;
+  font-size: 12px;
+}
+.store-with:empty {
+  display: none;
+}
+.store-choices [hidden] {
+  display: none;
+}
+.store-choices > p {
+  grid-column: 1 / -1;
+  margin: 8px 0;
+}
+.store-choices h3 {
+  grid-column: 1 / -1;
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.store-icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+/* What to submit: what the game has, ticked. */
+.store-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  height: 180px;
+  align-content: start;
+  overflow-y: auto;
+}
+.fields label.store-choice {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text);
+  font-size: 13px;
+}
+.store-choice span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.store-choice canvas {
+  image-rendering: pixelated;
+}
+.store-items {
+  display: grid;
+  align-items: start;
+  gap: 24px 16px;
+}
+.store-items > p {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+.store-items > p a {
+  color: inherit;
+}
+.store-asset-items {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.store-games {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 860px) {
+  .store-asset-items,
+  .store-games {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .store-asset-items,
+  .store-games {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.store-card {
+  min-width: 0;
+}
+.store-card h2,
+.store-widget .store-card h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.store-card p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.store-card .store-title,
+.store-card .store-author {
+  all: unset;
+  cursor: pointer;
+}
+.store-card .store-title {
+  display: block;
+  width: 100%;
+}
+.store-cover {
+  display: block;
+  margin-bottom: 10px;
+  background: var(--panel-2);
+}
+img.store-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 16 / 9;
+  image-rendering: pixelated;
+}
+.store-asset-cover {
+  aspect-ratio: 1;
+}
+.store-asset-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.store-missing-preview {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: color-mix(in srgb, var(--muted) 70%, var(--panel));
+}
+.store-card-line {
+  display: block;
+  max-width: 100%;
+  min-height: 1lh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-card .store-author {
+  color: var(--muted);
+}
+.store-title:hover .store-card-line,
+.store-card .store-author:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.store-card :is(button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-in);
+}
+/* An item's details: what the card says, then a section for each kind it holds, its pictures in
+   tiles of one size (a wide one on a row of its own), its sounds and code in a list; a picture
+   pressed opens larger still. */
+.store-detail-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
+.store-detail-dialog {
+  width: min(880px, calc(100vw - 32px));
+  background: var(--bg);
+}
+.store-detail-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.store-detail-dialog h2 {
+  margin-bottom: 6px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.store-detail-dialog .dialog-actions {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.store-detail {
+  max-height: 70dvh;
+  margin: 0 -20px;
+  padding: 0 20px;
+  overflow-y: auto;
+}
+/* Focused when the dialog opens (it scrolls), as the dialog is: no ring around all of it. */
+.store-detail:focus-visible {
+  outline: none;
+}
+.store-detail-about {
+  padding-bottom: 16px;
+}
+.store-detail-about p {
+  margin: 0 0 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.store-detail-about p:last-child {
+  margin: 0;
+  font-size: 13px;
+}
+.store-detail-about a {
+  color: inherit;
+}
+.store-detail-about .store-scripts {
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+}
+.store-detail-kind {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.store-detail-kind:last-child {
+  padding-bottom: 0;
+}
+.store-detail h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.store-tiles,
+.store-detail-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+}
+.store-tiles {
+  gap: 20px 16px;
+}
+@media (max-width: 480px) {
+  .store-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
+  }
+}
+.store-tiles + .store-detail-buttons {
+  margin-top: 10px;
+}
+.store-tile {
+  min-width: 0;
+  margin: 0;
+}
+.store-tile-wide {
+  grid-column: 1 / -1;
+}
+.store-tile .store-cover {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.store-tile:not(.store-tile-wide) .store-cover {
+  aspect-ratio: 1;
+}
+.store-tile .store-cover:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.store-tile figcaption {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.store-tile canvas {
+  max-width: 100%;
+  max-height: 100%;
+  height: auto !important;
+  object-fit: contain;
+}
+.store-detail-buttons button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-detail-buttons svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.store-audio-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.store-audio-list li + li {
+  border-top: 1px solid var(--line);
+}
+.store-audio-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 10px 6px 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.store-audio-row:hover:not(:disabled),
+.store-audio-row[aria-pressed='true'] {
+  background: var(--panel);
+}
+.store-audio-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.store-audio-control {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.store-audio-control svg {
+  width: 18px;
+  height: 18px;
+}
+.store-audio-row[aria-pressed='true'] .store-audio-control {
+  background: var(--accent);
+  color: #141414;
+}
+.store-audio-name {
+  font-weight: 600;
+}
+.store-audio-duration {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.store-big-dialog {
+  width: auto;
+  max-width: calc(100vw - 32px);
+}
+.store-big-frame {
+  max-height: 70dvh;
+  overflow: auto;
+}
+.store-big {
+  display: block;
+  margin: 0 auto;
+}
+/* Which author is shown, beside the kinds: pressed, everyone's again. */
+.store-kinds .store-author-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.store-kinds .store-author-filter[hidden] {
+  display: none;
+}
+.store-author-filter svg {
+  width: 14px;
+  height: 14px;
+}
 /* --- Sounds page ------------------------------------------------------------------ */
 
 /* Laid out like the Music page (.music-body): the tools, the sound with Play under it, its

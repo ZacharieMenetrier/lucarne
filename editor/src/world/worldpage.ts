@@ -28,7 +28,8 @@ import { newMap, repairIds, type Placement, type SpritePlacement } from '../map'
 import { mapStack, type SourceMap } from '../code/code'
 import { openCode } from '../code/codelinks'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
-import type { Project } from '../project'
+import { mapBase, type Project } from '../project'
+import { submitToStore } from '../store/submit'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
 import { nameError, uniqueName } from '../../../server/names.mjs'
@@ -506,6 +507,20 @@ export class WorldPage {
     })
   }
 
+  /** Selects a map and brings it into view on this page, as the Community page's Show does with
+   * what it added. */
+  async showMap(name: string) {
+    // Shown for the first time, the page would show every map instead.
+    this.framed = true
+    goTo('world')
+    // Just written, it may not have been read yet: the page reads the maps another app writes
+    // a moment later.
+    if (!this.world.maps.has(name)) await this.reloadMap(name, true)
+    this.world.selectMap(name)
+    this.renderMaps()
+    requestAnimationFrame(() => this.view.focus(name))
+  }
+
   /** Every map's size, in game pixels (the resolution cannot grow beyond the smallest). */
   get mapSizes() {
     return [...this.world.maps.values()].map((m) => ({ name: m.name, width: m.width, height: m.height }))
@@ -653,6 +668,7 @@ export class WorldPage {
     await this.flush()
     try {
       await this.project.saveMap({ ...this.world.maps.get(from)!, name: to })
+      await this.project.copyLicense(mapBase(from), mapBase(to))
       await this.project.deleteMap(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)
@@ -670,6 +686,7 @@ export class WorldPage {
     if (!map) return
     try {
       await this.project.saveMap(map)
+      await this.project.copyLicense(mapBase(from), mapBase(map.name))
     } catch (err) {
       return toast(`Could not duplicate: ${(err as Error).message}`)
     }
@@ -1012,6 +1029,7 @@ export class WorldPage {
                 ? { label: 'Unfreeze its actors', run: () => w.setFrozen(name, false) }
                 : { label: 'Freeze its actors', run: () => w.setFrozen(name, true) },
               { label: 'Duplicate', run: () => void this.duplicateMap(name) },
+              { label: 'Submit to Community…', run: () => submitToStore(mapBase(name)) },
               { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
             ]).el))
         if (folded) continue

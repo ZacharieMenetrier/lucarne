@@ -60,8 +60,96 @@ made: **Pixels** (sprites, tilesets and fonts on one board: [Drawing](drawing.md
 controls below), **World** (every map at its place: [The World page](world.md)), **Music**
 ([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)) and, with `lucarne dev`, **Code**
 ([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
-holds **Settings** (`game.json`, the layers, the collision matrix, GitHub) and, with
-`lucarne dev`, **Build** ([Building and syncing](sharing.md)).
+holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, the layers, the
+collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md)).
+
+## The Community page
+
+**Community**, in the menu, is the store online, the same for every game.
+`lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
+instead, to try an item. It opens on **Home**: what is new in Lucarne (its latest release, read
+from GitHub) beside the Discord, the newest assets and games, then the releases before and the
+top makers (press one to see what they made). **Games** lists games made with Lucarne. Press a
+game's cover or title to open it on itch.io, Newgrounds, Game Jolt, Steam or GitHub Pages. Search
+by title, description, author or site.
+
+**Assets** lists sprites, tilesets, maps, fonts, music, sounds, shaders, scripts (actors, services
+and `code/`) and packs of these. Each card shows a square thumbnail, the title, a short description
+and the author. Press the cover or title to open the details, where you can enlarge pictures,
+play audio and see its duration, read code and check the license before you download. The newest
+assets and games come first. You can also sort oldest first or by name either way. Search assets
+by title, description, author or file name, or filter by kind, packs or author.
+
+**Download** copies the item into the game, ready to use and to change:
+
+- Its art takes the game's palette, its tags and its layers join the game's by name, its maps go
+  right of the game's on the World page. Nothing of the game is overwritten.
+- A name already taken gets a number (`slime2`). An item with scripts keeps its names, which its
+  code uses: when the game has one of them already, the item is not added, and the message says
+  which.
+- A shader or a script does nothing until the game uses it: place the actor on a map, or draw
+  with `shader('shine')`. Scripts need `lucarne dev`, which builds the code: the editor online
+  adds the rest of the item (its art, maps, songs and sounds), without its scripts, and an item
+  that is only scripts not at all: its card says so.
+- An item with tiles or maps fits a game of the same tile size only.
+
+Once downloaded, **Show** in the message at the bottom opens what came (its map on the World
+page, its art on the Draw page, its song, its sound, its code), and **Undo** takes it all out
+again, unless something of it was changed since. Downloaded again, an item is a copy (`slime2`).
+
+The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
+shader): keep it. Its first line is also how Submit knows what came from the store, to leave it out.
+
+**Submit your own…** sends things of the game's own there, from the Community page or from the ⋮ of a
+sprite, a tileset, a font, a map, a song or a sound: a title, a sentence that says what it is, an author, what goes in it (search
+it by name), and a
+license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
+it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
+art, sounds and shaders it names. Only submit what you made; what came with a license is
+someone else's, and is not offered. It is there at once, for everyone within a minute or
+two; the store's maintainers look at it after, and take it out when it should not be there.
+Online, a submission holds no scripts, and 30 pictures and recordings at most: the store's scripts
+are added by its maintainers, in its repo. In a store on
+this computer, it is a folder of the store's `items/` at once: delete it to take it out.
+
+An item is a small game folder in the store's `items/`, with its `item.json`:
+
+```
+my-store/items/slime/
+  item.json           { "title": "Slime", "author": "Ana", "description": "A slime that hops toward the player.",
+                        "license": "CC0-1.0" }   or "CC-BY-4.0"
+  thumbnail.png       optional 64 × 64 pixel cover, 32 KB at most
+  actors/slime.ts
+  sprites/slime.png, slime.json
+  sounds/slime-hop.json
+  game.json           its tags, its layers and its tile size
+```
+
+To give an asset a cover, commit `thumbnail.png` beside `item.json` in the store repository. The
+editor scales it up for the card and shows a muted placeholder when a cover is missing. The
+thumbnail stays in the store when you download the asset.
+
+A game is two files of the store's `games/`, added there by its maintainers (it is not
+submitted): what it is and where it is played, an https address on one of those sites, and a
+picture of it, a PNG of 2048 × 2048 and 1 MB at most:
+
+```
+my-store/games/
+  rally.json          { "title": "Rally", "author": "Ana", "description": "A race around a lake.",
+                        "url": "https://ana.itch.io/rally" }
+  rally.png
+```
+
+`lucarne store my-store` checks every item and game and writes the store as plain files into
+`my-store/dist/`, what is put online: an item or a game that does not pass stops it, saying why. The
+newest come first, by their first commit (a store is a git repository; one
+not committed yet comes before all). Served
+at an address (`npx wrangler dev --port 8787` in the store's folder), `--local-store
+http://localhost:8787` reads it as the editor will online, without Submit.
+
+`lucarne dev my-store/items/slime` opens it in the editor, to draw it. It comes with everything
+it uses: a script imports only `lucarne` and files of the item. `services/game.ts`, `render.ts`
+and the base shaders are each game's own, and never in an item.
 
 ## Controls
 

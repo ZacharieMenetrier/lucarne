@@ -21,9 +21,10 @@ import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { askName, confirmDialog, fillSlider, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
-import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
+import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
 import { isPlaying } from '../play/play'
-import type { Project } from '../project'
+import { soundBase, type Project } from '../project'
+import { submitToStore } from '../store/submit'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { RATE } from '../../../runtime/sound/sound'
@@ -292,6 +293,12 @@ export class SoundsPage {
 
   // --- Sounds -----------------------------------------------------------------
 
+  /** Opens a sound on this page, as the Community page's Show does with what it added. */
+  showSound(name: string) {
+    goTo('sounds')
+    openWhenThere(() => this.has(name), () => this.openSound(name))
+  }
+
   private names() {
     return [...this.own.keys()].sort()
   }
@@ -333,6 +340,11 @@ export class SoundsPage {
     return nameError(name, 'sound', 'jump', (n) => this.own.has(n), current)
   }
 
+
+  /** A sound drawn small, as in the list. */
+  picture(sound: Sound) {
+    return h('span', { className: 'sound-thumb-box', html: thumbnail(sound) })
+  }
 
   private async add(name: string, sound: Sound) {
     try {
@@ -385,19 +397,37 @@ export class SoundsPage {
     await this.add(input.value.trim(), chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
-  /** A preset, heard in the dialog. */
-  private listen(s: Sound) {
-    const data = renderSound(s)
-    if (!data) return
+  /** Hear a preset or rendered samples at RATE. `ended` is called when playback finishes. */
+  listen(sound: Sound | Float32Array, ended?: () => void) {
+    const data = sound instanceof Float32Array ? sound : renderSound(sound)
+    if (!data) return ended?.()
     this.stop()
-    this.source = this.start(data, 1)
-    this.source.start()
+    const source = this.start(data, 1)
+    this.source = source
+    source.onended = () => {
+      if (this.source !== source) return
+      this.stop()
+      ended?.()
+    }
+    source.start()
+  }
+
+  /** Stops what `listen` plays. */
+  silence() {
+    this.stop()
   }
 
   private async duplicate(from: string) {
     await this.flush()
     const s = this.soundOf(from)
-    if (s) await this.add(this.unique(`${from}-copy`), structuredClone(s))
+    if (!s) return
+    const to = this.unique(`${from}-copy`)
+    try {
+      await this.project.copyLicense(soundBase(from), soundBase(to))
+    } catch (err) {
+      return toast(`Could not duplicate: ${(err as Error).message}`)
+    }
+    await this.add(to, structuredClone(s))
   }
 
   private async rename(from: string) {
@@ -407,6 +437,7 @@ export class SoundsPage {
     const sound = this.own.get(from)!
     try {
       await this.project.saveSound(to, sound)
+      await this.project.copyLicense(soundBase(from), soundBase(to))
       await this.project.deleteSound(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)
@@ -711,6 +742,7 @@ export class SoundsPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.rename(name) },
         { label: 'Duplicate', run: () => void this.duplicate(name) },
+        { label: 'Submit to Community…', run: () => submitToStore(soundBase(name)) },
         { label: 'Delete', run: () => void this.remove(name), danger: true },
       ])
       this.list.append(

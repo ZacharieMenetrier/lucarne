@@ -103,5 +103,8 @@ void main() {
 }
 `
 
+/** Where each of the vertex shader's inputs is, the same in every program (`values`: the first of its four). */
+export const VERTEX_AT = { pos: 0, at: 1, size: 2, art: 3, frame: 4, values: 5 } as const
+
 /** The numbers of a vertex: position 2, at 2, size 2, art 2, frame 2, values 16. */
 export const VERTEX_FLOATS = 10 + VALUE_FLOATS

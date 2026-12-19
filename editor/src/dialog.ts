@@ -109,10 +109,19 @@ export async function askName(title: string, value: string, action: string, erro
 
 let toastTimer = 0
 
-export function toast(message: string) {
+/**
+ * Says something for a moment at the bottom of the screen. With `actions` (Show, Undo), it stays
+ * long enough to press one, and goes when one is pressed.
+ */
+export function toast(message: string, actions: readonly { label: string; run: () => void }[] = []) {
   const el = document.getElementById('toast')!
-  el.textContent = message
+  const hide = () => el.classList.remove('visible')
+  el.replaceChildren(h('span', {}, message), ...actions.map(({ label, run }) => h('button', { type: 'button', className: 'small', onclick: () => {
+    hide()
+    run()
+  } }, label)))
+  el.classList.toggle('with-actions', actions.length > 0)
   el.classList.add('visible')
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => el.classList.remove('visible'), 2200)
+  toastTimer = window.setTimeout(hide, actions.length ? 8000 : 2200)
 }

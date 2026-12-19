@@ -1,12 +1,13 @@
 // The burger menu (top left) and the pages it switches between: the engine's
-// tools, the build and the settings. The editor stays loaded underneath other pages.
+// tools, the build, the community page and the settings. The editor stays loaded underneath
+// other pages.
 
 import { h } from './dialog'
 import { icon } from './icons'
 
-export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'build' | 'settings'
+export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'store' | 'build' | 'settings'
 
-const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', build: '#build', settings: '#settings' }
+const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', store: '#store', build: '#build', settings: '#settings' }
 
 /**
  * The engine's editors, in the switch at the left of every top bar, in the order a game is
@@ -27,8 +28,8 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
 let serverPages = false
 
 /** Called before the pages are built: whether the Code and Build pages are there. */
-export function enableServerPages(on: boolean) {
-  serverPages = on
+export function enablePages(server: boolean) {
+  serverPages = server
   // The page shown was read before this was known: #code showed the pixels.
   document.body.dataset.page = currentPage()
 }
@@ -39,6 +40,7 @@ export function currentPage(): Page {
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
   if (location.hash === PAGES.code && serverPages) return 'code'
+  if (location.hash === PAGES.store) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
   return 'editor'
 }
@@ -61,6 +63,20 @@ export function goTo(page: Page) {
   if (page === currentPage()) return
   history.pushState(null, '', PAGES[page] || location.pathname + location.search)
   emit()
+}
+
+/**
+ * Opens something on the page shown once the page has it (`has`): written a moment ago, as
+ * another app writes (the Community page's Add), a page reads it a little later. Gives up after a few
+ * seconds. Called after the page is shown, `open` also finds it laid out.
+ */
+export function openWhenThere(has: () => boolean, open: () => void) {
+  const until = performance.now() + 3000
+  const step = () => {
+    if (has()) open()
+    else if (performance.now() < until) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
 }
 
 window.addEventListener('popstate', emit)
@@ -108,6 +124,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
     ...(actions.length ? [h('hr')] : []),
     // Only in this menu: building is done once in a while, never next to the editors.
     ...(serverPages ? [item('build', 'Build')] : []),
+    item('store', 'Community'),
     item('settings', 'Settings'),
   )
 
@@ -123,9 +140,9 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu: going from one to the
- * other is what is done most, so it is always in view. On another page (build, settings), neither
- * is lit, and either one goes back.
+ * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu:
+ * going from one to the other is what is done most, so it is always in view (on a phone, it
+ * scrolls). On another page (build, community, settings), none is lit, and any goes back.
  */
 export function createEditorSwitch(): HTMLElement {
   const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>
@@ -144,6 +161,8 @@ export function createEditorSwitch(): HTMLElement {
       b.setAttribute('aria-checked', String(on))
     }
   })
+  // The lit one is in view whenever the bar shows or changes size (its page opens, a phone turns).
+  new ResizeObserver(() => el.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })).observe(el)
   return el
 }
 

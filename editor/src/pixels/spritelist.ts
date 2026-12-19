@@ -10,8 +10,9 @@ import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, typ
 import { icon } from '../icons'
 import { dockNew } from '../listnew'
 import { createActionsMenu } from '../menu'
-import type { Project } from '../project'
-import { MAX_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, fontName, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
+import { boardBase, type Project } from '../project'
+import { MAX_ART_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
+import { submitToStore } from '../store/submit'
 import { makeThumb } from '../thumbs'
 import type { View } from './view'
 
@@ -120,8 +121,8 @@ export class SpriteList {
   }
 
   private sizeFields(w: number, hgt: number) {
-    const width = h('input', { type: 'number', min: 1, max: MAX_SIZE, value: w, name: 'width', inputMode: 'numeric' })
-    const height = h('input', { type: 'number', min: 1, max: MAX_SIZE, value: hgt, name: 'height', inputMode: 'numeric' })
+    const width = h('input', { type: 'number', min: 1, max: MAX_ART_SIZE, value: w, name: 'width', inputMode: 'numeric' })
+    const height = h('input', { type: 'number', min: 1, max: MAX_ART_SIZE, value: hgt, name: 'height', inputMode: 'numeric' })
     const presets = h('div', { className: 'presets' })
     for (const n of [8, 16, 32, 64]) {
       presets.append(
@@ -140,8 +141,8 @@ export class SpriteList {
     const read = () => ({ w: Number(width.value), h: Number(height.value) })
     const check = () => {
       const { w, h: hh } = read()
-      const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_SIZE
-      return ok(w) && ok(hh) ? null : `Size must be a whole number between 1 and ${MAX_SIZE}.`
+      const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_ART_SIZE
+      return ok(w) && ok(hh) ? null : `Size must be a whole number between 1 and ${MAX_ART_SIZE}.`
     }
     return { el: h('div', {}, row, presets), read, check }
   }
@@ -156,7 +157,7 @@ export class SpriteList {
   /** The rows field of a tileset: its width is always TILESET_COLUMNS tiles. */
   private tileFields(rows: number) {
     const t = this.host.editor.tileSize
-    const most = Math.floor(MAX_SIZE / t)
+    const most = Math.floor(MAX_ART_SIZE / t)
     const height = h('input', { type: 'number', min: 1, max: most, value: rows, name: 'rows', inputMode: 'numeric' })
     const el = h('div', {}, h('label', {}, 'Rows', height))
     const read = () => ({ w: TILESET_COLUMNS * t, h: Number(height.value) * t })
@@ -250,7 +251,7 @@ export class SpriteList {
     const name = fontKey(nameInput.value.trim())
     const preset = chosen as PresetFont | null
     const sheet = preset ? preset.sheet.clone() : blankFont()
-    if (preset?.license) await this.host.project.saveFontLicense(fontName(name), preset.license)
+    if (preset?.license) await this.host.project.saveLicense(boardBase(name), preset.license)
     await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
   }
 
@@ -272,7 +273,7 @@ export class SpriteList {
       return toast(`Could not read the font: ${(err as Error).message}`)
     }
     const name = this.uniqueName(fontKey(fontNameFromFile(source.name)))
-    if (licenseFile) await this.host.project.saveFontLicense(fontName(name), await licenseFile.text())
+    if (licenseFile) await this.host.project.saveLicense(boardBase(name), await licenseFile.text())
     await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
   }
 
@@ -321,7 +322,7 @@ export class SpriteList {
     copy.name = this.uniqueName(`${from}-copy`)
     try {
       await this.host.project.saveSprite(copy)
-      await this.copyFontLicense(from, copy.name)
+      await this.host.project.copyLicense(boardBase(from), boardBase(copy.name))
     } catch (err) {
       return toast(`Could not duplicate: ${(err as Error).message}`)
     }
@@ -333,13 +334,6 @@ export class SpriteList {
     this.focusSprite(copy.name)
   }
 
-  /** A font's license goes with its copies. */
-  private async copyFontLicense(from: string, to: string) {
-    if (!isFont(from)) return
-    const license = await this.host.project.loadFontLicense(fontName(from))
-    if (license !== null) await this.host.project.saveFontLicense(fontName(to), license)
-  }
-
   private async renameSprite(from: string, to: string) {
     await this.host.flush()
     const snapshot = this.host.editor.snapshot(from)
@@ -347,7 +341,7 @@ export class SpriteList {
     snapshot.name = to
     try {
       await this.host.project.saveSprite(snapshot)
-      await this.copyFontLicense(from, to)
+      await this.host.project.copyLicense(boardBase(from), boardBase(to))
       await this.host.project.deleteSprite(from)
     } catch (err) {
       return toast(`Could not rename: ${(err as Error).message}`)
@@ -455,6 +449,7 @@ export class SpriteList {
     const menu = createActionsMenu(`Options for ${label}`, [
       { label: 'Rename', run: () => void this.askRename(name) },
       { label: 'Duplicate', run: () => void this.duplicateSprite(name) },
+      { label: 'Submit to Community…', run: () => submitToStore(boardBase(name)) },
       { label: 'Delete', run: () => void this.deleteSprite(name), danger: true },
     ])
     return h('div', { className: 'sprite-row', 'data-row': name },

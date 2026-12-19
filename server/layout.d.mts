@@ -26,6 +26,7 @@ export const SONGS_DIR: 'songs'
 export const SOUNDS_DIR: 'sounds'
 export type EditorFolder = 'shaders' | 'sprites' | 'tiles' | 'fonts' | 'maps' | 'instruments' | 'songs' | 'sounds'
 export const EDITOR_FOLDERS: Record<EditorFolder, string[]>
+export const MAX_ART_SIZE: number
 export const EDITOR_FILES: string[]
 export function isEditorFile(path: string): boolean
 export function isCodeSource(path: string): boolean

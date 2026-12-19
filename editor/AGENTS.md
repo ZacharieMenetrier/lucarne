@@ -2,7 +2,7 @@
 
 The editor, a web app served by `lucarne dev` (or built into `dist/` for the online
 editor, which runs without it). `src/` holds the shell and what the pages share; each page has its folder:
-`pixels/`, `world/`, `music/`, `sounds/`, `code/`, and `play/` (Play, `window.lucarne`, the
+`pixels/`, `world/`, `music/`, `sounds/`, `code/`, `store/`, and `play/` (Play, `window.lucarne`, the
 web build's player). Every file starts with a comment saying what it is: `head -3` is the map.
 `fonts/` and `sounds/` are presets a new font or sound starts from, copied into the game.
 
@@ -27,3 +27,6 @@ web build's player). Every file starts with a comment saying what it is: `head -
 Use `npm run preview:test-editor` from the engine checkout. It opens a disposable copy of
 the example game at `http://localhost:5174`. Open the address in a browser and stop the
 command when finished. Use a disposable game for editor changes.
+
+For Community, the `test-store` launch entry opens a disposable game with the sample store
+in `tests/example-store/` on the same port.

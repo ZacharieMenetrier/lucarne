@@ -32,7 +32,7 @@ import type { BoardFile, Placements } from '../board'
 import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from '../layout'
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from '../color'
 import { History } from '../history'
-import { MAX_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
+import { MAX_ART_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
 import { FONT_COLUMNS, FONT_ROWS } from '../../../runtime/fonts'
 import { AUTOTILE_SIZE } from '../../../runtime/autotiles'
 import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../../../runtime/layers'
@@ -900,19 +900,19 @@ export class Editor extends Model {
   }
 
   /** New footprint while dragging a corner: at least 1×1 (a tile, for a tileset; a cell,
-   * for a font), at most MAX_SIZE, and stopped by the other sprites (they may touch). A
+   * for a font), at most MAX_ART_SIZE, and stopped by the other sprites (they may touch). A
    * tileset keeps its width (TILESET_COLUMNS tiles): only its rows change. A font keeps its
    * grid of characters: its cells change, a pixel at a time. */
   private resizeRect(d: Extract<Drag, { kind: 'resize' }>, p: Point): Rect {
     if (isFont(d.name)) {
       const step = { w: FONT_COLUMNS, h: FONT_ROWS }
-      const max = { w: Math.floor(MAX_SIZE / FONT_COLUMNS) * FONT_COLUMNS, h: Math.floor(MAX_SIZE / FONT_ROWS) * FONT_ROWS }
+      const max = { w: Math.floor(MAX_ART_SIZE / FONT_COLUMNS) * FONT_COLUMNS, h: Math.floor(MAX_ART_SIZE / FONT_ROWS) * FONT_ROWS }
       return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), { step, min: step, max })
     }
     // A tileset is whole tiles: its edges move a tile at a time.
     const tileset = isTileset(d.name)
     const step = tileset ? this.tileSize : 1
-    const most = Math.floor(MAX_SIZE / step) * step
+    const most = Math.floor(MAX_ART_SIZE / step) * step
     return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), {
       step,
       min: { w: tileset ? d.origin.w : step, h: step },

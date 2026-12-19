@@ -24,12 +24,14 @@ describe('the Code page', () => {
     expect(fileUri('E:\\Å game #1', 'code/hero.ts')).toBe('file:///E:/%C3%85%20game%20%231/code/hero.ts')
     expect(fileUri('\\\\server\\Share\\My game', 'code/hero.ts')).toBe('file://server/Share/My%20game/code/hero.ts')
     expect(fileUri('/Users/ana/My %20 game', 'code/hero.ts')).toBe('file:///Users/ana/My%20%2520%20game/code/hero.ts')
+    expect(fileUri('/Users/ana/my game/', 'game.ts')).toBe('file:///Users/ana/my%20game/game.ts')
   })
 
   it('maps TypeScript URIs back to files inside the game', () => {
     expect(pathInRoot('E:\\Game', 'file:///e%3A/Game/code/hero.ts')).toBe('code/hero.ts')
     expect(pathInRoot('E:\\', 'file:///e:/code/hero.ts')).toBe('code/hero.ts')
     expect(pathInRoot('E:\\Game', 'file:///E:/Game%20Backup/code/hero.ts')).toBeNull()
+    expect(pathInRoot('E:\\Game', 'file:///E:/Other/code/hero.ts')).toBeNull()
     expect(pathInRoot('\\\\server\\Share\\Game', 'file://SERVER/Share/Game/code/hero.ts')).toBe('code/hero.ts')
     expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code/a%20b.ts')).toBe('code/a b.ts')
     expect(pathInRoot('/Users/ana/Game', 'file:///Users/ana/Game/code/%zz.ts')).toBeNull()
