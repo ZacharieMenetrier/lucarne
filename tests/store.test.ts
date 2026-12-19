@@ -39,6 +39,11 @@ describe("the store's index", () => {
     expect(() => parseIndex('{}')).toThrow('no list of items')
   })
 
+  it('says which items come with a picture', () => {
+    const items = [{ ...ITEM, thumbnail: true }, { ...ITEM, thumbnail: 'https://example.com/' }]
+    expect(parseIndex(JSON.stringify({ items }))).toEqual([{ ...ITEM, thumbnail: true }, ITEM])
+  })
+
   it('keeps its order, and an item of a store built before descriptions has none', () => {
     const { description: _, ...older } = { ...ITEM, name: 'older' }
     expect(parseIndex(JSON.stringify({ items: [ITEM, older] })).map((i) => [i.name, i.description])).toEqual([['slime', ITEM.description], ['older', '']])

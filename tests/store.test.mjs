@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
 import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
 import { MAX_ART_SIZE } from '../server/layout.mjs'
-import { MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
+import { MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, MAX_THUMBNAIL_BYTES, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
 
 let root = ''
 afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
@@ -91,9 +91,6 @@ describe('a store', () => {
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A\nB', author: 'C', description: 'D', license: 'CC0-1.0' }), ...sound })).toContain('a line of text')
     expect(await wrong({ 'item.json': JSON.stringify({ title: 'A', author: 'B', description: 'C', license: 'GPL' }), ...sound })).toContain('CC0-1.0 or CC-BY-4.0')
     expect(await wrong({ 'item.json': ABOUT })).toContain('nothing in it')
-    expect(await wrong({ 'item.json': ABOUT, 'thumbnail.png': png(64, 64) })).toContain('nothing in it')
-    expect(await wrong({ 'item.json': ABOUT, ...sound, 'thumbnail.png': 'not a picture' })).toContain('thumbnail.png is no PNG')
-    expect(await wrong({ 'item.json': ABOUT, ...sound, 'thumbnail.png': png(64, 128) })).toContain('needs to be 64 × 64 pixels')
     expect(await wrong({ 'item.json': ABOUT, ...sound, 'render.ts': '' })).toContain('render.ts is no file of an item')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/hop.json': '{' })).toContain('could not be read')
     expect(await wrong({ 'item.json': ABOUT, 'sounds/My Hop.json': '{}' })).toContain('is no file of an item')
@@ -113,6 +110,21 @@ describe('a store', () => {
     // As large as the editor opens: a sprite's frames side by side, an autotile's square frames.
     const largest = { 'item.json': ABOUT, 'sprites/sky.json': JSON.stringify({ frameWidth: MAX_ART_SIZE, frameHeight: MAX_ART_SIZE, frames: [{}, {}] }), 'sprites/sky.png': png(2 * MAX_ART_SIZE, MAX_ART_SIZE), 'tiles/grass.json': '{ "format": "dual" }', 'tiles/grass.png': png(4 * 64, 64), 'fonts/big.png': png(MAX_ART_SIZE, MAX_ART_SIZE) }
     expect(await readStore(store(Object.fromEntries(Object.entries(largest).map(([f, d]) => [`it/${f}`, d]))))).toMatchObject({ errors: [] })
+  })
+
+  it('may come with a picture of it, of one size, which is not one of its files', async () => {
+    const sounds = { 'it/item.json': ABOUT, 'it/sounds/hop.json': '{}' }
+    const { items } = await readStore(store({ ...sounds, 'it/thumbnail.png': png(64, 64) }))
+    fs.rmSync(root, { recursive: true, force: true })
+    expect(items[0]).toMatchObject({ files: ['sounds/hop.json'], thumbnail: true })
+
+    const files = { 'item.json': ABOUT, 'sounds/hop.json': '{}' }
+    expect(await wrong({ ...files, 'thumbnail.png': png(64, 32) })).toContain('thumbnail.png is 64 × 32: it must be 64 × 64')
+    expect(await wrong({ ...files, 'thumbnail.png': png(32, 64) })).toContain('thumbnail.png is 32 × 64: it must be 64 × 64')
+    expect(await wrong({ ...files, 'thumbnail.png': 'a picture, says its name' })).toContain('thumbnail.png is no PNG')
+    expect(await wrong({ ...files, 'thumbnail.png': Buffer.concat([png(64, 64), Buffer.alloc(MAX_THUMBNAIL_BYTES)]) })).toContain('33 KB: 32 at most')
+    expect(await wrong({ 'item.json': ABOUT, 'thumbnail.png': png(64, 64) })).toContain('there is nothing in it')
+    expect(await wrong({ ...files, 'other.png': png(64, 64) })).toContain('other.png is no file of an item')
   })
 
   it('takes anything a game folder holds that comes with what it needs', async () => {
@@ -148,13 +160,14 @@ describe('a store', () => {
     let handler
     lucarneStore(dir).configureServer({ middlewares: { use: (_, fn) => (handler = fn) }, config: { logger: { error() {} } } })
     const get = async (url) => {
-      const res = { statusCode: 200, setHeader() {}, end(body) { this.body = String(body) } }
+      const headers = new Map()
+      const res = { statusCode: 200, setHeader(name, value) { headers.set(name, value) }, end(body) { this.body = body } }
       await handler({ url }, res)
-      return [res.statusCode, res.body]
+      return [res.statusCode, res.body, headers.get('Content-Type')]
     }
     expect(JSON.parse((await get('/index.json'))[1]).items[0]).toMatchObject({ name: 'slime', thumbnail: true, files: ['sounds/hop.json'] })
-    expect(await get('/items/slime/sounds/hop.json')).toEqual([200, '{"a":1}'])
-    expect(await get('/items/slime/thumbnail.png')).toEqual([200, String(thumbnail)])
+    expect(await get('/items/slime/sounds/hop.json')).toEqual([200, Buffer.from('{"a":1}'), 'application/octet-stream'])
+    expect(await get('/items/slime/thumbnail.png')).toEqual([200, thumbnail, 'image/png'])
     for (const url of ['/secret', '/items/slime/item.json', '/items/slime/../../secret', '/items/slime/..%2f..%2fsecret']) expect((await get(url))[0]).toBe(404)
   })
 })

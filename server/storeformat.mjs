@@ -10,8 +10,14 @@ import { parseShader } from './shaders.mjs'
 export const ITEMS_DIR = 'items'
 /** What an item says of itself: its title, its author, what it is (its description) and its license. */
 export const ITEM_FILE = 'item.json'
-/** The optional 64 × 64 picture of an item for its card. */
+/**
+ * An optional cover for the item's card. The index lists it as `thumbnail: true` beside `files`,
+ * so older editors still recognize the item. Download copies only the entries in `files`.
+ */
 export const THUMBNAIL_FILE = 'thumbnail.png'
+/** How large that picture is, in pixels either way, and the most it weighs (as plain pixels, 16 KB). */
+export const THUMBNAIL_SIZE = 64
+export const MAX_THUMBNAIL_BYTES = 32 * 1024
 /** The folders of an item that hold its code. */
 export const CODE_FOLDERS = [ACTORS_DIR, SERVICES_DIR, CODE_DIR]
 /** The kinds of things an item holds, as the store shows and filters them, each with its folders. */
@@ -115,8 +121,8 @@ export const MAX_FILES = 200
 export const MAX_BYTES = 4 * 1024 * 1024
 
 /**
- * What is wrong with the path of a file of an item (item.json aside), or null. No path that
- * passes leads out of the item's folder.
+ * What is wrong with the path of a file of an item (item.json and its thumbnail aside), or null.
+ * No path that passes leads out of the item's folder.
  */
 export function fileError(file) {
   if (file === SETTINGS_FILE) return null
@@ -149,12 +155,6 @@ export function checkItem(name, files) {
   needLines(about, ITEM_FILE, [['title', MAX_LINE], ['author', MAX_LINE], ['description', MAX_DESCRIPTION], ['license', MAX_LINE]])
   if (!Object.hasOwn(LICENSES, about.license)) throw new Error(`the license is ${Object.keys(LICENSES).join(' or ')}, not ${about.license}.`)
 
-  const thumbnail = files.has(THUMBNAIL_FILE)
-  if (thumbnail) {
-    const { width, height } = pngSize(files, THUMBNAIL_FILE)
-    if (width !== 64 || height !== 64) throw new Error(`${THUMBNAIL_FILE} is ${width} × ${height}, but needs to be 64 × 64 pixels.`)
-  }
-
   const listed = [...files.keys()].filter((f) => f !== ITEM_FILE && f !== THUMBNAIL_FILE).sort()
   for (const file of listed) {
     const error = fileError(file)
@@ -165,6 +165,8 @@ export function checkItem(name, files) {
   let bytes = 0
   for (const data of files.values()) bytes += data.length
   if (bytes > MAX_BYTES) throw new Error(`it is ${Math.ceil(bytes / 1024)} KB: ${MAX_BYTES / 1024} at most.`)
+  const thumbnail = files.has(THUMBNAIL_FILE)
+  if (thumbnail) checkThumbnail(files)
 
   for (const file of listed) {
     const folder = file.slice(0, file.indexOf('/'))
@@ -182,7 +184,15 @@ export function checkItem(name, files) {
     else if (folder === INSTRUMENTS_DIR) needs(files, file, '.wav')
     if ([SPRITES_DIR, TILES_DIR, FONTS_DIR].includes(folder) && file.endsWith('.png')) checkArtSize(files, file)
   }
-  return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed, ...(thumbnail ? { thumbnail: true } : {}) }
+  return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed, ...(thumbnail ? { thumbnail } : {}) }
+}
+
+/** Throws unless the item's picture is a PNG of the one size they all have. */
+function checkThumbnail(files) {
+  const { width, height } = pngSize(files, THUMBNAIL_FILE)
+  if (width !== THUMBNAIL_SIZE || height !== THUMBNAIL_SIZE) throw new Error(`${THUMBNAIL_FILE} is ${width} × ${height}: it must be ${THUMBNAIL_SIZE} × ${THUMBNAIL_SIZE}.`)
+  const bytes = files.get(THUMBNAIL_FILE).length
+  if (bytes > MAX_THUMBNAIL_BYTES) throw new Error(`${THUMBNAIL_FILE} is ${Math.ceil(bytes / 1024)} KB: ${MAX_THUMBNAIL_BYTES / 1024} at most.`)
 }
 
 /** Throws unless the item has `file` with that other ending. */

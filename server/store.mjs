@@ -2,7 +2,7 @@
 // (decisions/store.md). What is submitted is one of them at once, as in the store online.
 //
 //   items/<name>/item.json         { "title": "Slime", "author": "…", "description": "…", "license": "CC0-1.0" }
-//   items/<name>/thumbnail.png     optional 64 × 64 picture for the card
+//   items/<name>/thumbnail.png     optional 64 × 64 picture for the card, 32 KB at most
 //   items/<name>/sprites/…, maps/…, actors/…   anything but render.ts, as in a game
 //   items/<name>/game.json         its tags, its layers and its tile size, when it uses some
 //   games/<name>.json, <name>.png  a game made with Lucarne, played elsewhere: what it is and where
@@ -20,7 +20,8 @@
 //   GET  /__lucarne/store/games/<name>.png      → a game's picture, when the index lists the game
 //   GET  /__lucarne/store/news                  → { news: [...] }: Lucarne's releases, as the store online
 //                                                  gives them (storenews.mjs), read from GitHub once an hour
-//   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it
+//   GET  /__lucarne/store/items/<name>/<file>   → that file, when the index lists it (thumbnail.png too,
+//                                                  when it says there is one)
 //   POST /__lucarne/store/submit                → { name }: the item sent (see `packItem`) is
 //                                                  items/<name>/ (400: what is wrong with it)
 

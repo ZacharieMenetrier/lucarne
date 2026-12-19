@@ -69,20 +69,16 @@ collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and sync
 `lucarne dev my-game --local-store <folder>` shows a store in a folder of this computer
 instead, to try an item. It opens on **Home**: what is new in Lucarne (its latest release, read
 from GitHub) beside the Discord, the newest assets and games, then the releases before and the
-top makers (press one to see what they made). **Assets** has every item; **Games** has games made
-with Lucarne, each with a picture and **Play**, which opens it where it is played (itch.io,
-Newgrounds, Game Jolt, Steam or GitHub Pages), to search (titles, descriptions, authors, sites)
-and order as the assets are. On Assets, each card is an item
-made by others for their games: sprites, tilesets, maps, fonts, music, sounds, shaders, scripts
-(actors, services and `code/`), or several of these in one, a pack. The card shows its art, playing
-its frames, its fonts writing a line, and its maps, its shaders running, plays its songs and sounds, and opens its code to read; it says
-what the item is. Its pictures stand in a row, which drifts by itself when it is longer than the
-card (the pointer on it stops it, and it scrolls by hand). Press a card to see its details:
-all it holds, larger, under the kind of each, with **Download** and **Close**; press a picture
-there to see it larger still. The newest come first; they can
-be ordered oldest first, or by name either way. Search
-it (titles, descriptions, authors and names of files), or show one kind, or only packs, or only
-an author's (press their name on a card).
+top makers (press one to see what they made). **Games** lists games made with Lucarne. Press a
+game's cover or title to open it on itch.io, Newgrounds, Game Jolt, Steam or GitHub Pages. Search
+by title, description, author or site.
+
+**Assets** lists sprites, tilesets, maps, fonts, music, sounds, shaders, scripts (actors, services
+and `code/`) and packs of these. Each card shows a square thumbnail, the title, a short description
+and the author. Press the cover or title to open the details, where you can enlarge pictures,
+play audio and see its duration, read code and check the license before you download. The newest
+assets and games come first. You can also sort oldest first or by name either way. Search assets
+by title, description, author or file name, or filter by kind, packs or author.
 
 **Download** copies the item into the game, ready to use and to change:
 
@@ -122,16 +118,16 @@ An item is a small game folder in the store's `items/`, with its `item.json`:
 my-store/items/slime/
   item.json           { "title": "Slime", "author": "Ana", "description": "A slime that hops toward the player.",
                         "license": "CC0-1.0" }   or "CC-BY-4.0"
-  thumbnail.png       optional 64 × 64 pixel cover
+  thumbnail.png       optional 64 × 64 pixel cover, 32 KB at most
   actors/slime.ts
   sprites/slime.png, slime.json
   sounds/slime-hop.json
   game.json           its tags, its layers and its tile size
 ```
 
-To give an asset a cover, export a 64 × 64 pixel PNG and commit it as `thumbnail.png` next
-to `item.json`. The store picks it up automatically when it builds. The editor scales it up
-for the card. Without the file, the card shows a muted placeholder in the preview square.
+To give an asset a cover, commit `thumbnail.png` beside `item.json` in the store repository. The
+editor scales it up for the card and shows a muted placeholder when a cover is missing. The
+thumbnail stays in the store when you download the asset.
 
 A game is two files of the store's `games/`, added there by its maintainers (it is not
 submitted): what it is and where it is played, an https address on one of those sites, and a

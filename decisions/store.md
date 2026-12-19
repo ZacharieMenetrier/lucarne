@@ -58,11 +58,15 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   and the message says the scripts stayed behind. An item that is only scripts is refused there.
   So one item serves both: no art-only copy of a pack with scripts. **Rejected:** refusing such
   items online (half the store out of reach of a tablet); an art-only twin of each.
-- **A card shows a shader running**, on the item's first sprite, or a ball when it has none, its
-  values the file's defaults (`editor/src/store/shaderart.ts`). A script never runs for its card:
-  it is read there. **Rejected:** a picture made by the author, one more thing to make and to
-  check, which can show something else than the item.
-- **A card's pictures are one row, which drifts** (2026-12-17, the user's choice): a pack of
+- **The details show a shader running**, on the item's first sprite, or a ball when it has none,
+  with the file's default values (`editor/src/store/shaderart.ts`). Scripts open as source code.
+- **Asset cards use one square cover** (2026-12-19, Zacharie's choice). Any asset can provide a
+  64 × 64 `thumbnail.png`, up to 32 KB. The editor scales it with sharp pixels and shows a muted
+  placeholder when there is no cover. The cover and title open the details, where the actual art,
+  audio and code are available. The thumbnail stays in the store. The index puts `thumbnail: true`
+  beside `files` so older editors still recognize every downloadable file. Providing a cover is
+  optional and done in the store repository.
+- **Cards previously showed one row of drifting pictures** (2026-12-17, the user's choice): a pack of
   fourteen sprites made a card several times taller than the others. Its pictures (maps, art,
   shaders) are one line, as long as it needs, no taller than 96 pixels, the art as drawn another
   and its buttons a third; longer than the card, a line moves slowly from end to end by itself,
@@ -74,9 +78,8 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
 - **A card pressed opens its details** (2026-12-18, the user's choice): a dialog with what the
   card says and all the item holds, larger, at a whole scale (pixel art stays sharp), under the
   kind of each, each with its name, its sounds to hear and its code to read, then Download and
-  Close. A picture pressed there opens larger still, playing. The card is pressed anywhere but on
-  its buttons and links (its title is the one for the keyboard), its pictures too: they opened
-  large before, which the details now do with all of them at once.
+  Close. A picture pressed there opens larger still, playing. Each audio preview has its own row
+  with a play control and duration.
 - **It is called Community, and is in the menu** (2026-12-16, the user's choice), between Build
   and Settings: the switch in the top bar holds the editors only. It was Store, at the end of
   that switch. The code, the CLI (`lucarne store`, `--local-store`) and these decisions still
