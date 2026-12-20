@@ -17,8 +17,8 @@ const RESOURCE_IDS = 0x0180
 const START_ELEMENT = 0x0102
 
 /** The attributes changed by number, by the id Android gives each. */
-const VERSION_CODE = 0x0101021b
-const ORIENTATION = 0x0101001e
+export const VERSION_CODE = 0x0101021b
+export const ORIENTATION = 0x0101001e
 
 /**
  * A compiled manifest with other values: `texts` gives a new text for each one that stands
@@ -138,15 +138,20 @@ export function newKey(name) {
   return `${privateKey.export({ type: 'pkcs8', format: 'pem' })}-----BEGIN CERTIFICATE-----\n${lines}\n-----END CERTIFICATE-----\n`
 }
 
+/** A key made by `newKey`, read back. */
+export function readKey(pem) {
+  return { privateKey: crypto.createPrivateKey(pem), certificate: new crypto.X509Certificate(pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'))) }
+}
+
 /** A DER value: its tag, its length, its content. */
-function der(tag, ...content) {
+export function der(tag, ...content) {
   const body = Buffer.concat(content)
   const n = body.length
   const size = n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : [0x82, n >> 8, n & 0xff]
   return Buffer.concat([Buffer.from([tag, ...size]), body])
 }
 
-const oid = (hex) => der(0x06, Buffer.from(hex, 'hex'))
+export const oid = (hex) => der(0x06, Buffer.from(hex, 'hex'))
 
 /** A date as a certificate writes it: the year in two digits until 2049, in four after. */
 function time(date) {
@@ -162,8 +167,7 @@ const CHUNK = 1024 * 1024
 
 /** An APK (a zip, see zip.mjs), signed with a key made by `newKey`. */
 export function signApk(zip, pem) {
-  const privateKey = crypto.createPrivateKey(pem)
-  const certificate = new crypto.X509Certificate(pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----')))
+  const { privateKey, certificate } = readKey(pem)
   const { start, end } = zipEnd(zip)
   const files = zip.subarray(0, start)
   const list = zip.subarray(start, end)

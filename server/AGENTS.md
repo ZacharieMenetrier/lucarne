@@ -42,8 +42,12 @@ uses `lucarne-test-build` in the system's temporary directory.
 
 ## Checking an Android app
 
-From the **Android** tab, the Build page writes `build/<folder>.apk` (`android.mjs`), from `android-player.apk`: compiled
-from `android/` by `npm run android` (Android Studio needed) and committed, so commit both
-together. With Android's build tools, `apksigner verify -v` and `aapt2 dump badging` read an app
+From the **Android** tab, the Build page writes `build/<folder>.apk` and `.aab` (`android.mjs`),
+from `android-player.apk` and `.aab`: compiled from `android/` by `npm run android` (Android
+Studio needed) and committed, so commit them with it. With Android's build tools, `apksigner verify -v` and `aapt2 dump badging` read an app
 as a phone does; `adb install -r` puts it on one. A build signs with a key in `~/.lucarne/android/`,
 made when missing: never delete one that is not a test game's, its game could not be updated.
+
+Google's [bundletool](https://github.com/google/bundletool) reads an `.aab` as Google Play does
+(Unity's Android support has a copy): `validate --bundle=…`, then `build-apks` and
+`install-apks` put on a phone what the store would. `jarsigner -verify` checks its signature.

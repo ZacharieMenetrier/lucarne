@@ -1,12 +1,12 @@
 # Building and syncing
 
 In the menu, with `lucarne dev`, open **Build** and select a platform. **Web** makes
-`build/<folder>.zip` (`build/my-game.zip`) and **Android** makes `build/<folder>.apk`.
-The editor builds one platform at a time. Each plays the game and nothing else. A build replaces the one before
-of its kind (after asking), and **Show the file** shows the selected platform’s build in its folder. `build/`
-keeps itself out of git (its own `.gitignore`). A build reads the game folder as Play
-does, after saving what the editor has not saved yet, and is refused while the code does not
-build or has type errors.
+`build/<folder>.zip` (`build/my-game.zip`). **Android** makes `build/<folder>.apk`, for a phone,
+and `build/<folder>.aab`, for Google Play. The editor builds one platform at a time. Each file
+plays the game and nothing else. A build replaces the platform's one before (after asking), and
+**Show the file** shows it in its folder. `build/` keeps itself out of git (its own
+`.gitignore`). A build reads the game folder as Play does, after saving what the editor has not
+saved yet, and is refused while the code does not build or has type errors.
 
 ## On the web
 
@@ -43,8 +43,23 @@ Android takes an update only when it is signed with the same key as the app it r
 first build makes the game's key, outside its folder so that it never goes to GitHub:
 `.lucarne/android/<id>.pem` in your own folder (`~` on a Mac or Linux, `C:\Users\you` on Windows).
 Keep a copy of it, and tell nobody: without it, or from another computer that does not have it,
-a new build only installs once the old app is removed, and its saves with it. Google Play takes
-new apps in another format (AAB), which Lucarne does not make.
+a new build only installs once the old app is removed, and its saves with it.
+
+## On Google Play
+
+`build/<folder>.aab` is the same app in the format Google Play takes: the `.apk` is refused
+there, and no phone installs the `.aab`. In the [Play Console](https://play.google.com/console),
+create the app, then a release under **Test and release**, and upload the file. The Console asks
+for the rest itself: the account, the testers, the texts and pictures of the store's page.
+
+- **Its id** is the app's for good from the first upload, and no two apps in the store share one.
+  If it is taken, give the game folder another name; after that upload, never rename it.
+- **An update** is a new build, uploaded as a new release. Its version is the time it was built,
+  so it is always above the last.
+- **Its key** is the same as the `.apk`'s, and says who uploads. If it is lost, the owner of the
+  account asks for another in the Console.
+- **What players install** is signed by Google with a key of its own. The app from the store and
+  the one from the `.apk` therefore do not replace each other: remove one to install the other.
 
 ## Syncing with GitHub
 

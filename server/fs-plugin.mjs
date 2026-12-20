@@ -10,10 +10,10 @@
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
-//   GET    /__lucarne/export            → { zip, apk }: the last web build and Android app, { path, size, time } each, or null
-//   POST   /__lucarne/export?kinds=zip → builds the game for one platform (see export.mjs)
-//                                         → { ok, zip?, apk?, error?, typeErrors? }
-//   POST   /__lucarne/export/reveal?kind=zip → { shown }: the selected build, shown in its folder
+//   GET    /__lucarne/export            → { zip, apk, aab }: the last web build and Android app, { path, size, time } each, or null
+//   POST   /__lucarne/export?platform=web → builds the game for one platform (see export.mjs)
+//                                         → { ok, zip?, apk?, aab?, error?, typeErrors? }
+//   POST   /__lucarne/export/reveal?platform=web → { shown }: the platform's build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
 // go through a hidden entry (.git, .env…), are rejected.
@@ -32,7 +32,7 @@ import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gameBuilder } from './build.mjs'
-import { BUILD_KINDS, exportGame, lastBuild, revealBuild } from './export.mjs'
+import { PLATFORMS, exportGame, lastBuild, revealBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
 import { SHADERS_DIR } from './layout.mjs'
 import { gameSources } from './rules.mjs'
@@ -126,17 +126,14 @@ export function lucarneFs(gameDir) {
     }
 
     if (route === '/export' && req.method === 'POST') {
-      const kinds = (url.searchParams.get('kinds') ?? '').split(',')
-      if (kinds.length !== 1 || !BUILD_KINDS.includes(kinds[0])) throw httpError(400, `kinds: ${BUILD_KINDS.join(' or ')}`)
-      const made = exporting.then(() => exportGame(root, builder, kinds))
+      const platform = platformOf(url)
+      const made = exporting.then(() => exportGame(root, builder, platform))
       exporting = made.catch(() => {})
       return sendJson(res, await made)
     }
 
     if (route === '/export/reveal' && req.method === 'POST') {
-      const kind = url.searchParams.get('kind')
-      if (!BUILD_KINDS.includes(kind)) throw httpError(400, `kind: ${BUILD_KINDS.join(' or ')}`)
-      return sendJson(res, { shown: await revealBuild(root, kind) })
+      return sendJson(res, { shown: await revealBuild(root, platformOf(url)) })
     }
 
     if (route === '/code' && req.method === 'GET') {
@@ -301,6 +298,13 @@ function sendFiles(res, names, contents) {
   res.setHeader('Content-Type', 'application/octet-stream')
   res.setHeader('Cache-Control', 'no-store')
   res.end(Buffer.concat([length, head, ...contents]))
+}
+
+/** The platform a build route is asked for. */
+function platformOf(url) {
+  const platform = url.searchParams.get('platform')
+  if (!Object.hasOwn(PLATFORMS, platform)) throw httpError(400, `platform: ${Object.keys(PLATFORMS).join(' or ')}`)
+  return platform
 }
 
 function httpError(status, message) {

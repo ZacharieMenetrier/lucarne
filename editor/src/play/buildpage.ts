@@ -1,5 +1,5 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
-// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs), one platform at a time.
+// the game folder, and its Android app, build/<folder>.apk and .aab (see server/export.mjs), one platform at a time.
 // It shows them in their folder, and says what to do with each. A build is made from the files
 // on disk: what the editor has not saved yet is saved first, as Play does.
 
@@ -10,12 +10,16 @@ import type { Project } from '../project'
 import type { Session } from '../session'
 import { DEFAULT_SETTINGS, screenSize } from '../../../runtime/game'
 
-/** What a game is built into, by the ending of its file, as a person knows it. */
-const KINDS = { zip: 'Web', apk: 'Android' } as const
-type Kind = keyof typeof KINDS
-const ALL = Object.keys(KINDS) as Kind[]
+/** What a game is built for: the platform's name, and its files by ending (PLATFORMS, server/export.mjs). */
+const PLATFORMS = {
+  web: { name: 'Web', files: ['zip'] },
+  android: { name: 'Android', files: ['apk', 'aab'] },
+} as const
+type Platform = keyof typeof PLATFORMS
+type Kind = (typeof PLATFORMS)[Platform]['files'][number]
+const ALL = Object.keys(PLATFORMS) as Platform[]
 
-/** A build, as the server says (GET /__lucarne/export); the Android app's says where its key is. */
+/** A file built, as the server says (GET /__lucarne/export); the .apk's says where its key is. */
 interface Built {
   path: string
   size: number
@@ -39,18 +43,19 @@ export function buildBuildPage(project: Project, session: Session) {
   const errors = h('pre', { className: 'build-errors', hidden: true })
   const zipName = h('strong', {})
   const apkName = h('strong', {})
+  const aabName = h('strong', {})
   const keyFile = h('strong', {})
   const keyNote = h('p', { hidden: true }, 'Keep a copy of ', keyFile, ', the game’s key: without it, no new build installs over the app.')
   const viewport = h('strong', {})
 
-  /** The builds in build/ now: a new one replaces the one of its kind. */
-  let current: Builds = { zip: null, apk: null }
+  /** The builds in build/ now: a new one replaces the one of its platform. */
+  let current: Builds = { zip: null, apk: null, aab: null }
 
-  let selected: Kind = 'zip'
-  const last = h('p', { className: 'build-last muted' })
-  const tabs = ALL.map((kind, index) => h('button', {
-    type: 'button', role: 'tab', id: `build-tab-${kind}`, 'aria-controls': 'build-platform',
-    onclick: () => select(kind),
+  let selected: Platform = 'web'
+  const last = h('div', { className: 'build-last muted' })
+  const tabs = ALL.map((platform, index) => h('button', {
+    type: 'button', role: 'tab', id: `build-tab-${platform}`, 'aria-controls': 'build-platform',
+    onclick: () => select(platform),
     onkeydown: (event: KeyboardEvent) => {
       const next = {
         ArrowLeft: (index + ALL.length - 1) % ALL.length,
@@ -63,29 +68,29 @@ export function buildBuildPage(project: Project, session: Session) {
       select(ALL[next])
       tabs[next].focus()
     },
-  }, KINDS[kind]))
+  }, PLATFORMS[platform].name))
 
   const showLast = (builds: Builds) => {
     current = builds
-    const built = builds[selected]
-    last.textContent = built ? `${built.path.split('/').pop()} · ${formatSize(built.size)} · ${formatTime(built.time)}` : 'No build yet'
-    last.title = last.textContent
-    reveal.hidden = !built
+    const built = PLATFORMS[selected].files.flatMap((kind) => builds[kind] ?? [])
+    const lines = built.map((b) => `${b.path.split('/').pop()} · ${formatSize(b.size)} · ${formatTime(b.time)}`)
+    last.replaceChildren(...(lines.length ? lines : ['No build yet']).map((line) => h('p', { title: line }, line)))
+    reveal.hidden = !built.length
     keyFile.textContent = builds.apk?.key ?? ''
     keyNote.hidden = !builds.apk
   }
-  const select = (kind: Kind) => {
-    if (kind !== selected) status.hidden = errors.hidden = true
-    selected = kind
+  const select = (platform: Platform) => {
+    if (platform !== selected) status.hidden = errors.hidden = true
+    selected = platform
     tabs.forEach((tab, index) => {
-      const active = ALL[index] === kind
+      const active = ALL[index] === platform
       tab.classList.toggle('active', active)
       tab.setAttribute('aria-selected', String(active))
       tab.tabIndex = active ? 0 : -1
     })
-    panel.setAttribute('aria-labelledby', `build-tab-${kind}`)
-    itch.hidden = kind !== 'zip'
-    android.hidden = kind !== 'apk'
+    panel.setAttribute('aria-labelledby', `build-tab-${platform}`)
+    itch.hidden = platform !== 'web'
+    phone.hidden = play.hidden = platform !== 'android'
     showLast(current)
   }
   const showViewport = () => {
@@ -106,18 +111,18 @@ export function buildBuildPage(project: Project, session: Session) {
 
   button.addEventListener('click', async () => {
     if (button.disabled) return
-    const kind = selected
+    const platform = selected
     button.disabled = true
     for (const tab of tabs) tab.disabled = true
     try {
-      const replaced = current[kind]?.path
-      if (replaced && !(await confirmDialog('Replace the build?', `${replaced} will be replaced by the new build.`, 'Replace', true))) return
+      const replaced = PLATFORMS[platform].files.flatMap((kind) => current[kind]?.path ?? [])
+      if (replaced.length && !(await confirmDialog('Replace the build?', `${replaced.join(' and ')} will be replaced by the new build.`, 'Replace', true))) return
       const started = performance.now()
       errors.hidden = true
       say('Building…', 'pending')
       // What the pages hold but have not written yet goes to disk first: a build reads the folder.
       await session.saveAll()
-      const res = await fetch(`/__lucarne/export?kinds=${kind}`, { method: 'POST' })
+      const res = await fetch(`/__lucarne/export?platform=${platform}`, { method: 'POST' })
       if (!res.ok) throw new Error((await res.text()) || `Error ${res.status}`)
       const result = (await res.json()) as ExportResult
       if (result.ok) {
@@ -132,7 +137,7 @@ export function buildBuildPage(project: Project, session: Session) {
     }
   })
   reveal.addEventListener('click', () => {
-    void fetch(`/__lucarne/export/reveal?kind=${selected}`, { method: 'POST' }).catch(() => {})
+    void fetch(`/__lucarne/export/reveal?platform=${selected}`, { method: 'POST' }).catch(() => {})
   })
 
   // The steps on itch.io's page for a new project, its settings named as it names them.
@@ -143,19 +148,27 @@ export function buildBuildPage(project: Project, session: Session) {
       h('li', {}, 'Upload ', zipName, ' and tick ', h('strong', {}, 'This file will be played in the browser'), '.'),
       h('li', {}, 'In Embed options, set the viewport to ', viewport, ' and tick ', h('strong', {}, 'Fullscreen button'), '.')))
 
-  const android = h('section', { className: 'build-steps' },
-    h('h2', {}, 'On Android'),
+  const phone = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On a phone'),
     h('ol', {},
       h('li', {}, 'Send ', apkName, ' to the phone or tablet: by cable, by email, or from a page it is downloaded from.'),
       h('li', {}, 'Open it there, and let the app it is opened from ', h('strong', {}, 'install unknown apps'), ' when Android asks.')),
     keyNote)
 
+  // The steps in the Play Console, its buttons named as it names them.
+  const play = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On Google Play'),
+    h('ol', {},
+      h('li', {}, 'In the Play Console, ', h('strong', {}, 'Create app'), '.'),
+      h('li', {}, 'In ', h('strong', {}, 'Test and release'), ', create a release and upload ', aabName, '.')))
+
   zipName.textContent = `${project.name}.zip`
   apkName.textContent = `${project.name}.apk`
+  aabName.textContent = `${project.name}.aab`
   const panel = h('div', { id: 'build-platform', className: 'build-platform', role: 'tabpanel' },
     h('div', { className: 'build-row' }, last, reveal),
     h('div', { className: 'build-actions' }, status, button),
-    itch, android, errors)
+    itch, phone, play, errors)
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },

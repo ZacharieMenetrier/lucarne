@@ -1,8 +1,8 @@
 // A game's web build: build/<folder>.zip in the game folder, a page that plays the game and
 // nothing else, for itch.io (an HTML game: upload the zip, played in the browser) or any
-// static host; and its Android app, build/<folder>.apk, which holds the same files (see
-// android.mjs). The Build page makes one platform at a time (POST /__lucarne/export), each replacing
-// the one before. The zip:
+// static host; and its Android app, build/<folder>.apk and .aab, which holds the same files (see
+// android.mjs). The Build page makes one platform at a time (POST /__lucarne/export), each build
+// replacing the one before. The zip:
 //
 //   index.html        the player (editor/player.html and editor/src/play/player.ts), with the
 //   assets/…          engine and the engine's instruments, bundled by Vite
@@ -29,8 +29,8 @@ import { zipOf } from './zip.mjs'
 /** Where builds go in the game folder: a fixed place, never set by a game. */
 export const BUILD_DIR = 'build'
 
-/** What a game is built into, by ending: its web build and its Android app. */
-export const BUILD_KINDS = ['zip', 'apk']
+/** The files each platform's build makes, by ending: Android's are for a phone and for Google Play. */
+export const PLATFORMS = { web: ['zip'], android: ['apk', 'aab'] }
 
 const editorRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../editor')
 
@@ -40,24 +40,24 @@ export function buildPath(gameDir, kind) {
 }
 
 /**
- * The last builds, by ending: { zip, apk }, each its path, its size and when it was made, or
- * null if there is none; the app's also says where its key is (in `keys`, see android.mjs).
+ * The last builds, by ending: { zip, apk, aab }, each its path, its size and when it was made, or
+ * null if there is none; the app's .apk also says where its key is (in `keys`, see android.mjs).
  */
 export async function lastBuild(gameDir, keys) {
-  const [zip, apk] = await Promise.all(BUILD_KINDS.map(async (kind) => {
+  const [zip, apk, aab] = await Promise.all(Object.values(PLATFORMS).flat().map(async (kind) => {
     const rel = buildPath(gameDir, kind)
     const stat = await fs.stat(path.join(gameDir, rel)).catch(() => null)
     return stat && { path: rel, size: stat.size, time: stat.mtimeMs }
   }))
-  return { zip, apk: apk && { ...apk, key: keyPath(gameDir, keys) } }
+  return { zip, apk: apk && { ...apk, key: keyPath(gameDir, keys) }, aab }
 }
 
 /**
- * Shows the selected build in the system's file manager, selected where it can be. False when
- * there is none.
+ * Shows a platform's build in the system's file manager, its first file selected where it can
+ * be. False when there is none.
  */
-export async function revealBuild(gameDir, kind) {
-  const built = (await lastBuild(gameDir))[kind]
+export async function revealBuild(gameDir, platform) {
+  const built = (await lastBuild(gameDir))[PLATFORMS[platform][0]]
   if (!built) return false
   const abs = path.join(gameDir, built.path)
   const [cmd, args] =
@@ -70,27 +70,26 @@ export async function revealBuild(gameDir, kind) {
 }
 
 /**
- * Builds the game (game.js first, with `builder`, see build.mjs) into each of `kinds`: its zip,
- * its Android app, signed with its key in `keys` (the person's own folder, but in tests). The
- * one not asked for stays as it was.
- * → { ok: true, zip, apk } (see `lastBuild`) | { ok: false, error, typeErrors? }
+ * Builds the game (game.js first, with `builder`, see build.mjs) for a platform: its zip for the
+ * web, or its Android app, signed with its key in `keys` (the person's own folder, but in
+ * tests). The other platform's build stays as it was.
+ * → { ok: true, zip, apk, aab } (see `lastBuild`) | { ok: false, error, typeErrors? }
  */
-export async function exportGame(gameDir, builder, kinds, keys) {
+export async function exportGame(gameDir, builder, platform, keys) {
   const code = await builder.build()
   if (code.missing) return { ok: false, error: 'The game has no code yet: write an actor in actors/ first.' }
   if (!code.ok) return { ok: false, error: `The game's code does not build:\n\n${code.error}` }
   if (code.typeErrors?.length) return { ok: false, error: 'Fix the type errors first:', typeErrors: code.typeErrors }
 
   const entries = [...(await playerFiles(gameDir)), ...(await gameFiles(gameDir))]
-  const made = []
-  for (const kind of kinds) made.push([buildPath(gameDir, kind), kind === 'apk' ? await androidApp(gameDir, entries, keys) : zipOf(entries)])
+  const made = platform === 'android' ? await androidApp(gameDir, entries, keys) : { zip: zipOf(entries) }
   const dir = path.join(gameDir, BUILD_DIR)
   await fs.mkdir(dir, { recursive: true })
   // build/ holds builds, not the game: it keeps itself out of git, with no line in the game's own
   // .gitignore to remember.
   await fs.writeFile(path.join(dir, '.gitignore'), '*\n')
-  for (const [rel, data] of made) {
-    const out = path.join(gameDir, rel)
+  for (const [kind, data] of Object.entries(made)) {
+    const out = path.join(gameDir, buildPath(gameDir, kind))
     const tmp = path.join(dir, `.${path.basename(out)}.${process.pid}.tmp`)
     await fs.writeFile(tmp, data)
     await fs.rename(tmp, out)

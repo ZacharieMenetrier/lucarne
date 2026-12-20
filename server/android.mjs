@@ -1,6 +1,8 @@
-// A game's Android app: build/<folder>.apk, next to its web build, which it holds whole and plays
-// full screen. Made with nothing to install: the app is the engine's Android player
-// (android-player.apk, compiled once from android/ by `npm run android`) with, for each game:
+// A game's Android app, next to its web build, which it holds whole and plays full screen. It is
+// made twice, of the same files: build/<folder>.apk, which a phone installs, and
+// build/<folder>.aab, the one format Google Play takes (see aab.mjs). Made with nothing to install:
+// each is the engine's Android player (android-player.apk and .aab, compiled once from android/ by
+// `npm run android`) with, for each game (in the .aab, inside base/):
 //
 //   assets/web/…         the web build's files (see export.mjs)
 //   AndroidManifest.xml  its id, name, version and the way the phone is held (see apk.mjs)
@@ -20,12 +22,15 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { editBundleManifest, signBundle } from './aab.mjs'
 import { editManifest, newKey, signApk } from './apk.mjs'
 import { ICON_SPRITE, SETTINGS_FILE, SPRITES_DIR } from './layout.mjs'
 import { decodePng, encodePng } from './png.mjs'
 import { unzip, zipOf } from './zip.mjs'
 
-export const PLAYER_APK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'android-player.apk')
+const here = path.dirname(fileURLToPath(import.meta.url))
+export const PLAYER_APK = path.join(here, 'android-player.apk')
+export const PLAYER_AAB = path.join(here, 'android-player.aab')
 
 /** Where the keys are: the same place on every computer. */
 const KEYS_DIR = path.join(os.homedir(), '.lucarne', 'android')
@@ -49,8 +54,8 @@ const ICON_SIZE = 432
 export const DEFAULT_SCREEN = { columns: 20, rows: 11 }
 
 /**
- * The game's app, signed: `webFiles` are its web build's, [path, bytes]. Its key is read from
- * `keys`, or made there.
+ * The game's app, signed, in its two formats: { apk, aab }. `webFiles` are its web build's,
+ * [path, bytes]. Its key is read from `keys`, or made there.
  */
 export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
   const name = path.basename(gameDir)
@@ -58,17 +63,25 @@ export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
   const now = new Date()
   const icon = await gameIcon(gameDir)
   const { columns, rows } = { ...DEFAULT_SCREEN, ...JSON.parse((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? '{}') }
-  const entries = unzip(await fs.readFile(PLAYER_APK)).map(([file, data]) => {
-    if (file !== 'AndroidManifest.xml') return [file, icon?.[path.posix.basename(file)] ?? data]
-    const manifest = editManifest(data, {
-      texts: { [PLAYER_ID]: id, [PLAYER_LABEL]: name, [PLAYER_VERSION]: now.toISOString().slice(0, 16).replace('T', ' ') },
-      versionCode: Math.floor((now.getTime() - FIRST_DAY) / 60000),
-      orientation: rows > columns ? SENSOR_PORTRAIT : SENSOR_LANDSCAPE,
-    })
-    return [file, manifest]
-  })
-  for (const [file, data] of webFiles) entries.push([`assets/web/${file}`, data])
-  return signApk(zipOf(entries, { date: now, stored: ['resources.arsc'] }), await gameKey(keyPath(gameDir, keys), name))
+  const values = {
+    texts: { [PLAYER_ID]: id, [PLAYER_LABEL]: name, [PLAYER_VERSION]: now.toISOString().slice(0, 16).replace('T', ' ') },
+    versionCode: Math.floor((now.getTime() - FIRST_DAY) / 60000),
+    orientation: rows > columns ? SENSOR_PORTRAIT : SENSOR_LANDSCAPE,
+  }
+  const filled = async (player, edit, assets) => [
+    ...unzip(await fs.readFile(player)).map(([file, data]) => {
+      const last = path.posix.basename(file)
+      return [file, last === 'AndroidManifest.xml' ? edit(data, values) : icon?.[last] ?? data]
+    }),
+    ...webFiles.map(([file, data]) => [`${assets}/web/${file}`, data]),
+  ]
+  const apk = await filled(PLAYER_APK, editManifest, 'assets')
+  const aab = await filled(PLAYER_AAB, editBundleManifest, 'base/assets')
+  const key = await gameKey(keyPath(gameDir, keys), name)
+  return {
+    apk: signApk(zipOf(apk, { date: now, stored: ['resources.arsc'] }), key),
+    aab: zipOf(signBundle(aab, key), { date: now }),
+  }
 }
 
 /** The id of a game's app: lowercase letters, digits and "_", starting with a letter. */
