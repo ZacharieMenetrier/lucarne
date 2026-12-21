@@ -32,7 +32,7 @@ import { promisify } from 'node:util'
 import { BOARD_FILE, ENGINE_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GAME_CODE_FILE, PALETTE_FILE, TSCONFIG_FILE } from './layout.mjs'
 import { nameFromFile, uniqueName } from './names.mjs'
 import { fileURLToPath } from 'node:url'
-import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, THUMBNAIL_FILE, checkGame, checkItem, unpackItem } from './storeformat.mjs'
+import { GAMES_DIR, ITEMS_DIR, ITEM_FILE, MAX_PACKED, THUMBNAIL_FILE, checkGame, checkItem, checkSubmission, unpackItem } from './storeformat.mjs'
 import { NEWS_PATH, NEWS_SECONDS, readReleases } from './storenews.mjs'
 
 /** Where `buildStore` writes the store, in its folder: what is put online. */
@@ -205,7 +205,7 @@ async function writeWorker(dir) {
  */
 export async function takeSubmission(root, files) {
   // Checked under any name first: its title is what its own is made from.
-  const { title } = checkItem('item', files)
+  const { title } = checkSubmission(files)
   const taken = await folders(root, ITEMS_DIR)
   const name = uniqueName(nameFromFile(title, 'item'), (n) => taken.includes(n))
   const dir = path.join(root, ITEMS_DIR, name)

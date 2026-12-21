@@ -12,7 +12,6 @@ import { dockNew } from '../listnew'
 import { createActionsMenu } from '../menu'
 import { boardBase, type Project } from '../project'
 import { MAX_ART_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
-import { submitToStore } from '../store/submit'
 import { makeThumb } from '../thumbs'
 import type { View } from './view'
 
@@ -449,7 +448,6 @@ export class SpriteList {
     const menu = createActionsMenu(`Options for ${label}`, [
       { label: 'Rename', run: () => void this.askRename(name) },
       { label: 'Duplicate', run: () => void this.duplicateSprite(name) },
-      { label: 'Submit to Community…', run: () => submitToStore(boardBase(name)) },
       { label: 'Delete', run: () => void this.deleteSprite(name), danger: true },
     ])
     return h('div', { className: 'sprite-row', 'data-row': name },

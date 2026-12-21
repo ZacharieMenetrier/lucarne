@@ -6,7 +6,7 @@ import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
 import { Project, boardBase, soundBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
-import { cameFrom, fitItem, isGameFound, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, isOnlyCode, storeLine, withNeeds, withoutCode, type FitGame, type StoreItem } from '../editor/src/store/store'
+import { cameFrom, fitItem, isGameFound, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, isOnlyCode, storeLine, submissionBases, withNeeds, withoutCode, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
 import { parseSong } from '../runtime/sound/sound'
 import { emptySound, serializeSound } from '../runtime/sound/sfx'
@@ -124,7 +124,7 @@ describe('an item added', () => {
   })
 
   it('online, comes without its scripts, its art fitted as any item\'s', async () => {
-    const contents = withoutCode(await read({ 'actors/slime.ts': 'export {}', 'code/goo.ts': 'export {}', 'sprites/slime.png': '', 'sprites/slime.json': '', 'game.json': '{ "tags": ["solid", "hurt"] }' }))
+    const contents = withoutCode(await read({ 'actors/slime.ts': 'export {}', 'code/goo.ts': 'export {}', 'code/story.txt': 'A story', 'sprites/slime.png': '', 'sprites/slime.json': '', 'game.json': '{ "tags": ["solid", "hurt"] }' }))
     expect(contents.item.files.sort()).toEqual(['game.json', 'sprites/slime.json', 'sprites/slime.png'])
     const fitted = fitItem(contents, game({ taken: (b) => b === 'sprites/slime' }))
     expect(fitted.names).toEqual(['slime2'])
@@ -140,6 +140,16 @@ describe('an item added', () => {
     // All its tags and layers: the code may name them.
     expect([fitted.settings?.tags, fitted.settings?.layers]).toEqual([['solid', 'hurt', 'named'], ['main', 'fog']])
     expect(() => fitItem(contents, game({ taken: (b) => b === 'sprites/slime' }))).toThrow('the game already has sprites/slime')
+  })
+
+  it('copies imported text verbatim and puts its license beside it', async () => {
+    const text = 'A café. \\n is printed.\n'
+    const contents = await read({ 'code/story.ts': "import story from './story.txt'", 'code/story.txt': text })
+    const fitted = fitItem(contents, game())
+    expect(dec(fitted.files.get('code/story.txt'))).toBe(text)
+    expect(dec(fitted.files.get('code/story.license.txt'))).toBe(licenseText(ITEM, false))
+    expect(isFromStore(dec(fitted.files.get('code/story.ts')))).toBe(true)
+    expect(() => fitItem(contents, game({ taken: (b) => b === 'code/story' }))).toThrow('the game already has code/story')
   })
 
   it("puts its maps right of the game's, apart, as large as its screen", async () => {
@@ -292,22 +302,23 @@ describe("an item made of the game's own", () => {
     expect([...(await itemFiles(about, ['sounds/hop'], game, read)).keys()]).toEqual(['item.json', 'sounds/hop.json'])
   })
 
-  it('comes with all it needs: what a map shows, a song plays, and code imports or names', async () => {
+  it('offers asset submissions with what their maps and songs need', async () => {
     const all: Record<string, string> = {
-      'maps/cave.json': '{ "width": 9, "height": 9, "tilesets": ["rock"], "cells": [[0, 0, 0]], "actors": [{ "actor": "slime", "x": 1, "y": 1 }], "sprites": [{ "sprite": "bush", "x": 1, "y": 1 }] }',
-      'actors/slime.ts': "import { Actor } from 'lucarne'\nimport { hop } from '../code/ai/hop'\nsprite('slime', 1); song(\"walk\"); sprite('not-there'); this.occupy('hurt', x); screen.on('fog')",
-      'code/ai/hop.ts': "import '../util.ts'\nsound( 'hop' )",
-      'code/util.ts': "shader('goo')",
+      'maps/cave.json': '{ "tilesets": ["rock"], "sprites": [{ "sprite": "bush" }] }',
+      'maps/castle.json': '{ "actors": [{ "actor": "slime" }] }',
+      'maps/ruin.json': '{ "actors": [{ "actor": "missing" }] }',
+      'actors/slime.ts': '',
+      'code/story.txt': 'A story',
+      'tiles/rock.png': '',
+      'sprites/bush.png': '',
       'songs/walk.json': '{ "instruments": { "flute": [], "bird": [] } }',
+      'instruments/bird.wav': '',
     }
-    const there = new Set(['tiles/rock', 'actors/slime', 'sprites/bush', 'sprites/slime', 'sprites/other', 'code/ai/hop', 'code/util', 'sounds/hop', 'shaders/goo', 'songs/walk', 'instruments/bird'])
     const from = async (path: string) => (all[path] === undefined ? null : enc(all[path]))
-    const needed = await withNeeds(['maps/cave'], from, (b) => there.has(b))
-    expect([...needed].sort()).toEqual(['maps/cave', ...there].filter((b) => b !== 'sprites/other').sort())
-
-    const made = await itemFiles(about, ['actors/slime'], game, from)
-    const { tags, layers } = parseSettings(dec(made.get('game.json')))
-    expect([tags, layers]).toEqual([['wall', '', 'hurt'], ['main', 'fog']])
+    const choices = await submissionBases(Object.keys(all), from)
+    expect(choices).toEqual(['maps/cave', 'tiles/rock', 'sprites/bush', 'songs/walk', 'instruments/bird'])
+    const needed = await withNeeds(['maps/cave', 'songs/walk'], from, (base) => choices.includes(base))
+    expect([...needed].sort()).toEqual([...choices].sort())
   })
 
   it('cannot hold a file that is gone', async () => {

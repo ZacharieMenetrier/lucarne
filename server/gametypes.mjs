@@ -3,6 +3,7 @@
 //
 //   tsconfig.json             how the code is type-checked
 //   lucarne/lucarne.d.ts      the types of what a game imports, each documented
+//   lucarne/text.d.ts         what importing a text file of code/ gives: its text
 //   lucarne/docs/             the guide (the engine's docs/)
 //   lucarne/shaders/          the engine's shaders (runtime/shaders/): its prelude, and the
 //                             sprite, fill and text shaders, to read
@@ -39,7 +40,7 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
 import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -77,8 +78,22 @@ export const TSCONFIG = {
     skipLibCheck: false,
     paths: { lucarne: ['./lucarne/lucarne.d.ts'] },
   },
-  include: ['actors', 'services', 'code', 'render.ts', 'lucarne/lucarne.d.ts'],
+  include: ['actors', 'services', 'code', 'render.ts', 'lucarne/lucarne.d.ts', TEXT_TYPES_FILE],
 }
+
+/**
+ * A text file of code/ is imported as its text (`import story from './story.txt'`): rolldown
+ * gives a .txt as a string, and code/ is rebuilt on any change. So a game's writing lives in a
+ * plain document, nothing escaped, and the game parses it as it likes. Its own file, as a
+ * wildcard module can only be declared outside a module, which lucarne.d.ts is.
+ */
+const TEXT_TYPES = `// What importing a text file of code/ gives: its text, as written. Written by \`lucarne dev\`:
+// do not edit, it is written again each time it starts.
+declare module '*${TEXT_EXTENSION}' {
+  const text: string
+  export default text
+}
+`
 
 /** The lines of the engine's lucarne.d.ts that the game's tags, layers and tilesets replace. */
 const TAG_TYPE = 'type Tag = string;'
@@ -170,7 +185,7 @@ export async function gameTypes(gameDir) {
 }
 
 /**
- * Writes tsconfig.json, lucarne/lucarne.d.ts and lucarne/shaders/ into the game folder, when
+ * Writes tsconfig.json, lucarne/lucarne.d.ts, lucarne/text.d.ts and lucarne/shaders/ into the game folder, when
  * they differ from what they should be.
  */
 export async function writeGameTypes(gameDir) {
@@ -178,6 +193,7 @@ export async function writeGameTypes(gameDir) {
   await writeFiles(gameDir, [
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
     [TYPES_FILE, await gameTypes(gameDir)],
+    [TEXT_TYPES_FILE, TEXT_TYPES],
     ...shaders.map(([name, text]) => [`${ENGINE_SHADERS_DIR}/${name}.glsl`, text]),
     // Word for word: it imports its types from 'lucarne' as a game's copy does.
     [ENGINE_RENDER_FILE, await fsp.readFile(ENGINE_RENDER, 'utf8')],

@@ -2,9 +2,9 @@
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
 //   game.json  palette.json  board.json  game.js  tsconfig.json  render.ts
-//   lucarne/ (lucarne.d.ts, docs/, shaders/, render.ts, AGENTS.md): written by `lucarne dev`
+//   lucarne/ (lucarne.d.ts, text.d.ts, docs/, shaders/, render.ts, AGENTS.md): written by `lucarne dev`
 //   AGENTS.md  CLAUDE.md: seeded with the guide, then owned by the game
-//   actors/<name>.ts   services/<name>.ts   code/ (helpers, nothing special)   shaders/<name>.glsl
+//   actors/<name>.ts   services/<name>.ts   code/ (helpers and .txt texts, nothing special)   shaders/<name>.glsl
 //   sprites/  tiles/  fonts/  maps/  instruments/  songs/  sounds/
 
 export const SETTINGS_FILE = 'game.json'
@@ -22,6 +22,8 @@ export const TSCONFIG_FILE = 'tsconfig.json'
 export const ENGINE_DIR = 'lucarne'
 /** The types of what a game imports from 'lucarne', each documented. */
 export const TYPES_FILE = 'lucarne/lucarne.d.ts'
+/** The type of what a game gets by importing a text file of code/ (`code/texts.txt`): its text. */
+export const TEXT_TYPES_FILE = 'lucarne/text.d.ts'
 /** The guide (the engine's docs/). */
 export const GUIDE_DIR = 'lucarne/docs'
 /** The engine's shaders, readable: its prelude (lucarne.glsl) and its base shaders (sprite, fill, text). */
@@ -37,6 +39,8 @@ export const ENGINE_AGENTS_FILE = 'lucarne/AGENTS.md'
 export const ACTORS_DIR = 'actors'
 export const SERVICES_DIR = 'services'
 export const CODE_DIR = 'code'
+/** The extension of a text document imported by the game's code. */
+export const TEXT_EXTENSION = '.txt'
 /** The game's shaders, `<name>.glsl` (see shaders.mjs): written by hand, read by the editor. */
 export const SHADERS_DIR = 'shaders'
 /**

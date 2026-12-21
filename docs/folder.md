@@ -31,6 +31,8 @@ my-game/
   services/menus.ts  a service: default export extends Service; the name is the file's (services.md)
   services/game.ts   the game service (optional): its draw() is the ground, its ui() the one UI render
   code/**/*.ts       plain helpers (functions, scripts, constants): nothing here is special
+  code/**/*.txt      plain text, imported as a string (import story from './story.txt')
+                     from a relative path into code/. The game parses it as it likes.
   shaders/smoke.glsl a shader: one function, `vec4 draw(vec2 at)`, its values as uniforms
                      (rendering.md); shaders/sprite.glsl (fill, text) replaces the engine's
   render.ts          the game's own pipeline (optional): a copy of lucarne/render.ts it owns,
@@ -42,6 +44,7 @@ my-game/
   lucarne/           written by `lucarne dev`, never edited: what the engine gives the game
     AGENTS.md          the engine's instructions, version and guide index
     lucarne.d.ts       the types of what the game imports, each documented
+    text.d.ts          what importing a code/ .txt file gives: its text
     docs/              this guide, for the engine the game runs on
     shaders/           the engine's shaders, to read: lucarne.glsl (what every shader starts
                        with), sprite.glsl, fill.glsl, text.glsl

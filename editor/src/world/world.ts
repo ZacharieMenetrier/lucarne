@@ -5,7 +5,8 @@
 // cells of the game's tile size. Maps are moved and resized like sprites on the board, and
 // never overlap. Undo covers every map.
 //
-// Four tools, always the same: Select, the pencil, the eraser and the eyedropper. The tab
+// The tools, always the same: Select, the pencil, the eraser, the eyedropper, and for tiles
+// Fill and the rectangle (what the pencil holds, over the cells dragged across). The tab
 // of the page's palette (Tiles, Sprites, Actors) says what the pencil puts down and what
 // the eraser takes away. The Tiles tab is the one mode: painting, where only the tiles
 // react and the actors and sprites fade, out of the way; painting under a villager never
@@ -47,11 +48,11 @@ import { sameValue } from '../actors'
 import { isPlace, type Place } from '../../../runtime/values'
 import { MIRRORED, holdsAutoIn, turnMirrored, turnRight, turnedAround, type TileAnimation, type Turn } from '../../../runtime/maps'
 import type { AutotileFormat } from '../../../runtime/autotiles'
-import { cloneMap, clonePlacement, eraseCell, holdsAnimation, holdsSprite, insideMap, newActorId, paintCell, reframe, renameActor, renameAnimation, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from '../map'
+import { cloneMap, clonePlacement, eraseCell, holdsAnimation, holdsSprite, insideMap, newActorId, paintCells, reframe, renameActor, renameAnimation, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from '../map'
 
 /** What the pencil puts down and the eraser takes away: the palette's tab. */
 export type WorldTab = 'tiles' | 'objects'
-export type WorldTool = 'select' | 'pencil' | 'eraser' | 'fill' | 'picker' | 'map'
+export type WorldTool = 'select' | 'pencil' | 'eraser' | 'fill' | 'rect' | 'picker' | 'map'
 
 /** The palette's tabs, in the order a map is made: painted, furnished, peopled. */
 export const TABS: WorldTab[] = ['tiles', 'objects']
@@ -165,6 +166,9 @@ interface Change {
 
 type Drag =
   | { kind: 'paint'; name: string; before: GameMap; start: Point; last: Point }
+  /** The rectangle being dragged across a map, from the cell pressed to the one under the
+   * pointer: painted as it goes, over the map as it was before. */
+  | { kind: 'rect'; name: string; before: GameMap; start: Point; end: Point }
   /** The map selected, moved by a drag inside it. */
   | { kind: 'map'; name: string; start: Point; origin: Point; before: GameMap }
   | { kind: 'resize'; name: string; corner: Corner; start: Point; origin: Rect; rect: Rect; before: GameMap }
@@ -327,6 +331,13 @@ export class World extends Model {
   /** Painting: only the tiles react, the actors and sprites fade (the Tiles tab). */
   get painting() {
     return this.tab === 'tiles'
+  }
+
+  /** The rectangle being dragged, in cells, inside its map; null when none is. */
+  get paintRect(): Rect | null {
+    const d = this.drag
+    if (d?.kind !== 'rect') return null
+    return rectBetweenCells(d.start, d.end)
   }
 
   /** Something is selected on the maps: actors or sprites. */
@@ -1419,8 +1430,8 @@ export class World extends Model {
     else if (this.tool === 'map') this.downMap(p)
     else if (this.tool === 'picker') this.pick(p)
     else if (this.tab === 'objects') {
-      if (this.tool === 'fill') {
-        this.onMessage('Fill paints tiles: on the Tiles tab')
+      if (this.tool === 'fill' || this.tool === 'rect') {
+        this.onMessage(`${this.tool === 'fill' ? 'Fill' : 'The rectangle'} paints tiles: on the Tiles tab`)
         return
       }
       if (this.tool === 'eraser') {
@@ -1430,7 +1441,7 @@ export class World extends Model {
     } else {
       const name = this.hitTest(p)
       if (!name) return
-      if ((this.tool === 'pencil' || this.tool === 'fill') && !this.brush) {
+      if ((this.tool === 'pencil' || this.tool === 'fill' || this.tool === 'rect') && !this.brush) {
         this.onMessage('Pick a tile in a tileset first')
         return
       }
@@ -1441,6 +1452,11 @@ export class World extends Model {
         const before = cloneMap(map)
         this.fill(map, c)
         this.record(new Map([[name, before]]))
+        return this.emit()
+      }
+      if (this.tool === 'rect') {
+        this.drag = { kind: 'rect', name, before: cloneMap(map), start: c, end: c }
+        this.paintRectangle(map, this.drag)
         return this.emit()
       }
       this.drag = { kind: 'paint', name, before: cloneMap(map), start: c, last: c }
@@ -1698,6 +1714,8 @@ export class World extends Model {
         this.maps.set(d.name, reframe(d.before, r.x, r.y, r.w, r.h, this.tileSize))
         this.actorsChanged()
       }
+    } else if (d.kind === 'rect') {
+      if (!this.updateRectangle(map, d, p)) return
     } else {
       const c = this.cellOf(p)
       for (const q of linePoints(d.last.x, d.last.y, c.x, c.y)) this.paint(map, q, d.start)
@@ -1706,7 +1724,7 @@ export class World extends Model {
     this.emit()
   }
 
-  up(p: Point & { alt?: boolean }) {
+  up(p: Point & { alt?: boolean; cancelled?: boolean }) {
     const d = this.drag
     this.drag = null
     if (!d) return
@@ -1723,6 +1741,8 @@ export class World extends Model {
     if (d.kind === 'box') return this.emit()
     const map = this.maps.get(d.name)
     if (!map) return this.emit()
+    // A cancelled pointer has no release cell. It ends the drag at its last preview.
+    if (d.kind === 'rect' && !p.cancelled) this.updateRectangle(map, d, p)
     // Maps never overlap (they may touch): closest free place.
     if (d.kind === 'map') Object.assign(map, this.layout.settle(d.name))
     const befores = new Map([[d.name, d.before]])
@@ -1757,7 +1777,45 @@ export class World extends Model {
       x: start.x + Math.floor((c.x - start.x) / b.w) * b.w,
       y: start.y + Math.floor((c.y - start.y) / b.h) * b.h,
     }
-    for (const [cell, tile] of this.stampAt(at)) paintCell(map, cell.x, cell.y, tile, this.layerOf)
+    paintCells(map, this.stampAt(at), this.layerOf)
+  }
+
+  private updateRectangle(map: GameMap, drag: Extract<Drag, { kind: 'rect' }>, p: Point): boolean {
+    const cell = this.cellOf(p)
+    const x = Math.max(map.x, Math.min(map.x + map.width - 1, cell.x))
+    const y = Math.max(map.y, Math.min(map.y + map.height - 1, cell.y))
+    if (x === drag.end.x && y === drag.end.y) return false
+    drag.end = { x, y }
+    this.paintRectangle(map, drag)
+    return true
+  }
+
+  /**
+   * Paints what the pencil holds over a rectangle of cells, from `start` to `end` (either
+   * corner first), inside the map, over its cells as they were in `before`: dragging it
+   * smaller gives back what it had covered. A block of tiles repeats on a grid of its own
+   * size from the cell pressed, as a stroke stamps it. Each tile paints on its own layer.
+   */
+  private paintRectangle(map: GameMap, { before, start, end }: Extract<Drag, { kind: 'rect' }>) {
+    // Only the cells: the actors and sprites stay the very objects selected.
+    map.tilesets = [...before.tilesets]
+    if (before.animations) map.animations = [...before.animations]
+    else delete map.animations
+    map.planes = before.planes.map((p) => p.slice())
+    paintCells(map, this.repeatBrush(cellsIn(rectBetweenCells(start, end)), start, this.stampAt(start)), this.layerOf)
+  }
+
+  /** Repeats a turned stamp on the grid that starts at `start`, including above and to its left. */
+  private *repeatBrush(cells: Iterable<Point>, start: Point, stamp: [Point, Tile][]): Iterable<[Point, Tile]> {
+    if (!stamp.length) return
+    const { w, h } = this.brushSize
+    const tiles: Tile[] = []
+    for (const [cell, tile] of stamp) tiles[(cell.y - start.y) * w + cell.x - start.x] = tile
+    for (const cell of cells) {
+      const x = (cell.x - start.x) % w
+      const y = (cell.y - start.y) % h
+      yield [cell, tiles[(y < 0 ? y + h : y) * w + (x < 0 ? x + w : x)]]
+    }
   }
 
   /**
@@ -1777,7 +1835,6 @@ export class World extends Model {
       return JSON.stringify(on)
     }
     const target = here(start.x, start.y)
-    const size = this.brushSize
     const seen = new Set<number>()
     const queue: Point[] = [start]
     const cells: Point[] = []
@@ -1790,14 +1847,7 @@ export class World extends Model {
       cells.push(c)
       queue.push({ x: c.x + 1, y: c.y }, { x: c.x - 1, y: c.y }, { x: c.x, y: c.y + 1 }, { x: c.x, y: c.y - 1 })
     }
-    for (const c of cells) {
-      // Which tile of the block goes here, the block laid from the start cell.
-      const bx = (((c.x - start.x) % size.w) + size.w) % size.w
-      const by = (((c.y - start.y) % size.h) + size.h) % size.h
-      const at = { x: start.x + bx, y: start.y + by }
-      const tile = stamp.find(([cell]) => cell.x === at.x && cell.y === at.y)?.[1]
-      if (tile) paintCell(map, c.x, c.y, tile, this.layerOf)
-    }
+    paintCells(map, this.repeatBrush(cells, start, stamp), this.layerOf)
   }
 
   // -------------------------------------------------------------------------
@@ -1867,6 +1917,17 @@ function turnedFrame(f: Rect, turn: Turn): Rect {
   if (!turn) return f
   const r = turnedAround({ x: f.x, y: f.y, width: f.w, height: f.h }, turn)
   return { x: r.x, y: r.y, w: r.width, h: r.height }
+}
+
+/** The rectangle including both corner cells. */
+function rectBetweenCells(a: Point, b: Point): Rect {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1 }
+}
+
+function* cellsIn(r: Rect): Iterable<Point> {
+  for (let y = r.y; y < r.y + r.h; y++) {
+    for (let x = r.x; x < r.x + r.w; x++) yield { x, y }
+  }
 }
 
 function sameMap(a: GameMap, b: GameMap) {

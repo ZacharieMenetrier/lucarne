@@ -9,6 +9,7 @@
 // - Services are services/<name>.ts, actors actors/<name>.ts, each its default export.
 // - In actors/ and services/, the class is named after its file in PascalCase.
 // - render.ts, a game's own pipeline, exports `function render(frame: Frame)`.
+// - Text imports point to documents in code/, where changing one rebuilds the game.
 //
 // Every .ts file of actors/, services/ and code/, and render.ts, is read and parsed with rolldown's own parser
 // (the one the build uses), imported or not: tsc checks them all too.
@@ -16,7 +17,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseAst } from 'rolldown/parseAst'
-import { ACTORS_DIR, CODE_DIR, ENGINE_RENDER_FILE, RENDER_FILE, SERVICES_DIR } from './layout.mjs'
+import { ACTORS_DIR, CODE_DIR, ENGINE_RENDER_FILE, RENDER_FILE, SERVICES_DIR, TEXT_EXTENSION } from './layout.mjs'
 import { className } from './names.mjs'
 
 /** Names a game's code may not reach (unless the file declares its own): what each is instead. */
@@ -92,7 +93,7 @@ export function checkRules(gameDir) {
       else report(typeof err?.pos === 'number' ? err.pos : 0, String(err?.message ?? err).split('\n').find((l) => l && !/^Parse failed/.test(l)) ?? 'This file does not parse.')
       continue
     }
-    checkFile(ast, file, report)
+    checkFile(ast, gameDir, file, report)
     if (file === RENDER_FILE) {
       if (!exportsRender(ast)) report(0, `${RENDER_FILE} is the game's own pipeline: it exports \`function render(frame: Frame)\`, as ${ENGINE_RENDER_FILE} does (copy that file to start from it).`)
       continue
@@ -146,7 +147,7 @@ function defaultClass(ast) {
 }
 
 /** Checks one module: async, foreign names, endless loops, services outside services/. */
-function checkFile(ast, file, report) {
+function checkFile(ast, gameDir, file, report) {
   const declared = new Set()
   collectDeclared(ast, declared)
   const inServices = file.startsWith(`${SERVICES_DIR}/`)
@@ -173,9 +174,26 @@ function checkFile(ast, file, report) {
       case 'Identifier':
         checkName(node, parent, key, declared, report)
         break
+      case 'ImportDeclaration':
+      case 'ImportExpression':
+      case 'ExportNamedDeclaration':
+      case 'ExportAllDeclaration':
+        checkTextImport(node.source, gameDir, file, report)
+        break
     }
     if (endless(node) && !exits(node.body)) report(node.start, 'This loop never yields and would freeze the game: add yield wait() inside it.')
   })
+}
+
+function checkTextImport(source, gameDir, file, report) {
+  const from = source?.value
+  if (typeof from !== 'string' || !from.endsWith(TEXT_EXTENSION)) return
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), from))
+  if (!/^\.\.?\//.test(from) || !target.startsWith(`${CODE_DIR}/`)) {
+    report(source.start, `Text imports live in ${CODE_DIR}/. Move the document there and import it by relative path.`)
+  } else if (!fs.statSync(path.join(gameDir, target), { throwIfNoEntry: false })?.isFile()) {
+    report(source.start, `Text import ${from} needs a file at ${target}.`)
+  }
 }
 
 /** A free reference to a name the engine owns (Math.random, Date…): an error, unless the file declares it. */

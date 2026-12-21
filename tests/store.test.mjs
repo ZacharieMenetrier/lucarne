@@ -130,7 +130,7 @@ describe('a store', () => {
 
   it('takes anything a game folder holds that comes with what it needs', async () => {
     const draw = 'vec4 draw(vec2 at) { return picture(at); }'
-    const code = { 'actors/slime.ts': "import { Actor } from 'lucarne'\nimport { hop } from '../code/ai/hop'", 'code/ai/hop.ts': "import '../util.ts'", 'code/util.ts': '' }
+    const code = { 'actors/slime.ts': "import { Actor } from 'lucarne'\nimport { hop } from '../code/ai/hop'", 'code/ai/hop.ts': "import '../util.ts'\nimport story from '../writing/story.txt'", 'code/util.ts': '', 'code/writing/story.txt': 'She returned from the lake.' }
     const map = { 'maps/cave.json': '{ "tilesets": ["rock"], "actors": [{ "actor": "slime" }], "sprites": [] }', 'tiles/rock.png': png(128, 16) }
     const all = { ...code, ...map, 'shaders/goo.glsl': draw, 'fonts/tiny.png': png(8, 8), 'songs/walk.json': '{}', 'instruments/bird.wav': '', 'instruments/bird.json': '{}', 'services/score.ts': '' }
     const dir = store(Object.fromEntries(Object.entries({ 'item.json': ABOUT, ...all }).map(([f, d]) => [`it/${f}`, d])))
@@ -141,6 +141,7 @@ describe('a store', () => {
     expect(await says({ ...map })).toContain('maps/cave.json uses actors/slime.ts, which is not in the item')
     expect(await says({ ...code, 'maps/cave.json': map['maps/cave.json'] })).toContain('uses tiles/rock.png')
     expect(await says({ 'actors/slime.ts': code['actors/slime.ts'] })).toContain('actors/slime.ts imports code/ai/hop.ts, which is not in the item')
+    expect(await says({ 'code/ai/hop.ts': code['code/ai/hop.ts'], 'code/util.ts': '' })).toContain('code/ai/hop.ts imports code/writing/story.txt, which is not in the item')
     expect(await says({ 'code/a.ts': "import fs from 'node:fs'" })).toContain('code/a.ts imports node:fs')
     expect(await says({ 'services/game.ts': '' })).toContain("services/game.ts is each game's own")
     expect(await says({ 'shaders/sprite.glsl': draw })).toContain("would replace the engine's own")
@@ -252,6 +253,14 @@ describe('a submission', () => {
     expect(await takeSubmission(dir, item())).toBe('slime2')
     expect(await takeSubmission(dir, item())).toBe('slime3')
     expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['slime', 'slime2', 'slime3'])
+  })
+
+  it('reserves scripts and imported text for packs added by maintainers', async () => {
+    const dir = store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' })
+    for (const files of [{ 'actors/slime.ts': '' }, { 'code/story.txt': 'A story' }]) {
+      await expect(takeSubmission(dir, item(files))).rejects.toThrow('from its maintainers only')
+    }
+    expect(fs.readdirSync(path.join(dir, 'items'))).toEqual(['slime'])
   })
 
   it('that is no item writes nothing', async () => {

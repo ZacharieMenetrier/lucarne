@@ -9,6 +9,7 @@ export function kindsIn(files: readonly string[]): number
 export const ITEM_FOLDERS: string[]
 export function fileError(file: string): string | null
 export function hasCode(files: readonly string[]): boolean
+export function mapItemFiles(map: unknown): string[]
 export function importsOf(file: string, text: string): string[]
 export type License = 'CC0-1.0' | 'CC-BY-4.0'
 export const LICENSES: Record<License, { name: string; about: string; url: string }>
@@ -30,6 +31,7 @@ export interface StoreItem {
   thumbnail?: true
 }
 export function checkItem(name: string, files: ReadonlyMap<string, Uint8Array>): StoreItem
+export function checkSubmission(files: ReadonlyMap<string, Uint8Array>): StoreItem
 export const GAMES_DIR: 'games'
 export const GAME_SITES: Record<string, string>
 export const MAX_PICTURE_BYTES: number

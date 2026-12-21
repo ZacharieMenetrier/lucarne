@@ -121,6 +121,29 @@ describe('building game.js', () => {
     expect(r.typeErrors).toEqual([{ file: 'shaders/fill.glsl', line: 1, col: 1, message: expect.stringContaining("replaces the engine's fill shader, which is given color") }])
   })
 
+  it('imports a text file of code/ as its text, nothing escaped', async () => {
+    const text = "A crowded café. \\n stays written.\n[chapter.one]\n"
+    const result = await build({
+      'code/writing/story.txt': text,
+      'services/story.ts': "import { Service } from 'lucarne'\nimport story from '../code/writing/story.txt'\nexport default class Story extends Service { text: string = story }\n",
+    })
+    expect(result).toEqual({ ok: true, typeErrors: [] })
+    expect(fs.readFileSync(path.join(dir, 'game.js'), 'utf8')).toContain(JSON.stringify(text))
+  }, 60000)
+
+  it('rejects a text import outside code/, even in a helper the entry does not use', async () => {
+    expect(await build({
+      'writing/story.txt': 'A story',
+      'code/helper.ts': "export { default as story } from '../writing/story.txt'\n",
+    })).toMatchObject({ ok: false, error: expect.stringMatching(/^code\/helper\.ts:1:\d+ Text imports live in code\//) })
+  })
+
+  it('reports a missing text file at the import', async () => {
+    expect(await build({
+      'code/helper.ts': "import story from './story.txt'\nexport { story }\n",
+    })).toMatchObject({ ok: false, error: expect.stringMatching(/^code\/helper\.ts:1:\d+ Text import .* needs a file at code\/story\.txt/) })
+  })
+
   it('keeps the source map in memory, its sources relative to the game folder', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-build-'))

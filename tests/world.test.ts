@@ -274,6 +274,65 @@ describe('the Fill tool', () => {
   })
 })
 
+describe('the Rectangle tool', () => {
+  it('paints the cells dragged across inside the map, gives back what it no longer covers, and is one undo', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    const m = () => w.maps.get('a')!
+    paintCell(m(), 0, 0, { tileset: 's', col: 0, row: 0 }, w.layerOf)
+    w.setBrush({ tileset: 'g', col: 0, row: 0, w: 1, h: 1, turn: 0 })
+    w.setTool('rect')
+    w.down(at(2, 1))
+    w.move(at(0, 0))
+    expect(w.paintRect).toEqual({ x: 0, y: 0, w: 3, h: 2 })
+    expect(cellAt(m(), 0, 0)).toEqual({ tileset: 'g', col: 0, row: 0 })
+    // Smaller, then past the map's edge: the cell it left has its stone back.
+    w.move(at(1, 0))
+    w.move(at(9, -3))
+    expect(w.paintRect).toEqual({ x: 2, y: 0, w: 2, h: 2 })
+    w.up(at(9, -3))
+    expect([0, 1].map((y) => [0, 1, 2, 3].map((x) => cellAt(m(), x, y)?.tileset ?? null))).toEqual([
+      ['s', null, 'g', 'g'],
+      [null, null, 'g', 'g'],
+    ])
+    expect(w.paintRect).toBeNull()
+    w.undo()
+    expect(cellAt(m(), 2, 0)).toBeNull()
+    expect(cellAt(m(), 0, 0)).toEqual({ tileset: 's', col: 0, row: 0 })
+  })
+
+  it('repeats a block of tiles from the cell pressed', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    w.layers = ['ground', 'details']
+    w.tileLayer = (tileset) => (tileset === 'flower' ? 1 : 0)
+    const m = w.maps.get('a')!
+    const flower = { tileset: 'flower', col: 0, row: 0 }
+    paintCell(m, 1, 0, flower, w.layerOf)
+    w.setBrush({ tileset: 't', col: 0, row: 0, w: 2, h: 1, turn: 0 })
+    w.setTool('rect')
+    w.down(at(2, 0))
+    // The release can reach a different cell before another move event arrives.
+    w.up(at(1, 1))
+    expect([0, 1].map((y) => [0, 1, 2, 3].map((x) => tilesAt(m, x, y)?.find((tile) => tile.tileset === 't')?.col ?? null))).toEqual([
+      [null, 1, 0, null],
+      [null, 1, 0, null],
+    ])
+    expect(tilesAt(m, 1, 0)).toContainEqual(flower)
+  })
+
+  it('ends a cancelled pointer at the last preview', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    w.setBrush({ tileset: 'g', col: 0, row: 0, w: 1, h: 1, turn: 0 })
+    w.setTool('rect')
+    w.down(at(0, 0))
+    w.move(at(1, 0))
+    w.up({ ...at(3, 1), cancelled: true })
+    expect(tiles(w.maps.get('a')!).map((tile) => tile?.tileset ?? null)).toEqual(['g', 'g', null, null, null, null, null, null])
+  })
+})
+
 describe('world editor', () => {
   it('stamps the picked block of tiles where the pointer is, then undoes it', () => {
     const w = world()

@@ -8,6 +8,9 @@
   compiles game code: it plays the committed `game.js`, and still reads sprites and maps live,
   so they can be drawn and tried there. It works from the browser's storage, synced through
   GitHub.
+- **Text imports live in `code/`.** Import a `.txt` document by relative path to get its text.
+  Edits rebuild the game through the same watcher as TypeScript. The game decides what its
+  writing means and how it is shown.
 - **Shared on npm as `lucarne2d`** (2026-12-09): `npx lucarne2d dev my-game`; the command
   stays `lucarne`. `lucarne` on npm is an unrelated tool. The release workflow publishes it
   (below; `prepublishOnly` runs `npm run dts`). Never write `npx lucarne` in docs; keep

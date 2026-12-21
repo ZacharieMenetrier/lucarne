@@ -2,7 +2,7 @@
 // wherever it is: as the editor submits it, as a store receives it, as a store's folder is read
 // (store.mjs); and the games it shows, made with Lucarne, with their check. No Node and no DOM here.
 
-import { ACTORS_DIR, CODE_DIR, EDITOR_FOLDERS, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, MAX_ART_SIZE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from './layout.mjs'
+import { ACTORS_DIR, CODE_DIR, EDITOR_FOLDERS, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, MAX_ART_SIZE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TEXT_EXTENSION, TILES_DIR } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { parseShader } from './shaders.mjs'
 
@@ -129,7 +129,12 @@ export function fileError(file) {
   const folder = file.slice(0, file.indexOf('/'))
   if (!ITEM_FOLDERS.includes(folder)) return `${file} is no file of an item.`
   if (file === `${SERVICES_DIR}/game.ts`) return `${file} is each game's own: an item cannot bring one.`
-  if (folder === CODE_DIR) return /^code\/([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts$/.test(file) ? null : `${file} is no file of an item.`
+  if (folder === CODE_DIR) {
+    const dot = file.lastIndexOf('.')
+    const ext = file.slice(dot)
+    if ((ext === '.ts' || ext === TEXT_EXTENSION) && /^([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(file.slice(folder.length + 1, dot))) return null
+    return `${file} is no file of an item.`
+  }
   const [, name = '', ext = ''] = /^[^/]+\/([^/.]+)\.([^/]+)$/.exec(file) ?? []
   if (!NAME_RE.test(name)) return `${file} is no file of an item.`
   if (CODE_FOLDERS.includes(folder)) return ext === 'ts' && /^[a-z]/.test(name) ? null : `${file} is no file of an item.`
@@ -177,7 +182,7 @@ export function checkItem(name, files) {
     else if (folder === SHADERS_DIR) {
       const [error] = parseShader(file.slice(SHADERS_DIR.length + 1, -'.glsl'.length), textOf(files, file)).errors
       if (error) throw new Error(`${file}:${error.line}: ${error.message}`)
-    } else if (CODE_FOLDERS.includes(folder)) checkImports(files, file)
+    } else if (CODE_FOLDERS.includes(folder) && file.endsWith('.ts')) checkImports(files, file)
     // A tileset's or an instrument's .json says more of the other file: alone, it is nothing
     // (or, for an instrument, it would change how loud the engine's own is).
     else if (folder === TILES_DIR) needs(files, file, '.png')
@@ -185,6 +190,13 @@ export function checkItem(name, files) {
     if ([SPRITES_DIR, TILES_DIR, FONTS_DIR].includes(folder) && file.endsWith('.png')) checkArtSize(files, file)
   }
   return { name, title: about.title.trim(), author: about.author.trim(), description: about.description.trim(), license: about.license, files: listed, ...(thumbnail ? { thumbnail } : {}) }
+}
+
+/** Submissions use the same item check and reserve code packs for the store's maintainers. */
+export function checkSubmission(files) {
+  const item = checkItem('item', files)
+  if (hasCode(item.files)) throw new Error('The store takes scripts and their text files from its maintainers only.')
+  return item
 }
 
 /** Throws unless the item's picture is a PNG of the one size they all have. */
@@ -237,13 +249,18 @@ function pngSize(files, file) {
 
 /** A map comes with all it shows: its tilesets, its actors' code, its sprites. */
 function checkMap(files, file) {
-  const map = readJson(files, file)
-  const has = (path) => {
+  for (const path of mapItemFiles(readJson(files, file))) {
     if (!files.has(path)) throw new Error(`${file} uses ${path}, which is not in the item.`)
   }
-  for (const name of list(map?.tilesets)) has(`${TILES_DIR}/${name}.png`)
-  for (const t of list(map?.actors)) has(`${ACTORS_DIR}/${t?.actor}.ts`)
-  for (const s of list(map?.sprites)) has(`${SPRITES_DIR}/${s?.sprite}.png`)
+}
+
+/** The files a map must bring along. The submission picker uses the same dependencies. */
+export function mapItemFiles(map) {
+  return [
+    ...list(map?.tilesets).map((name) => `${TILES_DIR}/${name}.png`),
+    ...list(map?.actors).map((t) => `${ACTORS_DIR}/${t?.actor}.ts`),
+    ...list(map?.sprites).map((s) => `${SPRITES_DIR}/${s?.sprite}.png`),
+  ]
 }
 
 const list = (v) => (Array.isArray(v) ? v : [])
@@ -268,11 +285,11 @@ export function importsOf(file, text) {
       continue
     }
     const parts = file.split('/').slice(0, -1)
-    for (const p of from.replace(/\.ts$/, '').split('/')) {
+    for (const p of from.split('/')) {
       if (p === '..') parts.pop()
       else if (p !== '.') parts.push(p)
     }
-    out.push(`${parts.join('/')}.ts`)
+    out.push(parts.join('/') + (from.endsWith('.ts') || from.endsWith(TEXT_EXTENSION) ? '' : '.ts'))
   }
   return out
 }
