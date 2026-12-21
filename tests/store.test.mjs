@@ -148,6 +148,7 @@ describe('a store', () => {
     expect(await says({ 'shaders/goo.glsl': 'void main() {}' })).toContain('shaders/goo.glsl:1: ')
     expect(await says({ 'instruments/flute.json': '{}' })).toContain('comes without instruments/flute.wav')
     expect(await says({ 'tiles/rock.json': '{}' })).toContain('comes without tiles/rock.png')
+    expect(await says({ 'fonts/tiny.json': '{}' })).toContain('comes without fonts/tiny.png')
   })
 
   it('is refused when it has no items folder', async () => {

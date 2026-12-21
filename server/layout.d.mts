@@ -1,5 +1,6 @@
 export const SETTINGS_FILE: 'game.json'
 export const PALETTE_FILE: 'palette.json'
+export const TEXTS_FILE: 'texts.json'
 export const BOARD_FILE: 'board.json'
 export const GAME_CODE_FILE: 'game.js'
 export const TSCONFIG_FILE: 'tsconfig.json'

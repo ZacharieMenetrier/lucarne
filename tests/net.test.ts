@@ -84,6 +84,7 @@ const data: GameData = {
   fonts: [font],
   sounds: [{ name: 'beep', sound: beep() }],
   songs: [{ name: 'forest', song: { tempo: 120, time: '4/4', instruments: [] } }],
+  texts: { languages: ['en', 'sv'], texts: {}, lines: {} },
 }
 
 describe('the meeting point, open to anyone', () => {
@@ -388,9 +389,11 @@ describe('hosting', () => {
     // A guest connects and says hello: player 2.
     const [hostEnd, guestEnd] = pair()
     onPeer!(hostEnd)
-    guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend' }))
+    guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend', languages: ['sv-SE', 'not a tag'] }))
     expect(guestEnd.controls.map((c) => JSON.parse(c))).toEqual([{ t: 'welcome', number: 2 }])
     expect(players.map((p) => p.number)).toEqual([1, 2])
+    expect(players[1].seat.languages).toEqual(['sv-SE'])
+    expect(players[1].language).toBe('sv')
     spawn(Hero, { x: 30, y: 30 })
     inPhase('update', () => {
       sound('beep').play()

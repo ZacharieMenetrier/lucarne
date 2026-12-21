@@ -32,7 +32,8 @@ import { checkChange } from '../phase'
 import { TICK_RATE } from '../game'
 import { pictureOf, type Picture } from '../pictures'
 import { Playout } from './playout'
-import { Player, addPlayer, localId, playerNumbered, removePlayer } from '../players'
+import { readLanguages } from '../language'
+import { Player, addPlayer, localId, localLanguages, playerNumbered, removePlayer } from '../players'
 import { Waiting, scriptsGeneration, type Script } from '../scripts'
 import type { Call } from '../screen'
 import { findSound, hearLoops, type HeardLoop } from '../sound/sounds'
@@ -378,10 +379,10 @@ function welcome(peer: Peer) {
   beat ??= setInterval(beatGuests, BEAT_MS)
   peer.onControl = (text) => {
     g.aliveAt = performance.now()
-    const msg = JSON.parse(text) as { t: string; id?: string }
+    const msg = JSON.parse(text) as { t: string; id?: string; languages?: unknown }
     if (msg.t === 'hello' && !g.number) {
       try {
-        g.number = addPlayer(String(msg.id ?? 'guest').slice(0, 64), () => g.take(performance.now())).number
+        g.number = addPlayer(String(msg.id ?? 'guest').slice(0, 64), () => g.take(performance.now()), readLanguages(msg.languages)).number
       } catch (err) {
         guests.delete(g)
         peer.close(JSON.stringify({ t: 'refused', why: (err as Error).message }))
@@ -526,7 +527,7 @@ async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
       clearTimeout(timer)
       reject(new Error('The connection was lost.'))
     }
-    peer.sendControl(JSON.stringify({ t: 'hello', id: localId() }))
+    peer.sendControl(JSON.stringify({ t: 'hello', id: localId(), languages: localLanguages() }))
   })
   if (unwanted()) {
     // The host made them a player already: a goodbye takes them out.

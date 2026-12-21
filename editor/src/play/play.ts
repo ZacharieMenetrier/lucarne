@@ -24,7 +24,8 @@ import { freshSeed } from '../../../runtime/random'
 import { allSaves, openSaves, savesFromOutside } from '../../../runtime/saves'
 import { pictureImage, writtenText } from '../../../runtime/frame'
 import { heardLog, heardSounds } from '../../../runtime/sound/hearing'
-import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalId } from '../../../runtime/players'
+import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalPlayer } from '../../../runtime/players'
+import { readLanguages } from '../../../runtime/language'
 import { netStats, resetNet, setNetwork } from '../../../runtime/net/net'
 import { WebNetwork } from '../../../runtime/net/webrtc'
 import { time } from '../../../runtime/time'
@@ -256,7 +257,7 @@ export class Player {
           return
         }
         // A new Play: nobody is online, and this machine is player 1, with its own id.
-        setLocalId(localPlayerId())
+        setLocalPlayer(localPlayerId(), this.languages ?? readLanguages(navigator.languages))
         resetSeats()
         resetNet()
         // Online play goes through the meeting point: guests must have the same game.
@@ -294,7 +295,7 @@ export class Player {
   /** Says what blocks Play: type errors, and mistakes in the shaders. */
   private sayErrors() {
     const n = this.typeErrors.length
-    this.say(`The game has ${n} error${n === 1 ? '' : 's'} to fix (its code's types, its shaders): it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
+    this.say(`The game has ${n} error${n === 1 ? '' : 's'} to fix (its code's types, its texts, its shaders): it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
   }
 
   /** The game has no code yet: says so, and how to start one. */
@@ -334,6 +335,10 @@ export class Player {
     this.show(false)
     this.stopped()
   }
+
+  /** The languages the next Plays are in, instead of the machine's: chosen on the Languages page,
+   * or by the AI handle (see `lucarne.language`). */
+  languages: string[] | null = null
 
   /** The running (or paused) game, for the AI handle. */
   get current() {
@@ -636,7 +641,8 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  *   await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
  *   lucarne.join()                // a player joins, as a guest would: their number (2 to 8)
  *   lucarne.leave(2)              // player 2 leaves
- *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest', looping: null }, …]
+ *   lucarne.language('sv')        // player 1's device says it reads Swedish, in the next Plays too; ('sv', 2): player 2's
+ *   lucarne.players()             // [{ number: 1, id, languages: ['sv-SE', 'en'], camera: { x, y, map }, music: 'forest', looping: null }, …]
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
  *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen, in ms
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
@@ -660,7 +666,7 @@ function installHandle(player: Player) {
   }
   /** Play is refused while the code has type errors: step and play say why. */
   const checkTypes = () => {
-    if (player.typeErrors.length) throw new Error(`The game has errors to fix (its code's types, its shaders):\n${formatTypeErrors(player.typeErrors)}`)
+    if (player.typeErrors.length) throw new Error(`The game has errors to fix (its code's types, its texts, its shaders):\n${formatTypeErrors(player.typeErrors)}`)
   }
   const saves = Object.assign(() => allSaves(), {
     set: (key: string, value: unknown) => savesFromOutside.set(key, value),
@@ -689,13 +695,20 @@ function installHandle(player: Player) {
     },
     join() {
       runner()
-      return addPlayer(`ai-${Date.now().toString(36)}`, () => ({ buttons: [] })).number
+      return addPlayer(`ai-${Date.now().toString(36)}`, () => ({ buttons: [] }), players[0].seat.languages).number
+    },
+    language(tag: string, n = 1) {
+      runner()
+      const languages = readLanguages([tag])
+      if (!languages.length) throw new Error(`language(): "${String(tag)}" is not a language tag: 'en', 'sv', 'pt-BR'.`)
+      numbered(n).readsNow(languages)
+      if (n === 1) player.languages = languages
     },
     leave(n: number) {
       runner()
       removePlayer(numbered(n).number)
     },
-    players: () => players.map((p) => ({ number: p.number, id: p.id, camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null, looping: p.looping?.name ?? null })),
+    players: () => players.map((p) => ({ number: p.number, id: p.id, languages: [...p.seat.languages], camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null, looping: p.looping?.name ?? null })),
     heard: (n = 1) => heardLog(numbered(n).number),
     online: netStats,
     actors: describeActors,

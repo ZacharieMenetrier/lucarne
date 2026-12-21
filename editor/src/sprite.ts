@@ -83,6 +83,8 @@ export interface SpriteMeta {
   /** An autotile tileset's format (tiles/<name>.json, see runtime/autotiles.ts): it is then
    * 4 × 4 tiles, its frames side by side like a sprite's. A plain tileset has none. */
   format?: AutotileFormat
+  /** The characters a font has after the ones they all have (fonts/<name>.json, see runtime/fonts.ts). */
+  characters?: string
 }
 
 export interface Sprite {

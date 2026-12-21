@@ -14,7 +14,8 @@ import { DEFAULT_SETTINGS, screenSize } from '../../../runtime/game'
 import { Runner } from '../../../runtime/runner'
 import { freshSeed } from '../../../runtime/random'
 import { openSaves } from '../../../runtime/saves'
-import { resetSeats, setLocalId } from '../../../runtime/players'
+import { resetSeats, setLocalPlayer } from '../../../runtime/players'
+import { readLanguages } from '../../../runtime/language'
 import { resetNet, setNetwork } from '../../../runtime/net/net'
 import { shaderErrors } from '../../../runtime/gpu/webgl'
 import { gameDataFrom, gameVersion, importGame, localPlayerId, meetingPoint } from './gamedata'
@@ -101,7 +102,7 @@ async function main() {
   const broken = shaderErrors(data.shaders ?? [])
   if (broken.length) throw new Error(`The game's shaders do not compile:\n${broken.map((e) => `${e.file}:${e.line}:${e.col} ${e.message}`).join('\n')}`)
 
-  setLocalId(localPlayerId())
+  setLocalPlayer(localPlayerId(), readLanguages(navigator.languages))
   resetSeats()
   resetNet()
   setNetwork(new WebNetwork(meetingPoint()), () => gameVersion(code, data))

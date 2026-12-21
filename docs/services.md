@@ -80,6 +80,15 @@ the color the game writes it in), and it is in the font:
   above them for accents and the rows under them for descenders;
 - a character the font does not have (its cell is empty) is written as `?`.
 
+For a language that needs other characters (Polish, Russian, Greek, Japanese), **Add
+characters…**, in the font's menu in the list, takes a text, or an alphabet: each character the
+font has no cell for gets one, in new rows under the others, to draw in. The font keeps what it
+has, and `fonts/<name>.json` lists what was added, in the order of the cells. A font is 512
+pixels high at most: with cells 12 high, that is 465 characters of its own.
+A text written in Chinese or Japanese wraps between characters, since it has no spaces, and no
+line starts with `。` or ends with `「`. The engine writes from left to right, one character
+after the other: Arabic, Hebrew, Hindi and Thai need more than that.
+
 **+** makes a font: blank, with cells of 8 × 8 pixels (drag a corner to change the size
 of every cell), or a copy of a preset, each shown writing a line. The presets are free
 pixel fonts that are the editor's, not the engine's (`editor/fonts/`): picking one copies
@@ -89,6 +98,13 @@ and [Tiny5](https://github.com/Gissio/font_tiny5) (SIL Open Font License: free, 
 travels with it). **Import…**, in the same window, takes a pixel font file (.ttf, .otf, .woff)
 together with its license file: it finds the size the font is drawn for and reads it pixel
 by pixel. A font that is not made of pixels comes out as it can, to be fixed by hand.
+
+## Languages
+
+What the game says is in `texts.json`, in each of its languages, and is drawn by its name:
+`screen.text(screen.viewer.text('new-game'), 8, 8, '#f4f4f4')`. See [Languages](languages.md).
+
+## The UI
 
 The UI is the game's own code: the engine has no dialogue box, no menu and no HUD, since
 every game wants them differently. It gives what a game cannot write itself:

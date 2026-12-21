@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Bitmap } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
-import { blankFont, buildFont, fontCell, fontNameFromFile, pixelSize, relayoutFont, whiteInk } from '../editor/src/font'
-import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, measureGlyphs } from '../runtime/fonts'
+import { blankFont, buildFont, fontCell, fontNameFromFile, missingCharacters, parseFontCharacters, pixelSize, relayoutFont, serializeFontCharacters, whiteInk } from '../editor/src/font'
+import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font, fontRows, measureGlyphs } from '../runtime/fonts'
 import { readFontFile } from '../editor/src/ttf'
 import pixel10Ttf from './fonts/pixel10.ttf?inline'
 import pixel10Woff from './fonts/pixel10.woff?inline'
@@ -82,6 +82,47 @@ describe('fonts', () => {
     expect(fontCell(bigger)).toEqual({ width: 4, height: 5 })
     expect(cellText(bigger, 'A')).toEqual(['.#..', '#.#.', '###.', '....', '....'])
     expect(cellText(relayoutFont(sheet, 2, 2), 'A')).toEqual(['.#', '#.'])
+  })
+
+  it('has characters of its own after the fixed ones, which keep their cells', () => {
+    expect(missingCharacters('Zażółć gęślą, żart')).toBe('ąćęłśż') // ó is in every font
+    expect(missingCharacters('и\u0306 й\u00a0\u3000\n')).toBe('й') // an accent typed apart is one character
+    expect(missingCharacters('ąb', 'ą')).toBe('')
+    expect(fontRows()).toBe(FONT_ROWS)
+    // One free cell in the last row, then a row for each 16.
+    expect([fontRows('ą'), fontRows('ąć'), fontRows('ąćęłśżźńĄĆĘŁŚŻŹŃа')]).toEqual([13, 14, 14])
+
+    const own = 'ąć'
+    const sheet = new Bitmap(6 * FONT_COLUMNS, 6 * fontRows(own))
+    expect(fontCell(sheet, own)).toEqual({ width: 6, height: 6 })
+    const i = [...FONT_CHARACTERS].length + 1
+    const ink = (x: number, y: number) => sheet.set((i % FONT_COLUMNS) * 6 + x, Math.floor(i / FONT_COLUMNS) * 6 + y, RED)
+    ink(0, 2)
+    ink(3, 2)
+    const f = new Font({ name: 't', characters: own, sheet: {} as CanvasImageSource, width: sheet.width, height: sheet.height, ink: (x, y) => sheet.get(x, y) !== 0 })
+    expect([f.lineHeight, f.has('ć'), f.has('ą'), f.advance('ć')]).toEqual([6, true, false, 5])
+    const bigger = relayoutFont(sheet, 8, 7, own)
+    expect(fontCell(bigger, own)).toEqual({ width: 8, height: 7 })
+    expect(bigger.get((i % FONT_COLUMNS) * 8 + 3, Math.floor(i / FONT_COLUMNS) * 7 + 2)).toBe(RED)
+  })
+
+  it('reads and writes the list of them, each once', () => {
+    expect(parseFontCharacters(serializeFontCharacters('ąć漢'))).toBe('ąć漢')
+    expect(() => parseFontCharacters('{}')).toThrow('"characters"')
+    expect(() => parseFontCharacters('{ "characters": "ąA" }')).toThrow('lists "A", which already has a cell')
+    expect(() => parseFontCharacters('{ "characters": "ąą" }')).toThrow('lists "ą"')
+  })
+
+  it('wraps Chinese and Japanese between characters, marks kept with theirs', () => {
+    const f = new Font({ name: 't', characters: '日本語。「」', sheet: {} as CanvasImageSource, width: 4 * FONT_COLUMNS, height: 4 * fontRows('日本語。「」'), ink: (x) => x % 4 < 3 })
+    // Every character is 4 wide.
+    expect(f.lines('日本語日本', 12)).toEqual(['日本語', '日本'])
+    expect(f.lines('日本語。日', 12)).toEqual(['日本', '語。日']) // 。 never starts a line
+    expect(f.lines('日本「語」', 12)).toEqual(['日本', '「語」']) // 「 never ends one
+    expect(f.lines('日本HP日', 12)).toEqual(['日本', 'HP日']) // a Latin word stays whole
+    expect(f.lines('long word', 12)).toEqual(['long', 'word'])
+    expect(f.lines('日本語日本')).toEqual(['日本語日本'])
+    expect(f.advance('\u3000')).toBe(4)
   })
 
   it('saves ink in white', () => {

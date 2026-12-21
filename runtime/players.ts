@@ -20,10 +20,12 @@
 // joins nor leaves.
 
 import { Input, input, setSource, type Button, type Held, type Pointer } from './input'
-import { checkChange } from './phase'
+import { pickLanguage } from './language'
+import { checkChange, checkWorld } from './phase'
 import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
 import { Song } from './sound/music'
 import { checkLooping, type Sound } from './sound/sounds'
+import { languages, lineIn, textIn, type Language, type TextValues, type Texts } from './texts'
 import { Camera, addCamera, camera, dropCamera } from './world'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
@@ -35,6 +37,8 @@ export interface Seat {
   readonly id: string
   /** Where their buttons come from; null for player 1 (this machine's keyboard, gamepads and screen). */
   readonly source: (() => Held) | null
+  /** The languages their device says they read, best first (see language.ts). */
+  languages: readonly string[]
 }
 
 /**
@@ -94,6 +98,9 @@ export class Player {
   readonly volume = new Volume()
   private song: Song | null = null
   private loop: Sound | null = null
+  /** The language the game set, null: their device's; and which that is, worked out once. */
+  private chosen: Language | null = null
+  private picked: Language | null = null
   /** @internal Still in the game. */
   here = true
 
@@ -150,6 +157,54 @@ export class Player {
     this.loop = checkLooping(s, 'player.looping')
   }
 
+  /**
+   * The language this player reads, one of the game's (`languages`, the Languages page): the
+   * one that fits their device best, until the game sets another. A language menu is the
+   * game's own:
+   *
+   *   player.language = 'sv'
+   *
+   * As the volume, nothing remembers it: a game keeps the choice in its saves, and sets it
+   * again when it starts. null: their device's again.
+   */
+  get language(): Language {
+    checkWorld('player.language')
+    return this.chosen ?? (this.picked ??= pickLanguage(this.seat.languages, languages))
+  }
+  set language(l: Language | null) {
+    checkChange('setting language')
+    if (l !== null && !languages.includes(l)) throw new Error(`player.language = ${JSON.stringify(l)}: one of the game's languages (${languages.join(', ')}), or null.`)
+    this.chosen = l
+  }
+
+  /**
+   * A text of the game in the language this player reads, by its name on the Languages page
+   * (texts.json), with the values it takes. In the game's first language while it has no translation.
+   *
+   *   screen.text(screen.viewer.text('coins', { n: 3 }), 8, 8, '#f4f4f4')     // '3 mynt'
+   *
+   * `{n}` chooses the form of a text that changes with a number (1 coin, 2 coins).
+   */
+  text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string {
+    return textIn(this.language, name, values[0])
+  }
+
+  /**
+   * A line written on a map or in an actor's header (`text()`, `lines()`), in the language this
+   * player reads: translated on the Languages page, as it was written while it is not.
+   *
+   *   screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
+   */
+  line(written: string): string {
+    return lineIn(this.language, written)
+  }
+
+  /** @internal Their device's languages changed (the AI handle's `language`). */
+  readsNow(languages: readonly string[]) {
+    this.seat.languages = languages
+    this.picked = null
+  }
+
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
   play(s: Sound) {
     s.playFor(this)
@@ -176,14 +231,15 @@ const list: Player[] = []
 export const players: readonly Player[] = list
 
 /** Players kept across restarts: player 1, and the ones online. */
-let seats: Seat[] = [{ number: 1, id: 'local', source: null }]
+let seats: Seat[] = [{ number: 1, id: 'local', source: null, languages: [] }]
 /** Who joined and was not given to the game yet (see `joined`), and who left. */
 const joinQueue: Player[] = []
 const leftQueue: Player[] = []
 
-/** @internal This machine's player id (the editor keeps one, see editor/src/play/play.ts). */
-export function setLocalId(id: string) {
-  seats[0] = { number: 1, id, source: null }
+/** @internal Who plays at this machine: their id (the editor keeps one, see editor/src/play/gamedata.ts)
+ * and the languages they read. */
+export function setLocalPlayer(id: string, languages: readonly string[]) {
+  seats[0] = { number: 1, id, source: null, languages }
 }
 
 /** @internal Only player 1 is kept (a new Play: nobody is online any more). */
@@ -194,6 +250,11 @@ export function resetSeats() {
 /** @internal This machine's player id. */
 export function localId() {
   return seats[0].id
+}
+
+/** @internal The languages this machine's player reads. */
+export function localLanguages() {
+  return seats[0].languages
 }
 
 /**
@@ -215,9 +276,9 @@ export function seatPlayers() {
 /**
  * @internal Someone joins, between two updates: a guest online, or a player the AI handle
  * adds. Returns their player, in `players` at once and given by `joined()` at the next update.
- * Throws when the game is full.
+ * `languages` are the ones their device says they read. Throws when the game is full.
  */
-export function addPlayer(id: string, source: () => Held): Player {
+export function addPlayer(id: string, source: () => Held, languages: readonly string[] = []): Player {
   if (seats.length >= MAX_PLAYERS) throw new Error(`The game is full: ${MAX_PLAYERS} players at most.`)
   let number = 2
   while (seats.some((s) => s.number === number)) number++
@@ -226,7 +287,7 @@ export function addPlayer(id: string, source: () => Held): Player {
   // never shared by two players (which window is which goes by the order they join).
   let unique = id
   for (let k = 2; seats.some((s) => s.id === unique); k++) unique = `${id}-${k}`
-  const seat: Seat = { number, id: unique, source }
+  const seat: Seat = { number, id: unique, source, languages }
   seats.push(seat)
   seats.sort((a, b) => a.number - b.number)
   const p = new Player(seat, new Input(), addCamera())

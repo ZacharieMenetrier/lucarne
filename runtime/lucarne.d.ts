@@ -625,6 +625,23 @@ interface Area {
 export declare function actorsIn(area: Area): Actor[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[];
+/**
+ * One of the game's languages. In a game folder, lucarne.d.ts lists the game's own (see
+ * server/gametypes.mjs): `'en' | 'sv'`.
+ */
+type Language = string;
+/**
+ * The game's texts, by name, each with the values it takes. In a game folder, lucarne.d.ts
+ * lists the game's own (see server/gametypes.mjs): `'coins': { n: number }`.
+ */
+type Texts = Record<string, Record<string, string | number>>;
+/** The values a text takes: none to give when it has none. */
+type TextValues<K extends keyof Texts> = {} extends Texts[K] ? [values?: Texts[K]] : [values: Texts[K]];
+/**
+ * The game's languages, in the order of the Languages page: the first is the one it is written
+ * in. For a language menu (`player.language = languages[i]`).
+ */
+export declare const languages: readonly Language[];
 /** One of the game's songs (songs/<name>.json): what `player.music` takes. */
 declare class Song {
   readonly name: string;
@@ -664,6 +681,9 @@ declare class Player {
   readonly volume: Volume;
   private song;
   private loop;
+  /** The language the game set, null: their device's; and which that is, worked out once. */
+  private chosen;
+  private picked;
   /**
    * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
    * The machine running the game is 1.
@@ -691,6 +711,34 @@ declare class Player {
    */
   get looping(): Sound | null;
   set looping(s: Sound | null);
+  /**
+   * The language this player reads, one of the game's (`languages`, the Languages page): the
+   * one that fits their device best, until the game sets another. A language menu is the
+   * game's own:
+   *
+   *   player.language = 'sv'
+   *
+   * As the volume, nothing remembers it: a game keeps the choice in its saves, and sets it
+   * again when it starts. null: their device's again.
+   */
+  get language(): Language;
+  set language(l: Language | null);
+  /**
+   * A text of the game in the language this player reads, by its name on the Languages page
+   * (texts.json), with the values it takes. In the game's first language while it has no translation.
+   *
+   *   screen.text(screen.viewer.text('coins', { n: 3 }), 8, 8, '#f4f4f4')     // '3 mynt'
+   *
+   * `{n}` chooses the form of a text that changes with a number (1 coin, 2 coins).
+   */
+  text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string;
+  /**
+   * A line written on a map or in an actor's header (`text()`, `lines()`), in the language this
+   * player reads: translated on the Languages page, as it was written while it is not.
+   *
+   *   screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
+   */
+  line(written: string): string;
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
   play(s: Sound): void;
   /** Waits until this player presses the button (as `press()` does for player 1). */
@@ -713,7 +761,7 @@ export declare function left(): Script<Player>;
 interface TextOptions {
   /** The font to write with (the game's font by default). */
   font?: Font;
-  /** Wraps lines at this width, in pixels, between words. */
+  /** Wraps lines at this width, in pixels, between words (Chinese and Japanese, between characters). */
   width?: number;
 }
 declare class Font {
@@ -726,7 +774,11 @@ declare class Font {
   has(ch: string): boolean;
   /** How far the next character starts after this one, in pixels. */
   advance(ch: string): number;
-  /** The lines a text is written on: at its line breaks, and between words to fit `width`. */
+  /**
+   * The lines a text is written on: at its line breaks, and between words to fit `width`.
+   * Chinese and Japanese have no spaces: they wrap between characters, a closing mark never
+   * first on a line, an opening one never last.
+   */
   lines(text: string, width?: number): string[];
   /** Width of one line, in pixels. */
   lineWidth(line: string): number;
@@ -1096,4 +1148,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

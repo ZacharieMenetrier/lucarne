@@ -15,7 +15,8 @@
 import { Bitmap, resized } from './bitmap'
 import { parseBoard, serializeBoard, type BoardFile } from './board'
 import { isHex } from './color'
-import { whiteInk } from './font'
+import { parseFontCharacters, serializeFontCharacters, whiteInk } from './font'
+import { fontRows } from '../../runtime/fonts'
 import { parseSettings, serializeSettings, type GameSettings } from '../../runtime/game'
 import { shadowsOf } from '../../runtime/palette'
 import { AUTOTILE_SIZE } from '../../runtime/autotiles'
@@ -42,6 +43,7 @@ import {
 } from './sprite'
 import { readText, versionOf, type Storage } from './storage'
 import { NAME_RE } from '../../server/names.mjs'
+import { parseTexts, type TextsFile } from '../../server/texts.mjs'
 import {
   BOARD_FILE,
   FONTS_DIR,
@@ -49,6 +51,7 @@ import {
   INSTRUMENTS_DIR,
   MAPS_DIR,
   PALETTE_FILE,
+  TEXTS_FILE,
   SETTINGS_FILE,
   SHADERS_DIR,
   SONGS_DIR,
@@ -135,7 +138,7 @@ export interface Loaded<T> {
 export type FileKind =
   | { kind: 'item'; name: string }
   | { kind: 'map' | 'sound' | 'song' | 'instrument'; name: string }
-  | { kind: 'board' | 'palette' | 'settings' | 'code' }
+  | { kind: 'board' | 'palette' | 'settings' | 'texts' | 'code' }
 
 /** The files of a board item, without their endings: sprites/<name>, tiles/<name> or fonts/<name>. */
 export function boardBase(name: string) {
@@ -158,9 +161,9 @@ export function songBase(name: string) {
 }
 
 /** Where the files of a board item are. */
-function filesOf(name: string): { png: string; json: string | null } {
+function filesOf(name: string): { png: string; json: string } {
   const base = boardBase(name)
-  return { png: `${base}.png`, json: isFont(name) ? null : `${base}.json` }
+  return { png: `${base}.png`, json: `${base}.json` }
 }
 
 /** Reads a file of a `kind` ("map"), saying which one could not be read. */
@@ -189,6 +192,7 @@ function attempt<T>(make: () => T): T | Error {
  * Does the game's code run with that file (see `codeRevision`)? Its sources too: one that
  * does not build changes no game.js, and the build's error is what to show. The sounds and
  * songs too: `sound('jump')` or `song('forest')` at the top of a file throws while it is missing.
+ * Not its texts: no actor is drawn otherwise for them, and each one written would run the code again.
  */
 function runsWith(path: string, file: FileKind | null) {
   if (isCodeSource(path)) return true
@@ -279,13 +283,14 @@ export class Project {
     if (path === BOARD_FILE) return { kind: 'board' }
     if (path === PALETTE_FILE) return { kind: 'palette' }
     if (path === SETTINGS_FILE) return { kind: 'settings' }
+    if (path === TEXTS_FILE) return { kind: 'texts' }
     if (path === GAME_CODE_FILE) return { kind: 'code' }
     const m = /^([a-z]+)\/(.+)\.(png|json|wav)$/.exec(path)
     if (!m || !NAME_RE.test(m[2])) return null
     const [, dir, name, ext] = m
     if (dir === SPRITES_DIR && ext !== 'wav') return { kind: 'item', name }
     if (dir === TILES_DIR && ext !== 'wav') return { kind: 'item', name: TILESET_PREFIX + name }
-    if (dir === FONTS_DIR && ext === 'png') return { kind: 'item', name: FONT_PREFIX + name }
+    if (dir === FONTS_DIR && ext !== 'wav') return { kind: 'item', name: FONT_PREFIX + name }
     if (dir === MAPS_DIR && ext === 'json') return { kind: 'map', name }
     if (dir === SOUNDS_DIR && ext === 'json') return { kind: 'sound', name }
     if (dir === SONGS_DIR && ext === 'json') return { kind: 'song', name }
@@ -418,6 +423,15 @@ export class Project {
     await this.putText(PALETTE_FILE, JSON.stringify(file, null, 2) + '\n')
   }
 
+  /** The game's texts in each of its languages, null while it has none. */
+  async loadTexts(): Promise<Loaded<TextsFile | Error | null>> {
+    return this.loadJson(TEXTS_FILE, parseTexts)
+  }
+
+  async saveTexts(text: string) {
+    await this.putText(TEXTS_FILE, text)
+  }
+
   /** Sprite positions and board color (empty if the file is missing or unreadable). */
   async loadBoard(): Promise<Loaded<BoardFile>> {
     const file = await this.readFile(BOARD_FILE)
@@ -457,16 +471,15 @@ export class Project {
    * `spriteFrom`). */
   async loadSprite(name: string): Promise<Loaded<SpriteFiles | null>> {
     const { png, json } = filesOf(name)
-    const files = await Promise.all([this.readFile(png), ...(json === null ? [] : [this.readFile(json)])])
-    return this.spriteLoaded(name, files[0][1], files[1]?.[1] ?? null)
+    const files = await Promise.all([this.readFile(png), this.readFile(json)])
+    return this.spriteLoaded(name, files[0][1], files[1][1])
   }
 
   /** A board item's files, as `spriteFrom` takes them: none when it is not one any more (a
    * sprite with neither file, a tileset or a font without its PNG). */
   private spriteLoaded(name: string, png: Uint8Array | null, json: Uint8Array | null): Loaded<SpriteFiles | null> {
     const paths = filesOf(name)
-    const files: [string, Uint8Array | null][] = [[paths.png, png]]
-    if (paths.json !== null) files.push([paths.json, json])
+    const files: [string, Uint8Array | null][] = [[paths.png, png], [paths.json, json]]
     const exists = isTileset(name) || isFont(name) ? png !== null : png !== null || json !== null
     return this.loaded(exists ? { png, json: json && decoder.decode(json) } : null, files)
   }
@@ -479,20 +492,19 @@ export class Project {
     const [sprites, tiles, fonts] = await Promise.all([SPRITES_DIR, TILES_DIR, FONTS_DIR].map((dir) => this.storage.readAll(dir)))
     const board = new Map<string, Loaded<SpriteFiles>>()
     // A sprite can be a JSON alone (its frames are blank); a tileset or a font is its PNG.
-    const add = (files: Map<string, Uint8Array>, prefix: string, jsonAlone: boolean, withJson: boolean) => {
+    const add = (files: Map<string, Uint8Array>, prefix: string, jsonAlone: boolean) => {
       const names = new Set<string>()
       for (const file of files.keys()) {
         const m = /^(.+)\.(png|json)$/.exec(file)
         if (m && NAME_RE.test(m[1]) && (m[2] === 'png' || jsonAlone)) names.add(m[1])
       }
       for (const n of [...names].sort()) {
-        const json = withJson ? (files.get(`${n}.json`) ?? null) : null
-        board.set(prefix + n, this.spriteLoaded(prefix + n, files.get(`${n}.png`) ?? null, json) as Loaded<SpriteFiles>)
+        board.set(prefix + n, this.spriteLoaded(prefix + n, files.get(`${n}.png`) ?? null, files.get(`${n}.json`) ?? null) as Loaded<SpriteFiles>)
       }
     }
-    add(sprites, '', true, true)
-    add(tiles, TILESET_PREFIX, false, true)
-    add(fonts, FONT_PREFIX, false, false)
+    add(sprites, '', true)
+    add(tiles, TILESET_PREFIX, false)
+    add(fonts, FONT_PREFIX, false)
     return board
   }
 
@@ -502,7 +514,15 @@ export class Project {
     if (isFont(name)) {
       if (!png) throw new Error(`Font not found: ${fontName(name)}`)
       const sheet = await decodePng(png)
-      return { name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] }
+      const meta = defaultMeta(sheet.width, sheet.height)
+      const characters = json === null ? '' : parseFontCharacters(json)
+      if (characters) {
+        // Its cells come from its rows: off by one, every character would be cut in two.
+        const rows = fontRows(characters)
+        if (sheet.height % rows) throw new Error(`its JSON makes ${rows} rows of characters, and its image is ${sheet.height} pixels high: it must be a multiple of ${rows}`)
+        meta.characters = characters
+      }
+      return { name, meta, frames: [sheet] }
     }
     if (isTileset(name)) {
       if (!png) throw new Error(`Tileset not found: ${tilesetName(name)}`)
@@ -541,7 +561,11 @@ export class Project {
   /** The files a sprite, a tileset or a font is saved as (null: one it must not have). */
   async filesOfSprite(sprite: Sprite): Promise<[path: string, data: Uint8Array | null][]> {
     const { png, json } = filesOf(sprite.name)
-    if (json === null) return [[png, await encodePng(whiteInk(sprite.frames[0]))]]
+    if (isFont(sprite.name)) {
+      // The JSON only lists the characters it has of its own: none, no file.
+      const own = sprite.meta.characters
+      return [[png, await encodePng(whiteInk(sprite.frames[0]))], [json, own ? encoder.encode(serializeFontCharacters(own)) : null]]
+    }
     if (isTileset(sprite.name)) {
       // An autotile's frames side by side, like a sprite's; a plain tileset is one image.
       const sheet = await encodePng(sprite.meta.format ? composeSheet(sprite) : sprite.frames[0])
@@ -604,6 +628,7 @@ export class Project {
   async deleteSprite(name: string) {
     if (isFont(name)) {
       await this.drop(`${FONTS_DIR}/${fontName(name)}.png`)
+      await this.drop(`${FONTS_DIR}/${fontName(name)}.json`)
       await this.drop(`${FONTS_DIR}/${fontName(name)}.license.txt`)
       return
     }

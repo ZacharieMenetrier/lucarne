@@ -16,7 +16,7 @@ played in the browser**. In the embed options, set the viewport the Build page g
 times the largest whole number that fits itch's column) and tick the fullscreen button.
 
 The zip holds `index.html` and `assets/` (the player: the engine and its instruments), then
-`game/`: the game's files as they are in the folder (`game.json`, `palette.json`, `game.js`
+`game/`: the game's files as they are in the folder (`game.json`, `palette.json`, `texts.json`, `game.js`
 and the editor's folders; not `board.json`, not the sources) and `game/files.json`, which lists
 them. The page fills its window with the game, scaled by whole numbers with black bars, as Play
 does, and nothing more: the game starts at once (its sound with the first key or touch, as the
@@ -93,7 +93,7 @@ Use a fine-grained token limited to that repository, with **Contents: Read and w
 The token stays in the browser, on that device only.
 
 When the editor works from the browser's storage, a sync button shows in the top bar.
-It compares `game.json`, `palette.json`, `board.json`, `sprites/*`, `tiles/*`, `maps/*`,
+It compares `game.json`, `palette.json`, `board.json`, `texts.json`, `sprites/*`, `tiles/*`, `maps/*`,
 `fonts/*`, `instruments/*`, `songs/*` and `sounds/*` on the device, on GitHub, and
 as they were at the last sync: changes on one side follow that side, changes sent to
 GitHub go out as one commit. A file (or sprite) changed on both sides is a conflict: the

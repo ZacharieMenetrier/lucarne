@@ -9,7 +9,8 @@ import { Project, parsePalette, parsePaletteFile, widenTileset } from '../editor
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
 import { lospecSlug } from '../editor/src/pixels/lospec'
-import { TILESET_COLUMNS, composeSheet, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet, tileLayerName } from '../editor/src/sprite'
+import { blankFont } from '../editor/src/font'
+import { TILESET_COLUMNS, composeSheet, defaultMeta, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet, tileLayerName } from '../editor/src/sprite'
 
 const RED = hexToColor('#ff0000')
 const BLUE = hexToColor('#0000ff')
@@ -528,6 +529,42 @@ describe('board', () => {
     expect(placements.get('lost')).toEqual({ x: 40, y: 0 })
     expect(placements.get('hero')).toEqual({ x: 0, y: 0 })
     expect(placements.size).toBe(3)
+  })
+})
+
+describe('characters of a font', () => {
+  it('adds a cell for each one missing, in rows under the others, as one step of undo', () => {
+    const ed = new Editor(['#ff0000'])
+    const sheet = blankFont(6, 10)
+    sheet.set(1, 1, 0xff0000ff)
+    ed.addSprite({ name: 'fonts/tiny', meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] }, 0, 0)
+    ed.addSprite(newSprite('hero', 8, 8), 0, sheet.height)
+    expect(ed.addCharacters('я')).toBe('Pick a font first.')
+    ed.activate('fonts/tiny')
+    expect(ed.addCharacters('abc é')).toContain('already')
+    expect(ed.addCharacters('Привет, мир')).toBeNull()
+    expect(ed.sprite!.meta.characters).toBe('Пвеимрт')
+    expect([ed.bmp!.width, ed.bmp!.height]).toEqual([96, 140])
+    expect(ed.bmp!.get(1, 1)).toBe(0xff0000ff)
+    // What was under it makes room.
+    expect(overlaps(ed.rectOf('hero')!, ed.rectOf('fonts/tiny')!)).toBe(false)
+    ed.undo()
+    expect(ed.sprite!.meta.characters).toBeUndefined()
+    expect(ed.bmp!.height).toBe(130)
+    expect(ed.rectOf('hero')).toMatchObject({ x: 0, y: 130 })
+    ed.redo()
+    expect([ed.sprite!.meta.characters, ed.bmp!.height]).toEqual(['Пвеимрт', 140])
+    // As high as the editor draws: 51 rows of 10 pixels.
+    const kanji = String.fromCodePoint(...Array.from({ length: 700 }, (_, i) => 0x4e00 + i))
+    expect(ed.addCharacters(kanji)).toBe('700 characters are missing, and the font has room for 602 more: a font is 512 pixels high at most.')
+  })
+
+  it('lists them in a file beside the image, a file of the font', async () => {
+    const project = new Project(new MemoryStorage({ 'fonts/tiny.png': 'png', 'fonts/tiny.json': 'own', 'fonts/lost.json': '{}' }))
+    const board = await project.readBoard()
+    expect([...board.keys()]).toEqual(['fonts/tiny'])
+    expect(board.get('fonts/tiny')!.value.json).toBe('own')
+    expect(project.kindOf('fonts/tiny.json')).toEqual({ kind: 'item', name: 'fonts/tiny' })
   })
 })
 

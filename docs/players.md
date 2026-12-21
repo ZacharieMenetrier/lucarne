@@ -50,6 +50,8 @@ export default class Game extends Service {
   each player. `screen.viewer`, in `draw()` and `ui()`, is the player it is drawn for; an
   actor's `draw()` that reads it is drawn once per player (a marker over your own hero).
   Anywhere else it throws: what the game does never depends on who looks.
+- `player.text('new-game')` is a text of the game in the language they read, `player.language`
+  (see [Languages](languages.md)).
 - Each player's things are the game's to keep: in its saves, under their id
   (`saves.write(\`player-${player.id}\`, …)`), they are there when that player comes back.
 

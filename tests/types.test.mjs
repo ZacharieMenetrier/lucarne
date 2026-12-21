@@ -51,6 +51,34 @@ describe('lucarne.d.ts', () => {
     expect(await typeCheck(dir)).toEqual([])
   }, 60000)
 
+  it("types the game's texts and languages from texts.json", async () => {
+    const d = await folder({
+      'texts.json': '{ "languages": ["en", "sv"], "texts": { "hi": { "en": "Hi $&" }, "coins": { "en": "{n} coins" } } }',
+      'services/game.ts': `import { Service, languages, screen, type Language } from 'lucarne'
+export default class Game extends Service {
+  chosen: Language | null = languages[0]
+  ui() {
+    const player = screen.viewer
+    player.text('hi')
+    player.text('coins', { n: 3 })
+    player.line('Halt!')
+    // @ts-expect-error: no such text
+    player.text('coin')
+    // @ts-expect-error: its value is missing
+    player.text('coins')
+    // @ts-expect-error: it has no such value
+    player.text('coins', { m: 3 })
+    // @ts-expect-error: it takes none
+    player.text('hi', { n: 3 })
+    // @ts-expect-error: not one of the game's languages
+    player.language = 'de'
+  }
+}
+`,
+    })
+    expect(await typeCheck(d)).toEqual([])
+  }, 60000)
+
   it('types every declaration, and refuses what a header may not declare', async () => {
     // Each @ts-expect-error must meet an error: tsc reports one that does not.
     const d = await folder({

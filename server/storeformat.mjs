@@ -183,9 +183,9 @@ export function checkItem(name, files) {
       const [error] = parseShader(file.slice(SHADERS_DIR.length + 1, -'.glsl'.length), textOf(files, file)).errors
       if (error) throw new Error(`${file}:${error.line}: ${error.message}`)
     } else if (CODE_FOLDERS.includes(folder) && file.endsWith('.ts')) checkImports(files, file)
-    // A tileset's or an instrument's .json says more of the other file: alone, it is nothing
+    // A tileset's, a font's or an instrument's .json says more of the other file: alone, it is nothing
     // (or, for an instrument, it would change how loud the engine's own is).
-    else if (folder === TILES_DIR) needs(files, file, '.png')
+    else if (folder === TILES_DIR || folder === FONTS_DIR) needs(files, file, '.png')
     else if (folder === INSTRUMENTS_DIR) needs(files, file, '.wav')
     if ([SPRITES_DIR, TILES_DIR, FONTS_DIR].includes(folder) && file.endsWith('.png')) checkArtSize(files, file)
   }

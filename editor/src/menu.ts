@@ -5,19 +5,21 @@
 import { h } from './dialog'
 import { icon } from './icons'
 
-export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'code' | 'store' | 'build' | 'settings'
+export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'languages' | 'code' | 'store' | 'build' | 'settings'
 
-const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', code: '#code', store: '#store', build: '#build', settings: '#settings' }
+const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', languages: '#languages', code: '#code', store: '#store', build: '#build', settings: '#settings' }
 
 /**
  * The engine's editors, in the switch at the left of every top bar, in the order a game is
- * made: the pixels, the world the actors are placed in, its music and sounds.
+ * made: the pixels, the world the actors are placed in, its music and sounds, its
+ * languages.
  */
 const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'editor', label: 'Pixels', title: 'Pixel art editor: sprites and tilesets' },
   { page: 'world', label: 'World', title: 'World editor: maps and actors' },
   { page: 'music', label: 'Music', title: 'Music: songs, played by instruments' },
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
+  { page: 'languages', label: 'Languages', title: 'Languages: every text of the game, in each of its languages' },
   { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
 ]
 
@@ -39,6 +41,7 @@ export function currentPage(): Page {
   if (location.hash === PAGES.world) return 'world'
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
+  if (location.hash === PAGES.languages) return 'languages'
   if (location.hash === PAGES.code && serverPages) return 'code'
   if (location.hash === PAGES.store) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
@@ -140,7 +143,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Code), next to the menu:
+ * The switch between the editors (Pixels | World | Music | Sounds | Languages | Code), next to the menu:
  * going from one to the other is what is done most, so it is always in view (on a phone, it
  * scrolls). On another page (build, community, settings), none is lit, and any goes back.
  */

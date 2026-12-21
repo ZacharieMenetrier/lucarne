@@ -11,7 +11,7 @@ import { toImageData } from '../png'
 import { AUTOTILE_SIZE, pieceMask, type AutotileFormat } from '../../../runtime/autotiles'
 import { isFont, isStill, isTileset, originOf, tileLayerName } from '../sprite'
 import { tagColor, tagFill } from '../tagcolors'
-import { FONT_CHARACTERS, FONT_COLUMNS, Font, measureGlyphs } from '../../../runtime/fonts'
+import { FONT_COLUMNS, Font, fontCharacters, measureGlyphs } from '../../../runtime/fonts'
 import { fontCell } from '../font'
 
 /** Written under the font being edited, with its own pixels: what it looks like as text. */
@@ -192,7 +192,7 @@ export class View extends Viewport {
       if (format) this.drawTemplate(format, x, y, editor.tileSize * z)
 
       // A font's cells, always shown, with the character each is for when it is empty.
-      if (isFont(name)) this.drawFontCells(img, x, y, z, ink, isActive)
+      if (isFont(name)) this.drawFontCells(img, pl.sprite.meta.characters, x, y, z, ink, isActive)
 
       // Outline, just outside the pixels; red while dropped on another sprite
       ctx.strokeStyle = isActive ? (blocked ? DANGER : ink.active) : ink.outline
@@ -430,9 +430,9 @@ export class View extends Viewport {
 
   /** A font's grid of cells, the character an empty cell is for, and under the font being
    * edited, a line written with it. */
-  private drawFontCells(img: Bitmap, x: number, y: number, z: number, ink: typeof ON_DARK, active: boolean) {
+  private drawFontCells(img: Bitmap, own: string | undefined, x: number, y: number, z: number, ink: typeof ON_DARK, active: boolean) {
     const { ctx } = this
-    const cell = fontCell(img)
+    const cell = fontCell(img, own)
     const cw = cell.width * z
     const chh = cell.height * z
     const lw = Math.max(1, Math.round(this.dpr))
@@ -442,13 +442,14 @@ export class View extends Viewport {
     if (cw >= 4 * this.dpr) for (let i = cw; i < w - 1; i += cw) ctx.fillRect(Math.round(x + i), y, lw, h)
     if (chh >= 4 * this.dpr) for (let i = chh; i < h - 1; i += chh) ctx.fillRect(x, Math.round(y + i), w, lw)
     const isInk = (px: number, py: number) => img.get(px, py) !== TRANSPARENT
-    const glyphs = measureGlyphs(cell.width, cell.height, isInk)
+    const chars = fontCharacters(own)
+    const glyphs = measureGlyphs(cell.width, cell.height, isInk, chars)
     if (chh >= 12 * this.dpr) {
       ctx.fillStyle = ink.guide
       ctx.font = `${Math.round(chh * 0.7)}px system-ui, sans-serif`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ;[...FONT_CHARACTERS].forEach((ch, i) => {
+      ;chars.forEach((ch, i) => {
         if (glyphs[i]) return
         ctx.fillText(ch, x + ((i % FONT_COLUMNS) + 0.5) * cw, y + (Math.floor(i / FONT_COLUMNS) + 0.5) * chh)
       })
@@ -461,7 +462,7 @@ export class View extends Viewport {
     src.width = img.width
     src.height = img.height
     src.getContext('2d')!.putImageData(toImageData(img), 0, 0)
-    const font = new Font({ name: '', sheet: src, width: img.width, height: img.height, ink: isInk })
+    const font = new Font({ name: '', characters: own, sheet: src, width: img.width, height: img.height, ink: isInk })
     ctx.imageSmoothingEnabled = false
     font.lines(SPECIMEN, img.width).forEach((line, row) => {
       let cx = 0

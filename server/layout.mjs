@@ -1,7 +1,7 @@
 // The game folder: every file the engine and the editor know, at its fixed name and place,
 // shared by the server and the editor. Nothing points to these files: they are found here.
 //
-//   game.json  palette.json  board.json  game.js  tsconfig.json  render.ts
+//   game.json  palette.json  board.json  texts.json  game.js  tsconfig.json  render.ts
 //   lucarne/ (lucarne.d.ts, text.d.ts, docs/, shaders/, render.ts, AGENTS.md): written by `lucarne dev`
 //   AGENTS.md  CLAUDE.md: seeded with the guide, then owned by the game
 //   actors/<name>.ts   services/<name>.ts   code/ (helpers and .txt texts, nothing special)   shaders/<name>.glsl
@@ -9,6 +9,8 @@
 
 export const SETTINGS_FILE = 'game.json'
 export const PALETTE_FILE = 'palette.json'
+/** Every text of the game in each of its languages (see texts.mjs). */
+export const TEXTS_FILE = 'texts.json'
 export const BOARD_FILE = 'board.json'
 /** The game's code, built from actors/, services/ and code/ (see build.mjs): what the editor plays. */
 export const GAME_CODE_FILE = 'game.js'
@@ -68,7 +70,7 @@ export const EDITOR_FOLDERS = {
   [SHADERS_DIR]: ['glsl'],
   [SPRITES_DIR]: ['png', 'json', 'license.txt'],
   [TILES_DIR]: ['png', 'json', 'license.txt'],
-  [FONTS_DIR]: ['png', 'license.txt'],
+  [FONTS_DIR]: ['png', 'json', 'license.txt'],
   [MAPS_DIR]: ['json', 'license.txt'],
   [INSTRUMENTS_DIR]: ['wav', 'json', 'license.txt'],
   [SONGS_DIR]: ['json', 'license.txt'],
@@ -82,7 +84,7 @@ export const EDITOR_FOLDERS = {
 export const MAX_ART_SIZE = 512
 
 /** The files the editor reads and writes at the top of the folder. */
-export const EDITOR_FILES = [SETTINGS_FILE, PALETTE_FILE, BOARD_FILE]
+export const EDITOR_FILES = [SETTINGS_FILE, PALETTE_FILE, BOARD_FILE, TEXTS_FILE]
 
 /** Is it a file the editor reads and writes (game.js is the server's, see build.mjs)? */
 export function isEditorFile(path) {

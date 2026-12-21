@@ -1114,6 +1114,19 @@ dialog p {
   font-size: 12px;
   color: var(--muted);
 }
+.fields textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 16px; /* as inputs: Safari iOS does not zoom in */
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+}
 .fields label.check {
   flex-direction: row;
   align-items: center;
@@ -4637,6 +4650,285 @@ img.store-cover {
   width: 14px;
   height: 14px;
 }
+/* --- Languages page --------------------------------------------------------------- */
+
+/* One table: the names down the left, a column for each language, both staying in view. */
+#languages-page {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body[data-page='languages'] #languages-page {
+  display: flex;
+}
+#languages-page .page-body {
+  overflow-x: auto;
+  padding: 0 24px 40px;
+}
+.play-in {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.play-in select {
+  height: 28px;
+  max-width: 140px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.texts-actions {
+  position: sticky;
+  left: 0;
+  display: flex;
+  gap: 8px;
+  padding: 16px 0 12px;
+}
+.texts-add {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.texts-add svg {
+  width: 16px;
+  height: 16px;
+}
+.texts-font {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.texts-font button {
+  flex: none;
+}
+/* One panel, as the side panels are: a head, rows parted by hairlines, a line between columns. */
+.texts-table {
+  min-width: calc(180px + var(--languages) * 240px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: clip;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.texts-row {
+  display: grid;
+  grid-template-columns: 180px repeat(var(--languages), minmax(240px, 1fr));
+}
+.texts-row + .texts-row {
+  border-top: 1px solid var(--line);
+}
+.texts-row:not(.texts-head):hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+.texts-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #252525;
+  border-bottom: 1px solid var(--line);
+}
+.texts-head + .texts-row {
+  border-top: 0;
+}
+.texts-row > :is(.texts-language, .texts-cell) {
+  border-left: 1px solid var(--line);
+}
+.texts-language,
+.texts-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+}
+.texts-language {
+  padding: 0 6px 0 14px;
+}
+.texts-language strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.texts-tag {
+  font-size: 12px;
+  color: var(--muted);
+}
+.texts-language > .menu,
+.texts-name > .menu {
+  margin-left: auto;
+}
+.texts-name {
+  /* Stays in view as the languages scroll by. */
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  align-items: flex-start;
+  padding: 8px 6px 8px 14px;
+  font-size: 13px;
+  line-height: 28px;
+}
+.texts-name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.texts-name code {
+  font-size: 12px;
+}
+.texts-name button.icon-btn,
+.texts-language button.icon-btn {
+  width: 28px;
+  height: 28px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.texts-name button.icon-btn:is(:hover, .active),
+.texts-language button.icon-btn:is(:hover, .active) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+/* A row's menu shows with the pointer on the row; a touch screen has none, and shows it. */
+@media (hover: hover) {
+  .texts-row:not(:hover, :focus-within) .texts-name button.icon-btn:not(.active) {
+    opacity: 0;
+  }
+}
+.texts-language button.texts-missing {
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #ffcd75;
+  background: color-mix(in srgb, #ffcd75 12%, transparent);
+  border-color: transparent;
+  border-radius: 10px;
+}
+.texts-language button.texts-missing:hover {
+  background: color-mix(in srgb, #ffcd75 22%, transparent);
+}
+.texts-language button.texts-missing[hidden],
+.texts-error[hidden] {
+  display: none;
+}
+.texts-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px;
+}
+.texts-said {
+  padding: 12px 14px;
+  line-height: 20px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.texts-cell textarea {
+  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  field-sizing: content;
+  font: inherit;
+  line-height: 20px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  resize: none;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.texts-cell textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.texts-cell textarea:hover {
+  border-color: var(--line-strong);
+}
+.texts-cell textarea.missing {
+  background: color-mix(in srgb, #ffcd75 6%, transparent);
+}
+.texts-cell textarea.missing::placeholder {
+  color: #ffcd75;
+}
+.texts-cell textarea:focus {
+  outline: none;
+  background: var(--bg);
+  border-color: var(--accent);
+}
+.texts-form {
+  display: flex;
+  align-items: flex-start;
+}
+@media (max-width: 760px) {
+  #languages-page .page-body {
+    padding: 0 12px 24px;
+  }
+  .texts-table {
+    min-width: calc(120px + var(--languages) * 220px);
+  }
+  .texts-row {
+    grid-template-columns: 120px repeat(var(--languages), minmax(220px, 1fr));
+  }
+}
+/* The numbers a form is for, as a small chip before it. */
+.texts-form > span {
+  flex: none;
+  min-width: 52px;
+  margin: 7px 4px 0 8px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-radius: 5px;
+}
+.texts-error {
+  grid-column: 2 / -1;
+  margin: 0;
+  padding: 0 14px 10px;
+  font-size: 12px;
+  color: var(--danger);
+}
+.texts-empty {
+  margin: 0;
+  padding: 28px 14px;
+  text-align: center;
+}
+.texts-title {
+  margin: 0;
+  padding: 18px 14px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
 /* --- Sounds page ------------------------------------------------------------------ */
 
 /* Laid out like the Music page (.music-body): the tools, the sound with Play under it, its

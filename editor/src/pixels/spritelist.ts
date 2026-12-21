@@ -254,6 +254,19 @@ export class SpriteList {
     await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
   }
 
+  /** Gives a font cells for the characters of a text it does not have: another language's. */
+  private async addCharacters(name: string) {
+    const text = h('textarea', { rows: 5, spellcheck: false, name: 'characters' })
+    const body = h('div', { className: 'fields' },
+      h('label', {}, 'Text', text),
+      h('p', { className: 'muted' }, 'Paste a text, or an alphabet: each character the font does not have gets a cell to draw it in.'))
+    this.focusSprite(name)
+    await openDialog(`Add characters to ${shownName(name)}`, body, [
+      { label: 'Cancel', value: 'cancel' },
+      { label: 'Add', value: 'ok', kind: 'primary' },
+    ], () => (this.host.editor.active === name ? this.host.editor.addCharacters(text.value) : 'This font is not there any more.'))
+  }
+
   /** Asks for a pixel font file (and its license, if it has one) and puts it on the board. */
   importFont() {
     const picker = h('input', { type: 'file', multiple: true, accept: '.ttf,.otf,.woff,.woff2,.txt,.md' })
@@ -371,7 +384,7 @@ export class SpriteList {
       isTileset(name)
         ? `“${shown}” (tiles/${shown}.png) will be deleted from the game folder. Git keeps the history of versions already committed.`
         : isFont(name)
-          ? `“${shown}” (fonts/${shown}.png, and its license) will be deleted from the game folder. Git keeps the history of versions already committed.`
+          ? `“${shown}” (fonts/${shown}.png, and the files with it) will be deleted from the game folder. Git keeps the history of versions already committed.`
           : `“${name}” (PNG and JSON) will be deleted from the game folder. Git keeps the history of versions already committed.`,
       'Delete',
       true,
@@ -448,6 +461,7 @@ export class SpriteList {
     const menu = createActionsMenu(`Options for ${label}`, [
       { label: 'Rename', run: () => void this.askRename(name) },
       { label: 'Duplicate', run: () => void this.duplicateSprite(name) },
+      ...(isFont(name) ? [{ label: 'Add characters…', run: () => void this.addCharacters(name) }] : []),
       { label: 'Delete', run: () => void this.deleteSprite(name), danger: true },
     ])
     return h('div', { className: 'sprite-row', 'data-row': name },

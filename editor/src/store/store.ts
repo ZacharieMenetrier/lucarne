@@ -443,7 +443,7 @@ export function isFromStore(code: string): boolean {
 const ENDINGS: Record<string, readonly string[]> = {
   [SPRITES_DIR]: ['png', 'json'],
   [TILES_DIR]: ['png', 'json'],
-  [FONTS_DIR]: ['png'],
+  [FONTS_DIR]: ['png', 'json'],
   [MAPS_DIR]: ['json'],
   [SONGS_DIR]: ['json'],
   [INSTRUMENTS_DIR]: ['wav', 'json'],

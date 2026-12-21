@@ -6,7 +6,8 @@ import { playGame, updateGame, type GameData, type GameModule } from '../runtime
 import { FONT_COLUMNS, FONT_ROWS } from '../runtime/fonts'
 import { forceInput, sampleInput } from '../runtime/input'
 import { inPhase } from '../runtime/phase'
-import { addPlayer, joined, left, players, removePlayer, resetSeats, type Player } from '../runtime/players'
+import { pickLanguage, readLanguages } from '../runtime/language'
+import { addPlayer, joined, left, players, removePlayer, resetSeats, setLocalPlayer, type Player } from '../runtime/players'
 import { pictureOf } from '../runtime/pictures'
 import { heardBy, heardLog, loopsBy, placeFor } from '../runtime/sound/hearing'
 import { song } from '../runtime/sound/music'
@@ -34,6 +35,7 @@ const data: GameData = {
   sounds: [{ name: 'beep', sound: beep() }],
   fonts: [font],
   maps: [room('town', 0), room('forest', 20)],
+  texts: { languages: ['en', 'sv'], texts: { hello: { en: 'Hello', sv: 'Hej' } }, lines: {} },
 }
 const none = () => ({ buttons: [] })
 
@@ -56,6 +58,50 @@ function step(n = 1, buttons: Record<number, string[]> = {}) {
 
 /** The texts a list of calls writes. */
 const texts = (calls: readonly Call[]) => calls.flatMap((c) => (c.op === 'text' ? [c.text] : []))
+
+describe('the language a player reads', () => {
+  const picks = (theirs: string[], ...offered: string[]) => pickLanguage(theirs, offered)
+
+  it('is the one that fits their device best, the first offered when none does', () => {
+    expect(picks(['sv-SE', 'en'], 'en', 'sv')).toBe('sv')
+    expect(picks(['fi', 'sv'], 'en', 'sv')).toBe('sv')
+    expect(picks(['fi'], 'en', 'sv')).toBe('en')
+    expect(picks([], 'en', 'sv')).toBe('en')
+    expect(picks(['pt-BR'], 'en', 'pt-PT', 'pt-BR')).toBe('pt-BR')
+    expect(picks(['pt-BR'], 'en', 'pt-PT')).toBe('pt-PT')
+    expect(picks(['zh-TW'], 'zh-Hans', 'zh-Hant')).toBe('zh-Hant')
+    expect(picks(['zh-CN'], 'zh-Hant', 'zh')).toBe('zh')
+    expect(picks(['nb-NO'], 'en', 'no')).toBe('no')
+  })
+
+  it('refuses what is no language', () => {
+    expect(readLanguages(['sv-SE', 5, 'x'.repeat(50), 'en_US', 'en'])).toEqual(['sv-SE', 'en'])
+    expect(readLanguages('sv')).toEqual([])
+    expect(readLanguages(Array(50).fill('en')).length).toBe(10)
+  })
+
+  it('is each player\'s own in ui(), and stays across a new start', async () => {
+    class Game extends Service {
+      ui() {
+        screen.text(screen.viewer.text('hello'), 0, 0, '#fff')
+      }
+    }
+    const said = (p: Player) => texts(pictureOf(p)!.ui)
+    setLocalPlayer('me', ['sv-SE'])
+    await play({ services: { game: Game } })
+    addPlayer('a', none, ['en-GB'])
+    step(1)
+    expect(players.map(said)).toEqual([['Hej'], ['Hello']])
+    players[1].readsNow(['sv'])
+    step(1)
+    expect(said(players[1])).toEqual(['Hej'])
+    await play({ services: { game: Game } })
+    step(1)
+    expect(players.map(said)).toEqual([['Hej'], ['Hej']])
+    setLocalPlayer('local', [])
+    expect(() => inPhase('render', () => players[0].language)).toThrow('render.ts')
+  })
+})
 
 describe('joining and leaving', () => {
   it('gives each player who joins to the game once, at the next update, numbered from 2', async () => {

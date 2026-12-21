@@ -27,6 +27,8 @@
 
 import { DEFAULT_SETTINGS, screenSize, type GameSettings } from './game'
 import { setFonts, type FontData } from './fonts'
+import { setTexts } from './texts'
+import type { TextsFile } from '../server/texts.mjs'
 import { resetInput } from './input'
 import { setLayers } from './layers'
 import { setMaps, type MapData, type TilesetData } from './maps'
@@ -60,6 +62,8 @@ export interface GameData {
   shaders?: ShaderData[]
   sprites?: SpriteData[]
   fonts?: FontData[]
+  /** The game's texts in each of its languages (texts.json). */
+  texts?: TextsFile
   sounds?: SoundData[]
   songs?: SongEntry[]
   /** The instruments the songs play with: the engine's, and the game's own over them. */
@@ -107,6 +111,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   declareValues(undefined)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
+  setTexts(data.texts)
   setSounds(data.sounds ?? [])
   setSongs(data.songs ?? [], data.instruments ?? (() => undefined))
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])

@@ -41,7 +41,8 @@ await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input
 await lucarne.step(1, { keys: 'WXQSAZ' })   // an AZERTY keyboard: what input.key() says (south east west north l r)
 lucarne.join()                // a player joins, as a guest online would: their number (2 to 8)
 lucarne.leave(2)              // player 2 leaves
-lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest', looping: null }, …]
+lucarne.language('sv')        // player 1's device says it reads Swedish, in the next Plays too; ('sv', 2): player 2's
+lucarne.players()             // [{ number: 1, id, languages: ['sv-SE', 'en'], camera: { x, y, map }, music: 'forest', looping: null }, …]
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
 lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen (ms)
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,

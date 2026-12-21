@@ -8,6 +8,7 @@ my-game/
                        "tags": ["solid", "water"], "collide": [[0, 0], [0, 1]] }   // boxes.md
   palette.json       { "colors": ["#1a1c2c", …], "shadows": { "#ffd4a3": "#ffaa5e", … } }
   board.json         where each sprite sits on the editor's board, and its color
+  texts.json         every text the game shows, in each of its languages (languages.md)
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
                        "frames": [{ "duration": 100 }],  // each may list its points and its boxes
@@ -20,6 +21,8 @@ my-game/
   maps/town.json     a map: its place in the world, its tiles, and the actors and sprites placed
                      on it (maps.md, world.md)
   fonts/name.png     a font: its characters in white, 16 to a row, in a fixed order (services.md)
+  fonts/name.json    { "characters": "ąćę…" }: the characters it has after those, only when it has
+                     some, in the order of their cells
   fonts/name.license.txt   the font's license, when it has one
   instruments/lute.wav   an instrument of the game's own: one note, as it plays (16 kHz, 16-bit)
   instruments/lute.json  { "note": "C4", "volume": 4 }: the note it was recorded at (none: a

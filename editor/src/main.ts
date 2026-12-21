@@ -8,6 +8,7 @@
 import { App } from './pixels/app'
 import { keepIOSEdge } from './iosedge'
 import { followTitlebar } from './titlebar'
+import { LanguagesPage } from './languages/languagespage'
 import { MusicPage } from './music/musicpage'
 import { Project } from './project'
 import { Session } from './session'
@@ -43,6 +44,7 @@ async function main() {
   await music.load()
   const sounds = new SoundsPage(project, session)
   await sounds.load()
+  await new LanguagesPage(project, session, app, world).load()
   enableSubmit(project, session, app, sounds)
   buildStorePage(store, project, session, { app, world, music, sounds })
   if (storage.kind === 'server') {

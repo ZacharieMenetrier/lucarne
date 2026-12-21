@@ -12,7 +12,7 @@
 import { nameFromFile } from '../../server/names.mjs'
 import { Bitmap } from './bitmap'
 import { hexToColor, TRANSPARENT } from './color'
-import { FONT_CHARACTERS, FONT_COLUMNS, FONT_ROWS, Font } from '../../runtime/fonts'
+import { FONT_CHARACTERS, FONT_COLUMNS, Font, fontCharacters, fontRows } from '../../runtime/fonts'
 import { readFontFile } from './ttf'
 import { decodePng, toImageData } from './png'
 
@@ -42,12 +42,13 @@ export function presetFonts(): Promise<PresetFont[]> {
 }
 
 /** A line written with a font, stamped from its pixels as the game does, in the page's text color. */
-export function fontSample(sheet: Bitmap, text = 'The quick brown fox, déjà vu ! 0123') {
+export function fontSample(sheet: Bitmap, characters = '') {
+  const text = 'The quick brown fox, déjà vu ! 0123'
   const src = document.createElement('canvas')
   src.width = sheet.width
   src.height = sheet.height
   src.getContext('2d')!.putImageData(toImageData(sheet), 0, 0)
-  const font = new Font({ name: '', sheet: src, width: sheet.width, height: sheet.height, ink: (x, y) => sheet.get(x, y) !== TRANSPARENT })
+  const font = new Font({ name: '', characters, sheet: src, width: sheet.width, height: sheet.height, ink: (x, y) => sheet.get(x, y) !== TRANSPARENT })
   const out = document.createElement('canvas')
   out.className = 'font-sample'
   out.width = Math.max(1, font.measure(text).width)
@@ -70,14 +71,40 @@ const WHITE = hexToColor('#ffffff')
 /** Size of a blank font's cells: the smallest that holds a readable letter with accents. */
 export const NEW_FONT_CELL = 8
 
-/** The size of a font's cells, from its image. */
-export function fontCell(sheet: Bitmap) {
-  return { width: Math.max(1, Math.floor(sheet.width / FONT_COLUMNS)), height: Math.max(1, Math.floor(sheet.height / FONT_ROWS)) }
+/** The size of a font's cells, from its image and the characters only it has. */
+export function fontCell(sheet: Bitmap, characters = '') {
+  return { width: Math.max(1, Math.floor(sheet.width / FONT_COLUMNS)), height: Math.max(1, Math.floor(sheet.height / fontRows(characters))) }
 }
 
 /** A font's image for cells of this size. */
-export function fontSheetSize(cellWidth: number, cellHeight: number) {
-  return { width: cellWidth * FONT_COLUMNS, height: cellHeight * FONT_ROWS }
+export function fontSheetSize(cellWidth: number, cellHeight: number, characters = '') {
+  return { width: cellWidth * FONT_COLUMNS, height: cellHeight * fontRows(characters) }
+}
+
+/**
+ * The characters of a text a font has no cell for, each once, by code point (an alphabet comes
+ * in its order). An accent typed after its letter is one character with it.
+ */
+export function missingCharacters(text: string, characters = ''): string {
+  const known = new Set(fontCharacters(characters))
+  const missing = [...new Set(text.normalize('NFC'))].filter((ch) => !known.has(ch) && !/[\p{Z}\p{C}]/u.test(ch))
+  return missing.sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!).join('')
+}
+
+/** fonts/<name>.json: the characters a font has after the ones they all have. */
+export function parseFontCharacters(text: string): string {
+  const { characters } = (JSON.parse(text) ?? {}) as { characters?: unknown }
+  if (typeof characters !== 'string') throw new Error('its JSON needs "characters", a string')
+  const seen = new Set(fontCharacters())
+  for (const ch of characters) {
+    if (seen.has(ch)) throw new Error(`its JSON lists "${ch}", which already has a cell`)
+    seen.add(ch)
+  }
+  return characters
+}
+
+export function serializeFontCharacters(characters: string): string {
+  return `${JSON.stringify({ characters }, null, 2)}\n`
 }
 
 /** An empty font, with cells of this size. */
@@ -90,13 +117,13 @@ export function blankFont(cellWidth = NEW_FONT_CELL, cellHeight = NEW_FONT_CELL)
  * The same characters in cells of another size: each keeps its top left, and is cut if
  * its cell got smaller. (Resizing a font changes its cells, never the grid.)
  */
-export function relayoutFont(sheet: Bitmap, cellWidth: number, cellHeight: number): Bitmap {
-  const from = fontCell(sheet)
-  const { width, height } = fontSheetSize(cellWidth, cellHeight)
+export function relayoutFont(sheet: Bitmap, cellWidth: number, cellHeight: number, characters = ''): Bitmap {
+  const from = fontCell(sheet, characters)
+  const { width, height } = fontSheetSize(cellWidth, cellHeight, characters)
   const out = new Bitmap(width, height)
   const w = Math.min(from.width, cellWidth)
   const h = Math.min(from.height, cellHeight)
-  for (let i = 0; i < FONT_COLUMNS * FONT_ROWS; i++) {
+  for (let i = 0; i < FONT_COLUMNS * fontRows(characters); i++) {
     const col = i % FONT_COLUMNS
     const row = Math.floor(i / FONT_COLUMNS)
     for (let y = 0; y < h; y++) {

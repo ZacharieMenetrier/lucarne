@@ -24,8 +24,9 @@
 // and a question only the source answers is a page the guide is missing. A local copy
 // (lucarne/source/) waits until AIs are seen needing it (decisions/platforms.md).
 //
-// lucarne.d.ts is the engine's, with five things of the game's own: its tags and its layers
-// (game.json, named in the image card's Boxes and Layers), its tilesets (tiles/), its
+// lucarne.d.ts is the engine's, with six things of the game's own: its tags and its layers
+// (game.json, named in the image card's Boxes and Layers), its tilesets (tiles/), its texts and
+// languages (texts.json, see texts.mjs), its
 // shaders with their values (shaders/, see shaders.mjs) and the values its render.ts declares
 // for `screen.set` (read by TypeScript from render.ts itself), so that `box('hrut')`, `layer: 'roof'`
 // or `setTile(x, y, { tileset: 'frm', … })` is a type error naming the ones there are.
@@ -40,8 +41,9 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXTS_FILE, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
 import { replaceFile } from './replace.mjs'
+import { NO_TEXTS, parseTexts, textErrors, textsTypes } from './texts.mjs'
 import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -101,6 +103,8 @@ const TAG_TYPE = 'type Tag = string;'
 const LAYER_TYPE = 'type Layer = string;'
 const TILESET_TYPE = 'type Tileset = string;'
 const SHADERS_TYPE = 'type Shaders = Record<string, Record<string, unknown>>;'
+const LANGUAGE_TYPE = 'type Language = string;'
+const TEXTS_TYPE = 'type Texts = Record<string, Record<string, string | number>>;'
 const RENDER_VALUES_TYPE = 'type RenderValues = Record<string, number | string | boolean>;'
 
 /**
@@ -165,10 +169,25 @@ export async function shaderErrors(gameDir) {
   return errors
 }
 
-/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer`, `Tileset`, `Shaders` and `RenderValues` the game's. */
+/** The mistakes in the game's texts.json, as tsc's errors are: they block Play too. */
+export async function textFileErrors(gameDir) {
+  const text = await fsp.readFile(path.join(gameDir, TEXTS_FILE), 'utf8').catch(() => null)
+  return text === null ? [] : textErrors(text).map((e) => ({ file: TEXTS_FILE, ...e }))
+}
+
+/** The game's texts; none when texts.json is missing or broken (`textFileErrors` says so). */
+async function textsOf(gameDir) {
+  try {
+    return parseTexts(await fsp.readFile(path.join(gameDir, TEXTS_FILE), 'utf8'))
+  } catch {
+    return NO_TEXTS
+  }
+}
+
+/** lucarne.d.ts for a game: the engine's, its `Tag`, `Layer`, `Tileset`, `Language`, `Texts`, `Shaders` and `RenderValues` the game's. */
 export async function gameTypes(gameDir) {
   const engine = await fsp.readFile(ENGINE_TYPES, 'utf8')
-  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE, SHADERS_TYPE, RENDER_VALUES_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
+  for (const line of [TAG_TYPE, LAYER_TYPE, TILESET_TYPE, LANGUAGE_TYPE, TEXTS_TYPE, SHADERS_TYPE, RENDER_VALUES_TYPE]) if (!engine.includes(line)) throw new Error(`runtime/lucarne.d.ts has no "${line}": run npm run dts.`)
   let raw = {}
   try {
     raw = JSON.parse(await fsp.readFile(path.join(gameDir, SETTINGS_FILE), 'utf8')) ?? {}
@@ -176,7 +195,11 @@ export async function gameTypes(gameDir) {
     // No game.json, or a broken one: the engine's defaults.
   }
   const union = (names) => names.map((t) => `'${t}'`).join(' | ')
+  const texts = textsTypes(await textsOf(gameDir))
   return engine
+    // As functions: a text may hold "$&", which a replacement reads as its own.
+    .replace(LANGUAGE_TYPE, () => texts.language)
+    .replace(TEXTS_TYPE, () => texts.texts)
     .replace(TAG_TYPE, `type Tag = ${union(namesOf(raw, 'tags', 32, 'solid'))};`)
     .replace(LAYER_TYPE, `type Layer = ${union(namesOf(raw, 'layers', 16, 'main'))};`)
     // A game with no tileset has no tile to set.

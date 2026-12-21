@@ -26,8 +26,8 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
-import { shaderErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, isCodeSource } from './layout.mjs'
+import { shaderErrors, textFileErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TEXTS_FILE, TILES_DIR, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { replaceFile } from './replace.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
@@ -137,10 +137,10 @@ export function gameBuilder(folder, logger) {
       // Every time: the game's tags (game.json) and tilesets are in its types.
       tilesets = await tilesetList()
       await writeGameTypes(gameDir)
-      const typeErrors = [...(await shaderErrors(gameDir)), ...(await typeCheck(gameDir))]
+      const typeErrors = [...(await shaderErrors(gameDir)), ...(await textFileErrors(gameDir)), ...(await typeCheck(gameDir))]
       const types = formatErrors(typeErrors)
       if (types !== lastTypes) {
-        if (typeErrors.length) logger.error(`[lucarne] the game has ${typeErrors.length} error${typeErrors.length === 1 ? '' : 's'} to fix, in its code's types or its shaders (it plays once there are none):\n${types}`)
+        if (typeErrors.length) logger.error(`[lucarne] the game has ${typeErrors.length} error${typeErrors.length === 1 ? '' : 's'} to fix, in its code's types, its texts or its shaders (it plays once there are none):\n${types}`)
         else if (lastTypes) logger.info('[lucarne] errors fixed')
       }
       lastTypes = types
@@ -183,7 +183,8 @@ export function gameBuilder(folder, logger) {
   }
 
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
-   * when it is code, game.json (its tags are in the game's types), a shader (its values are
+   * when it is code, game.json (its tags are in the game's types), texts.json (its texts are
+   * too), a shader (its values are
    * too), or a tileset that came or went (their names are too; one drawn on changes nothing there). */
   function changed(rel) {
     if (rel.startsWith(`${TILES_DIR}/`) && rel.endsWith('.png')) {
@@ -194,7 +195,7 @@ export function gameBuilder(folder, logger) {
       })
       return
     }
-    if (!isCodeSource(rel) && rel !== SETTINGS_FILE && !(rel.startsWith(`${SHADERS_DIR}/`) && rel.endsWith('.glsl'))) return
+    if (!isCodeSource(rel) && rel !== SETTINGS_FILE && rel !== TEXTS_FILE && !(rel.startsWith(`${SHADERS_DIR}/`) && rel.endsWith('.glsl'))) return
     soon()
   }
 

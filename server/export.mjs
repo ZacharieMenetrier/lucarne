@@ -8,7 +8,7 @@
 //   assets/…          engine and the engine's instruments, bundled by Vite
 //   game/files.json   the game's name, and its files by folder
 //   game/…            the game's files as they are in the game folder: game.json,
-//                     palette.json, game.js, sprites/, tiles/, fonts/, maps/, instruments/,
+//                     palette.json, texts.json, game.js, sprites/, tiles/, fonts/, maps/, instruments/,
 //                     songs/, sounds/ (board.json is the editor's alone)
 //
 // The game's files are copied as they are, not converted: the player reads them the way the

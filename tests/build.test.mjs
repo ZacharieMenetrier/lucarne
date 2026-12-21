@@ -83,6 +83,15 @@ describe('building game.js', () => {
     expect(r).toEqual({ ok: true, typeErrors: [{ file: 'shaders/smoke.glsl', line: 2, col: 1, message: expect.stringContaining('One value per line') }] })
   })
 
+  it('lists the mistakes in texts.json too, never a missing translation', async () => {
+    const hero = "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n"
+    const texts = '{\n  "languages": ["en", "sv"],\n  "texts": {\n    "hi": { "en": "Hi" },\n    "by": { "en": "By {who}", "sv": "Av {vem}" }\n  }\n}\n'
+    const r = await build({ 'actors/hero.ts': hero, 'texts.json': texts })
+    expect(r).toEqual({ ok: true, typeErrors: [{ file: 'texts.json', line: 5, col: 5, message: expect.stringContaining('{vem}') }] })
+    fs.rmSync(dir, { recursive: true, force: true })
+    expect(await build({ 'actors/hero.ts': hero, 'texts.json': texts.replace('{vem}', '{who}') })).toEqual({ ok: true, typeErrors: [] })
+  })
+
   it("puts the game's own render.ts in game.js, its pipeline once imported; checks it as code", async () => {
     const hero = "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n"
     // Without render.ts, the engine's: game.js exports no render.

@@ -21,6 +21,23 @@ The engine gives a game what it cannot write itself, and nothing more (2026-11-2
 - **`wait(0)` goes on at once** (2026-12-13): a computed delay reaches 0. A script that goes
   on through it a thousand times in one update is stopped there, not left to freeze the page.
 
+- **Languages** (2026-12-22): the game's texts are data, in one file (`texts.json`), edited on the
+  Languages page or by hand; the code names them (`player.text('coins', { n })`), and the engine
+  picks the player's language from their device (a guest's says its own when it joins). It replaces
+  texts written as code, an object for each language (2026-12-21): someone translating should not
+  need to open code, and the editor can show what is missing. What code gave is kept: a text's name
+  and values are types made from the file (`server/texts.mjs`), so a misspelled one blocks Play.
+  - A missing translation does not block Play: it shows in the first language, and the page counts it.
+  - One file, a text on each line with its languages side by side: an AI adds a text or a
+    language with one edit. Rejected: a file for each language (a text is then in several places).
+  - The lines of the maps are found by what they say, with no name to give them. Rejected: names on
+    the maps, which would hide what an actor says on the World page.
+  - Rejected: a language menu or setting (the game's own, as every menu); remembering the choice (the
+    game's saves do); a larger fixed set of characters in fonts (it would move every font's cells,
+    and no set fits Japanese): a font's own come after the fixed ones (`fonts/<name>.json`).
+  - Open: scripts written from right to left or whose letters join or stack (Arabic, Hebrew,
+    Hindi, Thai).
+
 **Why:** every game wants its dialogue, menus and HUD differently. With online coop, one
 player's dialogue must not stop the others' game, so a single pause cannot work.
 

@@ -434,7 +434,7 @@ export class WorldPage {
    * since the last time. It takes a second in a large game (every sprite, map and sound
    * loaded, the code run): opening the page, or coming back to the window, must not.
    */
-  private async readActors() {
+  async readActors() {
     if (this.reading) {
       this.readAgain = true
       return
@@ -519,6 +519,29 @@ export class WorldPage {
     this.world.selectMap(name)
     this.renderMaps()
     requestAnimationFrame(() => this.view.focus(name))
+  }
+
+  /**
+   * Every line of text written on the maps and in the actors' headers (`text()`, `lines()`), with
+   * the actors that say it: what the Languages page translates. What a placed actor sets
+   * replaces its header's, which stays: another one may be spawned with it.
+   */
+  linesWritten(): Map<string, string[]> {
+    const out = new Map<string, string[]>()
+    const add = (value: unknown, actor: string) => {
+      for (const line of Array.isArray(value) ? value : [value]) {
+        if (typeof line !== 'string' || !line.trim()) continue
+        const actors = out.get(line)
+        if (!actors) out.set(line, [actor])
+        else if (!actors.includes(actor)) actors.push(actor)
+      }
+    }
+    const texts = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((d) => d.kind === 'text' || d.kind === 'lines')]))
+    for (const [name, declared] of texts) for (const d of declared) add(d.value, name)
+    for (const map of this.world.maps.values()) {
+      for (const t of map.actors) for (const d of texts.get(t.actor) ?? []) add(t.values[d.name], t.actor)
+    }
+    return out
   }
 
   /** Every map's size, in game pixels (the resolution cannot grow beyond the smallest). */

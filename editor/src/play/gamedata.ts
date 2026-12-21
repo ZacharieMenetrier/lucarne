@@ -1,5 +1,5 @@
 // The game as the engine plays it, read from the game folder: its data (settings, palette,
-// shaders, sprites, fonts, tilesets, maps, sounds, songs and instruments) and its code (game.js). Shared by Play
+// shaders, sprites, fonts, texts, tilesets, maps, sounds, songs and instruments) and its code (game.js). Shared by Play
 // in the editor (play.ts), the world editor (actortypes.ts), and a game's web build
 // (player.ts), which reads the same files from the build instead of the game folder.
 
@@ -22,7 +22,7 @@ const describe = (err: unknown) => describeGameError(err)
  * sound, tileset and map, as saved, before its code runs. */
 export async function gameDataFrom(project: Project): Promise<GameData> {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
-  const [{ value: settings }, board, sounds, songs, maps, instruments, shaders] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project), project.loadShaders()])
+  const [{ value: settings }, board, sounds, songs, maps, instruments, shaders, texts] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project), project.loadShaders(), project.loadTexts()])
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
   const [sprites, fonts, tilesets] = await Promise.all([
     loadSprites(project, items((name) => !isTileset(name) && !isFont(name))),
@@ -36,6 +36,7 @@ export async function gameDataFrom(project: Project): Promise<GameData> {
     shaders,
     sprites,
     fonts,
+    texts: texts.value === null ? undefined : readOrThrow(texts.value),
     sounds: [...sounds].map(([name, sound]) => ({ name, sound: readOrThrow(sound.value) })),
     songs: [...songs].map(([name, song]) => ({ name, song: readOrThrow(song.value) })),
     instruments: (name) => instruments.get(name),
@@ -63,12 +64,12 @@ export function meetingPoint(): string {
 
 /**
  * The version of a game, to play together: guests must have the same code and the same files
- * (sprites, maps, sounds, songs, instruments, shaders), since they paint and play from their own copy.
+ * (sprites, maps, texts, sounds, songs, instruments, shaders), since they paint and play from their own copy.
  * From the files' bytes, never from decoded pictures: two browsers may decode a PNG to colors
  * a hair apart, and would see two versions of one game.
  */
 export async function gameVersion(code: string, data: GameData): Promise<string> {
-  const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.shaders, data.sounds, data.songs])]
+  const parts: BlobPart[] = [code, JSON.stringify([data.settings, data.palette, data.shadows, data.shaders, data.texts, data.sounds, data.songs])]
   for (const m of data.maps ?? []) parts.push(JSON.stringify({ ...m, planes: m.planes.map((p) => Array.from(p)) }))
   const sources = sourcesOf.get(data)
   for (const [name, f] of sources?.files ?? []) parts.push(JSON.stringify([name, f.json, f.png?.length ?? -1]), ...(f.png ? [f.png as BlobPart] : []))
@@ -176,7 +177,8 @@ function loadFonts(project: Project, items: [string, SpriteFiles][]): Promise<Fo
   return Promise.all(
     items.map(async ([name, files]) => {
       try {
-        return toFontData(fontName(name), (await project.spriteFrom(name, files)).frames[0])
+        const { meta, frames } = await project.spriteFrom(name, files)
+        return toFontData(fontName(name), frames[0], meta.characters)
       } catch (err) {
         throw new Error(`The font "${fontName(name)}" could not be read: ${describe(err)}`)
       }
@@ -204,8 +206,8 @@ function toSpriteData(name: string, meta: SpriteMeta, sheet: CanvasImageSource):
   }
 }
 
-export function toFontData(name: string, sheet: Bitmap): FontData {
-  return { name, sheet: toCanvas(sheet), width: sheet.width, height: sheet.height, ink: (x, y) => sheet.get(x, y) !== TRANSPARENT }
+export function toFontData(name: string, sheet: Bitmap, characters = ''): FontData {
+  return { name, characters, sheet: toCanvas(sheet), width: sheet.width, height: sheet.height, ink: (x, y) => sheet.get(x, y) !== TRANSPARENT }
 }
 
 /**

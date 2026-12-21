@@ -341,7 +341,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     }
     // A font writes a line, large enough to read; its whole sheet comes after, to open.
     for (const s of fitted.filter((s) => isFont(s.name))) {
-      const sample = fontSample(s.frames[0])
+      const sample = fontSample(s.frames[0], s.meta.characters)
       sample.title = shownName(s.name)
       out.push({ folder: FONTS_DIR, picture: sample })
     }

@@ -39,7 +39,7 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   Misuse fails loudly: at build time when it can, otherwise at the line that did it, saying
   what to do instead.
 - The editor writes the art, maps, songs and sounds (`sprites/`, `tiles/`, `maps/`, `fonts/`,
-  `songs/`, `sounds/`, `instruments/`, `palette.json`, `board.json`), and saves each edit at
+  `songs/`, `sounds/`, `instruments/`, `palette.json`, `board.json`, `texts.json`), and saves each edit at
   once. Any file may be changed while it is open, by an AI too: the editor shows the change.
   Write over what is on disk now, never over an older copy: change a file with an edit tool
   that refuses a file changed since it was read, or with a script that reads and writes it at
@@ -59,6 +59,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [actors.md](actors.md) | Actors, construction order, header declarations, places and links |
 | [scripts.md](scripts.md) | Scripts and their waits, exact timing, freezing, what may run where |
 | [services.md](services.md) | Services, text and fonts, the UI |
+| [languages.md](languages.md) | The game's texts in each of its languages (`texts.json`), the Languages page |
 | [drawing.md](drawing.md) | Sprites, animations, points, shaders on what is drawn, shadows, the camera |
 | [rendering.md](rendering.md) | How a frame reaches the screen: the pipeline, shaders, a game's own `render.ts` (targets, passes, the camera, palette shadows) |
 | [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, animated tiles, autotiles, and their files |

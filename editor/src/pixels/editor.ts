@@ -33,11 +33,11 @@ import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from '../l
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from '../color'
 import { History } from '../history'
 import { MAX_ART_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
-import { FONT_COLUMNS, FONT_ROWS } from '../../../runtime/fonts'
+import { FONT_COLUMNS, fontCharacters, fontRows } from '../../../runtime/fonts'
 import { AUTOTILE_SIZE } from '../../../runtime/autotiles'
 import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../../../runtime/layers'
 import { DEFAULT_TAG, TAG_SLOTS, isTagName } from '../../../runtime/tags'
-import { fontCell, relayoutFont } from '../font'
+import { fontCell, missingCharacters, relayoutFont } from '../font'
 import { findCopies, whyNotLinkable } from './copies'
 import { oklab } from '../../../runtime/palette'
 
@@ -147,6 +147,7 @@ type Change =
   | { kind: 'tileAnimations'; name: string; before: TileAnimation[]; after: TileAnimation[] }
   | { kind: 'spriteBoxes'; name: string; before: (SpriteBox[] | undefined)[]; after: (SpriteBox[] | undefined)[] }
   | { kind: 'placeable'; name: string; after: boolean }
+  | { kind: 'characters'; name: string; before: string; after: string }
   | { kind: 'sprite'; name: string; before: SpriteState; after: SpriteState }
   | { kind: 'group'; items: Change[] }
 
@@ -906,8 +907,9 @@ export class Editor extends Model {
    * grid of characters: its cells change, a pixel at a time. */
   private resizeRect(d: Extract<Drag, { kind: 'resize' }>, p: Point): Rect {
     if (isFont(d.name)) {
-      const step = { w: FONT_COLUMNS, h: FONT_ROWS }
-      const max = { w: Math.floor(MAX_ART_SIZE / FONT_COLUMNS) * FONT_COLUMNS, h: Math.floor(MAX_ART_SIZE / FONT_ROWS) * FONT_ROWS }
+      const rows = fontRows(this.charactersOf(d.name))
+      const step = { w: FONT_COLUMNS, h: rows }
+      const max = { w: Math.floor(MAX_ART_SIZE / FONT_COLUMNS) * FONT_COLUMNS, h: Math.floor(MAX_ART_SIZE / rows) * rows }
       return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), { step, min: step, max })
     }
     // A tileset is whole tiles: its edges move a tile at a time.
@@ -2479,6 +2481,9 @@ export class Editor extends Model {
       if (undo !== c.after) pl.sprite.meta.place = true
       else delete pl.sprite.meta.place
       this.onEdit(c.name)
+    } else if (c.kind === 'characters') {
+      this.setCharacters(pl.sprite, undo ? c.before : c.after)
+      this.onEdit(c.name)
     } else if (c.kind === 'spriteBoxes') {
       this.setBoxes(pl.sprite, undo ? c.before : c.after)
       this.onEdit(c.name)
@@ -2509,13 +2514,48 @@ export class Editor extends Model {
   /** An image at a new size: the old one at (ox, oy), or for a font, each character
    * in its cell, now of the new size. */
   private resizedImage(name: string, b: Bitmap, w: number, h: number, ox: number, oy: number) {
-    if (isFont(name)) return relayoutFont(b, Math.max(1, Math.floor(w / FONT_COLUMNS)), Math.max(1, Math.floor(h / FONT_ROWS)))
+    if (isFont(name)) {
+      const own = this.charactersOf(name)
+      return relayoutFont(b, Math.max(1, Math.floor(w / FONT_COLUMNS)), Math.max(1, Math.floor(h / fontRows(own))), own)
+    }
     return resized(b, w, h, ox, oy)
   }
 
+  /** The characters a font has after the ones they all have. */
+  private charactersOf(name: string) {
+    return this.sprites.get(name)?.sprite.meta.characters ?? ''
+  }
+
+  private setCharacters(sprite: Sprite, characters: string) {
+    if (characters) sprite.meta.characters = characters
+    else delete sprite.meta.characters
+  }
+
+  /**
+   * Gives the active font a cell for each character of `text` it has none for, after the ones it
+   * has, as one step of undo. Says why when it cannot, and null when it did.
+   */
+  addCharacters(text: string): string | null {
+    const name = this.active
+    const bmp = this.bmp
+    if (!name || !bmp || !isFont(name)) return 'Pick a font first.'
+    const own = this.charactersOf(name)
+    const added = missingCharacters(text, own)
+    if (!added) return 'The font has a cell for each of these characters already.'
+    const cell = fontCell(bmp, own)
+    const height = fontRows(own + added) * cell.height
+    if (height > MAX_ART_SIZE) {
+      const free = Math.floor(MAX_ART_SIZE / cell.height) * FONT_COLUMNS - fontCharacters(own).length
+      return `${[...added].length} characters are missing, and the font has room for ${Math.max(0, free)} more: a font is ${MAX_ART_SIZE} pixels high at most.`
+    }
+    this.resize(bmp.width, height, 0, 0, own + added)
+    return null
+  }
+
   /** Resizes the active image; the old image goes at (ox, oy), and the sprite
-   * moves on the board so the drawing stays where it was. */
-  resize(w: number, h: number, ox: number, oy: number) {
+   * moves on the board so the drawing stays where it was. `characters`: a font's own from now
+   * on, for which it gets rows (its cells keep their size). */
+  resize(w: number, h: number, ox: number, oy: number, characters?: string) {
     const bmp = this.bmp
     const pl = this.placed
     const name = this.active
@@ -2527,9 +2567,13 @@ export class Editor extends Model {
     const items: Change[] = []
     pl.sprite.frames.forEach((b, f) => {
       const before = b.clone()
-      this.setFrame(pl, f, this.resizedImage(name, b, w, h, ox, oy))
+      this.setFrame(pl, f, characters === undefined ? this.resizedImage(name, b, w, h, ox, oy) : resized(b, w, h, ox, oy))
       items.push({ kind: 'pixels', name, f, before, after: pl.sprite.frames[f].clone() })
     })
+    if (characters !== undefined) {
+      items.push({ kind: 'characters', name, before: this.charactersOf(name), after: characters })
+      this.setCharacters(pl.sprite, characters)
+    }
     // A tileset only changes at its bottom (startResize): the tile boxes, layers and
     // animation frames of the rows cut off go with them.
     const rows = Math.floor(h / this.tileSize)
