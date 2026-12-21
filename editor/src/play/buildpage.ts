@@ -1,5 +1,6 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
-// the game folder, and its Android app, build/<folder>.apk (see server/export.mjs), one platform at a time.
+// the game folder, its Android app, build/<folder>.apk, and its Windows app, build/<folder>.exe
+// (see server/export.mjs), one platform at a time.
 // It shows them in their folder, and says what to do with each. A build is made from the files
 // on disk: what the editor has not saved yet is saved first, as Play does.
 
@@ -11,7 +12,7 @@ import type { Session } from '../session'
 import { DEFAULT_SETTINGS, screenSize } from '../../../runtime/game'
 
 /** What a game is built into, by the ending of its file, as a person knows it. */
-const KINDS = { zip: 'Web', apk: 'Android' } as const
+const KINDS = { zip: 'Web', apk: 'Android', exe: 'Windows' } as const
 type Kind = keyof typeof KINDS
 const ALL = Object.keys(KINDS) as Kind[]
 
@@ -39,12 +40,13 @@ export function buildBuildPage(project: Project, session: Session) {
   const errors = h('pre', { className: 'build-errors', hidden: true })
   const zipName = h('strong', {})
   const apkName = h('strong', {})
+  const exeName = h('strong', {})
   const keyFile = h('strong', {})
   const keyNote = h('p', { hidden: true }, 'Keep a copy of ', keyFile, ', the game’s key: without it, no new build installs over the app.')
   const viewport = h('strong', {})
 
   /** The builds in build/ now: a new one replaces the one of its kind. */
-  let current: Builds = { zip: null, apk: null }
+  let current: Builds = { zip: null, apk: null, exe: null }
 
   let selected: Kind = 'zip'
   const last = h('p', { className: 'build-last muted' })
@@ -86,6 +88,7 @@ export function buildBuildPage(project: Project, session: Session) {
     panel.setAttribute('aria-labelledby', `build-tab-${kind}`)
     itch.hidden = kind !== 'zip'
     android.hidden = kind !== 'apk'
+    windows.hidden = kind !== 'exe'
     showLast(current)
   }
   const showViewport = () => {
@@ -150,12 +153,21 @@ export function buildBuildPage(project: Project, session: Session) {
       h('li', {}, 'Open it there, and let the app it is opened from ', h('strong', {}, 'install unknown apps'), ' when Android asks.')),
     keyNote)
 
+  // What Windows says the first time a program from the internet is opened, as it says it: the
+  // exe is not signed (decisions/platforms.md).
+  const windows = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On Windows'),
+    h('ol', {},
+      h('li', {}, 'Send ', exeName, ' to the computer, or upload it to itch.io as a Windows download.'),
+      h('li', {}, 'Open it there. The first time, Windows protects the PC from an unknown app: choose ', h('strong', {}, 'More info'), ', then ', h('strong', {}, 'Run anyway'), '.')))
+
   zipName.textContent = `${project.name}.zip`
   apkName.textContent = `${project.name}.apk`
+  exeName.textContent = `${project.name}.exe`
   const panel = h('div', { id: 'build-platform', className: 'build-platform', role: 'tabpanel' },
     h('div', { className: 'build-row' }, last, reveal),
     h('div', { className: 'build-actions' }, status, button),
-    itch, android, errors)
+    itch, android, windows, errors)
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },

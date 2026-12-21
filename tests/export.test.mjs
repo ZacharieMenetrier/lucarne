@@ -1,4 +1,4 @@
-// The web build (server/export.mjs): the server's, run by node.
+// The web build and the apps that hold it (server/export.mjs): the server's, run by node.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,13 +6,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { gameBuilder } from '../server/build.mjs'
 import { exportGame as exportWith, lastBuild as lastWith } from '../server/export.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
+import { gameIn } from '../server/windows.mjs'
 import { unzip as entriesOf, zipOf } from '../server/zip.mjs'
 
 const quiet = { info() {}, error() {} }
 let root = ''
 
 /** Builds a game, its key kept with it rather than in the person's own folder. */
-const exportGame = (dir, builder, kinds = ['zip', 'apk']) => exportWith(dir, builder, kinds, path.join(root, 'keys'))
+const exportGame = (dir, builder, kinds = ['zip', 'apk', 'exe']) => exportWith(dir, builder, kinds, path.join(root, 'keys'))
 const lastBuild = (dir) => lastWith(dir, path.join(root, 'keys'))
 /** Every file of a zip, by path. */
 const unzip = (zip) => new Map(entriesOf(zip))
@@ -61,7 +62,8 @@ describe('the web build', () => {
     })
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result).toMatchObject({ ok: true, zip: { path: 'build/my-game.zip' } })
-    expect(await lastBuild(dir)).toEqual({ zip: result.zip, apk: result.apk })
+    expect(await lastBuild(dir)).toEqual({ zip: result.zip, apk: result.apk, exe: result.exe })
+    expect(result.exe).toMatchObject({ path: 'build/my-game.exe' })
     expect(result.apk).toEqual({ path: 'build/my-game.apk', size: fs.statSync(path.join(dir, 'build/my-game.apk')).size, time: expect.any(Number), key: path.join(root, 'keys', 'lucarne.my_game.pem') })
     expect(fs.existsSync(result.apk.key)).toBe(true)
     // build/ keeps itself out of git: nothing to add to the game's .gitignore.
@@ -80,6 +82,11 @@ describe('the web build', () => {
     // The Android app plays these very files.
     const app = unzip(fs.readFileSync(path.join(dir, 'build/my-game.apk')))
     for (const [file, data] of files) expect(app.get(`assets/web/${file}`)?.equals(data), file).toBe(true)
+    // So does the Windows app, in a window the shape of the game's screen.
+    const exe = gameIn(fs.readFileSync(path.join(dir, 'build/my-game.exe')))
+    expect(exe).toMatchObject({ name: 'my-game', id: 'lucarne.my_game', width: 160, height: 144 })
+    expect([...exe.files.keys()]).toEqual([...files.keys()])
+    for (const [file, data] of files) expect(exe.files.get(file).equals(data), file).toBe(true)
     expect(files.get('game/sprites/hero.png').equals(PNG)).toBe(true)
     expect(files.get('game/game.js').toString('utf8')).toBe(fs.readFileSync(path.join(dir, 'game.js'), 'utf8'))
     expect(JSON.parse(files.get('game/files.json').toString('utf8'))).toEqual({
@@ -96,24 +103,24 @@ describe('the web build', () => {
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result.ok).toBe(false)
     expect(result.typeErrors).toEqual([expect.objectContaining({ file: 'actors/hero.ts', line: 3 })])
-    expect(await lastBuild(dir)).toEqual({ zip: first.zip, apk: first.apk })
+    expect(await lastBuild(dir)).toEqual({ zip: first.zip, apk: first.apk, exe: first.exe })
   })
 
   it('makes only what is asked for, and leaves the other as it was', async () => {
     const dir = await game({ 'palette.json': '{ "colors": [] }', 'actors/hero.ts': HERO })
     const builder = gameBuilder(dir, quiet)
     const web = await exportGame(dir, builder, ['zip'])
-    expect(web).toEqual({ ok: true, zip: expect.objectContaining({ path: 'build/my-game.zip' }), apk: null })
+    expect(web).toEqual({ ok: true, zip: expect.objectContaining({ path: 'build/my-game.zip' }), apk: null, exe: null })
     // No app, no key: none is made before it signs something.
     expect(fs.existsSync(path.join(root, 'keys'))).toBe(false)
     const app = await exportGame(dir, builder, ['apk'])
-    expect(app).toEqual({ ok: true, zip: web.zip, apk: expect.objectContaining({ path: 'build/my-game.apk' }) })
+    expect(app).toEqual({ ok: true, zip: web.zip, apk: expect.objectContaining({ path: 'build/my-game.apk' }), exe: null })
   })
 
   it('is refused without code', async () => {
     const dir = await game({ 'palette.json': '{ "colors": [] }' })
     const result = await exportGame(dir, gameBuilder(dir, quiet))
     expect(result).toEqual({ ok: false, error: expect.stringContaining('no code') })
-    expect(await lastBuild(dir)).toEqual({ zip: null, apk: null })
+    expect(await lastBuild(dir)).toEqual({ zip: null, apk: null, exe: null })
   })
 })

@@ -21,8 +21,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { editManifest, newKey, signApk } from './apk.mjs'
-import { ICON_SPRITE, SETTINGS_FILE, SPRITES_DIR } from './layout.mjs'
-import { decodePng, encodePng } from './png.mjs'
+import { iconFrame, iconPicture } from './icon.mjs'
+import { SETTINGS_FILE } from './layout.mjs'
+import { encodePng } from './png.mjs'
 import { unzip, zipOf } from './zip.mjs'
 
 export const PLAYER_APK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'android-player.apk')
@@ -45,8 +46,8 @@ const FIRST_DAY = Date.UTC(2026, 0, 1)
 /** The side of an icon's picture, in pixels: what the sharpest phones show. */
 const ICON_SIZE = 432
 
-/** The screen of a game whose game.json does not say, in tiles (runtime/game.ts). */
-export const DEFAULT_SCREEN = { columns: 20, rows: 11 }
+/** The screen of a game whose game.json does not say: in tiles, of that many pixels (runtime/game.ts). */
+export const DEFAULT_SCREEN = { columns: 20, rows: 11, tileSize: 16 }
 
 /**
  * The game's app, signed: `webFiles` are its web build's, [path, bytes]. Its key is read from
@@ -96,35 +97,15 @@ async function gameKey(file, name) {
 
 /**
  * The pictures of the game's icon, by the name they have in the player (android/res), or null
- * when the game has no sprite `icon`. The frame is drawn larger by a whole number, so that its
- * pixels stay sharp once the phone fits it to its screen, on black as the game is.
+ * when the game has no sprite `icon` (icon.mjs). The frame is drawn larger by a whole number, so
+ * that its pixels stay sharp once the phone fits it to its screen, on black as the game is.
  */
 async function gameIcon(gameDir) {
-  const base = path.join(gameDir, SPRITES_DIR, ICON_SPRITE)
-  const png = await read(`${base}.png`)
-  if (!png) return null
-  let sheet, meta
-  try {
-    sheet = decodePng(png)
-    meta = JSON.parse((await read(`${base}.json`))?.toString('utf8') ?? '{}')
-  } catch (err) {
-    throw new Error(`The app's icon, the sprite "${ICON_SPRITE}", could not be read: ${err.message}`)
-  }
-  const width = Math.min(meta.frameWidth ?? sheet.width, sheet.width)
-  const height = Math.min(meta.frameHeight ?? sheet.height, sheet.height)
-  const scale = Math.max(1, Math.floor(ICON_SIZE / Math.max(width, height)))
-  const side = Math.max(width, height) * scale
-  const left = Math.floor((side - width * scale) / 2)
-  const top = Math.floor((side - height * scale) / 2)
-  const data = Buffer.alloc(side * side * 4)
-  for (let y = 0; y < height * scale; y++) {
-    for (let x = 0; x < width * scale; x++) {
-      const from = (Math.floor(y / scale) * sheet.width + Math.floor(x / scale)) * 4
-      sheet.data.copy(data, ((top + y) * side + left + x) * 4, from, from + 4)
-    }
-  }
+  const frame = await iconFrame(gameDir)
+  if (!frame) return null
+  const big = Math.max(frame.width, frame.height)
   return {
-    'icon.png': encodePng({ width: side, height: side, data }),
+    'icon.png': encodePng(iconPicture(frame, big * Math.max(1, Math.floor(ICON_SIZE / big)))),
     'icon_back.png': encodePng({ width: 1, height: 1, data: Buffer.from([0, 0, 0, 255]) }),
   }
 }

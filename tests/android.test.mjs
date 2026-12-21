@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEFAULT_COLUMNS, DEFAULT_ROWS } from '../runtime/game'
+import { DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_TILE_SIZE } from '../runtime/game'
 import { DEFAULT_SCREEN, androidApp, appId } from '../server/android.mjs'
 import { contentDigest, readStrings } from '../server/apk.mjs'
 import { decodePng, encodePng } from '../server/png.mjs'
@@ -107,7 +107,7 @@ describe('the Android app', () => {
   })
 
   it('is held the way its screen is', async () => {
-    expect(DEFAULT_SCREEN).toEqual({ columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS })
+    expect(DEFAULT_SCREEN).toEqual({ columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE })
     expect(manifestOf(await app()).orientation).toBe(6)
     expect(manifestOf(await app({ 'game.json': '{ "columns": 9, "rows": 16 }' })).orientation).toBe(7)
   })

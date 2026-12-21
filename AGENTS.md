@@ -4,7 +4,7 @@ A pixel art game engine: an editor to draw, compose, code and play (`editor/`, s
 `lucarne dev`: `bin/`, `server/`), and the runtime games import (`runtime/`). Games live in
 their own folders and repos, never in this one. `app/` is the desktop app (Electron around
 this engine), `site/` the landing page; both are released by one workflow
-(`decisions/platforms.md`), and the page alone between releases. `android/` is the player inside every game's Android app.
+(`decisions/platforms.md`), and the page alone between releases. `android/` is the player inside every game's Android app, `windows/` the one inside its Windows app.
 
 - `docs/`: the [game guide](docs/README.md). `lucarne dev` copies it into each game folder so
   it describes the engine the game runs on.
@@ -22,6 +22,7 @@ npm run bench       # what the engine and the editor cost at the size of a large
 npm run icons       # after changing the logo: scripts/icons.mjs draws every icon and favicon
 npm run og          # after changing the landing page's title: draws site/og.png
 npm run android     # after changing android/: compiles the player every game's .apk is made from
+npm run windows     # after changing windows/: compiles the player every game's .exe is made from (Rust)
 npm run app         # the desktop app from this checkout (installs Electron in app/ only)
 npm run release     # bumps the version and commits it: pushing it releases (release.yml)
 ```

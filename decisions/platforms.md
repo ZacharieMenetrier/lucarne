@@ -49,6 +49,26 @@
   everyone who builds); a Trusted Web Activity (a site to host, nothing offline); always
   making both, as a build takes half a second and each platform has its own output and sharing steps.
   **Open:** Google Play, which takes new apps only as bundles (AAB), another format.
+- **A Windows app with nothing to install** (2026-12-21): the Build page's third tab, Windows,
+  makes `build/<folder>.exe`, one file. The player (`windows/`, Rust with `wry`) is a window
+  holding a WebView2 that plays the web build, compiled once by `npm run windows` and committed
+  as `server/windows-player.exe`; `server/windows.mjs` copies it for each game and puts the web
+  build after its end, its name and its icon into it, in Node. The page is served from memory
+  at an https origin, as on Android, so saves and online play work as in a browser; its saves are
+  in `%LOCALAPPDATA%\<id>`, the id the Android app has.
+  **Why:** WebView2 comes with Windows 10 and 11, so the exe is under a megabyte and needs
+  nothing beside it; the people who make games here have no Rust, and the same web build plays
+  everywhere. **The files after the end** rather than in a resource: Windows runs a program and
+  ignores what follows it, so nothing has to be rewritten but the bytes appended. **The icon**
+  is drawn over the player's in place: each size of it is an uncompressed picture, so a game's
+  fits exactly where Lucarne's was, with no resource table to rebuild. **The window** is the
+  game's screen at the largest whole number of pixels per game pixel that leaves room around it,
+  not a size to set.
+  **Not signed:** SmartScreen asks once (More info, Run anyway), as the Mac app asks. A
+  certificate is bought each year and would belong to the person, not the engine.
+  **Rejected:** Electron (a 100 MB folder per game, for the browser Windows already has); a
+  shortcut opening Edge with `--app` (no icon of its own, no offline files, Edge's window
+  and keys); Tauri's bundler (Rust and its tools for everyone who builds).
 - **The site is a landing page** (2026-12-11): `site/` at the root of GitHub Pages, the editor
   online under `/editor/`. Between releases, a push to main that changes `site/` deploys the
   page alone (`.github/workflows/site.yml`), around the editor built from the latest release's

@@ -1,0 +1,25 @@
+// The player's icon and what Windows says it is. server/windows.mjs draws each game's icon
+// over icon 1 (every size of it is an uncompressed picture, written in place), and writes the
+// game's name over the 64 characters of the description and product name.
+1 ICON "target/player.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Lucarne Player                                                  "
+      VALUE "ProductName", "Lucarne Player                                                  "
+      VALUE "OriginalFilename", "lucarne-player.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

@@ -1,7 +1,8 @@
 # Building and syncing
 
 In the menu, with `lucarne dev`, open **Build** and select a platform. **Web** makes
-`build/<folder>.zip` (`build/my-game.zip`) and **Android** makes `build/<folder>.apk`.
+`build/<folder>.zip` (`build/my-game.zip`), **Android** makes `build/<folder>.apk` and
+**Windows** makes `build/<folder>.exe`.
 The editor builds one platform at a time. Each plays the game and nothing else. A build replaces the one before
 of its kind (after asking), and **Show the file** shows the selected platform’s build in its folder. `build/`
 keeps itself out of git (its own `.gitignore`). A build reads the game folder as Play
@@ -45,6 +46,25 @@ first build makes the game's key, outside its folder so that it never goes to Gi
 Keep a copy of it, and tell nobody: without it, or from another computer that does not have it,
 a new build only installs once the old app is removed, and its saves with it. Google Play takes
 new apps in another format (AAB), which Lucarne does not make.
+
+## On Windows
+
+`build/<folder>.exe` is a program for Windows 10 and 11: the same files as the web build, played
+in a window, with or without a connection. It is one file, with nothing to install, to make it
+or to play it: it plays in Edge's WebView2, which comes with Windows. Send it, or upload it to
+itch.io as a Windows download.
+
+- **Its window** opens as large as the screen allows at a whole number of pixels per game
+  pixel. **F11** or **Alt+Enter** fills the screen, as does the game's own full screen.
+- **Its name** is the game folder's, in its title bar and where Windows names programs.
+- **Its icon** is the first frame of the sprite named `icon`, when the game has one; otherwise
+  Lucarne's logo.
+- **Its saves** are kept for that computer's user, in `%LOCALAPPDATA%\<id>` (`lucarne.my_game`):
+  a new build keeps them. A renamed folder is another game, with saves of its own.
+
+The program is not signed: the first time it is opened, Windows says it protected the PC from
+an unrecognized app. Choose **More info**, then **Run anyway**. Signing it takes a certificate
+bought each year, which Lucarne does not ask for.
 
 ## Syncing with GitHub
 

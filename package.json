@@ -52,6 +52,7 @@
     "icons": "node scripts/icons.mjs",
     "og": "node scripts/og.mjs",
     "android": "node scripts/android.mjs",
+    "windows": "node scripts/windows.mjs",
     "prepublishOnly": "npm run dts",
     "release": "npm version patch -m 'Release %s'"
   },

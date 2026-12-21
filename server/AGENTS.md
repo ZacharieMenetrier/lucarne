@@ -47,3 +47,10 @@ from `android/` by `npm run android` (Android Studio needed) and committed, so c
 together. With Android's build tools, `apksigner verify -v` and `aapt2 dump badging` read an app
 as a phone does; `adb install -r` puts it on one. A build signs with a key in `~/.lucarne/android/`,
 made when missing: never delete one that is not a test game's, its game could not be updated.
+
+## Checking a Windows app
+
+From the **Windows** tab, the Build page writes `build/<folder>.exe` (`windows.mjs`), from
+`windows-player.exe`: compiled from `windows/` by `npm run windows` (Rust and the Visual Studio
+C++ build tools needed) and committed, so commit both together. The exe runs on Windows only:
+open it there, and close it when done. The player alone says it holds no game.
