@@ -97,20 +97,20 @@ Once downloaded, **Show** in the message at the bottom opens what came (its map 
 page, its art on the Draw page, its song, its sound, its code), and **Undo** takes it all out
 again, unless something of it was changed since. Downloaded again, an item is a copy (`slime2`).
 
-The license goes with each file (`sprites/slime.license.txt`; at the top of a script or a
-shader): keep it. Its first line is also how Submit knows what came from the store, to leave it out.
+Keep the license that comes with each file. It goes alongside art and text documents
+(`sprites/slime.license.txt`, `code/story.license.txt`) and at the top of scripts and shaders.
+Submit uses it to recognize what came from the store.
 
-**Submit your own…** sends things of the game's own there, from the Community page or from the ⋮ of a
-sprite, a tileset, a font, a map, a song or a sound: a title, a sentence that says what it is, an author, what goes in it (search
-it by name), and a
-license (CC0, anyone may use it, or CC BY, they must credit you). What a thing needs goes with
-it: a map's tileset, sprites and actors, a song's instruments, what a script imports and the
-art, sounds and shaders it names. Only submit what you made; what came with a license is
-someone else's, and is not offered. It is there at once, for everyone within a minute or
-two; the store's maintainers look at it after, and take it out when it should not be there.
-Online, a submission holds no scripts, and 30 pictures and recordings at most: the store's scripts
-are added by its maintainers, in its repo. In a store on
-this computer, it is a folder of the store's `items/` at once: delete it to take it out.
+On the Community page, open **Assets** and choose **Submit your own…** to share things you made.
+Enter a title, a short description and an author, search for what to include, and choose a
+license (CC0 lets anyone use it, and CC BY requires credit). A map brings its tilesets and
+sprites, and a song brings its instruments. The picker offers things you made that can be
+submitted. Scripts, their text documents, and maps with actors go through the store's
+maintainers, who add them in its repository.
+
+The online store accepts up to 30 pictures and recordings per submission. Submissions appear
+within a minute or two, and maintainers review them after they appear. In a store on this
+computer, the submission appears in `items/` immediately. Delete that folder to remove it.
 
 An item is a small game folder in the store's `items/`, with its `item.json`:
 
@@ -278,6 +278,7 @@ its place (see [The world page](world.md#the-world-page)). Zoom, pan and undo wo
 | Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds: on the Tiles tab, the layer chosen in its bar) | V, B, E |
 | The eraser's layer, down and up its bar (All layers above the top one) | [, ] |
 | Fill: what the pencil holds, over the cells joined that hold the same on its layer | G |
+| Rectangle: what the pencil holds, over the cells dragged across | R |
 | Eyedropper (painting: the top tile, the one under it when taken again on the same cell; otherwise the actor, sprite or tile in front) | I |
 | Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar over the maps), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |
 | Map tool: move a map (drag it), resize the map selected from any corner | M |

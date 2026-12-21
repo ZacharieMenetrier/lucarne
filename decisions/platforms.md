@@ -8,6 +8,9 @@
   compiles game code: it plays the committed `game.js`, and still reads sprites and maps live,
   so they can be drawn and tried there. It works from the browser's storage, synced through
   GitHub.
+- **Text imports live in `code/`.** Import a `.txt` document by relative path to get its text.
+  Edits rebuild the game through the same watcher as TypeScript. The game decides what its
+  writing means and how it is shown.
 - **Shared on npm as `lucarne2d`** (2026-12-09): `npx lucarne2d dev my-game`; the command
   stays `lucarne`. `lucarne` on npm is an unrelated tool. The release workflow publishes it
   (below; `prepublishOnly` runs `npm run dts`). Never write `npx lucarne` in docs; keep
@@ -36,10 +39,11 @@
   builds the three apps under fixed names (so the landing page's `releases/latest/download/…`
   links never change), makes the release, publishes to npm (trusted publishing, no token) and
   deploys the site. The online editor is therefore always the released one.
-- **An Android app with nothing to install** (2026-12-18): the Build page has Web and
-  Android tabs and builds the selected platform. The app is a WebView
-  playing the web build (`android/`), compiled once and committed as `server/android-player.apk`; `server/android.mjs` copies it for each game,
-  writes the game's files, id, name, version and icon into it, and signs it, all in Node.
+- **An Android app with nothing to install** (2026-12-18): the Build page's Android tab
+  builds an app that is a WebView
+  playing the web build (`android/`), compiled once and committed as `server/android-player.apk`
+  (and `.aab`); `server/android.mjs` copies it for each game, writes the game's files, id, name,
+  version and icon into it, and signs it, all in Node.
   **Why:** the people who make games here do not have Android Studio. A WebView is the browser
   the web build already plays in, so there is no second player to keep working.
   **The key** of each game is in the person's own folder (`~/.lucarne/android/`), not the game's:
@@ -48,7 +52,14 @@
   **Rejected:** Capacitor or a Gradle project written into the game (several GB of tools for
   everyone who builds); a Trusted Web Activity (a site to host, nothing offline); always
   making both, as a build takes half a second and each platform has its own output and sharing steps.
-  **Open:** Google Play, which takes new apps only as bundles (AAB), another format.
+- **Google Play's format comes with the app** (2026-12-20): the store takes new apps only as
+  bundles (AAB), so an Android build makes `build/<folder>.aab` next to the `.apk`, with the same
+  files, version and key, written in Node too (`server/aab.mjs`).
+  **Why:** one tab for Android: which of the two files to use is a question of where it goes, not
+  of what to build. Google signs what players install with its own key, so the game's key only
+  signs uploads there, and a lost one can be replaced.
+  **Rejected:** a Google Play tab (two platforms that are one, built twice for one version);
+  bundletool to make the file (Java for everyone who builds; it is used to check ours).
 - **A Windows app with nothing to install** (2026-12-21): the Build page's third tab, Windows,
   makes `build/<folder>.exe`, one file. The player (`windows/`, Rust with `wry`) is a window
   holding a WebView2 that plays the web build, compiled once by `npm run windows` and committed

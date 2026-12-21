@@ -21,7 +21,7 @@ npm run dts         # after changing what runtime/index.ts exports (a test fails
 npm run bench       # what the engine and the editor cost at the size of a large game
 npm run icons       # after changing the logo: scripts/icons.mjs draws every icon and favicon
 npm run og          # after changing the landing page's title: draws site/og.png
-npm run android     # after changing android/: compiles the player every game's .apk is made from
+npm run android     # after changing android/: compiles the player every game's .apk and .aab are made from
 npm run windows     # after changing windows/: compiles the player every game's .exe is made from (Rust)
 npm run app         # the desktop app from this checkout (installs Electron in app/ only)
 npm run release     # bumps the version and commits it: pushing it releases (release.yml)

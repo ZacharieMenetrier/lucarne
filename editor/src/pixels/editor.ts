@@ -61,6 +61,7 @@ export type { Corner }
 export interface PointerInput extends Point {
   shift: boolean
   alt: boolean
+  cancelled?: boolean
 }
 
 /** A sprite and its position on the board. */

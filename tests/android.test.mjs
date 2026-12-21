@@ -1,5 +1,5 @@
-// The Android app (server/android.mjs, server/apk.mjs): what a phone checks before it installs
-// one, read back here as Android reads it. What only a phone shows is checked by hand.
+// The Android app (server/android.mjs, server/apk.mjs, server/aab.mjs): what a phone or Google Play
+// checks before it takes one, read back here as they read it. What only they show is checked by hand.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -7,6 +7,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_TILE_SIZE } from '../runtime/game'
 import { DEFAULT_SCREEN, androidApp, appId } from '../server/android.mjs'
+import { derParts, readFields } from '../server/aab.mjs'
 import { contentDigest, readStrings } from '../server/apk.mjs'
 import { decodePng, encodePng } from '../server/png.mjs'
 import { unzip, zipEnd } from '../server/zip.mjs'
@@ -16,14 +17,15 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 
 const WEB = [['index.html', Buffer.from('<p>hello</p>'.repeat(50))], ['game/files.json', Buffer.from('{}')]]
 
-/** The app of a game folder with these files, its key in keys/ next to it. */
-function app(files = {}, name = 'my-game') {
+/** The app of a game folder with these files, in its two formats, its key in keys/ next to it. */
+function apps(files = {}, name = 'my-game') {
   root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-android-'))
   const dir = path.join(root, name)
   fs.mkdirSync(path.join(dir, 'sprites'), { recursive: true })
   for (const [file, data] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), data)
   return androidApp(dir, WEB, path.join(root, 'keys'))
 }
+const app = async (files, name) => (await apps(files, name)).apk
 afterEach(() => (root = ''))
 
 /** The texts and the numbers by attribute id of an app's manifest. */
@@ -136,5 +138,73 @@ describe('the Android app', () => {
     expect(appId('Été')).toBe('lucarne.ete')
     expect(appId('ゲーム')).toMatch(/^lucarne\.game_[0-9a-f]{8}$/)
     expect(appId('ゲーム')).not.toBe(appId('冒険'))
+  })
+})
+
+describe('the Android app for Google Play', () => {
+  /** The value of each attribute of a bundle's manifest, as written and as compiled, by its name. */
+  function bundleManifest(aab) {
+    const found = new Map()
+    const one = (fields, number) => fields.find((f) => f.number === number)?.data
+    const node = (bytes) => {
+      const element = one(readFields(bytes), 1)
+      for (const { number, data } of element ? readFields(element) : []) {
+        if (number === 5) node(data)
+        if (number !== 4) continue
+        const fields = readFields(data)
+        const compiled = one(fields, 6) && one(readFields(one(fields, 6)), 7)
+        const name = one(fields, 2).toString()
+        found.set(name, [...(found.get(name) ?? []), { value: one(fields, 3).toString(), number: compiled && one(readFields(compiled), 6) }])
+      }
+    }
+    node(new Map(unzip(aab)).get('base/manifest/AndroidManifest.xml'))
+    return found
+  }
+
+  it('is the same app: its id, name, version, hold, icon and files', async () => {
+    const red = encodePng({ width: 1, height: 1, data: Buffer.from([255, 0, 0, 255]) })
+    const { apk, aab } = await apps({ 'game.json': '{ "columns": 9, "rows": 16 }', 'sprites/icon.png': red })
+    const manifest = bundleManifest(aab)
+    const { version, orientation } = manifestOf(apk)
+    expect(orientation).toBe(7)
+    expect(manifest.get('package')[0].value).toBe('lucarne.my_game')
+    expect(manifest.get('label')[0].value).toBe('my-game')
+    expect(manifest.get('versionCode')).toEqual([{ value: `${version}`, number: version }])
+    expect(manifest.get('screenOrientation')).toEqual([{ value: '7', number: 7 }])
+    expect(manifest.get('name').map((n) => n.value)).toContain('lucarne.player.MainActivity')
+    const phone = new Map(unzip(apk))
+    const files = new Map(unzip(aab))
+    for (const [file, data] of WEB) expect(files.get(`base/assets/web/${file}`).equals(data)).toBe(true)
+    expect(files.get('base/res/drawable-nodpi-v4/icon.png').equals(phone.get('res/drawable-nodpi-v4/icon.png'))).toBe(true)
+    // Both players are compiled from the same android/: `npm run android` writes them together.
+    expect(files.get('base/dex/classes.dex').equals(phone.get('classes.dex'))).toBe(true)
+  })
+
+  it('is signed with the key of the phone\'s, every file of it, whatever its name', async () => {
+    const long = `game/${'é'.repeat(60)}.json`
+    WEB.push([long, Buffer.from('{}')])
+    const { apk, aab } = await apps().finally(() => WEB.pop())
+    const files = new Map(unzip(aab))
+    const digest = (data) => crypto.createHash('sha256').update(data).digest('base64')
+    const [manifest, list, block] = ['MANIFEST.MF', 'LUCARNE.SF', 'LUCARNE.RSA'].map((f) => files.get(`META-INF/${f}`))
+    /** The sections of a JAR's manifest, each as it stands and with its values by name. */
+    const sections = (bytes) => bytes.toString('latin1').split(/(?<=\r\n\r\n)/).map((raw) => {
+      for (const line of raw.split('\r\n')) expect(line.length).toBeLessThanOrEqual(72)
+      const text = Buffer.from(raw.replaceAll('\r\n ', ''), 'latin1').toString('utf8')
+      return { raw: Buffer.from(raw, 'latin1'), ...Object.fromEntries(text.trim().split('\r\n').map((l) => l.split(': '))) }
+    })
+    const [, ...signed] = sections(manifest)
+    expect(signed.map((s) => s.Name)).toEqual([...files.keys()].filter((f) => !f.startsWith('META-INF/')))
+    expect(signed.some((s) => s.Name === `base/assets/web/${long}`)).toBe(true)
+    for (const s of signed) expect(s['SHA-256-Digest']).toBe(digest(files.get(s.Name)))
+    const [head, ...listed] = sections(list)
+    expect(head['SHA-256-Digest-Manifest']).toBe(digest(manifest))
+    expect(listed.map((s) => [s.Name, s['SHA-256-Digest']])).toEqual(signed.map((s) => [s.Name, digest(s.raw)]))
+
+    const [, , , certificates, signers] = derParts(derParts(derParts(block)[1])[0])
+    const certificate = new crypto.X509Certificate(derParts(certificates)[0])
+    expect(certificate.fingerprint256).toBe(signerOf(apk).fingerprint256)
+    const signature = derParts(derParts(signers)[0])[4]
+    expect(crypto.verify('sha256', list, certificate.publicKey, signature.subarray(-256))).toBe(true)
   })
 })

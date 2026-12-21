@@ -205,7 +205,7 @@ export class WorldView extends Viewport {
       const hit = tool === 'select' ? thing
         : tool === 'map' ? null
         : tool === 'picker' ? (painting ? null : world.thingAt(hv))
-        : tab === 'objects' ? world.thingAt(hv)
+        : tab === 'objects' && (tool === 'pencil' || tool === 'eraser') ? world.thingAt(hv)
         : null
       const selected = hit && (hit.actor ? world.selection.has(hit.actor) : world.spriteSelection.has(hit.sprite!))
       if (hit && !selected) {
@@ -230,6 +230,7 @@ export class WorldView extends Viewport {
 
     // The block about to be stamped, under the pointer.
     const onTiles = painting || (tool === 'picker' && !(hv && world.thingAt(hv)))
+    const paintRect = world.paintRect
     if (painting && hv && under && tool === 'pencil' && world.brush) {
       const sheet = this.sheet(world.brush.tileset)
       const map = world.maps.get(under)!
@@ -248,7 +249,13 @@ export class WorldView extends Viewport {
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
       ctx.strokeRect(this.ox + c.x * tz + lw / 2, this.oy + c.y * tz + lw / 2, b.w * tz - lw, b.h * tz - lw)
-    } else if (onTiles && hv && under && (tool === 'eraser' || tool === 'picker' || tool === 'fill')) {
+    } else if (paintRect) {
+      // The rectangle being dragged: its tiles are already on the map, its edge shows here.
+      const r = paintRect
+      ctx.strokeStyle = ink.cursor
+      ctx.lineWidth = lw
+      ctx.strokeRect(this.ox + r.x * tz + lw / 2, this.oy + r.y * tz + lw / 2, r.w * tz - lw, r.h * tz - lw)
+    } else if (onTiles && hv && under && (tool === 'eraser' || tool === 'picker' || tool === 'fill' || tool === 'rect')) {
       const c = world.cellOf(hv)
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw

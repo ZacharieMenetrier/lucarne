@@ -4,7 +4,7 @@
 // its handler only.
 
 import { nameFromFile, uniqueName } from './names.mjs'
-import { ITEMS_DIR, MAX_PACKED, THUMBNAIL_FILE, checkItem, hasCode, unpackItem } from './storeformat.mjs'
+import { ITEMS_DIR, MAX_PACKED, THUMBNAIL_FILE, checkSubmission, unpackItem } from './storeformat.mjs'
 
 /** The store's repo on GitHub: one store, as there is one address (`STORE`, the editor's). */
 export const STORE_REPO = 'lillaiwazz/lucarne-store'
@@ -38,11 +38,10 @@ export async function submit(request, env, fetchFrom = fetch) {
   try {
     files = unpackItem(text)
     // Checked under any name first: its own is made from its title, once the repo's are known.
-    item = checkItem('item', files)
+    item = checkSubmission(files)
   } catch (err) {
     throw failure(400, err.message)
   }
-  if (hasCode(item.files)) throw failure(400, 'it has scripts: the store takes scripts from its maintainers only, as a stranger\'s would run next to the GitHub token of whoever adds it.')
   const text8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   const binary = new Set([...files].filter(([, data]) => !isText(text8, data)).map(([file]) => file))
   if (binary.size > MAX_BINARY) throw failure(400, `it has ${binary.size} pictures and recordings: ${MAX_BINARY} at most, online.`)

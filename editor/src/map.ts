@@ -54,6 +54,7 @@
 
 import { ANIMATION, AUTO, TILESET_COLUMNS, animationCode, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type SpritePlacement, type Tile } from '../../runtime/maps'
 import { inlineJson } from './actors'
+import type { Point } from './bitmap'
 
 export type { Placement, SpritePlacement, Tile }
 export type GameMap = MapData
@@ -287,6 +288,21 @@ export type LayerOf = (tile: Tile) => number
  * or unchanged.
  */
 export function paintCell(map: GameMap, cx: number, cy: number, tile: Tile, layerOf: LayerOf): boolean {
+  const changed = putTile(map, cx, cy, tile, layerOf)
+  if (changed) dropEmptyPlanes(map)
+  return changed
+}
+
+/** Paints a stamp or an area with one pass to drop any planes it emptied. */
+export function paintCells(map: GameMap, tiles: Iterable<readonly [Point, Tile]>, layerOf: LayerOf) {
+  let changed = false
+  for (const [cell, tile] of tiles) {
+    if (putTile(map, cell.x, cell.y, tile, layerOf)) changed = true
+  }
+  if (changed) dropEmptyPlanes(map)
+}
+
+function putTile(map: GameMap, cx: number, cy: number, tile: Tile, layerOf: LayerOf): boolean {
   const x = cx - map.x
   const y = cy - map.y
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false
@@ -315,14 +331,14 @@ export function eraseCell(map: GameMap, cx: number, cy: number, layer: number | 
   const kept = layer === null ? [] : codes.filter((c) => layerOf(tileOf(map, c)!) !== layer)
   if (kept.length === codes.length) return false
   writeCell(map, i, kept)
+  dropEmptyPlanes(map)
   return true
 }
 
-/** Sets a cell's tiles, emptying the planes it does not need. */
+/** Sets a cell's tiles. The caller drops any empty planes once its edit is done. */
 function writeCell(map: GameMap, i: number, codes: number[]) {
   for (let p = 0; p < map.planes.length; p++) map.planes[p][i] = 0
   codes.forEach((code, p) => putCode(map, p, i, code))
-  dropEmptyPlanes(map)
 }
 
 /** Do two maps hold the same tiles, even with their tilesets listed in another order, or a cell's tiles on other planes? */

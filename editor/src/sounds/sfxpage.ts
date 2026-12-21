@@ -24,7 +24,6 @@ import { dockNew } from '../listnew'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
 import { isPlaying } from '../play/play'
 import { soundBase, type Project } from '../project'
-import { submitToStore } from '../store/submit'
 import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { RATE } from '../../../runtime/sound/sound'
@@ -742,7 +741,6 @@ export class SoundsPage {
       const menu = createActionsMenu(`Options for ${name}`, [
         { label: 'Rename', run: () => void this.rename(name) },
         { label: 'Duplicate', run: () => void this.duplicate(name) },
-        { label: 'Submit to Community…', run: () => submitToStore(soundBase(name)) },
         { label: 'Delete', run: () => void this.remove(name), danger: true },
       ])
       this.list.append(
