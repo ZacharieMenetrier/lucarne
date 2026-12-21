@@ -99,7 +99,7 @@ depending on how often it is drawn, at the line that does it:
 
 | Operation | Allowed | Elsewhere |
 | --- | --- | --- |
-| `spawn`, `addMap`, `remove`, `setTile`, `clearTile`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `map.frozen`, `game.frozen`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, the `look` of `camera.follow`, at the top of a file, in `render.ts` |
+| `spawn`, `addMap`, `remove`, `setTile`, `clearTile`, `move`, `place`, `occupy`, setting `x`, `y`, `box`, `frozen`, `map.frozen`, `game.frozen`, `looping`, `player.music`, `player.volume`, `sound.play()`, `start()`, `emit()`, `saves.write` | in `create()`, scripts and what they call | throws in `draw()`, `ui()`, an `until` condition, the `look` of `camera.follow`, at the top of a file, in `render.ts` |
 | `screen.viewer` | in `draw()` and `ui()` | throws |
 | `screen.rect`, `sprite`, `panel`, `text`, `clear` | in `draw()` and `ui()` | throws (in `render.ts`: draw it in `draw()`) |
 | `screen.set` | in an actor's `draw()`, the game service's `draw()` and `ui()`, with the game's own `render.ts` | throws ([Rendering](rendering.md#values)) |

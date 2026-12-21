@@ -236,6 +236,32 @@ declare class Signal extends Waiting {
 }
 /** A new signal: usually a field of a service or an actor. */
 export declare function signal(): Signal;
+declare class Sound {
+  readonly name: string;
+  private buffers;
+  private last;
+  private playing;
+  /** Its loop, once made (null: nothing is drawn): the first time round, then from `start` on, repeated. */
+  private loopMade;
+  /** How its loop is heard now, null when it is not; and what plays it, null until it is made. */
+  private loopHeard;
+  private loopPlaying;
+  /**
+   * Plays the sound from its start (if it was still ringing for a player, it starts over).
+   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
+   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
+   * there.
+   */
+  play(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): void;
+  private startLoop;
+  /** Any take but the last one played. */
+  private pick;
+}
+/** The sound named `name` (sounds/<name>.json). */
+export declare function sound(name: string): Sound;
 /**
  * One frame of a sprite, at a place: what `sprite()` and `anim.sprite` give, and what
  * `screen.sprite()` draws. It never changes; `at()` gives another.
@@ -406,6 +432,16 @@ export declare class Actor {
    */
   get layer(): Layer;
   set layer(v: Layer);
+  /**
+   * The sound it makes over and over (null: none): a campfire, an engine running. Each player
+   * hears it from where the actor is, as `play(this)`, until it is set to null or the actor is
+   * removed; freezing never stops it. Setting the one already looping changes nothing; another
+   * one, or null, fades it out quickly. The same sound at several actors is heard as one.
+   *
+   *   create() { this.looping = sound('campfire') }
+   */
+  get looping(): Sound | null;
+  set looping(v: Sound | null);
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null;
   /** The name of the map under its feet now, or null outside every map. */
@@ -595,26 +631,6 @@ declare class Song {
 }
 /** The song named `name` (songs/<name>.json). */
 export declare function song(name: string): Song;
-declare class Sound {
-  readonly name: string;
-  private buffers;
-  private last;
-  private playing;
-  /**
-   * Plays the sound from its start (if it was still ringing for a player, it starts over).
-   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
-   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
-   * there.
-   */
-  play(at?: {
-    readonly x: number;
-    readonly y: number;
-  }): void;
-  /** Any take but the last one played. */
-  private pick;
-}
-/** The sound named `name` (sounds/<name>.json). */
-export declare function sound(name: string): Sound;
 /**
  * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
  * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
@@ -647,6 +663,7 @@ declare class Player {
   /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
   readonly volume: Volume;
   private song;
+  private loop;
   /**
    * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
    * The machine running the game is 1.
@@ -665,6 +682,15 @@ declare class Player {
    */
   get music(): Song | null;
   set music(s: Song | null);
+  /**
+   * The sound this player hears over and over, centered, wherever their screen is (null: none):
+   * rain, wind. Setting the one already looping changes nothing; another one, or null, fades it
+   * out quickly. A sound that comes from somewhere is an actor's (`actor.looping`).
+   *
+   *   for (const p of players) p.looping = sound('rain')
+   */
+  get looping(): Sound | null;
+  set looping(s: Sound | null);
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
   play(s: Sound): void;
   /** Waits until this player presses the button (as `press()` does for player 1). */

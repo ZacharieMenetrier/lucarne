@@ -44,7 +44,7 @@ export default class Game extends Service {
 - `player.input` is their buttons and pointers (`x`, `y`, `down`, `pressed`, `pointers`,
   `device`, `hold`), `yield player.press(button)` waits for their press, `yield* player.tap(area)` for
   their tap; `player.camera` what their screen shows; `player.music` what they
-  hear (see [Music](music.md#music)); `player.play(sound)` a sound for them alone; `player.volume` how loud
+  hear (see [Music](music.md#music)); `player.play(sound)` a sound for them alone, `player.looping` one over and over; `player.volume` how loud
   they hear it all (see [Volume](sounds.md#volume)).
 - Each player sees their own screen: the actors near their camera, and `ui()`, drawn once for
   each player. `screen.viewer`, in `draw()` and `ui()`, is the player it is drawn for; an

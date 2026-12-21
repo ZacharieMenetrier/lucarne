@@ -33,6 +33,7 @@ import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemo
 import { blame, checkChange, checkWorld, currentPhase, inPhase } from './phase'
 import { screen } from './screen'
 import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
+import { checkLooping, type Sound } from './sound/sounds'
 import { Sprite, findSprite } from './sprites'
 import { artLayer, defaultLayer, layerIndex, layerName, type Layer } from './layers'
 import { bit, collidesWith, tagName, tagSlot, type Tag } from './tags'
@@ -56,6 +57,8 @@ export class Track implements Listed, OwnerState {
   box: Box | null = null
   /** Its layer, by its place from the bottom (see layers.ts). */
   layer = 0
+  /** The sound it makes over and over (`actor.looping`). */
+  looping: Sound | null = null
   /** The areas it occupied in the update before (see "Areas"), when `heldAt` is the snapshot's. */
   held: Occupied[] = []
   heldAt = -1
@@ -441,6 +444,25 @@ export class Actor {
     this[track].layer = layerIndex(v, `${nameOf(this)}.layer = ${JSON.stringify(v)}`)
   }
 
+  /**
+   * The sound it makes over and over (null: none): a campfire, an engine running. Each player
+   * hears it from where the actor is, as `play(this)`, until it is set to null or the actor is
+   * removed; freezing never stops it. Setting the one already looping changes nothing; another
+   * one, or null, fades it out quickly. The same sound at several actors is heard as one.
+   *
+   *   create() { this.looping = sound('campfire') }
+   */
+  get looping(): Sound | null {
+    return this[track].looping
+  }
+  set looping(v: Sound | null) {
+    checkChange('setting looping')
+    const k = this[track]
+    k.looping = checkLooping(v, `${nameOf(this)}.looping`)
+    if (k.looping && !k.removed) loopers.add(this)
+    else loopers.delete(this)
+  }
+
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null {
     return this[track].id
@@ -586,6 +608,7 @@ export class Actor {
     k.removed = true
     k.inWorld = false
     grid.set(k, null)
+    loopers.delete(this)
     removedClasses.add(this.constructor)
     anyRemoved = true
     if (k.id !== null && ids.get(k.id) === this) ids.delete(k.id)
@@ -1245,6 +1268,7 @@ export function resetWorld() {
   ids = new Map()
   byClass = new Map()
   kindsOf = new Map()
+  loopers.clear()
   grid.clear()
   scenery = []
   sceneryGrid.clear()
@@ -1260,6 +1284,12 @@ export function resetWorld() {
   camera.reset()
   ;(camera as { movedSignal: Signal }).movedSignal = new Signal()
   cameras = [camera]
+}
+
+/** The actors with a loop: the only ones looked at when the sounds are mixed (see sound/hearing.ts). */
+const loopers = new Set<Actor>()
+export function loopingActors(): ReadonlySet<Actor> {
+  return loopers
 }
 
 /** The actors in the world, in creation order (removed ones may still be listed until the update ends). */

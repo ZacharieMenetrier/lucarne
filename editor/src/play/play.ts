@@ -636,7 +636,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  *   await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
  *   lucarne.join()                // a player joins, as a guest would: their number (2 to 8)
  *   lucarne.leave(2)              // player 2 leaves
- *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
+ *   lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest', looping: null }, …]
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
  *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen, in ms
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
@@ -695,7 +695,7 @@ function installHandle(player: Player) {
       runner()
       removePlayer(numbered(n).number)
     },
-    players: () => players.map((p) => ({ number: p.number, id: p.id, camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null })),
+    players: () => players.map((p) => ({ number: p.number, id: p.id, camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null, looping: p.looping?.name ?? null })),
     heard: (n = 1) => heardLog(numbered(n).number),
     online: netStats,
     actors: describeActors,

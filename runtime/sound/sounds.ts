@@ -5,6 +5,7 @@
 //   jump.play(this)             // at this actor, following it while it rings
 //   jump.play({ x: 40, y: 96 }) // at a point of the world
 //   player.play(jump)           // only that player hears it
+//   this.looping = sound('fire')  // over and over at this actor, until it is null or removed
 //
 // Each player hears from their camera (see hearing.ts): a sound anywhere on their screen is
 // at full volume, placed left or right by where it is, and fades out to silence half a screen
@@ -21,6 +22,11 @@
 //   that was not the last. The first take is made when the game starts (or on its first play),
 //   the others right after, off the game's thread (soundworker.ts). Loading a game makes
 //   none: the World page runs the game's code to draw its actors, and never plays a sound.
+// - A loop is a state, not a play: `actor.looping` and `player.looping` say what sounds now, as
+//   `player.music` does, and this machine is told all it hears after every update
+//   (`hearLoops`). So nothing has to be stopped, and one cut by a pause starts again by itself.
+//   It rings apart from the plays of the same sound. It is made off the game's thread the
+//   first time it is heard, so it may start a moment late, as a song does.
 // - Sounds stop when the game is paused or stopped, and are silent while a script drives the
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
 //   listed instead (`heardSounds`), so a script still knows what was played.
@@ -29,18 +35,23 @@ import { audioContext, bufferOf, fade, soundsChannel } from './audio'
 import { checkChange } from '../phase'
 import type { Player } from '../players'
 import { RATE } from './sound'
-import { renderSound, type Sound as Drawing } from './sfx'
+import { renderLoop, renderSound, type Sound as Drawing } from './sfx'
 
 /** Takes of each sound: enough that a repeat is rarely heard twice in a row the same. */
 const TAKES = 4
 /** Seconds over which a sound fades out when it starts over or is stopped. */
 const FADE = 0.005
+/** Seconds over which a loop fades out: it is cut anywhere, not where it is quiet. */
+const LOOP_FADE = 0.1
 
 interface Playing {
   source: AudioBufferSourceNode
   gain: GainNode
   pan: StereoPannerNode
 }
+
+/** A loop as a machine hears it: the sound's name, its volume (0 to 1) and its place (-1 to 1). */
+export type HeardLoop = [name: string, volume: number, pan: number]
 
 /** Where a sound plays: an actor (followed while it rings) or a point; null: everywhere. */
 export type Where = { readonly x: number; readonly y: number } | null
@@ -73,6 +84,11 @@ export class Sound {
   private buffers: AudioBuffer[] = []
   private last = -1
   private playing: Playing | null = null
+  /** Its loop, once made (null: nothing is drawn): the first time round, then from `start` on, repeated. */
+  private loopMade: { buffer: AudioBuffer; start: number } | null | undefined = undefined
+  /** How its loop is heard now, null when it is not; and what plays it, null until it is made. */
+  private loopHeard: { volume: number; pan: number } | null = null
+  private loopPlaying: Playing | null = null
 
   /** @internal */
   constructor(name: string, drawing: Drawing) {
@@ -149,6 +165,52 @@ export class Sound {
     // Over an update, so that a sound following a running actor glides.
     p.gain.gain.setTargetAtTime(volume, t, 0.016)
     p.pan.pan.setTargetAtTime(pan, t, 0.016)
+  }
+
+  /** @internal This machine hears it over and over from now on, or goes on hearing it, from there. */
+  loop(volume: number, pan: number) {
+    const was = this.loopHeard
+    this.loopHeard = { volume, pan }
+    if (this.loopPlaying) {
+      if (was && was.volume === volume && was.pan === pan) return
+      const t = this.loopPlaying.gain.context.currentTime
+      this.loopPlaying.gain.gain.setTargetAtTime(volume, t, 0.016)
+      this.loopPlaying.pan.pan.setTargetAtTime(pan, t, 0.016)
+    } else if (this.loopMade) this.startLoop(this.loopMade)
+    else if (this.loopMade === undefined) makeLoop(this)
+  }
+
+  /** @internal Its loop was made (null: nothing is drawn): it starts, if it is still to be heard. */
+  loopReady(loop: { data: Float32Array; start: number } | null) {
+    this.loopMade = loop && { buffer: bufferOf(loop.data, RATE), start: loop.start / RATE }
+    if (this.loopMade && this.loopHeard && !this.loopPlaying) this.startLoop(this.loopMade)
+  }
+
+  private startLoop({ buffer, start }: { buffer: AudioBuffer; start: number }) {
+    const { volume, pan } = this.loopHeard!
+    const ctx = audioContext()
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.loopStart = start
+    source.loopEnd = buffer.duration
+    const gain = ctx.createGain()
+    gain.gain.value = volume
+    const panner = ctx.createStereoPanner()
+    panner.pan.value = pan
+    source.connect(gain).connect(panner).connect(soundsChannel())
+    source.start()
+    this.loopPlaying = { source, gain, pan: panner }
+  }
+
+  /** @internal Its loop is not heard any more. */
+  endLoop() {
+    this.loopHeard = null
+    const p = this.loopPlaying
+    if (!p) return
+    this.loopPlaying = null
+    fade(p.gain, 0, LOOP_FADE)
+    p.source.stop(p.gain.context.currentTime + LOOP_FADE)
   }
 
   /** @internal Stops it if it is playing. */
@@ -233,9 +295,52 @@ export function makeSounds() {
   for (const s of more) w.postMessage({ name: s.name, sound: s.drawing, count: missing(s) })
 }
 
-/** Stops every sound playing (the game paused or stopped). */
+/** The loops this machine hears, and those being made, by job. */
+let looping = new Set<Sound>()
+const loopJobs = new Map<number, Sound>()
+let jobs = 0
+let loopWorker: Worker | null = null
+
+/** Makes a sound's loop off the game's thread: a long one takes tens of milliseconds. */
+function makeLoop(s: Sound) {
+  if (typeof Worker === 'undefined') return s.loopReady(renderLoop(s.drawing))
+  for (const making of loopJobs.values()) if (making === s) return
+  if (!loopWorker) {
+    loopWorker = new Worker(new URL('./soundworker.ts', import.meta.url), { type: 'module' })
+    loopWorker.onmessage = (e: MessageEvent<{ job: number; loop: { data: Float32Array; start: number } | null }>) => {
+      const made = loopJobs.get(e.data.job)
+      loopJobs.delete(e.data.job)
+      made?.loopReady(e.data.loop)
+    }
+  }
+  loopJobs.set(++jobs, s)
+  loopWorker.postMessage({ job: jobs, sound: s.drawing })
+}
+
+/** This machine hears these loops now, and no other: called after each update with all of them. */
+export function hearLoops(list: readonly HeardLoop[]) {
+  if (!list.length && !looping.size) return
+  const now = new Set<Sound>()
+  for (const [name, volume, pan] of list) {
+    const s = loaded.get(name)
+    if (!s) continue
+    now.add(s)
+    s.loop(volume, pan)
+  }
+  for (const s of looping) if (!now.has(s)) s.endLoop()
+  looping = now
+}
+
+/** Stops every sound playing (the game paused or stopped). A loop starts again at the next update. */
 export function stopSounds() {
   for (const s of loaded.values()) s.stop()
+  hearLoops([])
+}
+
+/** What `looping` is set to: a sound or null; throws, saying `where`, for anything else. */
+export function checkLooping(v: unknown, where: string): Sound | null {
+  if (v === null || v instanceof Sound) return v
+  throw new Error(`${where} = ${String(v)}: a sound, sound('campfire'), or null.`)
 }
 
 /** While on, sounds are listed rather than heard (a script running updates at once). */

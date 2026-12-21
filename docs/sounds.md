@@ -100,6 +100,37 @@ How loud it is and how it sounds are in the file. The engine decides the rest:
   Sounds wait for the first key or touch when the game was opened without one (`?play`): a
   browser plays nothing before.
 
+## Loops
+
+A campfire, an engine, the rain: a sound that goes on is set, as a player's music is, and never
+has to be stopped. Any sound can loop, as **Loop** plays it on the Sounds page.
+
+```ts
+// actors/campfire.ts
+create() { this.looping = sound('campfire') }        // from the fire, until it is removed
+
+// in a script: a boat's motor
+this.looping = sound('motor')
+yield* this.cross()
+this.looping = null
+
+// in a service: rain, everywhere on that player's screen
+for (const p of players) p.looping = sound('rain')
+```
+
+- **`actor.looping`** is heard as `play(this)` is: from where the actor is, following it, fading
+  beyond the edge of the screen, not at all in another map. Removing the actor ends it.
+  **`player.looping`** is for that player alone, centered, wherever their screen is.
+- Each has one loop, a sound or `null`. Setting the one already looping changes nothing (every
+  update is fine); another one, or `null`, fades it out quickly.
+- **The same sound at several actors is one loop**, as loud as its loudest: ten torches are no
+  louder than one, and it is placed among them.
+- A sound may loop and be played at once: neither stops the other.
+- **Freezing never stops a loop**: the fire crackles on behind a dialogue. The editor's pause
+  (Esc) silences it, and it starts again when the game goes on. `game.restart()` ends them all.
+- The first time a loop is heard, it may start a moment late: it is made then, in the
+  background.
+
 ## Volume
 
 Each player hears the game at their own volume: all of it, the music, and the sounds, each

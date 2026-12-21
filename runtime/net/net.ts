@@ -26,7 +26,7 @@
 
 import { BUTTONS, DEVICES, LETTER_BUTTONS, readLocal, whenInputChanges, type Button, type Held, type PointerAt } from '../input'
 import { hearVolumes, type Volumes } from '../sound/audio'
-import { heardBy } from '../sound/hearing'
+import { heardBy, loopsBy } from '../sound/hearing'
 import { hearMusic, stopMusic } from '../sound/music'
 import { checkChange } from '../phase'
 import { TICK_RATE } from '../game'
@@ -35,7 +35,7 @@ import { Playout } from './playout'
 import { Player, addPlayer, localId, playerNumbered, removePlayer } from '../players'
 import { Waiting, scriptsGeneration, type Script } from '../scripts'
 import type { Call } from '../screen'
-import { findSound } from '../sound/sounds'
+import { findSound, hearLoops, type HeardLoop } from '../sound/sounds'
 import { apply, diff, fromWire, toWire, type Delta, type Wire } from './wire'
 
 // --- What carries the messages -----------------------------------------------------
@@ -426,7 +426,7 @@ function beatGuests() {
   }
 }
 
-/** After each update: every guest gets their picture, what they heard, their music and their volume. */
+/** After each update: every guest gets their picture, what they heard, their music, their loops and their volume. */
 export function sendPictures() {
   if (!guests.size) return
   const seq = ++sequence
@@ -447,7 +447,8 @@ export function sendPictures() {
       while (g.sounds.length && (g.sounds[0][0] <= g.ack || g.sounds.length > 120)) g.sounds.shift()
       const v = p.volume
       const volume = v.all === 1 && v.music === 1 && v.sounds === 1 ? undefined : [v.all, v.music, v.sounds].map((x) => Math.round(x * 100) / 100)
-      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, i: g.used, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null, v: volume })
+      const loops = loopsBy(p)
+      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, i: g.used, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null, l: loops.length ? loops : undefined, v: volume })
       if (base) g.peer.sendPlay(packet)
       else {
         g.peer.sendControl(packet)
@@ -551,11 +552,11 @@ export class Guesting {
   private readonly playout = new Playout()
   private soundsDone = -1
   /**
-   * What is heard with each update, until its picture is shown: the sounds, the song and the
-   * volume. A sound plays with what made it, not when its picture came, a little earlier.
+   * What is heard with each update, until its picture is shown: the sounds, the song, the loops
+   * and the volume. A sound plays with what made it, not when its picture came, a little earlier.
    */
   private readonly sounds = new Map<number, [string, number, number, number][]>()
-  private readonly songs = new Map<number, [string | null, Volumes]>()
+  private readonly songs = new Map<number, [string | null, Volumes, HeardLoop[]]>()
   private lastSent = 0
   /** When each recent message of buttons left, by number; and the message each picture was made with, by update. */
   private readonly sentAt = new Map<number, number>()
@@ -624,7 +625,7 @@ export class Guesting {
       this.soundsDone = seq
     }
     const [all, music, sounds] = msg.v ?? [1, 1, 1]
-    this.songs.set(msg.u, [msg.m, { all, music, sounds }])
+    this.songs.set(msg.u, [msg.m, { all, music, sounds }, msg.l ?? []])
     // Not shown for long (this page hidden): what was not heard by then never will be.
     for (const k of this.sounds.keys()) if (k < msg.u - 120) this.sounds.delete(k)
     for (const k of this.songs.keys()) if (k < msg.u - 120) this.songs.delete(k)
@@ -659,7 +660,7 @@ export class Guesting {
         else s.move(volume, pan)
       }
     }
-    let heard: [string | null, Volumes] | undefined
+    let heard: [string | null, Volumes, HeardLoop[]] | undefined
     for (const [seq, mix] of this.songs) {
       if (seq > u) break
       heard = mix
@@ -668,6 +669,7 @@ export class Guesting {
     if (heard) {
       hearVolumes(heard[1])
       hearMusic(heard[0])
+      hearLoops(heard[2])
     }
     return shown
   }
@@ -725,7 +727,8 @@ export class Guesting {
 
 /**
  * A picture as sent: its number, the one it is made from (-1: none), what changed, the sounds,
- * the music and the volume (all, music, sounds; left out when all three are 1).
+ * the music, the loops (left out when there are none) and the volume (all, music, sounds; left
+ * out when all three are 1).
  */
 interface Packet {
   t: 'pic'
@@ -736,6 +739,7 @@ interface Packet {
   d: Delta
   s: [number, [string, number, number, number][]][]
   m: string | null
+  l?: HeardLoop[]
   v?: [number, number, number]
 }
 

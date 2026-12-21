@@ -424,6 +424,13 @@ describe('hosting', () => {
     // The sound heard in picture 1 is acknowledged: it is not sent again.
     expect(third.s).toEqual([])
 
+    // What loops goes with every picture while it does, and is left out otherwise.
+    expect(third.l).toBeUndefined()
+    inPhase('update', () => (players[1].looping = sound('beep')))
+    step(2)
+    expect(guestEnd.played.slice(-2).map((t) => JSON.parse(t).l)).toEqual([[['beep', 1, 0]], [['beep', 1, 0]]])
+    inPhase('update', () => (players[1].looping = null))
+
     // The guest's volume, set by the game (their options menu), goes with their picture.
     inPhase('update', () => (players[1].volume.music = 0.3))
     step(1)
@@ -1027,12 +1034,13 @@ describe('a guest\'s sounds', () => {
       await playGame(data, async () => ({}), 1)
       const beep = sound('beep')
       const played = vi.spyOn(beep, 'sound').mockImplementation(() => {})
+      const looped = vi.spyOn(beep, 'loop').mockImplementation(() => {})
       const [, guestEnd] = pair()
       const view = new Guesting(guestEnd, 2)
       const w = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
       const now = performance.now()
       guestEnd.onControl(JSON.stringify({ t: 'pic', u: 1, b: -1, d: diff(null, w), s: [], m: null }))
-      guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(w, w), s: [[2, [['beep', 1, 0, 1]]]], m: null }))
+      guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(w, w), s: [[2, [['beep', 1, 0, 1]]]], m: null, l: [['beep', 0.5, 0.2]] }))
       expect(played).not.toHaveBeenCalled()
       // Shown on the guest's own clock: picture 1 first, then 2, with its beep.
       expect(view.shownAt(now)!.picture.update).toBe(1)
@@ -1041,6 +1049,7 @@ describe('a guest\'s sounds', () => {
       for (let t = now; shown < 2 && t < now + 1000; t += 1000 / 60) shown = view.shownAt(t)!.picture.update
       expect(shown).toBe(2)
       expect(played).toHaveBeenCalledTimes(1)
+      expect(looped).toHaveBeenCalledWith(0.5, 0.2)
       view.leave()
     } finally {
       vi.restoreAllMocks()

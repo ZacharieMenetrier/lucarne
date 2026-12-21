@@ -25,7 +25,8 @@ the actors, sounds, or UI affected by your change.
 `?play` at the end of the editor's address opens the game alone, without the editor
 (`?play&seed=42` with that seed); Stop opens the editor. In play mode, `window.lucarne` drives it, one update at a time, the same way
 every time, even with the page hidden (what an AI uses to test a game). Sounds played during
-`step` are not heard (many updates run at once): `step` lists them instead. When the game
+`step` are not heard (many updates run at once): `step` lists them instead, a loop once, when it
+begins to be heard (`lucarne.actors()` gives an actor's `looping`). When the game
 fails, `step` stops at that update and rejects with the game's error, a script's too; while
 the code has type errors, `step` and `play` reject with them.
 
@@ -40,7 +41,7 @@ await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input
 await lucarne.step(1, { keys: 'WXQSAZ' })   // an AZERTY keyboard: what input.key() says (south east west north l r)
 lucarne.join()                // a player joins, as a guest online would: their number (2 to 8)
 lucarne.leave(2)              // player 2 leaves
-lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest' }, …]
+lucarne.players()             // [{ number: 1, id, camera: { x, y, map }, music: 'forest', looping: null }, …]
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
 lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen (ms)
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,

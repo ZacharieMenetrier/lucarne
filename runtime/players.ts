@@ -23,7 +23,7 @@ import { Input, input, setSource, type Button, type Held, type Pointer } from '.
 import { checkChange } from './phase'
 import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
 import { Song } from './sound/music'
-import type { Sound } from './sound/sounds'
+import { checkLooping, type Sound } from './sound/sounds'
 import { Camera, addCamera, camera, dropCamera } from './world'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
@@ -93,6 +93,7 @@ export class Player {
   /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
   readonly volume = new Volume()
   private song: Song | null = null
+  private loop: Sound | null = null
   /** @internal Still in the game. */
   here = true
 
@@ -132,6 +133,21 @@ export class Player {
     checkChange('setting music')
     if (s !== null && !(s instanceof Song)) throw new Error(`player.music = ${String(s)}: a song, song('forest'), or null.`)
     this.song = s
+  }
+
+  /**
+   * The sound this player hears over and over, centered, wherever their screen is (null: none):
+   * rain, wind. Setting the one already looping changes nothing; another one, or null, fades it
+   * out quickly. A sound that comes from somewhere is an actor's (`actor.looping`).
+   *
+   *   for (const p of players) p.looping = sound('rain')
+   */
+  get looping(): Sound | null {
+    return this.loop
+  }
+  set looping(s: Sound | null) {
+    checkChange('setting looping')
+    this.loop = checkLooping(s, 'player.looping')
   }
 
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */

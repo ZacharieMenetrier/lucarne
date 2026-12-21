@@ -19,5 +19,15 @@ The Sounds page comes from the user's own Pixel SFX tool (2026-11-23).
   read as water, not fire (Fire is noise snaps over a low roar).
 - **Looping**: no loop flag in the file. The editor's Loop is a view toggle; a loop folds the
   tail (ring and echo) back over the start, so it repeats with no seam.
+- **A game's loop is a state** (2026-12-21): `actor.looping` and `player.looping`, a sound or
+  null, as `player.music`. It ends with the actor, goes on while frozen like any sound, and the
+  same sound at several actors is one loop (the loudest one's volume, placed among them), as
+  repeats never pile up. Guests online are sent what loops with each picture, not when it
+  starts, so who joins in the middle of the rain hears it.
+  **Why:** nothing to stop means nothing left ringing.
+  **Rejected:** a handle (`sound.loop(this)`, then `stop()`: the game keeps it, and one lost
+  rings forever); a call every update, as `occupy()` (a frozen actor runs no script, so the fire
+  would go silent in every dialogue); the name `loop` (games have scripts called so); several
+  loops per actor (another actor does it).
 
-**Open:** the API for a game to loop a sound; the 16 kHz textures not all judged by ear yet.
+**Open:** a loop whose pitch the game changes (an engine revving); the 16 kHz textures not all judged by ear yet.
