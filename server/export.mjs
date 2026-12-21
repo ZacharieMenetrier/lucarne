@@ -24,6 +24,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { androidApp, keyPath } from './android.mjs'
 import { BOARD_FILE, EDITOR_FILES, EDITOR_FOLDERS, GAME_CODE_FILE, isEditorFile } from './layout.mjs'
+import { replaceFile } from './replace.mjs'
 import { windowsApp } from './windows.mjs'
 import { zipOf } from './zip.mjs'
 
@@ -100,7 +101,7 @@ export async function exportGame(gameDir, builder, platform, keys) {
     const out = path.join(gameDir, buildPath(gameDir, kind))
     const tmp = path.join(dir, `.${path.basename(out)}.${process.pid}.tmp`)
     await fs.writeFile(tmp, data)
-    await fs.rename(tmp, out)
+    await replaceFile(tmp, out)
   }
   return { ok: true, ...(await lastBuild(gameDir, keys)) }
 }

@@ -1,0 +1,4 @@
+# Text files have LF line endings in every checkout, whatever git's settings on the machine
+# (Git for Windows turns CRLF on by default): the engine writes LF, and the tests compare what
+# it writes with the files checked out. Git tells binary files (pictures, apps) apart itself.
+* text=auto eol=lf

@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import './browser.ts'
 import * as engine from '../runtime/index.ts'
@@ -20,7 +20,7 @@ import { parseMap } from '../editor/src/map.ts'
 import { gameBuilder } from '../server/build.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 
-const here = path.dirname(new URL(import.meta.url).pathname)
+const here = path.dirname(fileURLToPath(import.meta.url))
 let dir = ''
 let built = null
 const store = new MemoryStore()

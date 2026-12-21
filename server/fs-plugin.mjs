@@ -35,6 +35,7 @@ import { gameBuilder } from './build.mjs'
 import { PLATFORMS, exportGame, lastBuild, revealBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
 import { SHADERS_DIR } from './layout.mjs'
+import { replaceFile } from './replace.mjs'
 import { gameSources } from './rules.mjs'
 import { versionOf } from './version.mjs'
 
@@ -169,7 +170,7 @@ export function lucarneFs(gameDir) {
           // Atomic write: a hidden temporary file of its own, then rename.
           const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${++writes}.tmp`)
           await fs.writeFile(tmp, body)
-          await fs.rename(tmp, abs)
+          await replaceFile(tmp, abs)
         })
         res.statusCode = 204
         return res.end()
