@@ -60,5 +60,12 @@
   files, with the actors standing in it. A map of the files comes back with a restart, or
   added again with `addMap`. `map()`, `mapAt()` and `addMap()` all give a `MapRect`.
 
+- **A rectangle tool for tiles** (2026-12-19): the World page's R paints what the pencil
+  holds over the cells dragged across, filled, inside the map pressed, its block repeating
+  from the cell pressed as a stroke and Fill lay it. Its own tool, beside Fill, as on the
+  board.
+  **Rejected:** a modifier on the pencil (hidden); an outline-only rectangle (a map's walls are
+  drawn with a stroke).
+
 **Open:** a picture-in-picture of a map on the board, redrawn as a tileset is drawn; a
-rectangle tool for tiles; a tile's column and row shown on the board, for the code.
+tile's column and row shown on the board, for the code.

@@ -14,9 +14,9 @@ import { oklab } from '../../../runtime/palette'
 import { parseSong, serializeSong, type Song } from '../../../runtime/sound/sound'
 import { parseSound, type Sound } from '../../../runtime/sound/sfx'
 import { TAG_SLOTS, normalCollide, type TagSettings } from '../../../runtime/tags'
-import { ACTORS_DIR, CODE_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
+import { ACTORS_DIR, CODE_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TEXT_EXTENSION, TILES_DIR } from '../../../server/layout.mjs'
 import { NAME_RE } from '../../../server/names.mjs'
-import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, LICENSES, fileError, gameSite, hasCode, importsOf, type License, type StoreGame, type StoreItem } from '../../../server/storeformat.mjs'
+import { CODE_FOLDERS, ITEMS_DIR, ITEM_FILE, LICENSES, fileError, gameSite, hasCode, mapItemFiles, type License, type StoreGame, type StoreItem } from '../../../server/storeformat.mjs'
 import type { NewsPost } from '../../../server/storenews.mjs'
 
 export type { StoreItem, StoreGame }
@@ -218,8 +218,8 @@ export function fitItem({ item, files, art, maps, songs, settings }: ItemContent
     const { dir, base, ext, name } = partsOf(path)
     if (([SPRITES_DIR, TILES_DIR, FONTS_DIR, MAPS_DIR] as string[]).includes(dir)) continue
     const to = names.get(base)!
-    if (CODE_FOLDERS.includes(dir) || dir === SHADERS_DIR) {
-      // Code has no file next to it: who made it is said at its top.
+    if ((CODE_FOLDERS.includes(dir) && !path.endsWith(TEXT_EXTENSION)) || dir === SHADERS_DIR) {
+      // Scripts and shaders carry the credit in a comment. A text document keeps its bytes.
       const top = licenseText(item, false).trimEnd().split('\n').map((l) => `// ${l}\n`).join('')
       out.set(`${to}.${ext}`, encoder.encode(`${top}\n${decoder.decode(data)}`))
       continue
@@ -439,17 +439,6 @@ export function isFromStore(code: string): boolean {
 
 // --- Submitting -------------------------------------------------------------------
 
-/** What code calls the things of each folder by: `sprite('slime')`. */
-const CALLED: readonly (readonly [RegExp, string])[] = [
-  [/\bsprite\(\s*(['"`])([a-z0-9_-]+)\1/g, SPRITES_DIR],
-  [/\bsound\(\s*(['"`])([a-z0-9_-]+)\1/g, SOUNDS_DIR],
-  [/\bsong\(\s*(['"`])([a-z0-9_-]+)\1/g, SONGS_DIR],
-  [/\bshader\(\s*(['"`])([a-z0-9_-]+)\1/g, SHADERS_DIR],
-  [/\bfont\(\s*(['"`])([a-z0-9_-]+)\1/g, FONTS_DIR],
-  [/\b(?:map|addMap)\(\s*(['"`])([a-z0-9_-]+)\1/g, MAPS_DIR],
-  [/\btileset:\s*(['"`])([a-z0-9_-]+)\1/g, TILES_DIR],
-]
-
 /** The files of a thing of the game (`sprites/slime`), by their endings: the first it must have. */
 const ENDINGS: Record<string, readonly string[]> = {
   [SPRITES_DIR]: ['png', 'json'],
@@ -470,39 +459,49 @@ const dirOf = (base: string) => base.slice(0, base.indexOf('/'))
 /** The file a thing of the game cannot be without. */
 export const mainFile = (base: string) => `${base}.${ENDINGS[dirOf(base)][0]}`
 
+/** Things the editor can submit. Maps with actors need a maintainer's code pack. */
+export async function submissionBases(files: Iterable<string>, read: (path: string) => Promise<Uint8Array | null>): Promise<string[]> {
+  const choices = await Promise.all([...files].map(async (file) => {
+    if (hasCode([file]) || fileError(file) || !ENDINGS[dirOf(file)]) return null
+    const { dir, base } = partsOf(file)
+    if (mainFile(base) !== file) return null
+    if (dir !== MAPS_DIR) return base
+    const data = await read(file)
+    if (!data) return null
+    try {
+      return hasCode(mapItemFiles(JSON.parse(decoder.decode(data)))) ? null : base
+    } catch {
+      return null
+    }
+  }))
+  return choices.filter((base) => base !== null)
+}
+
 /**
- * What is chosen with all it needs to work in another game: a map its tilesets, actors and
- * sprites, a song its instruments, code what it imports and what it names in its calls, and what
- * these need in turn. `has`: the game has that one (the engine's own instruments are in no item).
+ * What is chosen with what it needs: a map its tilesets and sprites, a song its instruments.
+ * `has`: the game has that one (the engine's own instruments are in no item).
  */
 export async function withNeeds(chosen: Iterable<string>, read: (path: string) => Promise<Uint8Array | null>, has: (base: string) => boolean): Promise<Set<string>> {
   const out = new Set(chosen)
   // A set goes on with what is added to it meanwhile.
   for (const base of out) {
     const dir = dirOf(base)
-    const isCode = CODE_FOLDERS.includes(dir)
-    if (!isCode && dir !== MAPS_DIR && dir !== SONGS_DIR) continue
+    if (dir !== MAPS_DIR && dir !== SONGS_DIR) continue
     const data = await read(mainFile(base))
     if (!data) continue
     const text = decoder.decode(data)
-    const needs: string[] = []
-    if (dir === MAPS_DIR) {
-      const map = parseMap(base, text)
-      needs.push(...map.tilesets.map((t) => `${TILES_DIR}/${t}`), ...map.actors.map((a) => `${ACTORS_DIR}/${a.actor}`), ...map.sprites.map((s) => `${SPRITES_DIR}/${s.sprite}`))
-    } else if (dir === SONGS_DIR) needs.push(...parseSong(text).instruments.map((p) => `${INSTRUMENTS_DIR}/${p.instrument}`))
-    else {
-      needs.push(...importsOf(mainFile(base), text).map((f) => f.replace(/\.ts$/, '')))
-      for (const [call, folder] of CALLED) for (const m of text.matchAll(call)) needs.push(`${folder}/${m[2]}`)
-    }
+    const needs = dir === MAPS_DIR
+      ? mapItemFiles(JSON.parse(text)).map((file) => partsOf(file).base)
+      : parseSong(text).instruments.map((p) => `${INSTRUMENTS_DIR}/${p.instrument}`)
     for (const n of needs) if (has(n)) out.add(n)
   }
   return out
 }
 
 /**
- * The files of an item made of the game's own: `chosen` (`sprites/<name>`, `actors/<name>`…, see
+ * The files of an item made of the game's own: `chosen` (`sprites/<name>`, `maps/<name>`…, see
  * `withNeeds`) as `read` gives them, its item.json, and a game.json with what it uses of the
- * game's: its tile size, the tags and the layers its art has or its code names.
+ * game's: its tile size, the tags and the layers its art uses.
  */
 export async function itemFiles(
   about: { title: string; author: string; description: string; license: License },
@@ -531,11 +530,6 @@ export async function itemFiles(
       const said = parseTilesetTiles(decoder.decode(json), game.tileSize)
       for (const b of said.boxes) tags.add(b.tag)
       for (const l of said.layers) layers.add(l.layer)
-    } else if (CODE_FOLDERS.includes(dir)) {
-      const text = decoder.decode(files.get(`${base}.ts`))
-      const named = (name: string) => name !== '' && ["'", '"', '`'].some((q) => text.includes(q + name + q))
-      game.tags.forEach((t, i) => named(t) && tags.add(i))
-      for (const l of game.layers) if (named(l)) layers.add(l)
     }
   }
   layers.delete(game.defaultLayer)

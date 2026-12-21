@@ -280,7 +280,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     if (drawingId !== e.pointerId) return
     drawingId = null
     if (e.pointerType === 'pen') penDown = false
-    editor.up(toInput(e))
+    editor.up({ ...toInput(e), cancelled: e.type === 'pointercancel' })
   }
   canvas.addEventListener('pointerup', end)
   canvas.addEventListener('pointercancel', end)

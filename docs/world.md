@@ -14,8 +14,9 @@ and on the right the palette, then the maps listed under it.
   deletes it: **Freeze its actors** makes the actors it places start frozen in the game, and
   its row says **frozen** (see [Maps added](maps.md#maps-added)); an actor's or a sprite's ⋮ duplicates or deletes it. **+** makes a map one screen
   big, in free space.
-- **The tools** float over the maps, top left, always the same six: Select (V), the
-  pencil (B), the eraser (E), Fill (G), the eyedropper (I) and the Map tool (M).
+- **The tools** float over the maps, top left, always the same seven: Select (V), the
+  pencil (B), the eraser (E), Fill (G), the rectangle (R), the eyedropper (I) and the Map
+  tool (M).
 - **The palette**, on the right, has two tabs (or 1, 2): **Tiles** and **Objects** (the
   actors, then the sprites placed by themselves). Its tab is what the pencil puts down and
   what the eraser takes away; Select and the eyedropper work on everything. The page
@@ -33,7 +34,10 @@ and on the right the palette, then the maps listed under it.
   autotile, the maps show what a click would do as the pointer moves: the cell, and its
   neighbours joining it. **Fill** puts what the pencil holds over every cell joined to the
   one clicked (in its map) that holds the same on the pencil's layer, nothing included: the
-  other layers stay, grass filled under flowers keeps them.
+  other layers stay, grass filled under flowers keeps them. **The rectangle** puts it over
+  every cell of the rectangle dragged across, from the cell pressed to the one let go (inside
+  that map). Each tile goes on its layer.
+  A block of tiles repeats from the cell pressed, as a stroke stamps it.
 - **The eraser** takes away the tiles of the layer chosen in its bar over the maps, or of
   **All layers**, which empties the cells ([ and ] go down and up the bar). Nothing else ever
   chooses a layer. With a layer chosen, the other layers fade: what it would take away is

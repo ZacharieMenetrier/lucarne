@@ -22,7 +22,7 @@ import type { WorldPage } from '../world/worldpage'
 import { serializeSettings, type GameSettings } from '../../../runtime/game'
 import { RATE, decodeWav, instrument, parseInstrumentFile, renderNote, songSteps, stepSeconds, type Instrument, type Song } from '../../../runtime/sound/sound'
 import { renderSound } from '../../../runtime/sound/sfx'
-import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TILES_DIR } from '../../../server/layout.mjs'
+import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TEXT_EXTENSION, TILES_DIR } from '../../../server/layout.mjs'
 import { CODE_FOLDERS, GAMES_DIR, ITEMS_DIR, KINDS, LICENSES, THUMBNAIL_FILE, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
@@ -378,9 +378,10 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       out.push({ folder: SOUNDS_DIR, button: clipButton(name, renderSound(sound)) })
     }
     for (const f of filesIn(item, [SHADERS_DIR, ...CODE_FOLDERS])) {
+      const name = f.slice(f.indexOf('/') + 1)
       out.push({ folder: f.slice(0, f.indexOf('/')), button: h('button', { type: 'button', className: 'small', title: `Read ${f}`, html: icon('code'), onclick: () =>
         void openDialog(f, h('pre', { className: 'store-code' }, new TextDecoder().decode(files.get(f))), [{ label: 'Close', value: 'ok' }], undefined, 'store-code-dialog'),
-      }, f.replace(/^[^/]+\//, '').replace(/\.[^.]+$/, '')) })
+      }, f.endsWith(TEXT_EXTENSION) ? name : name.replace(/\.[^.]+$/, '')) })
     }
     return out
   }
@@ -480,8 +481,9 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       try {
         const added = await add(contents)
         const left = hasCode(item.files) && project.storage.kind !== 'server' ? ' Its scripts stayed behind: they need the desktop app or `lucarne dev`.' : ''
+        const shown = added.fitted.bases.filter((base) => !hasCode([base]) || added.written.has(mainFile(base)))
         toast(`Downloaded “${item.title}”: ${added.fitted.names.join(', ')}.${left}`, [
-          ...(show(added.fitted.bases, false) ? [{ label: 'Show', run: () => void show(added.fitted.bases) }] : []),
+          ...(show(shown, false) ? [{ label: 'Show', run: () => void show(shown) }] : []),
           { label: 'Undo', run: () => void undo(item, added) },
         ])
       } catch (err) {

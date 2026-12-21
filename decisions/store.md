@@ -46,9 +46,11 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   code runs in the editor's own page, next to the GitHub token, on the World page as in Play: an
   actor added is run without Play being pressed. `server/rules.mjs` catches mistakes, not
   attacks, and a review after the fact comes too late. So `/submit` (and Submit in the editor)
-  refuses `CODE_FOLDERS`, while `lucarne store` builds items with scripts like the others: the
-  only way one reaches the repo is a maintainer's push, so whoever writes the store's scripts is
-  someone with the keys already. **Rejected:** scripts from anyone, looked at after (the token of
+  refuses `CODE_FOLDERS` through the same check in the editor, local store, and online store.
+  The picker omits maps that need actor scripts. A maintainer can put code packs in `items/`,
+  including imported text in `code/`. The text downloads byte for byte with a license beside it.
+  A maintainer's push is the only way a code pack reaches the repo. Whoever writes the store's
+  scripts has the keys already. **Rejected:** scripts from anyone, looked at after (the token of
   whoever adds one first is the stranger's); waiting for game code to run in an origin of its
   own, which is still the way to take strangers' scripts one day. On this computer, the folder is the person's own. Shaders are no such danger:
   they read only what they are given (at worst, a slow one freezes the picture).
@@ -114,9 +116,9 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   item.json, which a pull request can leave out or make up.
 - **A card reads its item when it comes near the screen** (2026-12-16): a store of hundreds
   opens at once, and reads only what is looked at.
-- **Submitting is done in the editor, without an account** (2026-12-15): Submit, on the page or
-  in the ⋮ of a thing, sends the files as they are, with all they need. `checkItem`
-  (`server/storeformat.mjs`) is the one check, run before sending, on arrival and when the store
+- **Submitting is done in the editor, without an account** (2026-12-15): **Submit your own…**
+  on Community → Assets sends the files as they are, with all they need. `checkItem`
+  (`server/storeformat.mjs`) checks the format before sending, on arrival, and when the store
   is read. What came with a license is not offered: it is someone else's.
   **Rejected:** asking for a GitHub account, which most who draw do not have.
 - **What is submitted is in the store at once, and looked at after** (2026-12-16, the user's

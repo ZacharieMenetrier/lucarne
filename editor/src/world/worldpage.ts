@@ -1,6 +1,6 @@
 // The world editor's page (#world): the whole world, every map at its place.
 //
-// - Over the maps, the five tools (Select, pencil, eraser, eyedropper, Map), always the
+// - Over the maps, the tools (Select, pencil, eraser, fill, rectangle, eyedropper, Map), always the
 //   same; the bar of what the pencil holds, on top; the view's buttons, bottom left; and,
 //   while actors or sprites are selected, their card, bottom right: the actors' values, the
 //   sprites' turns (duplicate, delete and deselect are keys: ⌘D, Delete, Esc).
@@ -29,7 +29,6 @@ import { mapStack, type SourceMap } from '../code/code'
 import { openCode } from '../code/codelinks'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { mapBase, type Project } from '../project'
-import { submitToStore } from '../store/submit'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
 import { nameError, uniqueName } from '../../../server/names.mjs'
@@ -50,6 +49,7 @@ const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
   pencil: { label: 'Pencil', key: 'B', icon: 'pencil' },
   eraser: { label: 'Eraser', key: 'E', icon: 'eraser' },
   fill: { label: 'Fill: what the pencil holds, over the cells joined that hold the same on its layer', key: 'G', icon: 'fill' },
+  rect: { label: 'Rectangle: what the pencil holds, over the cells dragged across', key: 'R', icon: 'rect' },
   picker: { label: 'Eyedropper', key: 'I', icon: 'picker' },
   map: { label: 'Map: move it, its corners resize it', key: 'M', icon: 'move' },
 }
@@ -1029,7 +1029,6 @@ export class WorldPage {
                 ? { label: 'Unfreeze its actors', run: () => w.setFrozen(name, false) }
                 : { label: 'Freeze its actors', run: () => w.setFrozen(name, true) },
               { label: 'Duplicate', run: () => void this.duplicateMap(name) },
-              { label: 'Submit to Community…', run: () => submitToStore(mapBase(name)) },
               { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
             ]).el))
         if (folded) continue
