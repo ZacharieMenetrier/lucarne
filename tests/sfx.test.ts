@@ -55,12 +55,12 @@ describe('making a sound', () => {
       s.texture = texture
       const d = renderSound(s)!
       expect(d.length, texture).toBeGreaterThanOrEqual(Math.floor(5 * SPEED_SECONDS[s.speed] * RATE))
+      // Plain checks per sample and one expect per texture: an expect for each of the
+      // samples took over 5 s on a CI runner and timed the release out.
       let peak = 0
-      for (const x of d) {
-        expect(Number.isFinite(x)).toBe(true)
-        expect(x * 32767).toBeCloseTo(Math.round(x * 32767), 2)
-        peak = Math.max(peak, Math.abs(x))
-      }
+      const off = d.findIndex(x => !Number.isFinite(x) || Math.abs(x * 32767 - Math.round(x * 32767)) >= 0.005)
+      expect(off, `${texture}: sample ${off} is ${d[off]}`).toBe(-1)
+      for (const x of d) peak = Math.max(peak, Math.abs(x))
       expect(peak, texture).toBeGreaterThan(0.5)
       expect(peak).toBeLessThanOrEqual(1)
     }
