@@ -36,7 +36,9 @@ apps when Android asks. A phone has no keys: the game needs touch controls of it
 - **Its name** is the game folder's, and its id is made from it: `my-game` is `lucarne.my_game`.
   A folder renamed is another app, installed next to the first.
 - **Its icon** is the first frame of the sprite named `icon`, on black, when the game has one;
-  otherwise Lucarne's logo. A square sprite fills it; many phones cut its corners round.
+  otherwise Lucarne's logo. A square sprite fills it; many phones cut its corners round. The
+  tab shows it: **Draw** makes the sprite (32 × 32) and opens it on the Pixels page, **Edit**
+  opens it there.
 - **The phone is held** upright when the game's screen is taller than wide, sideways otherwise.
 - **A new build** installs over the one before, and keeps its saves.
 
@@ -58,7 +60,8 @@ itch.io as a Windows download.
   pixel. **F11** or **Alt+Enter** fills the screen, as does the game's own full screen.
 - **Its name** is the game folder's, in its title bar and where Windows names programs.
 - **Its icon** is the first frame of the sprite named `icon`, when the game has one; otherwise
-  Lucarne's logo.
+  Lucarne's logo. The tab shows it, as the Android tab does: the same sprite is both apps'
+  icon.
 - **Its saves** are kept for that computer's user, in `%LOCALAPPDATA%\<id>` (`lucarne.my_game`):
   a new build keeps them. A renamed folder is another game, with saves of its own.
 

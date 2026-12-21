@@ -1,13 +1,17 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
 // the game folder, its Android app, build/<folder>.apk, and its Windows app, build/<folder>.exe
 // (see server/export.mjs), one platform at a time.
-// It shows them in their folder, and says what to do with each. A build is made from the files
+// It shows them in their folder, and says what to do with each. The apps show the game's icon,
+// the sprite `icon`, with a button that opens it on the Pixels page (made first when missing). A build is made from the files
 // on disk: what the editor has not saved yet is saved first, as Play does.
 
 import { confirmDialog, h } from '../dialog'
+import type { App } from '../pixels/app'
 import { createEditorSwitch, createMenu, onPage } from '../menu'
 import { formatTypeErrors, type TypeError } from './play'
 import type { Project } from '../project'
+import { makeThumb } from '../thumbs'
+import { ICON_SPRITE } from '../../../server/layout.mjs'
 import type { Session } from '../session'
 import { DEFAULT_SETTINGS, screenSize } from '../../../runtime/game'
 
@@ -33,7 +37,7 @@ type ExportResult = ({ ok: true } & Builds) | { ok: false; error: string; typeEr
  */
 const ITCH_MAX = { width: 960, height: 720 }
 
-export function buildBuildPage(project: Project, session: Session) {
+export function buildBuildPage(project: Project, session: Session, pixels: App) {
   const button = h('button', { type: 'button', className: 'primary' }, 'Build')
   const reveal = h('button', { type: 'button', className: 'small build-reveal', hidden: true }, 'Show the file')
   const status = h('p', { className: 'build-status', role: 'status', hidden: true })
@@ -89,6 +93,8 @@ export function buildBuildPage(project: Project, session: Session) {
     itch.hidden = kind !== 'zip'
     android.hidden = kind !== 'apk'
     windows.hidden = kind !== 'exe'
+    icon.hidden = kind === 'zip'
+    showIcon()
     showLast(current)
   }
   const showViewport = () => {
@@ -161,13 +167,29 @@ export function buildBuildPage(project: Project, session: Session) {
       h('li', {}, 'Send ', exeName, ' to the computer, or upload it to itch.io as a Windows download.'),
       h('li', {}, 'Open it there. The first time, Windows protects the PC from an unknown app: choose ', h('strong', {}, 'More info'), ', then ', h('strong', {}, 'Run anyway'), '.')))
 
+  // The apps' icon: the sprite `icon` as the Pixels page holds it now, or Lucarne's logo.
+  const iconPicture = h('div', { className: 'build-icon-picture' })
+  const iconText = h('p', {})
+  const iconButton = h('button', { type: 'button', className: 'small', onclick: () => void pixels.drawIcon() })
+  const icon = h('section', { className: 'build-steps' },
+    h('h2', {}, 'Icon'),
+    h('div', { className: 'build-icon' }, iconPicture, iconText, iconButton))
+  const showIcon = () => {
+    const frame = pixels.iconFrame()
+    iconPicture.replaceChildren(frame ? makeThumb(frame, 64) : h('img', { src: './icon-192.png', alt: '', width: 64, height: 64 }))
+    iconText.replaceChildren(...(frame
+      ? ['The sprite ', h('strong', {}, ICON_SPRITE), ', its first frame.']
+      : ['Lucarne’s, until the game has a sprite named ', h('strong', {}, ICON_SPRITE), '.']))
+    iconButton.textContent = frame ? 'Edit' : 'Draw'
+  }
+
   zipName.textContent = `${project.name}.zip`
   apkName.textContent = `${project.name}.apk`
   exeName.textContent = `${project.name}.exe`
   const panel = h('div', { id: 'build-platform', className: 'build-platform', role: 'tabpanel' },
     h('div', { className: 'build-row' }, last, reveal),
     h('div', { className: 'build-actions' }, status, button),
-    itch, android, windows, errors)
+    icon, itch, android, windows, errors)
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },
@@ -181,6 +203,7 @@ export function buildBuildPage(project: Project, session: Session) {
   onPage(async (p) => {
     if (p !== 'build') return
     showViewport()
+    showIcon()
     if (button.disabled) return
     try {
       const res = await fetch('/__lucarne/export', { cache: 'no-store' })

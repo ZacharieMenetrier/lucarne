@@ -4,7 +4,7 @@
 
 import { BOARD_GAP, shelfLayout } from '../board'
 import { BRUSH_SIZES, brushOffsets } from '../bitmap'
-import { BOARD_FILE, PALETTE_FILE, SETTINGS_FILE } from '../../../server/layout.mjs'
+import { BOARD_FILE, ICON_SPRITE, PALETTE_FILE, SETTINGS_FILE } from '../../../server/layout.mjs'
 import { colorToCss, hexToColor, isHex } from '../color'
 import { h, openDialog, textField, toast } from '../dialog'
 import { Editor, type Shading, type ToolId } from './editor'
@@ -18,12 +18,15 @@ import { HALF_BLACK, normalizeHex, type Project } from '../project'
 import { ChangedOnDisk } from '../storage'
 import { isPlaying } from '../play/play'
 import type { Session } from '../session'
-import { isFont, isTileset, shownName } from '../sprite'
+import { isFont, isTileset, newSprite, shownName } from '../sprite'
 import { SpriteList } from './spritelist'
 import { sheet } from '../sheet'
 import { tagColor } from '../tagcolors'
 import { View } from './view'
 import { renderOnChange } from '../model'
+
+/** The side of a new icon, in pixels (see drawIcon). */
+const ICON_SIDE = 32
 
 const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'pencil', label: 'Pencil', key: 'B' },
@@ -497,6 +500,23 @@ export class App {
   showSprite(name: string) {
     goTo('editor')
     openWhenThere(() => this.editor.sprites.has(name), () => this.list.focusSprite(name))
+  }
+
+  /**
+   * Opens the game's icon (the sprite ICON_SPRITE, which its apps take, see server/icon.mjs) to
+   * draw, made first when the game has none: 32 × 32, the size Windows shows an icon at most
+   * often, which the larger ones are a whole number of times (64, 256; Android's 416).
+   */
+  async drawIcon() {
+    goTo('editor')
+    if (this.editor.unread.has(ICON_SPRITE)) return toast(`The sprite “${ICON_SPRITE}” could not be read: fix or delete its files first.`)
+    if (!this.editor.sprites.has(ICON_SPRITE)) await this.list.create(newSprite(ICON_SPRITE, ICON_SIDE, ICON_SIDE))
+    openWhenThere(() => this.editor.sprites.has(ICON_SPRITE), () => this.list.focusSprite(ICON_SPRITE))
+  }
+
+  /** The game's icon, its first frame as the board holds it now (saved or not), or null. */
+  iconFrame() {
+    return this.editor.sprites.get(ICON_SPRITE)?.sprite.frames[0] ?? null
   }
 
   /** The game's tile size changed (settings): tilesets are cut differently. */

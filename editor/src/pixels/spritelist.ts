@@ -292,7 +292,7 @@ export class SpriteList {
   }
 
   /** Saves a new sprite or tileset and puts it on the board, in free space near the middle of the screen. */
-  private async create(sprite: Sprite) {
+  async create(sprite: Sprite) {
     try {
       await this.host.project.saveSprite(sprite)
     } catch (err) {

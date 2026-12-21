@@ -47,7 +47,7 @@ async function main() {
   buildStorePage(store, project, session, { app, world, music, sounds })
   if (storage.kind === 'server') {
     await new CodePage(project, session, world).load()
-    buildBuildPage(project, session)
+    buildBuildPage(project, session, app)
   }
   buildSettingsPage(storage, () => session.refreshSync(), {
     settings: () => project.settings,

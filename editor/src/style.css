@@ -3134,6 +3134,25 @@ body[data-page='build'] #build-page {
 .build-steps strong {
   font-weight: 600;
 }
+.build-icon {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.build-icon p {
+  flex: 1;
+  margin: 0;
+}
+.build-icon-picture {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+.build-icon-picture > canvas {
+  image-rendering: pixelated;
+}
 .build-errors {
   margin: 0;
   padding: 10px 12px;
