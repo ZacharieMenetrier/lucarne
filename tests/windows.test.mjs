@@ -41,6 +41,12 @@ function sheet(width, height, [r, g, b]) {
 }
 
 describe('the Windows app', () => {
+  it('ships without a dependency on the Visual C++ Redistributable', () => {
+    // Imported DLL names are stored as null-terminated strings in the player.
+    const dependency = player.toString('latin1').match(/(?:vcruntime|msvcp|msvcr)\d+(?:_\d+)?\.dll(?=\x00)/i)
+    expect(dependency?.[0]).toBeUndefined()
+  })
+
   it('is the player, then the web build, as the player finds it', async () => {
     const exe = await app({ 'game.json': '{ "columns": 9, "rows": 16, "tileSize": 8 }' })
     expect(exe.subarray(0, 2).toString('latin1')).toBe('MZ')
@@ -55,6 +61,14 @@ describe('the Windows app', () => {
 
   it('opens as big as the screen of a game whose game.json does not say', async () => {
     expect(gameIn(await app())).toMatchObject({ width: 320, height: 176 })
+  })
+
+  it.each([
+    ['{', { width: 320, height: 176 }],
+    ['{"columns":0,"rows":-1,"tileSize":"8"}', { width: 320, height: 176 }],
+    ['{"columns":256,"rows":128,"tileSize":64}', { width: 4096, height: 4096 }],
+  ])('uses the web player’s screen settings for %s', async (settings, size) => {
+    expect(gameIn(await app({ 'game.json': settings }))).toMatchObject(size)
   })
 
   it('is named after the game where Windows says what a program is', async () => {

@@ -18,7 +18,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_SCREEN, appId } from './android.mjs'
+import { parseScreenSettings, readSettings, screenSize } from '../runtime/screen-settings.mjs'
+import { appId } from './android.mjs'
 import { iconFrame, iconPicture } from './icon.mjs'
 import { SETTINGS_FILE } from './layout.mjs'
 
@@ -36,14 +37,15 @@ const ICON_RESOURCE = 3
 /** The game's app: `webFiles` are its web build's, [path, bytes]. */
 export async function windowsApp(gameDir, webFiles) {
   const name = path.basename(gameDir)
-  const settings = { ...DEFAULT_SCREEN, ...JSON.parse((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? '{}') }
+  const settings = readSettings((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? null)
+  const { width, height } = screenSize(parseScreenSettings(settings))
   const exe = Buffer.from(await fs.readFile(PLAYER_EXE))
   nameIn(exe, name)
   const frame = await iconFrame(gameDir)
   if (frame) for (const picture of iconPictures(exe)) drawIcon(exe, picture, iconPicture(frame, picture.size))
 
   let at = 0
-  const lines = [oneLine(name), appId(name), `${settings.columns * settings.tileSize}`, `${settings.rows * settings.tileSize}`]
+  const lines = [oneLine(name), appId(name), String(width), String(height)]
   for (const [file, data] of webFiles) {
     lines.push(`${file}\t${at}\t${data.length}`)
     at += data.length

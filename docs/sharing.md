@@ -66,13 +66,14 @@ for the rest itself: the account, the testers, the texts and pictures of the sto
 
 ## On Windows
 
-`build/<folder>.exe` is a program for Windows 10 and 11: the same files as the web build, played
-in a window, with or without a connection. It is one file, with nothing to install, to make it
-or to play it: it plays in Edge's WebView2, which comes with Windows. Send it, or upload it to
-itch.io as a Windows download.
+`build/<folder>.exe` is a single file for x64 Windows 10 and 11. It plays the web build in a
+window, with or without a connection. Building it requires no extra tools. The EXE includes its C
+runtime and uses Microsoft's WebView2, which is already installed on Windows 11 and most
+Windows 10 PCs. If WebView2 is missing, the player gives a link to install it. Send the EXE or
+upload it to itch.io as a Windows download.
 
-- **Its window** opens as large as the screen allows at a whole number of pixels per game
-  pixel. **F11** or **Alt+Enter** fills the screen, as does the game's own full screen.
+- **Its window** uses the same game resolution as the web build and opens at a whole number of
+  pixels per game pixel. **F11** or **Alt+Enter** fills the screen, as does the game's own full screen.
 - **Its name** is the game folder's, in its title bar and where Windows names programs.
 - **Its icon** is the first frame of the sprite named `icon`, when the game has one; otherwise
   Lucarne's logo. The tab shows it, as the Android tab does: the same sprite is both apps'

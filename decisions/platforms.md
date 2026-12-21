@@ -67,9 +67,10 @@
   build after its end, its name and its icon into it, in Node. The page is served from memory
   at an https origin, as on Android, so saves and online play work as in a browser; its saves are
   in `%LOCALAPPDATA%\<id>`, the id the Android app has.
-  **Why:** WebView2 comes with Windows 10 and 11, so the exe is under a megabyte and needs
-  nothing beside it; the people who make games here have no Rust, and the same web build plays
-  everywhere. **The files after the end** rather than in a resource: Windows runs a program and
+  **Why:** Windows 11 and most Windows 10 PCs already have WebView2, so the game can ship as
+  one small file. The player links its C runtime statically to avoid a separate redistributable.
+  The people who make games here have no Rust, and the same web build plays everywhere.
+  **The files after the end** rather than in a resource: Windows runs a program and
   ignores what follows it, so nothing has to be rewritten but the bytes appended. **The icon**
   is drawn over the player's in place: each size of it is an uncompressed picture, so a game's
   fits exactly where Lucarne's was, with no resource table to rebuild. **The window** is the

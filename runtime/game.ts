@@ -13,6 +13,7 @@ import { askRestart } from './scripts'
 import { DEFAULT_LAYER, parseLayers } from './layers'
 import { DEFAULT_TAG, parseTags } from './tags'
 import { freezeGame, gameFrozen } from './world'
+import * as screenSettings from './screen-settings.mjs'
 
 export interface Game {
   /**
@@ -72,30 +73,15 @@ export interface GameSettings {
   defaultLayer: string
 }
 
-/** 320 × 176 pixels: ×6 on a 1080p display, with thin bars above and below. */
-export const DEFAULT_COLUMNS = 20
-export const DEFAULT_ROWS = 11
-/** The most common tile size in pixel art: most games never set it. */
-export const DEFAULT_TILE_SIZE = 16
+export const { DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_TILE_SIZE, MAX_SCREEN_PIXELS } = screenSettings
 export const DEFAULT_SETTINGS: GameSettings = { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE, tags: [DEFAULT_TAG], collide: [[0, 0]], layers: [DEFAULT_LAYER], defaultLayer: DEFAULT_LAYER }
 
-/** The settings that are numbers. */
-type Sizes = 'columns' | 'rows' | 'tileSize'
-
 /** Bounds of each setting: the screen in tiles, the tile size in game pixels. */
-export const SETTING_LIMITS: Record<Sizes, { min: number; max: number }> = {
-  columns: { min: 1, max: 256 },
-  rows: { min: 1, max: 256 },
-  // 64 at most: a tileset is 8 tiles wide, and an image is 512 pixels at most.
-  tileSize: { min: 4, max: 64 },
-}
-
-/** The screen's width and height, in game pixels, at most this much. */
-export const MAX_SCREEN_PIXELS = 4096
+export const SETTING_LIMITS: Record<'columns' | 'rows' | 'tileSize', { min: number; max: number }> = screenSettings.SETTING_LIMITS
 
 /** The screen, in game pixels: what the game shows of the world. */
 export function screenSize(s: GameSettings): { width: number; height: number } {
-  return { width: s.columns * s.tileSize, height: s.rows * s.tileSize }
+  return screenSettings.screenSize(s)
 }
 
 /** What is wrong with these settings, for a person to read, or null if nothing is. */
@@ -116,27 +102,9 @@ export function settingsError(s: GameSettings): string | null {
 
 /** Reads game.json (null: no file), tolerating missing or wrong fields: they get their default. */
 export function parseSettings(text: string | null): GameSettings {
-  let raw: Record<string, unknown> = {}
-  if (text !== null) {
-    try {
-      const parsed = JSON.parse(text) as unknown
-      if (parsed && typeof parsed === 'object') raw = parsed as Record<string, unknown>
-    } catch {
-      // A broken file counts as no file: the defaults.
-    }
-  }
-  const whole = (v: unknown, min: number, max: number) =>
-    typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null
-  const read = (key: Sizes) => {
-    const { min, max } = SETTING_LIMITS[key]
-    return whole(raw[key], min, max)
-  }
-  const tileSize = read('tileSize') ?? DEFAULT_TILE_SIZE
-  const fit = (n: number) => Math.min(n, Math.floor(MAX_SCREEN_PIXELS / tileSize))
+  const raw = screenSettings.readSettings(text)
   return {
-    columns: fit(read('columns') ?? DEFAULT_COLUMNS),
-    rows: fit(read('rows') ?? DEFAULT_ROWS),
-    tileSize,
+    ...screenSettings.parseScreenSettings(raw),
     ...parseTags(raw),
     ...parseLayers(raw),
   }
