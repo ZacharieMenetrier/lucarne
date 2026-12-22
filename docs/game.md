@@ -5,8 +5,9 @@
 **Play**, at the right of the top bar (⌘↵), plays the game in the editor. Esc pauses and resumes, ■ goes back
 to the editor. The arrows move, the letters under the left hand are the pad's buttons, and
 gamepads, fingers and the mouse work too (see [Input](input.md#input)). The play bar shows how long an update and a frame take (an update
-has 16.7 ms), the seed of this Play, the game's type errors when it has some, and a **Saves**
-menu (see [Saves](#saves)). A game whose updates take longer than 16.7 ms slows down rather than
+has 16.7 ms), the seed of this Play, the game's type errors when it has some, a **Saves**
+menu (see [Saves](#saves)) and the **Log** of what the code writes with `log()` (see
+[Logging](testing.md#logging)). A game whose updates take longer than 16.7 ms slows down rather than
 stutter: each frame still shows one update, and the time that could not be caught up is dropped.
 
 A game is made of **actors**, things in the world (one file each in `actors/`), and

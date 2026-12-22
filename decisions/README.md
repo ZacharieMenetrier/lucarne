@@ -7,7 +7,7 @@ down a new decision here, in the file of its area, when it is made.
 | File | Area |
 | --- | --- |
 | [platforms.md](platforms.md) | Pure 2D, with and without the server, npm, the app, releases, the site, a person and an AI at once |
-| [agents.md](agents.md) | Shared agent instructions, game guidance, and browser testing |
+| [agents.md](agents.md) | Shared agent instructions, game guidance, browser testing, `log()` |
 | [ui.md](ui.md) | What the engine gives a game's UI, no engine pause |
 | [input.md](input.md) | A SNES pad named by position, pointers, touch controls |
 | [online.md](online.md) | Online coop by streaming, the meeting point, never billed |

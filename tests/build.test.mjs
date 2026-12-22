@@ -198,10 +198,11 @@ describe('the rules of game code', () => {
   })
 
   it('refuse the time, randomness, storage and screen the engine owns, unless the file declares its own', async () => {
-    expect(await broken({ 'code/a.ts': 'export const r = Math.random()\nexport const t = Date.now()\nsetTimeout(() => {}, 1)\n' })).toEqual([
+    expect(await broken({ 'code/a.ts': 'export const r = Math.random()\nexport const t = Date.now()\nsetTimeout(() => {}, 1)\nconsole.log(1)\n' })).toEqual([
       'code/a.ts:1:18 Math.random breaks replays: use random() from lucarne.',
       'code/a.ts:2:18 Date is not available to games: the engine owns time, storage and the screen.',
       'code/a.ts:3:1 setTimeout is not available to games: the engine owns time, storage and the screen.',
+      "code/a.ts:4:1 console is not available to games: use log() from lucarne, shown in Play's Log.",
     ])
     // A name of its own, a property named so, a type: fine.
     const ok = await build({ 'code/a.ts': 'const Date = 3\nexport const o = { window: 1, fetch: Date }\nexport const p = o.window\nexport type T = Promise<number>\n' })

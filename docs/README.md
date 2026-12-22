@@ -35,6 +35,7 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   occupied by its scripts every update.
 - Actors come from the maps or from `spawn(Hero, { x, y })`, never `new`. Reuse goes through
   `extends` and plain functions in `code/`; there are no components and no module state.
+- `log()` shows values in Play's Log and to `lucarne.step()` ([Logging](testing.md#logging)).
 - Game code has no `async`, no `Math.random` (`random()` is seeded), no timers and no DOM.
   Misuse fails loudly: at build time when it can, otherwise at the line that did it, saying
   what to do instead.
@@ -69,6 +70,6 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [players.md](players.md) | Players, each one's screen, playing online |
 | [music.md](music.md) | The Music page, songs, instruments, playing music |
 | [sounds.md](sounds.md) | The Sounds page, sound effects, volume |
-| [testing.md](testing.md) | Playing and checking a game from a script (`window.lucarne`) |
+| [testing.md](testing.md) | Playing and checking a game from a script (`window.lucarne`), `log()` |
 | [editor.md](editor.md) | Running the editor, the editor online, its pages, controls, the Code page |
 | [sharing.md](sharing.md) | The web build (itch.io), the Android app (Google Play), the Windows app, syncing with GitHub |

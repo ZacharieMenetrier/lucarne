@@ -18,7 +18,7 @@
 // the display refreshes, a picture can be sent to a guest, and `draw()` runs 60 times a
 // second whatever the display.
 
-import { blame, inPhase } from './phase'
+import { authored, inPhase } from './phase'
 import { canvasPainter } from './canvas'
 import { paintPicture } from './frame'
 import { editedCells, worldText } from './maps'
@@ -82,15 +82,6 @@ let recorded = 0
 let turn = 0
 const near: Track[] = []
 const candidates: Track[] = []
-
-/** Runs a piece of game code, naming `who` if it throws. */
-function blamed(who: string, fn: () => void) {
-  try {
-    fn()
-  } catch (err) {
-    throw blame(err, who)
-  }
-}
 
 /**
  * Records a picture for each viewer (player 1 first): `ground` is the game service's `draw()`,
@@ -161,7 +152,7 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
         const calls: Call[] = []
         let read = false
         const r = reachOf(() => {
-          read = recordCalls(calls, viewer, () => blamed(k.label(), () => a.draw!()))
+          read = recordCalls(calls, viewer, () => authored(k.label(), () => a.draw!()))
         })
         noteReach(r)
         const d: Drawn = { order: k.order, x: k.x, y: k.y, fx: between ? k.fromX : k.x, fy: between ? k.fromY : k.y, layer: k.layer, calls }
@@ -182,12 +173,12 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
   if (ground) {
     inPhase('draw', () => {
       const calls: Call[] = []
-      const read = recordCalls(calls, first, () => blamed('service game', ground))
+      const read = recordCalls(calls, first, () => authored('service game', ground))
       for (const v of viewers) groundOf.set(v, calls)
       if (read) for (const v of viewers) {
         if (v === first) continue
         const mine: Call[] = []
-        recordCalls(mine, v, () => blamed('service game', ground))
+        recordCalls(mine, v, () => authored('service game', ground))
         groundOf.set(v, mine)
       }
     })
@@ -217,7 +208,7 @@ export function recordPictures(viewers: readonly Viewer[], ground?: () => void, 
       seen.push(d)
     })
     const uiCalls: Call[] = []
-    if (ui) inPhase('ui', () => recordCalls(uiCalls, v, () => blamed('service game', ui)))
+    if (ui) inPhase('ui', () => recordCalls(uiCalls, v, () => authored('service game', ui)))
     const cells = new Map<string, string>()
     editedCells(left, top, right, bottom, cells)
     next.set(v, { update: now, ms, camera: { x: at.x, y: at.y, fx, fy }, ground: groundOf.get(v) ?? [], actors: seen, ui: uiCalls, world, cells })

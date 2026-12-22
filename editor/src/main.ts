@@ -23,6 +23,7 @@ import { CodePage } from './code/codepage'
 import { enablePages } from './menu'
 import { buildBuildPage } from './play/buildpage'
 import { Player } from './play/play'
+import { openCode, setOpenCode } from './code/codelinks'
 
 async function main() {
   keepIOSEdge()
@@ -49,6 +50,7 @@ async function main() {
   buildStorePage(store, project, session, { app, world, music, sounds })
   if (storage.kind === 'server') {
     await new CodePage(project, session, world).load()
+    openPlace(params)
     buildBuildPage(project, session, app)
   }
   buildSettingsPage(storage, () => session.refreshSync(), {
@@ -70,11 +72,21 @@ async function main() {
   })
 }
 
+/** ?open=actors/hero.ts:5:3, where ?play sends a click on a line of code: opens it, once. */
+function openPlace(params: URLSearchParams) {
+  const m = /^(.+):(\d+):(\d+)$/.exec(params.get('open') ?? '')
+  if (!m) return
+  history.replaceState(null, '', location.pathname)
+  openCode?.(m[1], Number(m[2]), Number(m[3]))
+}
+
 /** ?play: the game alone, from files it only reads. */
 async function playAlone(params: URLSearchParams) {
   const project = new Project(playOnly(await openStorage()))
   await project.load()
   const player = new Player(project, async () => {}, () => location.assign(location.pathname))
+  // A line of the code opens in the editor, which is another page here (see `openPlace`).
+  setOpenCode((path, line = 1, col = 1) => location.assign(`${location.pathname}?open=${encodeURIComponent(`${path}:${line}:${col}`)}`))
   const seed = Number(params.get('seed'))
   await player.play(params.has('seed') && Number.isInteger(seed) && seed >= 0 ? { seed } : {})
 }

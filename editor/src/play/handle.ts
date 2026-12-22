@@ -41,26 +41,27 @@ export function plain(v: unknown, depth = 0): unknown {
  * then its plain fields as they are now; and its box where it is in the world, to check walls
  * without a picture. */
 export function describeActors() {
-  return worldActors()
-    .filter((t) => !t.removed)
-    .map((t) => {
-      const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, id: t.id, map: t.map, x: round(t.x), y: round(t.y), layer: t.layer }
-      // Its own freeze or its map's: whether it runs (game.frozen is said by step).
-      if (trackOf(t).frozen) out.frozen = true
-      if (t.looping) out.looping = t.looping.name
-      const fields = t as unknown as Record<string, unknown>
-      for (const d of schemaOf(t.constructor).declarations) out[d.name] = plain(fields[d.name]) ?? null
-      for (const [k, v] of Object.entries(t)) {
-        if (k in out) continue
-        const p = plain(v)
-        if (p !== undefined) out[k] = p
-      }
-      if (t.box) {
-        const { x, y, width, height, tag } = t.box
-        out.box = { x: round(t.x + x), y: round(t.y + y), width, height, tag }
-      }
-      return out
-    })
+  return worldActors().filter((t) => !t.removed).map(describeActor)
+}
+
+/** One actor, as `describeActors` lists it. */
+export function describeActor(t: Actor) {
+  const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, id: t.id, map: t.map, x: round(t.x), y: round(t.y), layer: t.layer }
+  // Its own freeze or its map's: whether it runs (game.frozen is said by step).
+  if (trackOf(t).frozen) out.frozen = true
+  if (t.looping) out.looping = t.looping.name
+  const fields = t as unknown as Record<string, unknown>
+  for (const d of schemaOf(t.constructor).declarations) out[d.name] = plain(fields[d.name]) ?? null
+  for (const [k, v] of Object.entries(t)) {
+    if (k in out) continue
+    const p = plain(v)
+    if (p !== undefined) out[k] = p
+  }
+  if (t.box) {
+    const { x, y, width, height, tag } = t.box
+    out.box = { x: round(t.x + x), y: round(t.y + y), width, height, tag }
+  }
+  return out
 }
 
 /**

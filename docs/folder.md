@@ -70,7 +70,7 @@ Every change is saved automatically, about 0.4 s after the last stroke.
 and again just before playing, then checks it, in three layers that each block:
 
 1. **The rules** (the engine's `server/rules.mjs`), with `file:line:col`: no `async`, `await` or
-   `for await`; no `Math.random`, `Date`, `performance`, `setTimeout`, `setInterval`,
+   `for await`; no `console` (`log()` instead, [Logging](testing.md#logging)), `Math.random`, `Date`, `performance`, `setTimeout`, `setInterval`,
    `requestAnimationFrame`, `queueMicrotask`, `Promise`, `fetch`, `XMLHttpRequest`,
    `WebSocket`, `window`, `document`, `globalThis`, `localStorage`, `sessionStorage` or
    `indexedDB` (unless the file declares its own); no endless loop (`for (;;)`, `while

@@ -108,6 +108,7 @@ depending on how often it is drawn, at the line that does it:
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
 | `random()` | everywhere but `draw()`, `ui()`, `until` conditions, the `look` of `camera.follow`, `render.ts` | throws |
+| `log()` | everywhere | |
 | `use()`, `animation()` | in fields and methods | throws at the top of a file |
 
 The top of a file may define constants, load sprites, sounds and fonts, and declare

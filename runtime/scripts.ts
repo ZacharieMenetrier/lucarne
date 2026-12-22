@@ -472,14 +472,27 @@ class WaitTap extends Taking {
   }
 }
 
+/** The script whose until condition is read now (`log()` names its owner). */
+let asking: Task | null = null
+
+/** The owner of that script, or null. */
+export function askingOwner(): OwnerState | null {
+  return asking?.owner ?? null
+}
+
 class WaitUntil extends Waiting {
   constructor(readonly condition: () => boolean) {
     super()
   }
-  ready() {
+  ready(t: Task) {
     // Never in the update it was yielded in, even if already true: the wake phase only looks at
     // the scripts that waited before it began (docs/scripts.md, "No same-update reactions").
-    return inPhase('condition', this.condition) === true
+    asking = t
+    try {
+      return inPhase('condition', this.condition) === true
+    } finally {
+      asking = null
+    }
   }
   label() {
     return 'until'

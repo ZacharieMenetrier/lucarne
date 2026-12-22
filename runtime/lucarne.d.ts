@@ -1127,6 +1127,14 @@ export declare const time: {
   /** Milliseconds since the game started. */
   readonly ms: number;
 };
+/**
+ * Writes values in Play's Log, with the update, who logged them and the line of code:
+ * `log('hit', this.health)`. Numbers, texts, lists, sprites; an actor (`log(this)`) shows its
+ * values. They are kept as they are now, whatever they become later. A line that logs at every
+ * update stays one row, with its last values and a count. Works everywhere, `draw()` included.
+ * An exported game logs nothing.
+ */
+export declare function log(...values: unknown[]): void;
 export declare const saves: {
   /** The value saved under `key` (a copy: changing it changes no save), or null. */
   read(key: string): unknown;

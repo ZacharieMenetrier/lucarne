@@ -3405,6 +3405,91 @@ button.icon.play-toggle.active {
   height: 16px;
   margin-right: -4px;
 }
+/* The Log's button, lit as Info and Boxes are, with how many rows are new while it is closed. */
+.play-log-button {
+  gap: 6px;
+}
+.play-log-button.active {
+  background: rgba(65, 166, 246, 0.14);
+  color: var(--accent);
+}
+.play-log-new {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 11px;
+  text-align: center;
+}
+.play-log-new[hidden] {
+  display: none;
+}
+/* Under the game, which takes the space left. */
+.play-log {
+  flex: none;
+  height: min(200px, 40%);
+  overflow: auto;
+  padding: 6px 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.play-log[hidden],
+.play-log-empty[hidden] {
+  display: none;
+}
+.play-log-empty {
+  padding: 4px 12px;
+  color: var(--muted);
+}
+.play-log-row {
+  display: grid;
+  grid-template-columns: 52px 160px 1fr auto auto;
+  gap: 12px;
+  padding: 1px 12px;
+}
+.play-log-row:hover {
+  background: var(--panel-2);
+}
+.play-log-tick,
+.play-log-by,
+.play-log-count {
+  color: var(--muted);
+}
+.play-log-tick {
+  text-align: right;
+}
+.play-log-by {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-log-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.play-log-place {
+  color: var(--accent);
+  cursor: pointer;
+}
+.play-log-place:hover {
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .play-log-row {
+    grid-template-columns: 40px 1fr auto;
+  }
+  .play-log-by {
+    display: none;
+  }
+  .play-log-place {
+    grid-column: 2 / -1;
+  }
+}
 /* The controls of the game's time, together on a sunken strip like the pages', its icons in
    the text's color: what is used while playing. */
 .play-transport {

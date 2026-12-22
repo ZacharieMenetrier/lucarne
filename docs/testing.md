@@ -32,7 +32,8 @@ the code has type errors, `step` and `play` reject with them.
 
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
-                                    // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
+                                    // → { ticks, frozen, actors, sounds: ['jump'], log }: the sounds played, not heard;
+                                    //   what log() wrote during these updates
 await lucarne.step(60, { 1: ['right'], 2: ['south'] })    // each player's buttons
 await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger at (40, 20) on the screen: a tap
                                     // (down: false hovers, as the mouse; a list keeps each pointer's id
@@ -52,6 +53,7 @@ lucarne.boxes()               // [{ actor: 'slime', id, kind: 'box' | 'area', ta
 lucarne.services()            // { inventory: { coins: 3, items: ['key'], changed: 'signal' }, … }
 lucarne.ui()                  // the text on player 1's screen: ['♥ 3', 'Want a sword?']
 lucarne.scripts()             // what each script waits on: [{ by: 'service dialogue', waiting: 'press south' }]
+lucarne.log()                 // Play's Log: [{ tick: 412, by: 'guard k3f9a2x1', values: ['hit', 3], at: 'actors/guard.ts:24', count: 1 }]
 lucarne.saves()               // { slot1: { … } }: lucarne.saves.set(key, value), .remove(key), .clear()
 lucarne.seed()                // the seed of this Play
 await lucarne.play({ seed })  // the game again from scratch, with that seed (a fresh one without)
@@ -66,6 +68,31 @@ An actor shows its declared values, then its plain fields that have a JSON form 
 box as `{ x, y, width, height, tag }`, a signal as `"signal"`); `wait` in `scripts()` says the
 updates left. In play mode, the **Boxes** toggle (the cube, next to Info) draws the boxes over the game: physics boxes
 outlined, areas filled, in their tag's color.
+
+## Logging
+
+`log()` writes values from the game's code, to see what it does while it plays:
+
+```ts
+import { log } from 'lucarne'
+
+log('hit', this.health)    // texts, numbers, lists, sprites
+log(this)                  // an actor, with its values
+```
+
+**Log**, in the play bar, opens a panel under the game with a row for each: the update, who
+logged, the values, and the line of code, which a click opens. The button counts the new rows
+while the panel is closed.
+
+- It works everywhere, `draw()`, `ui()` and `until` conditions included: it never changes the game.
+- Values are kept as they are at that moment.
+- A line that logs at every update stays one row, with its last values and how many times (×86).
+- Each Play starts it empty; it keeps the last 1,000 rows.
+- Online, the host runs the game: what it logs shows on the host's machine.
+- An exported game logs nothing. `console` is a build error.
+
+`lucarne.log()` gives the same rows to a script, and `lucarne.step()` those of its own updates,
+always rows of their own.
 
 If the game has no file in `actors/`, `services/` or `code/` yet, ▶ says so, and
 where to write the first actor.

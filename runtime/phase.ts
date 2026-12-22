@@ -82,6 +82,27 @@ export function refusal(what: string): string {
 
 const blamed = Symbol('lucarne.blame')
 
+/** Whose drawing or condition runs now: `log()` names it. A script's owner is known by scripts.ts. */
+let author: string | null = null
+
+/** Runs `who`'s code outside its scripts (its draw, its until condition), named if it throws. */
+export function authored<T>(who: string, fn: () => T): T {
+  const before = author
+  author = who
+  try {
+    return fn()
+  } catch (err) {
+    throw blame(err, who)
+  } finally {
+    author = before
+  }
+}
+
+/** Whose code `authored` runs now, or null. */
+export function authorNow(): string | null {
+  return author
+}
+
 /** Notes who an error comes from, unless something closer noted it first. */
 export function blame(err: unknown, who: string): unknown {
   if (err && typeof err === 'object' && !(blamed in err)) {

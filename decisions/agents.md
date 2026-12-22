@@ -13,3 +13,11 @@
   Games use the same `?play` and `window.lucarne` interface from a browser console or script.
   **Why:** the work can move between agents and people, with the same fixture and checks.
   **Rejected:** requiring a particular browser pane, vendor hooks, or an agent-specific game skill.
+- **`log()`, shown in Play** (2026-12-22): game code writes values with `log()`; Play shows them
+  in a panel, with who logged, the update and the line, and `lucarne.step()` returns them. An
+  exported game logs nothing.
+  **Why:** a person sees it without the browser's tools, an AI without a picture, and both see
+  the same rows. A line that logs at every update is one row, so that it does not hide the rest.
+  **Rejected:** `console.log` (it knows neither the actor nor the update, and shows out of the
+  editor); a field to type commands in (what it changed would be neither in the code nor in the
+  seed); levels, filters and settings.

@@ -42,6 +42,9 @@ import { IndexedSaves } from './saves'
 import { mapStack, type CodePlace, type SourceMap } from '../code/code'
 import { openCode } from '../code/codelinks'
 import { describeActors, describeBoxes, describeServices } from './handle'
+import { PlayLog, plainRow } from './log'
+import { LogPanel } from './logpanel'
+import { keepLog } from '../../../runtime/log'
 import { readText, type Storage } from '../storage'
 import { ACTORS_DIR, GAME_CODE_FILE } from '../../../server/layout.mjs'
 
@@ -99,6 +102,11 @@ export class Player {
   private readonly updateValue: HTMLElement
   private readonly drawValue: HTMLElement
   private readonly errorsLabel: HTMLElement
+  /** What the game wrote with log(), and the panel that shows it. */
+  readonly log = new PlayLog()
+  private readonly logPanel: LogPanel
+  /** The source map of the game.js that plays: the server's own changes when the code is saved. */
+  private sourceMap: SourceMap | null = null
   private readonly savesButton: HTMLButtonElement
   private readonly savesMenu: HTMLElement
   private readonly closeSaves: () => void
@@ -200,18 +208,19 @@ export class Player {
       html: icon('boxes'),
       onclick: () => this.toggleBoxes(),
     })
+    this.logPanel = new LogPanel(this.log, (p) => this.openPlace(p))
     this.closeSaves = dropdown(saves, this.savesButton, this.savesMenu, () => this.renderSaves())
     this.root = h('div', { id: 'play-mode', hidden: true },
       h('header', { className: 'page-bar play-bar' },
         this.status,
-        this.boxesButton, this.infoButton,
+        this.boxesButton, this.infoButton, this.logPanel.button,
         this.hz, this.online, this.errorsLabel,
         h('span', { className: 'spacer' }),
         saves,
         h('div', { className: 'play-transport', role: 'group', 'aria-label': 'Time' },
           this.restartButton, this.pauseButton, this.stepButton),
         stop),
-      this.stage)
+      this.stage, this.logPanel.panel)
     document.body.append(this.root)
     this.resize.observe(this.stage)
 
@@ -241,6 +250,7 @@ export class Player {
     ;(document.activeElement as HTMLElement | null)?.blur()
     this.runner?.stop()
     this.runner = null
+    this.log.start(null)
     this.show(true)
     this.say('Loading…')
     try {
@@ -248,6 +258,7 @@ export class Player {
       await useEngine(async () => {
         const code = await this.loadCode()
         if (code === null) return
+        this.sourceMap = await this.loadSourceMap()
         const data = await gameDataFrom(this.project)
         // A shader that does not compile blocks Play as a type error does, listed with them.
         const broken = shaderErrors(data.shaders ?? [])
@@ -283,9 +294,11 @@ export class Player {
       this.runner = null
       this.renderBar()
       this.say(`The game stopped on an error:\n\n${describeGameError(err, runner.seed)}`, true)
-      void this.showPlaces(err)
+      this.showPlaces(err)
     }, (s) => playGame(data, load, s), seed ?? freshSeed(), size)
     this.runner = runner
+    this.log.start(this.sourceMap)
+    keepLog((values, by, tick) => this.log.write(values, by, tick, new Error().stack ?? ''))
     this.say(null)
     this.fit()
     await runner.start()
@@ -332,6 +345,7 @@ export class Player {
     this.cancelled = true
     this.runner?.stop()
     this.runner = null
+    keepLog(null)
     this.show(false)
     this.stopped()
   }
@@ -391,6 +405,7 @@ export class Player {
   private show(on: boolean) {
     this.root.hidden = !on
     document.body.dataset.playing = String(on)
+    this.logPanel.follow(on)
     clearInterval(this.timingsTimer)
     if (on) this.timingsTimer = window.setInterval(() => this.renderTimings(), 500)
     this.closeSaves()
@@ -458,17 +473,9 @@ export class Player {
    * its source map, which the server keeps): links that open the Code page there. Without
    * the server (no source), the frames of game.js as they are.
    */
-  private async showPlaces(err: unknown) {
+  private showPlaces(err: unknown) {
     const stack = err instanceof Error ? (err.stack ?? '') : ''
-    let places: CodePlace[] = []
-    if (this.storage.kind === 'server') {
-      try {
-        const res = await fetch('/__lucarne/build/map', { cache: 'no-store' })
-        if (res.ok) places = mapStack(stack, (await res.json()) as SourceMap)
-      } catch {
-        // No map: the frames stay unmapped.
-      }
-    }
+    const places = this.sourceMap ? mapStack(stack, this.sourceMap) : []
     if (!places.length) {
       const frames = stackOf(err)
       if (frames) this.message.append(h('pre', { className: 'muted' }, frames.trim()))
@@ -477,11 +484,25 @@ export class Player {
     this.message.append(h('div', { className: 'play-error-places' }, ...places.map((p) => h('div', {},
       h('a', {
         className: 'play-error-place',
-        onclick: () => {
-          this.stop()
-          openCode?.(p.file, p.line, p.col)
-        },
+        onclick: () => this.openPlace(p),
       }, `${p.file}:${p.line}:${p.col}`)))))
+  }
+
+  /** Leaves the game for a line of its code, on the Code page. */
+  private openPlace(p: CodePlace) {
+    this.stop()
+    openCode?.(p.file, p.line, p.col)
+  }
+
+  /** The source map of the game.js just built, or null without the server: places stay unmapped. */
+  private async loadSourceMap(): Promise<SourceMap | null> {
+    if (this.storage.kind !== 'server') return null
+    try {
+      const res = await fetch('/__lucarne/build/map', { cache: 'no-store' })
+      return res.ok ? ((await res.json()) as SourceMap) : null
+    } catch {
+      return null
+    }
   }
 
   /** Shows a message in the game's place (text, or what to show as it is), or the game again (null). */
@@ -635,7 +656,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  * mode. Everything works with the page hidden: the game only moves when told to.
  *
  *   await lucarne.step(60, ['right'])   // one second with "right" held, then shows the result
- *                                       // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
+ *                                       // → { ticks, frozen, actors, sounds: ['jump'], log }: the sounds played, not heard; what log() wrote
  *   await lucarne.step(60, { 1: ['right'], 2: ['south'] })    // each player's buttons
  *   await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger on the screen (game pixels): a tap
  *   await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
@@ -682,11 +703,12 @@ function installHandle(player: Player) {
     async step(count = 1, buttons: Hold | Record<number, Hold> = []) {
       checkTypes()
       heardSounds()
+      player.log.mark()
       const r = runner()
       const done = r.step(count, buttons)
       player.renderBar()
       await done
-      return { ticks: time.ticks, frozen: gameFrozen(), actors: describeActors(), sounds: heardSounds() }
+      return { ticks: time.ticks, frozen: gameFrozen(), actors: describeActors(), sounds: heardSounds(), log: player.log.sinceMark().map(plainRow) }
     },
     async play(options: { seed?: number } = {}) {
       await player.play(options)
@@ -717,6 +739,8 @@ function installHandle(player: Player) {
     camera: () => ({ x: camera.x, y: camera.y, map: camera.map }),
     ui: () => writtenText().map((t) => t.text),
     scripts: waitingScripts,
+    /** Every row of Play's Log. */
+    log: () => player.log.rows.map(plainRow),
     saves,
     seed: () => runner().seed,
     typeErrors: () => player.typeErrors.map((e) => ({ ...e })),

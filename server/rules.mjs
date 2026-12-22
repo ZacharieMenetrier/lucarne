@@ -5,6 +5,7 @@
 // - No async: game code waits with scripts (function*), never with promises.
 // - No foreign time, randomness, storage or screen: the engine owns them, so that a game plays
 //   the same on every display and from the same seed.
+// - No console: `log()` shows in Play who logged and when.
 // - No endless loop without a yield: it would freeze the game.
 // - Services are services/<name>.ts, actors actors/<name>.ts, each its default export.
 // - In actors/ and services/, the class is named after its file in PascalCase.
@@ -209,6 +210,7 @@ function checkName(node, parent, key, declared, report) {
     if (!parent.computed && p.type === 'Identifier' && p.name === 'random') report(parent.start, 'Math.random breaks replays: use random() from lucarne.')
     return
   }
+  if (name === 'console') report(node.start, "console is not available to games: use log() from lucarne, shown in Play's Log.")
   if (FOREIGN.has(name)) report(node.start, `${name} is not available to games: the engine owns time, storage and the screen.`)
 }
 
