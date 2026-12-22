@@ -17,7 +17,6 @@
 // Play is. Each file is written whole and then renamed, once all are
 // made, so build/ never holds half a build.
 
-import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { androidApp, keyPath } from './android.mjs'
 import { BOARD_FILE, EDITOR_FILES, EDITOR_FOLDERS, GAME_CODE_FILE, isEditorFile } from './layout.mjs'
 import { replaceFile } from './replace.mjs'
+import { revealFile } from './reveal.mjs'
 import { windowsApp } from './windows.mjs'
 import { zipOf } from './zip.mjs'
 
@@ -65,12 +65,7 @@ export async function revealBuild(gameDir, platform) {
   const built = PLATFORMS[platform].map((kind) => builds[kind]).find(Boolean)
   if (!built) return false
   const abs = path.join(gameDir, built.path)
-  const [cmd, args] =
-    process.platform === 'darwin' ? ['open', ['-R', abs]]
-    : process.platform === 'win32' ? ['explorer', [`/select,${abs}`]]
-    : ['xdg-open', [path.dirname(abs)]]
-  // explorer exits with 1 even when it opened the folder: its exit code says nothing.
-  await new Promise((resolve, reject) => execFile(cmd, args, (err) => (err && process.platform !== 'win32' ? reject(err) : resolve())))
+  await revealFile(abs)
   return true
 }
 

@@ -2,7 +2,7 @@
 
 The editor, a web app served by `lucarne dev` (or built into `dist/` for the online
 editor, which runs without it). `src/` holds the shell and what the pages share; each page has its folder:
-`pixels/`, `world/`, `music/`, `sounds/`, `languages/`, `code/`, `store/`, and `play/` (Play, `window.lucarne`, the
+`pixels/`, `world/`, `music/`, `sounds/`, `languages/`, `code/`, `store/`, `plugins/`, and `play/` (Play, `window.lucarne`, the
 web build's player). Every file starts with a comment saying what it is: `head -3` is the map.
 `fonts/` and `sounds/` are presets a new font or sound starts from, copied into the game.
 
@@ -17,7 +17,7 @@ web build's player). Every file starts with a comment saying what it is: `head -
   same on every page; undo is `history.ts`.
 - **The same build runs with and without the server.** Without the local server it works from the
   browser's storage (OPFS) and syncs with GitHub (`github.ts`): no building code, no Code page,
-  no Build page there. Check what a change does when `storage.ts` is OPFS.
+  no Build page, no plugins there. Check what a change does when `storage.ts` is OPFS.
 - **Names and places come from the server's files**: `server/names.mjs` (one rule for every
   name) and `server/layout.mjs` (the game folder). Never write a folder name or a name rule here.
 - The look of every page is `src/style.css`; icons are `src/icons.ts` (Material Symbols).

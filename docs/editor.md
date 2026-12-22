@@ -61,7 +61,8 @@ controls below), **World** (every map at its place: [The World page](world.md)),
 ([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)), **Languages** ([Languages](languages.md)) and, with `lucarne dev`, **Code**
 ([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
 holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, the layers, the
-collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md)).
+collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md))
+and **Plugins** ([Plugins](plugins.md)): tools with a tab of their own, after Code.
 
 ## The Community page
 

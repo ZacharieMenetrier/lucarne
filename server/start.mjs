@@ -12,6 +12,7 @@ import { createServer } from 'vite'
 import { lucarneFs } from './fs-plugin.mjs'
 import { writeGameGuide, writeGameTypes } from './gametypes.mjs'
 import { lucarneMeet } from './meet.mjs'
+import { PLUGINS_DIR, lucarnePlugins } from './plugins.mjs'
 import { lucarneStore } from './store.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -22,12 +23,12 @@ const editorRoot = path.join(engineRoot, 'editor')
  * Serves the editor on `gameDir` (made if missing) at `http://localhost:<port>`, and resolves
  * with Vite's server (`close()` stops it). Fails with a message for a person when the folder
  * is inside the engine or the port is taken.
- * @param {{ gameDir: string, port: number, localMeet?: boolean, localStore?: string, cacheDir?: string }} options
+ * @param {{ gameDir: string, port: number, localMeet?: boolean, localStore?: string, cacheDir?: string, pluginsDir?: string }} options
  *   `localMeet`: a meeting point on this computer (see meet.mjs). `localStore`: the folder of a
  *   store on this computer, or the address of one built (see store.mjs). `cacheDir`: where Vite keeps what it prepares,
- *   when the engine's own folder is not writable (the app's).
+ *   when the engine's own folder is not writable (the app's). `pluginsDir`: the person's own, except in tests (see plugins.mjs).
  */
-export async function start({ gameDir, port, localMeet = false, localStore, cacheDir }) {
+export async function start({ gameDir, port, localMeet = false, localStore, cacheDir, pluginsDir = PLUGINS_DIR }) {
   gameDir = path.resolve(gameDir)
   if (gameDir === engineRoot || gameDir.startsWith(engineRoot + path.sep)) {
     throw new Error('The game folder must be outside the Lucarne repo, e.g. `npm run dev -- ../my-game`.')
@@ -41,8 +42,8 @@ export async function start({ gameDir, port, localMeet = false, localStore, cach
     configFile: false,
     root: editorRoot,
     ...(cacheDir ? { cacheDir } : {}),
-    // A local meeting point and store first: their routes are under /__lucarne too.
-    plugins: [...(localMeet ? [lucarneMeet()] : []), ...(localStore ? [lucarneStore(localStore)] : []), lucarneFs(gameDir)],
+    // The files' routes last: they answer everything under /__lucarne that the others did not.
+    plugins: [...(localMeet ? [lucarneMeet()] : []), ...(localStore ? [lucarneStore(localStore)] : []), lucarnePlugins(pluginsDir, path.basename(gameDir)), lucarneFs(gameDir)],
     // Only this computer reaches it: the server reads and writes the game folder; an editor
     // elsewhere has its own storage, synced through GitHub.
     server: { port, host: 'localhost', strictPort: true },

@@ -16,7 +16,7 @@ try {
     // Vite can exit the process after handling SIGTERM itself.
     process.once('exit', () => rmSync(fixture, { recursive: true, force: true, maxRetries: 3 }))
     await fs.cp(path.join(root, 'tests/example-game'), fixture, { recursive: true })
-    server = await start({ gameDir: fixture, port: 5174, localMeet: arg === '--local-meet', cacheDir: path.join(fixture, '.vite') })
+    server = await start({ gameDir: fixture, port: 5174, localMeet: arg === '--local-meet', cacheDir: path.join(fixture, '.vite'), pluginsDir: path.join(fixture, '.plugins') })
     console.log(`Lucarne test game: ${fixture}`)
   } else if ((name === 'web-build' && !extra.length) || (name === 'site' && !arg)) {
     const site = name === 'site'

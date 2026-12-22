@@ -5,9 +5,9 @@
 import { h } from './dialog'
 import { icon } from './icons'
 
-export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'languages' | 'code' | 'store' | 'build' | 'settings'
+export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'languages' | 'code' | 'store' | 'build' | 'plugins' | 'plugin' | 'settings'
 
-const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', languages: '#languages', code: '#code', store: '#store', build: '#build', settings: '#settings' }
+const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', languages: '#languages', code: '#code', store: '#store', build: '#build', plugins: '#plugins', plugin: '#plugin/', settings: '#settings' }
 
 /**
  * The engine's editors, in the switch at the left of every top bar, in the order a game is
@@ -24,14 +24,24 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
 ]
 
 /**
- * The Code and Build pages exist with the local server only: without it there are no source
- * files, and a build is written to the game folder.
+ * The Code, Build and Plugins pages exist with the local server only: without it there are no
+ * source files, a build is written to the game folder, and plugins are folders of the computer.
  */
 let serverPages = false
 
-/** Called before the pages are built: whether the Code and Build pages are there. */
-export function enablePages(server: boolean) {
+/** A plugin of this computer (see server/plugins.mjs): its folder, and what its tab says. */
+export interface Plugin {
+  name: string
+  title: string
+}
+
+let plugins: Plugin[] = []
+const switches: (() => void)[] = []
+
+/** Called before the pages are built: whether the pages of the server are there, and the plugins. */
+export function enablePages(server: boolean, found: Plugin[]) {
   serverPages = server
+  plugins = found
   // The page shown was read before this was known: #code showed the pixels.
   document.body.dataset.page = currentPage()
 }
@@ -45,7 +55,22 @@ export function currentPage(): Page {
   if (location.hash === PAGES.code && serverPages) return 'code'
   if (location.hash === PAGES.store) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
+  if (location.hash === PAGES.plugins && serverPages) return 'plugins'
+  if (location.hash.startsWith(PAGES.plugin) && serverPages) return currentPlugin() ? 'plugin' : 'plugins'
   return 'editor'
+}
+
+/** The name of the plugin shown, or null. */
+export function currentPlugin(): string | null {
+  const name = location.hash.startsWith(PAGES.plugin) ? location.hash.slice(PAGES.plugin.length) : null
+  return plugins.some((p) => p.name === name) ? name : null
+}
+
+/** The plugins there now: their tabs follow, on every page. */
+export function setPlugins(found: Plugin[]) {
+  plugins = found
+  for (const show of switches) show()
+  emit()
 }
 
 const listeners: ((page: Page) => void)[] = []
@@ -65,6 +90,12 @@ function emit() {
 export function goTo(page: Page) {
   if (page === currentPage()) return
   history.pushState(null, '', PAGES[page] || location.pathname + location.search)
+  emit()
+}
+
+export function goToPlugin(name: string) {
+  if (name === currentPlugin()) return
+  history.pushState(null, '', PAGES.plugin + name)
   emit()
 }
 
@@ -128,6 +159,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
     // Only in this menu: building is done once in a while, never next to the editors.
     ...(serverPages ? [item('build', 'Build')] : []),
     item('store', 'Community'),
+    ...(serverPages ? [item('plugins', 'Plugins')] : []),
     item('settings', 'Settings'),
   )
 
@@ -143,27 +175,33 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Languages | Code), next to the menu:
+ * The switch between the editors (Pixels | World | Music | Sounds | Languages | Code, then the plugins), next to the menu:
  * going from one to the other is what is done most, so it is always in view (on a phone, it
  * scrolls). On another page (build, community, settings), none is lit, and any goes back.
  */
 export function createEditorSwitch(): HTMLElement {
-  const buttons = EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) =>
-    h('button', {
-      type: 'button',
-      role: 'radio',
-      title: e.title,
-      'data-editor': e.page,
-      onclick: () => goTo(e.page),
-    }, e.label))
-  const el = h('div', { className: 'editor-switch', role: 'radiogroup', 'aria-label': 'Editor' }, ...buttons)
-  onPage((page) => {
-    for (const b of buttons) {
-      const on = b.dataset.editor === page
+  const el = h('div', { className: 'editor-switch', role: 'radiogroup', 'aria-label': 'Editor' })
+  const tab = (id: string, label: string, title: string, go: () => void) =>
+    h('button', { type: 'button', role: 'radio', title, 'data-editor': id, onclick: go }, label)
+  const light = () => {
+    const page = currentPage()
+    const lit = page === 'plugin' ? PAGES.plugin + currentPlugin() : page
+    for (const b of el.querySelectorAll<HTMLElement>('button')) {
+      const on = b.dataset.editor === lit
       b.classList.toggle('active', on)
       b.setAttribute('aria-checked', String(on))
     }
-  })
+  }
+  const show = () => {
+    el.replaceChildren(
+      ...EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) => tab(e.page, e.label, e.title, () => goTo(e.page))),
+      ...plugins.map((p) => tab(PAGES.plugin + p.name, p.title, `Plugin: ${p.title}`, () => goToPlugin(p.name))),
+    )
+    light()
+  }
+  switches.push(show)
+  show()
+  onPage(light)
   // The lit one is in view whenever the bar shows or changes size (its page opens, a phone turns).
   new ResizeObserver(() => el.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })).observe(el)
   return el

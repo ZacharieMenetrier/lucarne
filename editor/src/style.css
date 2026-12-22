@@ -4735,6 +4735,89 @@ img.store-cover {
   width: 14px;
   height: 14px;
 }
+/* --- Plugins ---------------------------------------------------------------------- */
+
+#plugins-page,
+#plugin-page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body[data-page='plugins'] #plugins-page,
+body[data-page='plugin'] #plugin-page {
+  display: flex;
+}
+/* The plugin's own page, edge to edge under the bar. */
+.plugin-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.plugin-stage iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.plugin-stage iframe[hidden] {
+  display: none;
+}
+.plugins {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 600px;
+  margin: 0 auto;
+}
+.plugins > header h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.plugins > header p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.plugins-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plugin-list > p {
+  margin: 0;
+  font-size: 13px;
+}
+.plugin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+}
+.plugin-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+.plugin-open strong {
+  font-weight: 500;
+}
+.plugin-open:hover strong {
+  color: #ffffff;
+}
+
 /* --- Languages page --------------------------------------------------------------- */
 
 /* One table: the names down the left, a column for each language, both staying in view. */

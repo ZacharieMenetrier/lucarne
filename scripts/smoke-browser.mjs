@@ -20,7 +20,7 @@ const launch = {
 
 try {
   await fs.cp(new URL('../tests/example-game/', import.meta.url), gameDir, { recursive: true })
-  server = await start({ gameDir, port: 0, localMeet: true, cacheDir: path.join(gameDir, '.vite') })
+  server = await start({ gameDir, port: 0, localMeet: true, cacheDir: path.join(gameDir, '.vite'), pluginsDir: path.join(gameDir, '.plugins') })
   const { port } = server.httpServer.address()
   const url = `http://localhost:${port}/?play&seed=42`
 

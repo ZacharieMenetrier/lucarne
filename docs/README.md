@@ -61,6 +61,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [scripts.md](scripts.md) | Scripts and their waits, exact timing, freezing, what may run where |
 | [services.md](services.md) | Services, text and fonts, the UI |
 | [languages.md](languages.md) | The game's texts in each of its languages (`texts.json`), the Languages page |
+| [plugins.md](plugins.md) | Tools with a tab of their own in the editor: adding one, making one |
 | [drawing.md](drawing.md) | Sprites, animations, points, shaders on what is drawn, shadows, the camera |
 | [rendering.md](rendering.md) | How a frame reaches the screen: the pipeline, shaders, a game's own `render.ts` (targets, passes, the camera, palette shadows) |
 | [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, animated tiles, autotiles, and their files |

@@ -15,6 +15,7 @@ down a new decision here, in the file of its area, when it is made.
 | [sound-effects.md](sound-effects.md) | Drawn, synthesized sound effects, the Sounds page |
 | [tiles.md](tiles.md) | Tilesets, animated tiles, autotiles, layers, the eraser |
 | [store.md](store.md) | The store: items copied into a game, its colors, names, tags, layers and maps, licenses, code |
+| [plugins.md](plugins.md) | Tools with a tab in the editor: what one is, where they are, what they reach |
 | [drawing.md](drawing.md) | The game's screen on WebGL2, `render.ts`, shaders, game and display pixels, shadows as the game's |
 
 A decision is short: the rule, then **Why**, then what was **Rejected** and what is **Open**,

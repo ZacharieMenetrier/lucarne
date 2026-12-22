@@ -22,6 +22,9 @@ editor, the tests): change both together.
   `file:line:col`), the build (`build.mjs`, rolldown), then `tsc` (TypeScript 7). A rule
   belongs in `rules.mjs` when a mistake would otherwise fail later, quietly or far from its
   cause; its message says what to do instead.
+- **Plugins** are `plugins.mjs`: folders of web pages in `~/.lucarne/plugins/`, never the game's.
+  Their pages are sandboxed and must stay so (`decisions/plugins.md`). A test or a preview gives
+  `start` a `pluginsDir` of its own.
 - **The meeting point** is `meet.mjs`, run online by `worker.mjs` (a Cloudflare Worker, one
   Durable Object for every room) and locally by `lucarne dev --local-meet`, to try a change
   before it is deployed. Open to anyone, it keeps its limits (rooms per address, codes tried

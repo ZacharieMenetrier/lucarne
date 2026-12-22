@@ -23,6 +23,7 @@ import { CodePage } from './code/codepage'
 import { enablePages } from './menu'
 import { buildBuildPage } from './play/buildpage'
 import { Player } from './play/play'
+import { buildPluginsPage, loadPlugins } from './plugins/pluginspage'
 import { openCode, setOpenCode } from './code/codelinks'
 
 async function main() {
@@ -33,9 +34,10 @@ async function main() {
   const storage = await openStorage()
   const project = new Project(storage)
   await project.load()
-  // The Code and Build pages need the server: without it there are no source files, only game.js.
   const store = storeUrl()
-  enablePages(storage.kind === 'server')
+  // Known before the bars are built: the plugins have a tab in each.
+  const plugins = storage.kind === 'server' ? await loadPlugins() : []
+  enablePages(storage.kind === 'server', plugins)
   const session = new Session(project)
   const app = new App(project, session)
   await app.start()
@@ -52,6 +54,7 @@ async function main() {
     await new CodePage(project, session, world).load()
     openPlace(params)
     buildBuildPage(project, session, app)
+    buildPluginsPage(project, session, plugins)
   }
   buildSettingsPage(storage, () => session.refreshSync(), {
     settings: () => project.settings,
