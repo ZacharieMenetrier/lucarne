@@ -111,7 +111,8 @@ The Linux build plays on it as it is, without Proton. The Windows one does not: 
 which Proton does not have.
 
 1. In Desktop Mode, copy `build/<folder>.sh` to the Deck and let it run as a program, as above.
-2. In Steam, choose **Add a Non-Steam Game to My Library**, then **Browse**, and pick the file.
+2. In Steam, choose **Add a Non-Steam Game to My Library**, then **Browse**, show all files, and
+   pick it. (**Add to Steam**, in the file manager, may say the file's type is not supported.)
 3. Back in Game Mode, it is in the library under **Non-Steam**, and fills the screen. The Deck's
    buttons are a gamepad's ([Input](input.md)).
 

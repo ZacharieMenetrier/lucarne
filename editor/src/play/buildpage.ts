@@ -194,7 +194,7 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
     h('h2', {}, 'On a Steam Deck'),
     h('ol', {},
       h('li', {}, 'In Desktop Mode, copy ', h('strong', {}, `${project.name}.sh`), ' to the Deck and let it run as a program.'),
-      h('li', {}, 'In Steam, ', h('strong', {}, 'Add a Non-Steam Game'), ' and choose it. It then plays from Game Mode, with no Proton.')))
+      h('li', {}, 'In Steam, ', h('strong', {}, 'Add a Non-Steam Game'), ', then ', h('strong', {}, 'Browse'), ': show all files and choose it. It then plays from Game Mode, with no Proton.')))
 
   // The apps' icon: the sprite `icon` as the Pixels page holds it now, or Lucarne's logo.
   const iconPicture = h('div', { className: 'build-icon-picture' })
