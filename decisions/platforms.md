@@ -81,6 +81,24 @@
   **Rejected:** Electron (a 100 MB folder per game, for the browser Windows already has); a
   shortcut opening Edge with `--app` (no icon of its own, no offline files, Edge's window
   and keys); Tauri's bundler (Rust and its tools for everyone who builds).
+- **A Linux app that brings its browser** (2026-12-23): the Build page's fourth tab, Linux, makes
+  `build/<folder>.sh`, one file: a script, Electron, and the web build after them, packed as in the
+  `.exe` (`server/packed.mjs`). Opened the first time, it unpacks Electron into the person's own
+  folder, where games of one version share it, and starts it on itself. The first build
+  downloads Electron (120 MB) from its releases and checks it against the checksum in
+  `server/linux.mjs`; it is kept for the next ones. Same page, same origin and same id as on Windows.
+  **Why:** games are wanted on a Steam Deck, and the `.exe` does not open there: Proton has no
+  WebView2. No Linux has a browser that every other has, so the game brings one. Electron is
+  the one the desktop app already uses, and it is the only choice that builds from any system with
+  Node alone. It is downloaded because it is over GitHub's limit for a file, and too large to
+  give everyone who installs the engine for the few who build for Linux.
+  **A script** because Linux runs it with nothing installed, and the file managers and Steam
+  take a `.sh` for a program. The player is unpacked once, not at each start.
+  **Rejected:** `wry` as on Windows (it needs WebKitGTK, which the player would have to install,
+  a different version on each Linux, and a Linux to compile on); an AppImage (a squashfs and a
+  second program to download, to get the same single file); a zip or a `.tar.gz` (a folder to
+  unpack by hand for each game, and a zip made on Windows does not say which file is a program);
+  WebView2 installed in Proton (by hand, for each game, and reported not to work).
 - **The site is a landing page** (2026-12-11): `site/` at the root of GitHub Pages, the editor
   online under `/editor/`. Between releases, a push to main that changes `site/` deploys the
   page alone (`.github/workflows/site.yml`), around the editor built from the latest release's

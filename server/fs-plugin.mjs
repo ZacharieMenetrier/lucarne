@@ -10,7 +10,7 @@
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
 //   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
-//   GET    /__lucarne/export            → { zip, apk, aab, exe }: the last builds, { path, size, time } each, or null
+//   GET    /__lucarne/export            → { zip, apk, aab, exe, sh }: the last builds, { path, size, time } each, or null
 //   POST   /__lucarne/export?platform=web → builds the game for one platform (see export.mjs)
 //                                         → { ok, zip?, apk?, aab?, exe?, error?, typeErrors? }
 //   POST   /__lucarne/export/reveal?platform=web → { shown }: the platform's build, shown in its folder
