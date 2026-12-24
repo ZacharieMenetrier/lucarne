@@ -24,6 +24,7 @@ import { nextSeed } from './random'
 import { renewAudio } from './sound/audio'
 import { restartWanted } from './scripts'
 import { makeSounds, quietSounds, stopSounds } from './sound/sounds'
+import { feelLocal, stopRumble } from './rumble'
 import { hearLocal } from './sound/hearing'
 import { muteMusic, stopMusic } from './sound/music'
 import { playerNumbered } from './players'
@@ -189,6 +190,7 @@ export class Runner implements Watcher {
     this.generation++
     cancelAnimationFrame(this.frame)
     stopSounds()
+    stopRumble()
     stopMusic()
     // The game's sprites, fonts, maps and sounds stay: the host's pictures are painted with them.
     emptyWorld()
@@ -224,6 +226,7 @@ export class Runner implements Watcher {
     cancelAnimationFrame(this.frame)
     listenInput(null)
     stopSounds()
+    stopRumble()
     muteMusic(true)
   }
 
@@ -250,6 +253,7 @@ export class Runner implements Watcher {
     setWatcher(null)
     listenInput(null)
     stopSounds()
+    stopRumble()
     stopMusic()
     muteMusic(false)
     attachScreen(null)
@@ -308,6 +312,7 @@ export class Runner implements Watcher {
   private restart() {
     const run = async () => {
       stopSounds()
+      stopRumble()
       this._seed = nextSeed(this._seed)
       try {
         await this.boot(this._seed)
@@ -369,6 +374,7 @@ export class Runner implements Watcher {
     if (!this.guard(updateGame)) return false
     average(this.timings, 'update', performance.now() - start)
     hearLocal()
+    feelLocal()
     if (restartWanted()) this.restart()
     else sendPictures()
     return true

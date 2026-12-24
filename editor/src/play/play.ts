@@ -23,6 +23,7 @@ import { Runner, type Hold } from '../../../runtime/runner'
 import { freshSeed } from '../../../runtime/random'
 import { allSaves, openSaves, savesFromOutside } from '../../../runtime/saves'
 import { pictureImage, writtenText } from '../../../runtime/frame'
+import { feltLog } from '../../../runtime/rumble'
 import { heardLog, heardSounds } from '../../../runtime/sound/hearing'
 import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalId } from '../../../runtime/players'
 import { netStats, resetNet, setNetwork } from '../../../runtime/net/net'
@@ -630,7 +631,7 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  * mode. Everything works with the page hidden: the game only moves when told to.
  *
  *   await lucarne.step(60, ['right'])   // one second with "right" held, then shows the result
- *                                       // → { ticks, frozen, actors, sounds: ['jump'] }: the sounds played, not heard
+ *                                       // → { ticks, frozen, actors, sounds: ['jump'], rumbles: [{ strength, updates }] }: the sounds played, not heard, and the rumbles, not felt
  *   await lucarne.step(60, { 1: ['right'], 2: ['south'] })    // each player's buttons
  *   await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger on the screen (game pixels): a tap
  *   await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
@@ -676,11 +677,12 @@ function installHandle(player: Player) {
     async step(count = 1, buttons: Hold | Record<number, Hold> = []) {
       checkTypes()
       heardSounds()
+      feltLog(1)
       const r = runner()
       const done = r.step(count, buttons)
       player.renderBar()
       await done
-      return { ticks: time.ticks, frozen: gameFrozen(), actors: describeActors(), sounds: heardSounds() }
+      return { ticks: time.ticks, frozen: gameFrozen(), actors: describeActors(), sounds: heardSounds(), rumbles: feltLog(1) }
     },
     async play(options: { seed?: number } = {}) {
       await player.play(options)

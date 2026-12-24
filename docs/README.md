@@ -64,7 +64,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, animated tiles, autotiles, and their files |
 | [world.md](world.md) | The World page, placing actors and sprites on maps, ids |
 | [boxes.md](boxes.md) | Boxes and tags, walls and the collision matrix, hits and hurts |
-| [input.md](input.md) | Buttons, devices, pointers and touch |
+| [input.md](input.md) | Buttons, devices, pointers and touch, rumble |
 | [players.md](players.md) | Players, each one's screen, playing online |
 | [music.md](music.md) | The Music page, songs, instruments, playing music |
 | [sounds.md](sounds.md) | The Sounds page, sound effects, volume |

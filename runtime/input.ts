@@ -31,6 +31,7 @@
 // read on the guest's machine, the same way.
 
 import { checkChange } from './phase'
+import { currentUpdate } from './time'
 
 export type Button =
   | 'left'
@@ -218,6 +219,15 @@ export class Pointer {
   }
 }
 
+/** @internal A gamepad's rumble: how hard, from 0 to 1, and how many updates it lasts. */
+export interface Rumble {
+  strength: number
+  updates: number
+}
+
+/** The longest rumble, in updates: 5 seconds, what browsers allow. */
+const RUMBLE_MOST = 300
+
 /** One player's buttons and pointers, as the game reads them (`player.input`). */
 export class Input {
   /** Horizontal direction: -1 (left), 0 or 1 (right). */
@@ -235,6 +245,9 @@ export class Input {
   /** What the game's code holds for the next update (see `hold`). */
   private readonly holding = new Set<Button>()
   private list: Pointer[] = []
+  /** The rumble asked for since the last `takeRumble`, and the one going on: until which update. */
+  private asked: Rumble | null = null
+  private going = { strength: 0, until: 0 }
 
   /**
    * The fingers on the screen, and the mouse when it is over it, in the order they came: each
@@ -288,6 +301,34 @@ export class Input {
   }
 
   /**
+   * Makes the player's gamepad rumble: how hard, from 0 (nothing) to 1, and for how many
+   * updates (60 a second, 300 at most). While it lasts, a weaker one changes nothing, and one
+   * as strong or stronger takes its place: a big hit is never cut short by a small one.
+   *
+   *   input.rumble(0.8, 12)            // a hard hit; for another player, player.input.rumble(…)
+   *
+   * Only the gamepad the player is using rumbles, if it can: with a keyboard, or on a pad or a
+   * browser that cannot, nothing happens. So a game never tells anything by it alone. Changing
+   * the game, it works in scripts and `create()`, not in `draw()` or `ui()`.
+   */
+  rumble(strength: number, updates: number) {
+    checkChange('input.rumble()')
+    if (typeof strength !== 'number' || !(strength >= 0 && strength <= 1)) throw new Error(`input.rumble(${String(strength)}, …): how hard, a number from 0 (nothing) to 1.`)
+    if (!Number.isInteger(updates) || updates < 1 || updates > RUMBLE_MOST) throw new Error(`input.rumble(…, ${String(updates)}): how long, a whole number of updates from 1 to ${RUMBLE_MOST}.`)
+    const now = currentUpdate()
+    if (!strength || (now < this.going.until && strength < this.going.strength)) return
+    this.going = { strength, until: now + updates }
+    this.asked = { strength, updates }
+  }
+
+  /** @internal The rumble asked for since the last call, if any (see rumble.ts). */
+  takeRumble(): Rumble | null {
+    const r = this.asked
+    this.asked = null
+    return r
+  }
+
+  /**
    * @internal A script takes this update's press of the button: `pressed` is false for it
    * until the next update (the button is still `down`).
    */
@@ -335,6 +376,8 @@ export class Input {
     this.taken.clear()
     this.holding.clear()
     this.list = []
+    this.asked = null
+    this.going = { strength: 0, until: 0 }
     this.x = 0
     this.y = 0
   }
@@ -420,6 +463,19 @@ function readLayout() {
 
 /** Each gamepad's buttons at the last read, by index: a new press says the pad is in hand. */
 const padsBefore = new Map<number, number>()
+/** The gamepad pressed last, by index. */
+let lastPad = -1
+
+/** Is it a gamepad, of any kind? */
+export function isPad(d: Device): boolean {
+  return d !== 'keyboard' && d !== 'touch' && d !== 'mouse'
+}
+
+/** The gamepad this machine's player is using, when they are: the one pressed last. */
+export function padInHand(): Gamepad | null {
+  if (!isPad(device) || typeof navigator === 'undefined') return null
+  return navigator.getGamepads?.()[lastPad] ?? null
+}
 
 /** What this machine's keyboard, gamepads, fingers and mouse hold now (taps since the last read included). */
 export function readLocal(): Held {
@@ -450,7 +506,10 @@ export function readLocal(): Held {
       buttons.add(b)
       bits |= 1 << BUTTONS.indexOf(b)
     }
-    if (bits & ~(padsBefore.get(pad.index) ?? 0)) device = padKind(pad.id)
+    if (bits & ~(padsBefore.get(pad.index) ?? 0)) {
+      device = padKind(pad.id)
+      lastPad = pad.index
+    }
     padsBefore.set(pad.index, bits)
   }
   const pointers: PointerAt[] = []

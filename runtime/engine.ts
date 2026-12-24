@@ -37,6 +37,7 @@ import { buildServices, createServices, gameService, registerServices, resetServ
 import { setSounds, type SoundData } from './sound/sounds'
 import { setSongs, type SongEntry } from './sound/music'
 import type { Instrument } from './sound/sound'
+import { resetRumbles, settleRumbles } from './rumble'
 import { mixSounds, resetHearing } from './sound/hearing'
 import { pictureOf, recordPictures, resetPictures } from './pictures'
 import { paintPicture, useRender, type Frame } from './frame'
@@ -97,6 +98,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   resetInput()
   resetPictures()
   resetHearing()
+  resetRumbles()
   seatPlayers()
   seedRandom(seed)
   setScreenSize(screenSize(settings))
@@ -150,11 +152,12 @@ export function startGame() {
   recordGame()
 }
 
-/** Records every player's picture and mixes their sounds: after the start and every update. */
+/** Records every player's picture, mixes their sounds and settles their rumbles: after the start and every update. */
 export function recordGame() {
   const g = gameService()
   recordPictures(players, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
   mixSounds()
+  settleRumbles()
 }
 
 /** A whole start: steps 1 to 7. What the runner calls to start, and to start again. */

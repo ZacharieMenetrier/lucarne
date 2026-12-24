@@ -24,8 +24,9 @@
 // When the host stops, or sends a guest away (`net.leave(player)`), or the connection is
 // lost, the guest's game starts again from scratch, and `net.ended` says why.
 
-import { BUTTONS, DEVICES, LETTER_BUTTONS, readLocal, whenInputChanges, type Button, type Held, type PointerAt } from '../input'
+import { BUTTONS, DEVICES, LETTER_BUTTONS, readLocal, whenInputChanges, type Button, type Held, type PointerAt, type Rumble } from '../input'
 import { hearVolumes, type Volumes } from '../sound/audio'
+import { feel, feltBy, stopRumble } from '../rumble'
 import { heardBy } from '../sound/hearing'
 import { hearMusic, stopMusic } from '../sound/music'
 import { checkChange } from '../phase'
@@ -278,6 +279,8 @@ class Guest {
   whole = -1
   /** The sounds heard in the pictures they have not acknowledged: [picture, sounds]. */
   readonly sounds: [number, [string, number, number, number][]][] = []
+  /** What they felt in those pictures: [picture, strength, updates]. */
+  readonly rumbles: [number, number, number][] = []
 
   constructor(readonly peer: Peer) {}
 
@@ -426,7 +429,7 @@ function beatGuests() {
   }
 }
 
-/** After each update: every guest gets their picture, what they heard, their music and their volume. */
+/** After each update: every guest gets their picture, what they heard and felt, their music and their volume. */
 export function sendPictures() {
   if (!guests.size) return
   const seq = ++sequence
@@ -445,9 +448,12 @@ export function sendPictures() {
       const heard = heardBy(p).map((h) => [h.sound.name, Math.round(h.volume * 100) / 100, Math.round(h.pan * 100) / 100, h.start ? 1 : 0] as [string, number, number, number])
       g.sounds.push([seq, heard])
       while (g.sounds.length && (g.sounds[0][0] <= g.ack || g.sounds.length > 120)) g.sounds.shift()
+      const felt = feltBy(p)
+      if (felt) g.rumbles.push([seq, Math.round(felt.strength * 100) / 100, felt.updates])
+      while (g.rumbles.length && (g.rumbles[0][0] <= g.ack || g.rumbles[0][0] <= seq - 120)) g.rumbles.shift()
       const v = p.volume
       const volume = v.all === 1 && v.music === 1 && v.sounds === 1 ? undefined : [v.all, v.music, v.sounds].map((x) => Math.round(x * 100) / 100)
-      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, i: g.used, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null, v: volume })
+      const packet = JSON.stringify({ t: 'pic', u: seq, b: from, i: g.used, d: diff(base, w), s: g.sounds.filter(([, list]) => list.length), m: p.music?.name ?? null, v: volume, r: g.rumbles.length ? g.rumbles : undefined })
       if (base) g.peer.sendPlay(packet)
       else {
         g.peer.sendControl(packet)
@@ -550,12 +556,14 @@ export class Guesting {
   /** The pictures on this machine's own steady clock (see playout.ts). */
   private readonly playout = new Playout()
   private soundsDone = -1
+  private rumblesDone = -1
   /**
    * What is heard with each update, until its picture is shown: the sounds, the song and the
    * volume. A sound plays with what made it, not when its picture came, a little earlier.
    */
   private readonly sounds = new Map<number, [string, number, number, number][]>()
   private readonly songs = new Map<number, [string | null, Volumes]>()
+  private readonly rumbles = new Map<number, Rumble>()
   private lastSent = 0
   /** When each recent message of buttons left, by number; and the message each picture was made with, by update. */
   private readonly sentAt = new Map<number, number>()
@@ -623,11 +631,17 @@ export class Guesting {
       this.sounds.set(seq, list)
       this.soundsDone = seq
     }
+    for (const [seq, strength, updates] of msg.r ?? []) {
+      if (seq <= this.rumblesDone) continue
+      this.rumbles.set(seq, { strength, updates })
+      this.rumblesDone = seq
+    }
     const [all, music, sounds] = msg.v ?? [1, 1, 1]
     this.songs.set(msg.u, [msg.m, { all, music, sounds }])
     // Not shown for long (this page hidden): what was not heard by then never will be.
     for (const k of this.sounds.keys()) if (k < msg.u - 120) this.sounds.delete(k)
     for (const k of this.songs.keys()) if (k < msg.u - 120) this.songs.delete(k)
+    for (const k of this.rumbles.keys()) if (k < msg.u - 120) this.rumbles.delete(k)
     for (const k of this.madeWith.keys()) if (k < msg.u - 120) this.madeWith.delete(k)
   }
 
@@ -658,6 +672,11 @@ export class Guesting {
         if (start) s.sound(volume, pan)
         else s.move(volume, pan)
       }
+    }
+    for (const [seq, rumble] of this.rumbles) {
+      if (seq > u) break
+      this.rumbles.delete(seq)
+      if (seq > u - 30) feel(rumble)
     }
     let heard: [string | null, Volumes] | undefined
     for (const [seq, mix] of this.songs) {
@@ -718,6 +737,7 @@ export class Guesting {
     whenInputChanges(null)
     if (watching === this) watching = null
     stopMusic()
+    stopRumble()
     ended = why
     this.onEnd(why)
   }
@@ -737,6 +757,8 @@ interface Packet {
   s: [number, [string, number, number, number][]][]
   m: string | null
   v?: [number, number, number]
+  /** The rumbles not yet acknowledged, when there are any: [picture, strength, updates]. */
+  r?: [number, number, number][]
 }
 
 /** Forgets the last visit's end (a new Play). */
