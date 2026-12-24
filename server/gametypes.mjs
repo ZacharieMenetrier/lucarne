@@ -42,6 +42,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listFiles } from './gamefiles.mjs'
 import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE, shaderIn } from './layout.mjs'
+import { replaceFile } from './replace.mjs'
 import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -267,7 +268,7 @@ async function writeFiles(gameDir, files) {
     const tmp = path.join(path.dirname(file), `.${path.basename(name)}.${randomUUID()}.tmp`)
     try {
       await fsp.writeFile(tmp, text)
-      await fsp.rename(tmp, file)
+      await replaceFile(tmp, file)
     } finally {
       await fsp.rm(tmp, { force: true })
     }

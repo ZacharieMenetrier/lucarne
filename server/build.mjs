@@ -30,6 +30,7 @@ import { shaderErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
 import { listFiles } from './gamefiles.mjs'
 import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, classFile, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
+import { replaceFile } from './replace.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
 const HEADER = `// Built by \`lucarne dev\` from actors/, services/ and code/. Do not edit: changes are overwritten.`
@@ -128,7 +129,7 @@ export function gameBuilder(folder, logger) {
         if (previous !== code) {
           const tmp = path.join(gameDir, `.${GAME_CODE_FILE}.${process.pid}.tmp`)
           await fsp.writeFile(tmp, code)
-          await fsp.rename(tmp, out)
+          await replaceFile(tmp, out)
           logger.info(`[lucarne] ${GAME_CODE_FILE} rebuilt`)
         }
       } finally {

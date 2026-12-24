@@ -41,6 +41,7 @@ import { PLATFORMS, exportGame, lastBuild, revealBuild } from './export.mjs'
 import { lspBridge } from './lsp.mjs'
 import { listFiles } from './gamefiles.mjs'
 import { EDITOR_FOLDERS, GROUP_FOLDERS, SHADERS_DIR, groupIn, isCodeSource, isInCode, withoutGroup } from './layout.mjs'
+import { replaceFile } from './replace.mjs'
 import { codeFolders, gameSources, gameTexts } from './rules.mjs'
 import { versionOf } from './version.mjs'
 
@@ -208,7 +209,7 @@ export function lucarneFs(gameDir) {
             await fs.mkdir(path.dirname(abs), { recursive: true })
             await fs.writeFile(tmp, body)
           })
-          await fs.rename(tmp, abs)
+          await replaceFile(tmp, abs)
         })
         res.statusCode = 204
         return res.end()
