@@ -1,8 +1,8 @@
 // A game's web build: build/<folder>.zip in the game folder, a page that plays the game and
 // nothing else, for itch.io (an HTML game: upload the zip, played in the browser) or any
-// static host. Its Android app (build/<folder>.apk and .aab) and Windows app
-// (build/<folder>.exe) hold the same files (see android.mjs and windows.mjs). The Build page
-// makes one platform at a time (POST /__lucarne/export), replacing its previous build. The zip:
+// static host. Its Android app (build/<folder>.apk and .aab), Windows app (build/<folder>.exe)
+// and Linux app (build/<folder>.sh) hold the same files (see android.mjs, windows.mjs and
+// linux.mjs). The Build page makes one platform at a time (POST /__lucarne/export), replacing its previous build. The zip:
 //
 //   index.html        the player (editor/player.html and editor/src/play/player.ts), with the
 //   assets/…          engine and the engine's instruments, bundled by Vite
@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { androidApp, keyPath } from './android.mjs'
 import { GROUP_FOLDERS, BOARD_FILE, EDITOR_FILES, EDITOR_FOLDERS, GAME_CODE_FILE, isEditorFile, sameNameError } from './layout.mjs'
 import { listFiles } from './gamefiles.mjs'
+import { linuxApp } from './linux.mjs'
 import { NAME_RE } from './names.mjs'
 import { replaceFile } from './replace.mjs'
 import { windowsApp } from './windows.mjs'
@@ -34,7 +35,7 @@ import { zipOf } from './zip.mjs'
 export const BUILD_DIR = 'build'
 
 /** The files each platform's build makes, by ending: Android's are for a phone and for Google Play. */
-export const PLATFORMS = { web: ['zip'], android: ['apk', 'aab'], windows: ['exe'] }
+export const PLATFORMS = { web: ['zip'], android: ['apk', 'aab'], windows: ['exe'], linux: ['sh'] }
 
 const editorRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../editor')
 
@@ -44,7 +45,7 @@ export function buildPath(gameDir, kind) {
 }
 
 /**
- * The last builds, by ending: { zip, apk, aab, exe }, each its path, its size and when it was made, or
+ * The last builds, by ending: { zip, apk, aab, exe, sh }, each its path, its size and when it was made, or
  * null if there is none; the app's .apk also says where its key is (in `keys`, see android.mjs).
  */
 export async function lastBuild(gameDir, keys) {
@@ -78,10 +79,10 @@ export async function revealBuild(gameDir, platform) {
 
 /**
  * Builds the game (game.js first, with `builder`, see build.mjs) for the selected platform.
- * Android uses the game's key in `keys` (the person's own folder except in tests).
- * → { ok: true, zip, apk, aab, exe } (see `lastBuild`) | { ok: false, error, typeErrors? }
+ * Android uses the game's key in `keys`, Linux the player in `players` (both in the person's own
+ * folder except in tests). → { ok: true, zip, apk, aab, exe, sh } (see `lastBuild`) | { ok: false, error, typeErrors? }
  */
-export async function exportGame(gameDir, builder, platform, keys) {
+export async function exportGame(gameDir, builder, platform, keys, players) {
   const code = await builder.build()
   if (code.missing) return { ok: false, error: 'The game has no code yet: write an actor in actors/ first.' }
   if (!code.ok) return { ok: false, error: `The game's code does not build:\n\n${code.error}` }
@@ -95,6 +96,7 @@ export async function exportGame(gameDir, builder, platform, keys) {
     web: () => ({ zip: zipOf(entries) }),
     android: () => androidApp(gameDir, entries, keys),
     windows: async () => ({ exe: await windowsApp(gameDir, entries) }),
+    linux: async () => ({ sh: await linuxApp(gameDir, entries, players) }),
   }
   const made = await make[platform]()
   const dir = path.join(gameDir, BUILD_DIR)
@@ -105,7 +107,8 @@ export async function exportGame(gameDir, builder, platform, keys) {
   for (const [kind, data] of Object.entries(made)) {
     const out = path.join(gameDir, buildPath(gameDir, kind))
     const tmp = path.join(dir, `.${path.basename(out)}.${process.pid}.tmp`)
-    await fs.writeFile(tmp, data)
+    // Linux and a Mac run a file only when it says it may be run (Windows keeps no such thing).
+    await fs.writeFile(tmp, data, { mode: kind === 'sh' ? 0o755 : 0o644 })
     await replaceFile(tmp, out)
   }
   return { ok: true, ...(await lastBuild(gameDir, keys)) }

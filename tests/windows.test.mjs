@@ -5,8 +5,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { MAGIC, gameIn } from '../server/packed.mjs'
 import { encodePng } from '../server/png.mjs'
-import { MAGIC, PLAYER_EXE, PLAYER_NAME, gameIn, iconPictures, windowsApp } from '../server/windows.mjs'
+import { PLAYER_EXE, PLAYER_NAME, iconPictures, windowsApp } from '../server/windows.mjs'
 
 let root = ''
 afterEach(() => {

@@ -1,6 +1,6 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
-// the game folder, its Android app, build/<folder>.apk and .aab, and its Windows app,
-// build/<folder>.exe (see server/export.mjs), one platform at a time. The app tabs show the
+// the game folder, its Android app, build/<folder>.apk and .aab, its Windows app,
+// build/<folder>.exe, and its Linux app, build/<folder>.sh (see server/export.mjs), one platform at a time. The app tabs show the
 // game's icon and open its sprite on the Pixels page, creating it first if needed. A build
 // saves pending editor changes and reads the files on disk, as Play does.
 
@@ -19,6 +19,7 @@ const PLATFORMS = {
   web: { name: 'Web', files: ['zip'] },
   android: { name: 'Android', files: ['apk', 'aab'] },
   windows: { name: 'Windows', files: ['exe'] },
+  linux: { name: 'Linux', files: ['sh'] },
 } as const
 type Platform = keyof typeof PLATFORMS
 type Kind = (typeof PLATFORMS)[Platform]['files'][number]
@@ -50,12 +51,13 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
   const apkName = h('strong', {})
   const aabName = h('strong', {})
   const exeName = h('strong', {})
+  const shName = h('strong', {})
   const keyFile = h('strong', {})
   const keyNote = h('p', { hidden: true }, 'Keep a copy of ', keyFile, ', the game’s key: without it, no new build installs over the app.')
   const viewport = h('strong', {})
 
   /** The builds in build/ now: a new one replaces the one of its platform. */
-  let current: Builds = { zip: null, apk: null, aab: null, exe: null }
+  let current: Builds = { zip: null, apk: null, aab: null, exe: null, sh: null }
 
   let selected: Platform = 'web'
   const last = h('div', { className: 'build-last muted' })
@@ -98,6 +100,7 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
     itch.hidden = platform !== 'web'
     phone.hidden = play.hidden = platform !== 'android'
     windows.hidden = platform !== 'windows'
+    linux.hidden = steamDeck.hidden = platform !== 'linux'
     icon.hidden = platform === 'web'
     showIcon()
     showLast(current)
@@ -179,6 +182,20 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
       h('li', {}, 'Send ', exeName, ' to the computer, or upload it to itch.io as a Windows download.'),
       h('li', {}, 'Open it there. The first time, Windows protects the PC from an unknown app: choose ', h('strong', {}, 'More info'), ', then ', h('strong', {}, 'Run anyway'), '.')))
 
+  // How a file is allowed to run, as KDE's and GNOME's file managers name it.
+  const linux = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On Linux'),
+    h('ol', {},
+      h('li', {}, 'Send ', shName, ' to the computer, or upload it to itch.io as a Linux download.'),
+      h('li', {}, 'In its Properties, under Permissions, let it run ', h('strong', {}, 'as a program'), '. Then open it.')),
+    h('p', {}, 'The first Linux build downloads its player, about 120 MB, and keeps it for the next ones.'))
+
+  const steamDeck = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On a Steam Deck'),
+    h('ol', {},
+      h('li', {}, 'In Desktop Mode, copy ', h('strong', {}, `${project.name}.sh`), ' to the Deck and let it run as a program.'),
+      h('li', {}, 'In Steam, ', h('strong', {}, 'Add a Non-Steam Game'), ', then ', h('strong', {}, 'Browse'), ': show all files and choose it. It then plays from Game Mode, with no Proton.')))
+
   // The apps' icon: the sprite `icon` as the Pixels page holds it now, or Lucarne's logo.
   const iconPicture = h('div', { className: 'build-icon-picture' })
   const iconText = h('p', {})
@@ -199,10 +216,11 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
   apkName.textContent = `${project.name}.apk`
   aabName.textContent = `${project.name}.aab`
   exeName.textContent = `${project.name}.exe`
+  shName.textContent = `${project.name}.sh`
   const panel = h('div', { id: 'build-platform', className: 'build-platform', role: 'tabpanel' },
     h('div', { className: 'build-row' }, last, reveal),
     h('div', { className: 'build-actions' }, status, button),
-    icon, itch, phone, play, windows, errors)
+    icon, itch, phone, play, windows, linux, steamDeck, errors)
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },

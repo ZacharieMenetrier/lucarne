@@ -14,9 +14,9 @@
 //   POST   /__lucarne/folder?path=…     → makes a folder of the code
 //   POST   /__lucarne/folder?path=…&to=… → moves it, with all it holds (409 when `to` is there)
 //   DELETE /__lucarne/folder?path=…     → deletes it when it is empty (409 when it is not)
-//   GET    /__lucarne/export            → { zip, apk, aab, exe }: the last builds, { path, size, time } each, or null
+//   GET    /__lucarne/export            → { zip, apk, aab, exe, sh }: the last builds, { path, size, time } each, or null
 //   POST   /__lucarne/export?platform=web → builds the game for one platform (see export.mjs)
-//                                         → { ok, zip?, apk?, aab?, exe?, error?, typeErrors? }
+//                                         → { ok, zip?, apk?, aab?, exe?, sh?, error?, typeErrors? }
 //   POST   /__lucarne/export/reveal?platform=web → { shown }: the platform's build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
