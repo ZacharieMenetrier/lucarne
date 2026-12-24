@@ -3,7 +3,7 @@
 The editor, a web app served by `lucarne dev` (or built into `dist/` for the online
 editor, which runs without it). `src/` holds the shell and what the pages share; each page has its folder:
 `pixels/`, `world/`, `music/`, `sounds/`, `languages/`, `code/`, `store/`, `plugins/`, and `play/` (Play, `window.lucarne`, the
-web build's player). Every file starts with a comment saying what it is: `head -3` is the map.
+web build's player). `search/` is ⌘P, on every page. Every file starts with a comment saying what it is: `head -3` is the map.
 `fonts/` and `sounds/` are presets a new font or sound starts from, copied into the game.
 
 - **Logic without the DOM, tested with vitest.** Each page's state and tools live in a module

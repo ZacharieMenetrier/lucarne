@@ -3,16 +3,18 @@
 ## Music
 
 Songs are notes, played by recorded instruments: no synthesis, no effects, no settings.
-The **Music** page (after World) makes them. It works like the pixel editor: the tools on the
-left (pencil, eraser, select), the song in the middle, and on the right the song's
-**instruments** (what is painted with, like the palette) and the **songs** (like the sprites).
+The **Music** page (after World) makes them. It works like the pixel editor: the **songs** on the
+left (like the sprites), in [groups](editor.md#maps-songs-and-sounds) or in none, the song in the
+middle, under a bar with the tools (pencil, eraser, select) and Play, and
+on the right the song open: its length, its tempo and its time, then its **instruments** (what is
+painted with).
 
 - **The grid** is time from left to right, in sixteenth notes (a line at every beat, a
   stronger one at every bar, one at every sixteenth once zoomed in), and the notes from
-  bottom to top, along a piano on its side: the black keys' rows a little darker, a line
+  bottom to top, a row each: a piano's black keys a little darker, a line
   under every C, which is named. A note starts and lasts a whole number of sixteenths. There
-  is no key and no scale: every note is there. A click on a key plays it.
-- **A song has each instrument once**, and each one a color. + adds one: a click on a name
+  is no key and no scale: every note is there. On the left, the note of the row under the pointer is named: a click there plays it.
+- **A song has each instrument once**, and each one a color. **+**, over them, adds one: a click on a name
   plays it, as often as wanted, and Add takes it; one already in the song can't be picked.
   **Replace…** in an instrument's menu plays its notes with another. Every instrument is on
   the grid: the selected one filled with its color, the others faint and outlined in theirs
@@ -21,7 +23,7 @@ left (pencil, eraser, select), the song in the middle, and on the right the song
   (the game always plays every instrument). Several notes at once are a chord,
   but an instrument never covers itself: when a note starts while the same pitch still
   sounds there, the earlier one stops, as a string struck again starts over. A drum (an
-  instrument without a note) has no pitch: it is a row of hits, under the notes, named in its color on the left.
+  instrument without a note) has no pitch: it is a row of hits, under the notes, with its color on the left (its name shows under the pointer).
 - **Accompany** (in an instrument's menu) writes chords under the song for that instrument,
   replacing its notes (one undo). It finds the song's key, then a chord every half bar (every
   bar in 3/4) among the key's chords: the one whose notes sound the longest there, a note on
@@ -37,8 +39,8 @@ left (pencil, eraser, select), the song in the middle, and on the right the song
   note selects it (⇧ adds one or takes it away), dragging its body moves the notes selected,
   its end lengthens it. On a drum's row, a click places or takes away a hit. **Select** draws
   a box, or picks notes the same way: the arrows move the notes (⇧: a bar, an octave),
-  ⌘C, ⌘X, ⌘V (where playing starts), ⌘D, Delete. A click on a note's name plays it.
-- **Singing** (the ● button under the grid, or R) writes a melody without placing each note:
+  ⌘C, ⌘X, ⌘V (where playing starts), ⌘D, Delete.
+- **Singing** (the ● button over the grid, or R) writes a melody without placing each note:
   a popup counts in with a click at the song's tempo (two bars at 120, at least 4 seconds,
   the time a microphone takes to wake up), then keeps the beat while you sing. Done (Enter,
   Space or R) turns the whole take into notes of the selected instrument, its first beat on the
@@ -64,12 +66,12 @@ left (pencil, eraser, select), the song in the middle, and on the right the song
 - **The selection bar** floats over the grid with the select tool, or while bars are
   selected, as on the Pixels page: Copy, Cut, Paste, Duplicate, Clear, and Done (Enter),
   which lets the selection go.
-- **The song loops** while it is painted (Space, or Play under the grid), and a note plays as
+- **The song loops** while it is painted (Space, or Play over the grid), and a note plays as
   it is placed. The ruler on top shows the bars. Play plays from the flag: the whole song in a loop, or only the bars selected.
   Play again stops, and the flag stays where it was, to hear the same passage again. **Stop** (■, or Enter with nothing
   selected) goes back to the beginning with nothing selected, to hear the song from its start.
   A song ends with the bar of its last note: it grows as it is painted. It has two
-  settings, under the grid: its **tempo**, in quarter notes per minute (bpm, 120 unless set),
+  settings, at the top right, under its name: its **tempo**, in quarter notes per minute (bpm, 120 unless set),
   and its **time**: 4/4 (bars of 16 sixteenths, the default), 3/4 (12 sixteenths in 3
   beats) or 6/8 (12 sixteenths in 2 beats). The time only says where the bars and beats
   fall: changing it moves no note and changes no speed.
@@ -93,7 +95,8 @@ only when it is not 120, the time only when it is not 4/4.
 
 1. A note plays the recording from its start, faster or slower for its pitch.
 2. When the note ends, it fades out in a tenth of a second.
-3. If the note lasts longer than the recording, its last 5 waves repeat: a steady tone.
+3. If the note lasts longer than the recording, its last 5 waves repeat: a steady tone. With a
+   `"loop"` in its `.json`, all of it repeats from that second on (a stream, the wind).
 
 Every instrument sounds as loud as the others: when it is loaded, the engine measures its
 first quarter of a second and turns it up or down to the same level, so a drum's short hit
@@ -111,7 +114,8 @@ usable by name in every game (`runtime/sound/instruments/`, from the University 
 Musical Instrument Samples and VSCO 2 Community Edition, see `SOURCES.md`): winds (flute,
 alto-flute, oboe, bassoon, horn, trumpet, organ), strings (violin, viola, cello,
 cello-pizzicato, harp), struck (bells, marimba) and drums (bass-drum, tenor-drum, snare,
-tambourine, triangle, claves). **Import an instrument…** (in the instrument
+tambourine, triangle, claves). The [samples made for sounds](sounds.md#samples) are instruments too,
+last in the list. **Import an instrument…** (in the instrument
 list) turns any recording of one note into one of the game's (`instruments/<name>.wav`):
 it starts at the note, is cut before the player stops (a held sound, whose end then
 repeats) or once it has died out (a strike, a pluck), is tuned exactly to its note, and is

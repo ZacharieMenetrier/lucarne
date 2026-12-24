@@ -1,53 +1,30 @@
-// Making a sound, for each texture, on the drawings that take longest: every column drawn, at
-// the slowest speed, ringing as long as it can, with the biggest echo. Changing a sound's
-// texture makes it again and plays it, so trying textures one after another stays snappy only
-// if each is made fast. Metal was the slowest: no texture may take longer than it does, nor
-// may its loop (the editor's Loop makes it again at every change).
+// Making a sound, on the drawings that take longest: every column drawn with three samples at
+// once, ringing as long as they can, with the biggest echo. Changing a sound plays it, so it is
+// made again at every change: that has to feel immediate, as does its loop (the editor's Loop
+// makes it again too). A drawing as long as it can be is made only when it is played.
 
 import { describe } from 'vitest'
 import { measure } from './measure'
-import { COLUMNS, ROWS, TEXTURES, emptySound, renderLoop, renderSound, type Sound, type Texture } from '../../runtime/sound/sfx'
+import { sample } from '../samples'
+import { MAX_COLUMNS, ROWS, emptySound, renderLoop, renderSound, type Sound } from '../../runtime/sound/sfx'
 
-/** A line jumping about, then all at the bottom, then all at the top; each with glide and without. */
-function slowest(texture: Texture): Sound[] {
-  const sounds: Sound[] = []
-  for (const glide of [false, true]) {
-    for (const row of [(c: number) => (c * 7) % ROWS, () => 0, () => ROWS - 1]) {
-      const s = emptySound()
-      Object.assign(s, { texture, speed: 'slow', ring: 'very-ringing', echo: 'huge', glide })
-      for (let c = 0; c < COLUMNS; c++) s.pitch[c] = row(c)
-      sounds.push(s)
-    }
-  }
-  return sounds
+/** Three samples jumping about, `columns` long; a gap between pixels makes each a note of its own. */
+function drawing(names: string[], columns: number, gap: boolean): Sound {
+  const instruments = names.map((instrument, i) => ({ instrument, pitch: Array.from({ length: columns }, (_, c) => (gap && c % 2 ? null : (c * 7 + i * 5) % ROWS)) }))
+  return { ...emptySound(), echo: 'huge', instruments }
 }
 
-const make = (texture: Texture) => {
-  for (const s of slowest(texture)) renderSound(s)
-}
+const HELD = drawing(['stream', 'noise', 'fire'], 24, false)
+const RINGING = drawing(['glass', 'metal', 'boom'], 24, true)
+const LONGEST = drawing(['glass', 'metal', 'boom'], MAX_COLUMNS, true)
 
-const loop = (texture: Texture) => {
-  for (const s of slowest(texture)) renderLoop(s)
-}
-
-/** Metal's time, the budget: the median of a few. */
-function timeOf(texture: Texture) {
-  make(texture)
-  const times: number[] = []
-  for (let i = 0; i < 5; i++) {
-    const start = performance.now()
-    make(texture)
-    times.push(performance.now() - start)
-  }
-  return times.sort((a, b) => a - b)[2]
-}
-
-describe('making the six slowest drawings of a texture', () => {
-  const budget = timeOf('metal')
-  for (const texture of TEXTURES) measure(texture, () => make(texture), { prepare: () => make(texture), runs: 5, budget })
+describe('making a sound', () => {
+  measure('24 columns of samples that last', () => void renderSound(HELD, sample), { runs: 5, budget: 100 })
+  measure('24 columns of samples that ring', () => void renderSound(RINGING, sample), { runs: 5, budget: 100 })
+  measure('the longest drawing', () => void renderSound(LONGEST, sample), { runs: 5, budget: 1000 })
 })
 
-describe('making the six slowest drawings of a texture as loops', () => {
-  const budget = timeOf('metal')
-  for (const texture of TEXTURES) measure(texture, () => loop(texture), { prepare: () => loop(texture), runs: 5, budget })
+describe('making a loop', () => {
+  measure('24 columns of samples that last', () => void renderLoop(HELD, sample), { runs: 5, budget: 200 })
+  measure('24 columns of samples that ring', () => void renderLoop(RINGING, sample), { runs: 5, budget: 200 })
 })

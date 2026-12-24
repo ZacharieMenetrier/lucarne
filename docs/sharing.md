@@ -2,7 +2,8 @@
 
 In the menu, with `lucarne dev`, open **Build** and select a platform. **Web** makes
 `build/<folder>.zip` (`build/my-game.zip`). **Android** makes `build/<folder>.apk` for a phone
-and `build/<folder>.aab` for Google Play. **Windows** makes `build/<folder>.exe`.
+and `build/<folder>.aab` for Google Play. **Windows** makes `build/<folder>.exe`,
+and **Linux** `build/<folder>.sh`, which a Steam Deck plays.
 
 The editor builds one platform at a time. A build asks before replacing that platform's
 existing files. **Show the file** opens the selected platform's build in its folder. The
@@ -85,6 +86,36 @@ The program is not signed: the first time it is opened, Windows says it protecte
 an unrecognized app. Choose **More info**, then **Run anyway**. Signing it takes a certificate
 bought each year, which Lucarne does not ask for.
 
+## On Linux
+
+`build/<folder>.sh` is a single file for x64 Linux, with nothing to install: it plays the web build
+in a window, with or without a connection. It brings its own browser (Electron), so it is about
+120 MB. The first Linux build on a computer downloads that player and keeps it in
+`.lucarne/linux/` in your own folder; the next builds need no connection.
+
+Send the file, or upload it to itch.io as a Linux download. A file from another computer may not
+run yet: in its **Properties**, under **Permissions**, let it run as a program (or
+`chmod +x my-game.sh`). Then open it.
+
+- **The first time** a game opens, it unpacks its player into `~/.local/share/lucarne/`, which
+  takes a few seconds and about 280 MB. Games built with the same version of Lucarne share it.
+- **Its window** opens at a whole number of pixels per game pixel. **F11** or **Alt+Enter** fills
+  the screen, as does the game's own full screen.
+- **Its name** is the game folder's, and its **icon** the sprite named `icon`, as on Windows.
+- **Its saves** are kept in `~/.local/share/<id>` (`lucarne.my_game`): a new build keeps them. A
+  renamed folder is another game, with saves of its own.
+
+## On a Steam Deck
+
+The Linux build plays on it as it is, without Proton. The Windows one does not: it needs WebView2,
+which Proton does not have.
+
+1. In Desktop Mode, copy `build/<folder>.sh` to the Deck and let it run as a program, as above.
+2. In Steam, choose **Add a Non-Steam Game to My Library**, then **Browse**, show all files, and
+   pick it. (**Add to Steam**, in the file manager, may say the file's type is not supported.)
+3. Back in Game Mode, it is in the library under **Non-Steam**, and fills the screen. The Deck's
+   buttons are a gamepad's ([Input](input.md)).
+
 ## Syncing with GitHub
 
 In the menu (top left), **Settings** takes a GitHub token, the game's repository
@@ -93,8 +124,8 @@ Use a fine-grained token limited to that repository, with **Contents: Read and w
 The token stays in the browser, on that device only.
 
 When the editor works from the browser's storage, a sync button shows in the top bar.
-It compares `game.json`, `palette.json`, `board.json`, `texts.json`, `sprites/*`, `tiles/*`, `maps/*`,
-`fonts/*`, `instruments/*`, `songs/*` and `sounds/*` on the device, on GitHub, and
+It compares `game.json`, `palette.json`, `board.json`, `texts.json`, `sprites/*`, `tiles/*`,
+`fonts/*`, `maps/*`, `songs/*`, `sounds/*` (their groups' folders too) and `instruments/*` on the device, on GitHub, and
 as they were at the last sync: changes on one side follow that side, changes sent to
 GitHub go out as one commit. A file (or sprite) changed on both sides is a conflict: the
 editor asks which version to keep. With `lucarne dev`, use git in the game folder.

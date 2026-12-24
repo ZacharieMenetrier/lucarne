@@ -131,6 +131,9 @@ declare class Input {
   /** What the game's code holds for the next update (see `hold`). */
   private readonly holding;
   private list;
+  /** The rumble asked for since the last `takeRumble`, and the one going on: until which update. */
+  private asked;
+  private going;
   /**
    * The fingers on the screen, and the mouse when it is over it, in the order they came: each
    * with `x`, `y` (game pixels, on the screen), `down`, `pressed` and `released`.
@@ -164,6 +167,18 @@ declare class Input {
    *   if (fingerOn(A)) player.input.hold('east')
    */
   hold(...buttons: Button[]): void;
+  /**
+   * Makes the player's gamepad rumble: how hard, from 0 (nothing) to 1, and for how many
+   * updates (60 a second, 300 at most). While it lasts, a weaker one changes nothing, and one
+   * as strong or stronger takes its place: a big hit is never cut short by a small one.
+   *
+   *   input.rumble(0.8, 12)            // a hard hit; for another player, player.input.rumble(…)
+   *
+   * Only the gamepad the player is using rumbles, if it can: with a keyboard, or on a pad or a
+   * browser that cannot, nothing happens. So a game never tells anything by it alone. Changing
+   * the game, it works in scripts and `create()`, not in `draw()` or `ui()`.
+   */
+  rumble(strength: number, updates: number): void;
   /**
    * The pointers of this update: the ones still there are the same objects, moved; a new id
    * is a new pointer; one that is gone while it pressed stays one more update, `released`.

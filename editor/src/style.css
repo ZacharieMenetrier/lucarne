@@ -28,11 +28,13 @@
      border too (12 - 1 - 3). */
   --radius-in: 9px;
   --radius-float-in: 8px;
-  --gap: 8px;
-  /* Docked: the top bar's height, the tools' column, the Pixels page's panel. */
+  /* Docked: the top bar's height, the panel on the right. */
   --topbar: 52px;
-  --tools-w: 52px;
   --side: 240px;
+  /* How far in a tree's rows start what they say. */
+  --tree-in: 4px;
+  /* The list on the left (the sprites, the maps). */
+  --list: 200px;
   /* What floats over the work (the selection's actions, the cards, the view controls). */
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   color-scheme: dark;
@@ -137,13 +139,14 @@ button.active {
 
 /* --- Layout ---------------------------------------------------------------- */
 
-/* Every page is docked: the top bar across the window, the tools in a column down the left,
-   the panel on the right, each against the window's edges and divided from the work by a
+/* Every page is docked: the top bar across the window, the tools in a column down the left (on
+   the Pixels and Music pages the list, on the World page its modes and their panel, the tools on the work, or over it on the Music page), the panel on the right, each against the window's edges and divided from the work by a
    line, and the work (the board, the maps, the song, the sound, the file) in what they leave.
    Only what comes and goes floats over the work: the selection's actions, the tool's options,
    the view controls, the cards. */
 
 /* Floating over the work: its own background, a faint outline and a shadow. */
+:is(#stage, .world-stage) > .world-tools,
 .view-controls,
 .float-card,
 .tool-options,
@@ -158,12 +161,12 @@ button.active {
 
 #app {
   display: grid;
-  grid-template-columns: var(--tools-w) minmax(0, 1fr) var(--side);
+  grid-template-columns: var(--list) minmax(0, 1fr) var(--side);
   grid-template-rows: var(--topbar) minmax(0, 1fr) auto;
   grid-template-areas:
     'top top top'
-    'tools stage side'
-    'tools frames side';
+    'list stage side'
+    'list frames side';
   height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
@@ -348,8 +351,29 @@ button.active {
   border-color: var(--line);
 }
 
-#tools {
-  grid-area: tools;
+/* On the Pixels and World pages the tools lie on the work, at its left: no column of their own
+   beside the list's. Clear of the view controls under them. */
+:is(#stage, .world-stage) > .world-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  max-height: calc(100% - 70px);
+  box-sizing: border-box;
+  padding: 3px;
+  scrollbar-width: none;
+}
+:is(#stage, .world-stage) > .world-tools .tool {
+  flex: none;
+  border-radius: var(--radius-float-in);
+}
+/* What the tool in hand can be set to starts beside them. */
+:is(#stage, .world-stage) > .tool-options {
+  left: 62px;
+}
+/* The Maps mode of the World page has none. */
+.world-stage > .world-tools[hidden] {
+  display: none;
 }
 #stage {
   grid-area: stage;
@@ -401,6 +425,11 @@ button.active {
   width: max-content;
   max-width: calc(100% - 20px);
 }
+/* Centered in what the tools leave of the board. */
+#selbar {
+  left: calc(50% + 26px);
+  max-width: calc(100% - 72px);
+}
 #selbar[hidden],
 .selbar[hidden] {
   display: none;
@@ -442,7 +471,8 @@ button.active {
   display: flex;
 }
 
-/* The panel on the right, docked; its list scrolls inside. */
+/* The panel on the right, docked: the palette, which stays whatever is open, then the open
+   image's card. */
 #side {
   grid-area: side;
   display: flex;
@@ -451,23 +481,37 @@ button.active {
   background: var(--panel);
   border-left: 1px solid var(--line);
 }
-#side section {
-  padding: 10px;
-  border-bottom: 1px solid var(--line);
-}
-/* The images, by kind: the tabs, then the list of the kind shown, taking the height the
-   palette leaves, and scrolling, then its New button. */
+/* What the game has (tree.ts), docked on the left, the board between it and what is worked with. */
 #images-panel {
-  flex: 1;
-  min-height: min(240px, 40%);
+  grid-area: list;
+}
+.side-list {
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  border-bottom: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  --tree-in: 8px;
 }
-/* Tabs over a list (the Pixels page's Sprites, Tilesets, Fonts; the Code page's Services,
-   Actors, Code): folder tabs on a darker strip across the panel, the tab shown outlined and
-   open into the panel under it, where its list and its New button are. The strip undoes the
+/* Its head is the list's first line, not a bar over it: the title starts where the rows do, and
+   a line comes only once rows went under it. */
+.tree-side.side-list > .panel-head {
+  padding: 8px 8px 6px 16px;
+  border-bottom-color: transparent;
+  transition: border-color 0.12s;
+}
+.tree-side.side-list.scrolled > .panel-head {
+  border-bottom-color: var(--line);
+}
+.tree-side.side-list > .panel-head svg {
+  width: 18px;
+  height: 18px;
+}
+.tree-side.side-list > .tree {
+  padding: 2px 8px 8px;
+}
+/* Tabs over a panel (the Build page's platforms): folder tabs on a darker strip across the panel, the tab shown outlined and
+   open into the panel under it, where what it holds is. The strip undoes the
    panel's 10px padding to span it, and the tabs share its width equally, their names centered. */
 .tabs {
   flex: none;
@@ -505,61 +549,6 @@ button.active {
   background: var(--panel);
   color: var(--text);
 }
-/* Makes one of what the list above shows: the list's last row while it all shows, then, once
-   it scrolls, the foot of its panel, under the list, always in view (listnew.ts). Every side
-   list makes its items with this button, never with a + in its heading. */
-button.list-new {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -10px -10px;
-  height: 40px;
-  padding: 0 16px;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: left;
-  transition: color 0.12s, background-color 0.12s;
-}
-/* Under a list of the side panels that have no gap: the list's own space above it. */
-.world-side button.list-new {
-  margin-top: 8px;
-}
-button.list-new:hover {
-  background: var(--panel-2);
-  color: var(--text);
-}
-button.list-new svg {
-  width: 16px;
-  height: 16px;
-}
-/* While the whole list shows, the button is its last row (listnew.ts), and looks like one: it
-   goes back to the foot when the list scrolls. */
-:is(.image-list, .world-list) > button.list-new {
-  min-height: 30px;
-  height: auto;
-  margin: 0;
-  padding: 4px 6px;
-  border-top: 0;
-  border-radius: 6px;
-}
-:is(.image-list, .world-list) > button.list-new:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-.image-list[hidden] {
-  display: none;
-}
-button.list-new[hidden] {
-  display: none;
-}
-.image-list > .muted {
-  margin: 0 6px;
-  font-size: 12px;
-}
 .panel-head {
   display: flex;
   align-items: center;
@@ -575,13 +564,16 @@ button.list-new[hidden] {
 /* --- Palette --------------------------------------------------------------- */
 
 /* A palette too long for the window scrolls in its grid; its head and warning stay in view,
-   and the images' list under it keeps room to be used. */
+   and the image's card under it keeps room to be used. */
 #palette-panel {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
-  padding: 12px;
+}
+#side #palette-panel {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
 }
 #palette-panel .panel-head,
 #palette-warning {
@@ -626,15 +618,10 @@ button.list-new[hidden] {
   font-size: 18px;
   color: var(--muted);
 }
-/* The actions of a panel's head (the palette's Edit, the sound's Random and Clear): square
+/* The actions of a panel's head (the palette's Edit): square
    icons alone, as quiet as the heading, lit under the pointer. Pulled into the head's margins,
    so they don't make it taller. */
-.panel-actions {
-  display: flex;
-  gap: 2px;
-}
-.panel-head > button.icon-btn,
-.panel-actions {
+.panel-head > button.icon-btn {
   margin: -6px -4px -6px 0;
 }
 .panel-head button.icon-btn {
@@ -653,27 +640,6 @@ button.list-new[hidden] {
 .panel-head button.icon-btn svg {
   width: 16px;
   height: 16px;
-}
-/* Random and Clear act on the whole sound: they rest as buttons (a soft fill, an outline),
-   not as bare icons like the palette's Edit, and light up under the pointer. Outlined, they
-   sit as far from the panel's top and right edges as from each other (8px: 2px into its
-   10px padding), the heading centered on them. */
-.panel-head > .panel-actions {
-  gap: 8px;
-  margin: -2px -2px 0 0;
-}
-.panel-actions button.icon-btn {
-  border-color: var(--line);
-  background: color-mix(in srgb, var(--panel-2) 55%, transparent);
-  color: color-mix(in srgb, var(--text) 75%, var(--muted));
-}
-.panel-actions button.icon-btn:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--panel-2);
-  color: var(--text);
-}
-.panel-actions button.icon-btn:active:not(:disabled) {
-  background: color-mix(in srgb, var(--panel-2) 70%, var(--line-strong));
 }
 /* The palette's inks don't change under the pointer: only the selected one is marked. */
 #palette-panel .swatch:hover {
@@ -969,17 +935,8 @@ button.swatch:hover:not(.add) {
   color: var(--text);
 }
 
-/* --- Sprites --------------------------------------------------------------- */
+/* --- Rows of the lists ------------------------------------------------------- */
 
-.image-list {
-  flex: 1;
-  /* min-height 0: a flex item does not shrink below its content otherwise, so it would never scroll. */
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
 /* Every list of the editor (images, maps and what is on them, objects, files, instruments,
    songs, sounds) has the same rows: plain, a small picture then the name, lit softly under the
    pointer and more when selected, with its ⋮ at the right. The row is lit, not its button, so
@@ -995,15 +952,24 @@ button.swatch:hover:not(.add) {
 .sprite-row[hidden] {
   display: none;
 }
+/* Rows lit one under the other stay apart: a row's light stops short of its edges. Its button
+   covers them, so that no click falls between two rows. */
+.tree-row {
+  border-block: 1px solid transparent;
+  background-clip: padding-box;
+}
+.tree-row > .tree-item {
+  margin-block: -1px;
+}
 .sprite-row:hover,
 .tree-row:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 .sprite-row:has(> .sprite-item.active),
 .sprite-row:has(> .sprite-item.active):hover,
 .tree-row.active,
 .tree-row.active:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .sprite-item,
 .tree-item {
@@ -1022,6 +988,38 @@ button.swatch:hover:not(.add) {
 }
 .sprite-item.active {
   color: var(--text);
+}
+/* Rows dragged to a folder (rowdrag.ts): where they would go is lit, all of it, and what is
+   dragged follows the pointer, faint where it would go nowhere. */
+.tree.dragging,
+.tree.dragging * {
+  cursor: grabbing;
+}
+.tree .drop-into,
+.tree .drop-into:hover {
+  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.row-ghost {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  pointer-events: none;
+}
+.row-ghost .thumb {
+  width: 18px !important;
+  height: 18px !important;
+  object-fit: contain;
+}
+.row-ghost.nowhere {
+  opacity: 0.55;
 }
 /* A row's ⋮ (rename, duplicate, delete) shows on hover, on the selected row on a touch
    screen, and while its menu is open or it has keyboard focus. */
@@ -1075,6 +1073,183 @@ span.thumb {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* --- Trees ------------------------------------------------------------------- */
+
+/* A side list with folders (tree.ts): the files of the Code page, what is on the board of the
+   Pixels page, the maps, the songs, the sounds. Over the rows, which scroll under them, what makes
+   something is always in view. */
+.tree-side,
+.world-side .tree-side {
+  padding: 0;
+  outline: none;
+}
+.tree-side > .panel-head {
+  flex: none;
+  margin: 0;
+  padding: 10px 14px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+/* In line with the head of the panel over it. */
+.world-side .tree-side > .panel-head {
+  padding: 10px;
+}
+.tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+}
+.tree > .muted {
+  margin: 0 6px;
+  font-size: 12px;
+}
+/* Dropped in no folder: all the list is lit. */
+.tree.drop-into {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* Rows are full width at every level, lit from edge to edge: only what they say is indented. A
+   name starts where its folder's does, one level in; a picture, where its folder's arrow does. */
+.tree .tree-row {
+  min-height: 30px;
+}
+.tree .tree-item {
+  align-self: stretch;
+  gap: 4px;
+  padding-left: calc(20px + var(--tree-in) + var(--level) * 14px);
+}
+.tree .tree-item:has(> .tree-arrow, > .thumb, > .sound-thumb-box) {
+  padding-left: calc(var(--tree-in) + var(--level) * 14px);
+}
+.tree .tree-dir .tree-label {
+  font-weight: 600;
+}
+/* A song has no picture: its name starts where one would, under the list's title; in a group,
+   under the group's name. */
+.song-list :is(.tree-item, .tree-name):not(:has(> .tree-arrow)) {
+  padding-left: calc(var(--tree-in) + var(--level) * 20px);
+}
+.song-list .tree-name:not(:has(> .tree-arrow)) > .tree-name-error {
+  left: calc(var(--tree-in) - 5px + var(--level) * 20px);
+}
+/* The rows selected show their ⋮ as the one under the pointer does. */
+.tree .tree-row.active > .menu > button {
+  visibility: visible;
+}
+/* The rows selected, stronger while the list has the keyboard: it is what a key acts on. */
+.tree:focus-within .tree-row.active:not(.drop-into) {
+  background-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.tree .tree-item:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+.tree-new {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+/* A name typed in the tree: the field is where the name will be, what is wrong with it under it. */
+.tree .tree-name {
+  gap: 4px;
+  padding: 0 4px 0 calc(20px + var(--tree-in) + var(--level) * 14px);
+  background-color: transparent;
+}
+.tree .tree-name:has(> .tree-arrow, > .thumb, > .sound-thumb-box) {
+  padding-left: calc(var(--tree-in) + var(--level) * 14px);
+}
+.tree-name > input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin-left: -5px;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.tree-name.wrong > input {
+  border-color: var(--danger);
+}
+.tree-name-error {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% - 2px);
+  right: 4px;
+  left: calc(15px + var(--tree-in) + var(--level) * 14px);
+  padding: 5px 7px;
+  border: 1px solid var(--danger);
+  border-radius: 0 0 4px 4px;
+  background: color-mix(in srgb, var(--danger) 18%, var(--panel));
+  font-size: 12px;
+  line-height: 1.35;
+}
+.tree-name-error[hidden] {
+  display: none;
+}
+/* The error goes over the rows under it, out of its folder too. */
+.tree-folder > div:has(.tree-name) {
+  overflow: visible;
+}
+.tree-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.tree-arrow svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  transition: transform 0.14s ease-out;
+}
+.tree-item[aria-expanded='true'] .tree-arrow svg {
+  transform: none;
+}
+.tree-row:hover .tree-arrow {
+  color: var(--text);
+}
+/* What a folder holds slides under its row; closed, it is out of the keyboard's way too. */
+.tree-folder {
+  position: relative;
+  display: grid;
+  /* Never wider than the list, even while the error of a name goes out of it. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.14s ease-out;
+}
+/* Hidden once closed, but there as soon as it opens: a name may be typed in it at once. */
+.tree-folder.closed {
+  transition: grid-template-rows 0.14s ease-out, visibility 0.14s;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+.tree-folder > div {
+  min-height: 0;
+  overflow: hidden;
+}
+/* A line down from the folder's arrow, along what it holds. */
+.tree-folder::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(8px + var(--tree-in) + var(--level) * 14px);
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-folder,
+  .tree-arrow svg {
+    transition: none;
+  }
 }
 
 /* --- Dialogs ----------------------------------------------------------------- */
@@ -1232,11 +1407,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
 input[type='checkbox'] {
   width: 18px;
   height: 18px;
-}
-.size-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
 }
 .presets {
   display: flex;
@@ -1600,6 +1770,13 @@ button.icon-btn[hidden] {
   background: var(--panel-2);
   border-color: transparent;
 }
+.menu-item > kbd {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+}
 .menu-item.current {
   color: var(--accent);
 }
@@ -1632,7 +1809,7 @@ body[data-page='world'] #world-page {
 }
 /* The inspector, a section of the selection's sheet: one row per variable, as the image's
    card has, its name quiet at the left and its field at the right. A value set here has its
-   name bright and bold, and ↺ next to it, nothing else. The row being worked on is lit
+   name bright, and ↺ next to it under the pointer. The row being worked on is lit
    softly. Fields have no border until hovered or typed in: the values, not the lines, show. */
 .inspector {
   gap: 0;
@@ -1682,7 +1859,6 @@ body[data-page='world'] #world-page {
   cursor: default;
 }
 .inspector-row.own .inspector-head > label:first-child {
-  font-weight: 600;
   color: var(--text);
 }
 .inspector-row.invalid .inspector-head > label:first-child {
@@ -1712,6 +1888,12 @@ body[data-page='world'] #world-page {
   width: 14px;
   height: 14px;
 }
+/* Only on the row at hand; always there on a touch screen, and for a value to remove. */
+@media (hover: hover) {
+  .inspector-row:not(:hover, .selected, :focus-within, .stale, .invalid) .inspector-reset {
+    opacity: 0;
+  }
+}
 .inspector-reset[hidden] {
   display: none;
 }
@@ -1733,7 +1915,6 @@ body[data-page='world'] #world-page {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .place-field button.icon {
   width: 22px;
@@ -1800,7 +1981,7 @@ input[type='checkbox'].switch:indeterminate::before {
   box-sizing: border-box;
   padding: 0 8px;
   font-size: 12px;
-  font-family: ui-monospace, monospace;
+  font-family: inherit;
   border-color: transparent;
   border-radius: 6px;
   background: var(--bg);
@@ -1827,15 +2008,90 @@ input[type='checkbox'].switch:indeterminate::before {
   resize: vertical;
   line-height: 1.4;
 }
-/* The World page as the Pixels page: the tools, the maps, the panel. */
+/* The World page: its modes, the panel of the one shown, the maps, what is selected. */
 .world-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--tools-w) minmax(0, 1fr) 260px;
+  grid-template-columns: 56px 260px minmax(0, 1fr) var(--side);
+}
+/* The modes, down the left edge: an icon each, its name under it. The one shown is filled. */
+.mode-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.mode-rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+.mode-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border-radius: var(--radius-in);
+  transition: background-color 0.12s;
+}
+.mode-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.mode-rail button:hover {
+  color: var(--text);
+}
+.mode-rail button:hover .mode-icon {
+  background: rgba(255, 255, 255, 0.04);
+}
+.mode-rail button.active {
+  color: var(--text);
+}
+.mode-rail button.active .mode-icon {
+  background: var(--panel-2);
+  color: #ffffff;
+}
+/* The panel of the mode shown: always as wide, so that changing mode never moves the maps. */
+.mode-panel {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.mode-panel > * {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.mode-panel > section {
+  padding: 10px 12px;
+}
+.mode-panel > .side-list {
+  border-right: 0;
+  --tree-in: 4px;
+}
+.mode-panel > .tree-side.side-list > .panel-head {
+  padding-left: 12px;
+}
+.mode-panel > [hidden] {
+  display: none;
 }
 /* The tools of every page: a column docked down the left, from under the top bar to the
-   bottom. */
+   bottom (on the work itself on the Pixels and World pages, in the bar over the song on the Music page). */
 .world-tools {
   display: flex;
   flex-direction: column;
@@ -2034,19 +2290,6 @@ input[type='checkbox'].switch:indeterminate::before {
 /* The head is a button folding the sheet to itself, its chevron always there, quiet, where the
    rows' buttons end (it points the way the sheet goes: down to fold, up to unfold, as it
    grows up from its corner). The head hovered, the chevron brightens: nothing else moves. */
-/* A button before the name (an actor's code), in the corner: as far from the sheet's left
-   edge as from its top (the head's 35px line centers it 10.5px down). */
-.sheet-actions {
-  display: flex;
-  gap: 4px;
-  margin-left: 1.5px;
-}
-.sheet-actions:not(:has(> :not([hidden]))) {
-  display: none;
-}
-.sheet-actions:not(:has(> :not([hidden]))) + .sheet-fold {
-  padding-left: 8px;
-}
 .sheet-head {
   display: flex;
   align-items: center;
@@ -2061,7 +2304,7 @@ input[type='checkbox'].switch:indeterminate::before {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 8px 0 10px 4px;
+  padding: 8px 0 10px 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -2191,7 +2434,6 @@ label.card-prop .switch {
   height: 24px;
   padding: 0 24px 0 8px;
   font-size: 12px;
-  font-family: ui-monospace, monospace;
   color: var(--text);
   border: 1px solid transparent;
   border-radius: 6px;
@@ -2404,19 +2646,120 @@ label.card-prop .switch {
 .card-point-field input::-webkit-calendar-picker-indicator {
   display: none !important;
 }
-/* The selection on the maps, at the bottom right: out of the way of the pencil's bar at the
-   top, it grows up from the corner. */
-.world-card {
-  bottom: 10px;
-  right: 10px;
-  max-height: calc(100% - 70px);
+/* What is open or selected: docked under the palette, across the panel, lined up on it. */
+.sheet.docked {
+  position: static;
+  width: auto;
+  padding: 4px 12px 8px 8px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
-/* The image being drawn, at the bottom right, as the selection on the maps: out of the way
-   of the selection bar at the top. */
+.sheet.docked .sheet-fold {
+  padding-right: 4px;
+}
+/* In a short window it scrolls before the palette does; a long palette leaves it room. */
 #image-card {
-  bottom: 10px;
-  right: 10px;
-  max-height: calc(100% - 70px);
+  flex: 1 100 auto;
+  min-height: min(240px, 40%);
+}
+/* What is selected on the World page, at the right: one line that says it, as high as the head of
+   the list on the left, then its rows, nothing between them. Text lines up 10px in on both sides;
+   a row is lit a little wider. */
+.world-side > .world-card {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+.world-card > .sheet-head {
+  flex: none;
+  gap: 8px;
+  height: 43px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.world-card .sheet-fold {
+  align-items: center;
+  padding: 0;
+}
+/* The map gives its room to the name, down to its first letters. */
+.world-card .sheet-name {
+  display: flex;
+  gap: 4px;
+}
+.world-card .sheet-name > span {
+  flex: none;
+  max-width: calc(100% - 44px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.world-card .sheet-name > span:only-child {
+  max-width: 100%;
+}
+.world-card .sheet-name > .object-path:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+.world-card .sheet-head > button.icon {
+  flex: none;
+  margin-right: -4px;
+}
+.world-card .sheet-head > button.icon svg {
+  width: 16px;
+  height: 16px;
+}
+.world-card.empty .sheet-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+.world-card > .card-section {
+  padding: 0 4px;
+  border-top: 0;
+}
+.world-card > .card-section.card-note {
+  padding: 6px 10px;
+}
+.world-card :is(.card-prop, .inspector-row, .world-card-count) {
+  padding-inline: 6px;
+}
+/* An actor's script: where the values' text starts, but no field, as it is not set here; its arrow
+   under the choices' one. */
+.script-field {
+  flex: 0 1 128px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 5px 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+.script-field:hover {
+  background: var(--bg);
+}
+.script-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.script-go {
+  flex: none;
+  display: flex;
+  color: var(--muted);
+}
+.script-field:hover > .script-go {
+  color: var(--text);
+}
+.script-go svg {
+  width: 14px;
+  height: 14px;
 }
 .world-card-counts {
   gap: 0;
@@ -2473,12 +2816,17 @@ label.card-prop .switch {
   height: 32px;
   image-rendering: pixelated;
 }
-.world-stampbar {
-  align-items: center;
+/* What the pencil holds, then what turns it. */
+.stamp-preview:not([hidden]) ~ .stamp-turns {
+  margin-left: 2px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
 }
-.stamp-turns {
-  display: flex;
-  gap: 4px;
+.world-erasebar {
+  gap: 2px;
+}
+.world-erasebar button {
+  padding: 0 10px;
 }
 .stamp-turns[hidden],
 .stamp-actor[hidden] {
@@ -2541,78 +2889,107 @@ label.card-prop .switch {
   flex-direction: column;
   min-height: 0;
 }
-/* The last one ends at the window's bottom: no line under it, so that its New button reaches
-   the bottom, level with the bar beside it. */
+/* The last one ends at the window's bottom: no line under it. */
 .world-side > section:last-child {
   border-bottom: 0;
 }
-/* The palette's tabs, on top of it: what the pencil puts down. */
-.palette-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 2px;
-  margin: 10px 10px 0;
-  padding: 2px;
-  background: var(--bg);
-  border-radius: 10px;
+.world-objects {
+  gap: 8px;
 }
-.palette-tabs button {
-  height: 28px;
+/* One line over the objects: the folder they are of, which opens the list of them all. It lines
+   up on the pictures, its arrow right after it. */
+.chip-select.object-folder {
+  flex: none;
+  align-self: flex-start;
+  max-width: calc(100% + 8px);
+  margin: 0 -8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.object-path {
+  color: var(--muted);
+  font-weight: 400;
+}
+/* All the objects, in one scroll. */
+.object-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.object-section {
+  padding-bottom: 12px;
+}
+.object-section[hidden],
+.object-section.first > .object-head {
+  display: none;
+}
+.object-head {
+  margin: 0;
+  padding: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.object-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+/* An object to put down, as a color or a tile is: its picture first, its name under it. */
+.object-cell {
+  position: relative;
+  min-width: 0;
+}
+.object-cell[hidden] {
+  display: none;
+}
+.object-pick {
+  scroll-margin: 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
   padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
-  transition: background-color 0.12s, color 0.12s;
-}
-.palette-tabs button:hover:not(.active) {
-  color: var(--text);
-}
-.palette-tabs button.active {
-  background: var(--panel-2);
-  color: var(--text);
-}
-/* Each tab's panel takes the height under the tabs that the maps leave, and scrolls. */
-.world-palette section {
-  flex: 1;
-}
-/* The maps, at the bottom: a fixed height, whatever they list, so that opening one never
-   moves the palette; they scroll. */
-.world-palette .world-maps {
-  flex: none;
-  height: 40%;
-  border-top: 1px solid var(--line);
-  border-bottom: 0;
-}
-.world-palette .world-list,
-.world-palette .world-pickers {
-  flex: 1;
-  min-height: 0;
-}
-.world-objects {
-  gap: 8px;
-}
-/* The Objects tab's two groups, in one scrolling list: a small heading over each. */
-.world-list-head {
-  margin: 6px 6px 2px;
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
-.world-list-head:first-child {
-  margin-top: 0;
+.object-view {
+  display: grid;
+  place-items: center;
+  height: 64px;
+  border-radius: 8px;
+  background: var(--panel-2);
 }
-.world-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.object-view .thumb {
+  background: none;
 }
-.world-group > .muted {
-  margin: 0 6px;
+.object-name {
+  padding: 0 2px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.object-pick:hover,
+.object-pick.active {
+  color: var(--text);
+}
+.object-pick:hover .object-view {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
+}
+.object-pick.active .object-view {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.object-grid > :is(.muted, .world-error) {
+  grid-column: 1 / -1;
+  margin: 0;
   font-size: 12px;
   line-height: 1.45;
 }
@@ -2627,12 +3004,13 @@ label.card-prop .switch {
 .world-objects .world-search {
   flex: none;
 }
-/* How many of a class are placed, at the right of its row: a click selects them all. */
+/* How many of a class are placed, in its picture's corner: a click selects them all. */
 .actor-count {
-  flex: none;
-  margin-right: 6px;
-  min-width: 22px;
-  padding: 1px 6px;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 18px;
+  padding: 0 5px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -2656,7 +3034,7 @@ label.card-prop .switch {
   margin: 0;
 }
 /* Rows touch: the tint, not a gap, sets them apart. */
-.world-list:has(> .tree-row, > .sprite-row) {
+.world-list:has(> .sprite-row) {
   gap: 1px;
 }
 .tree-label {
@@ -2666,40 +3044,9 @@ label.card-prop .switch {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tree-map .tree-label {
-  font-weight: 600;
-}
 .tree-count {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-}
-.tree-fold {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-left: 2px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.tree-fold[hidden] {
-  display: grid;
-  visibility: hidden;
-}
-.tree-fold svg {
-  width: 16px;
-  height: 16px;
-  transition: transform 0.12s;
-}
-.tree-fold.folded svg {
-  transform: rotate(-90deg);
-}
-/* An actor or a sprite under its map: indented past the arrow, a small picture. */
-.tree-thing {
-  padding-left: 22px;
 }
 .chip-select {
   position: relative;
@@ -2748,6 +3095,10 @@ label.card-prop .switch {
   height: 100%;
   opacity: 0;
   cursor: pointer;
+}
+.world-pickers {
+  flex: 1;
+  min-height: 0;
 }
 .world-list,
 .world-pickers {
@@ -3615,8 +3966,8 @@ button.icon.play-toggle.active {
 
 /* --- Music page ------------------------------------------------------------------ */
 
-/* Like the Pixels page: the tools on the left, the song in the middle with its transport
-   under it (as the animation panel is under the board), the instruments and the songs on the right. */
+/* Like the Pixels page, the songs on the left, the song in the middle, and on the right its settings
+   and its instruments. Over the song, one bar: the tools and what plays it. */
 #music-page {
   position: fixed;
   inset: 0;
@@ -3629,19 +3980,20 @@ button.icon.play-toggle.active {
 body[data-page='music'] #music-page {
   display: flex;
 }
-/* Music and Sounds: the tools, the work with its transport under it, the panel. */
+/* Music and Sounds: the list at the left, the work under one bar with the tools and what plays it,
+   and at the right what is open, then what it is made with. */
 .music-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--tools-w) minmax(0, 1fr) var(--side);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: var(--list) minmax(0, 1fr) var(--side);
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
-    'tools stage side'
-    'tools transport side';
+    'list bar side'
+    'list stage side';
 }
-.music-body > .world-tools {
-  grid-area: tools;
+.music-body > .side-list {
+  grid-area: list;
 }
 .music-body > .world-side {
   grid-area: side;
@@ -3653,8 +4005,11 @@ body[data-page='music'] #music-page {
   background: var(--stage-bg);
 }
 .music-selbar {
-  /* Under the ruler, which is dragged across to select bars. */
+  /* Under the ruler, which is dragged across to select bars, and centered over the notes: beside
+     their names (GUTTER in timeline.ts). */
   top: 38px;
+  left: calc(50% + 18px);
+  max-width: calc(100% - 56px);
   z-index: 1;
 }
 .music-canvas {
@@ -3683,44 +4038,41 @@ body[data-page='music'] #music-page {
 .music-empty p {
   margin: 0;
 }
-/* As tall as the side panel's New button beside it (button.list-new), so that their top lines
-   meet in one. */
-.music-transport {
-  grid-area: transport;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 10px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
+/* The song open, over its instruments: as tall as its rows. */
+.world-side > .song-card {
+  flex: none;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
 }
-.music-transport .bar-side:not(.end) {
-  gap: 8px;
+/* Its name heads its settings: no line between them. */
+.song-card > .sheet-head {
+  margin-bottom: 0;
+  border-bottom: 0;
 }
-/* The tempo, and its unit after it, in a sunken field as tall as the time's choices beside it:
-   both read as settings of the song, quieter than Play. */
+.song-card .sheet-name {
+  display: block;
+}
+/* The tempo and the time, as wide and as tall as the World page's values. */
 .music-tempo {
   display: flex;
   align-items: center;
-  height: 28px;
-  padding: 0 10px 0 2px;
+  width: 128px;
+  height: 24px;
+  padding-right: 8px;
   background: var(--bg);
-  border-radius: 10px;
+  border-radius: 6px;
   font-size: 12px;
   color: var(--muted);
   cursor: text;
 }
 .music-tempo input {
-  width: 38px;
-  padding: 0 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 0 8px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
-  text-align: right;
+  font: inherit;
   font-variant-numeric: tabular-nums;
   -moz-appearance: textfield;
 }
@@ -3732,19 +4084,22 @@ body[data-page='music'] #music-page {
 .music-tempo input:focus {
   outline: none;
 }
-.music-tempo:focus-within {
+.music-tempo:hover {
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-.music-tempo input:disabled {
-  opacity: 0.35;
+.music-tempo:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 /* The time: 4/4, 3/4, 6/8, side by side (.sound-segment). */
-.music-transport .music-time {
-  grid-template-columns: repeat(3, auto);
-}
-.music-transport .music-time button {
+.song-card .music-time {
+  grid-template-columns: repeat(3, 1fr);
+  width: 128px;
   height: 24px;
-  padding: 0 9px;
+  border-radius: 6px;
+}
+.song-card .music-time button {
+  height: 20px;
+  border-radius: 4px;
   font-variant-numeric: tabular-nums;
 }
 .music-play.active {
@@ -3760,19 +4115,70 @@ body[data-page='music'] #music-page {
   width: 40px;
   padding: 0;
 }
-/* Play is the light one, as Play in the top bar. */
-.music-buttons > button.music-play {
-  background: #f2f2f2;
-  border-color: #f2f2f2;
-  color: #141414;
+/* The bar over the song, as high as the heads of the panels beside it: the tools
+   at its left, what plays the song in its middle. All flat, so that the notes are what stands out. */
+.song-bar {
+  grid-area: bar;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  height: 43px;
+  padding: 0 6px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
 }
-.music-record {
+.song-bar > .world-tools {
+  flex-direction: row;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+.song-bar > .world-tools .tool {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-float-in);
+}
+.song-bar > .music-buttons {
+  grid-column: 2;
+  gap: 2px;
+}
+/* What acts on the whole sound: the die and the broom. */
+.song-bar > .music-buttons.end {
+  grid-column: 3;
+  justify-self: end;
+}
+.song-bar > .music-buttons.end > button {
+  color: var(--muted);
+}
+.song-bar > .music-buttons.end > button:hover:not(:disabled) {
+  color: var(--text);
+}
+.song-bar > .music-buttons > button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-float-in);
+  background: transparent;
+  color: var(--text);
+}
+.song-bar > .music-buttons > button svg {
+  width: 19px;
+  height: 19px;
+}
+.song-bar > .music-buttons > button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.04);
+}
+.song-bar > .music-buttons > button.active {
+  background: var(--panel-2);
+}
+.song-bar > .music-buttons > button.music-record {
   color: var(--danger);
 }
 /* The Sounds page's Loop: lit while on. */
-.sound-loop[aria-pressed='true'] {
+.song-bar > .music-buttons > button.sound-loop[aria-pressed='true'] {
   background: var(--accent);
-  border-color: var(--accent);
   color: #141414;
 }
 /* Singing a melody (singdialog.ts): the beat, the count, the voice's level. */
@@ -3813,36 +4219,29 @@ dialog p.sing-label {
   width: 0;
   background: var(--danger);
 }
-.music-length {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-/* The instruments on top, as tall as they are (up to most of the panel); the songs get the rest. */
-.music-instruments {
-  flex: 0 1 auto;
-  max-height: 60%;
-}
-.music-songs {
+/* The song's instruments have the rest of the panel; their + is as quiet as the songs' one. */
+.world-side > .music-instruments {
   flex: 1;
+  padding: 0 4px 8px;
 }
-/* The instruments' Add button closes their list, as its last row: no line above it, so that the
-   only line on the panel is the one between the instruments and the songs. */
-.music-instruments button.list-new {
-  border-top: 0;
-  margin-top: 0;
+.music-instruments > .panel-head {
+  flex: none;
+  height: 43px;
+  margin: 0;
+  padding: 0 6px;
 }
-.music-instruments .world-list,
-.music-songs .world-list {
+.music-instruments > .panel-head > button.icon-btn {
+  margin: 0 -4px 0 0;
+}
+.music-instruments > .panel-head svg {
+  width: 18px;
+  height: 18px;
+}
+.music-instruments .world-list {
   min-height: 0;
 }
-/* The songs' (and sounds') list takes the height, so its New button sits at the bottom. */
-.music-songs .world-list {
-  flex: 1;
-}
-.music-instruments .muted,
-.music-songs .muted {
-  margin: 0;
+.music-instruments .muted {
+  margin: 0 6px;
   font-size: 12px;
   line-height: 1.45;
 }
@@ -3915,15 +4314,13 @@ dialog.instrument-dialog {
   max-height: min(60vh, 520px);
   overflow-y: auto;
 }
-.instrument-list h3,
-.code-files h3 {
+.instrument-list h3 {
   margin: 10px 0 2px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
-.instrument-list h3:first-child,
-.code-files h3:first-child {
+.instrument-list h3:first-child {
   margin-top: 0;
 }
 .instrument-grid {
@@ -5099,8 +5496,8 @@ body[data-page='languages'] #languages-page {
 
 /* --- Sounds page ------------------------------------------------------------------ */
 
-/* Laid out like the Music page (.music-body): the tools, the sound with Play under it, its
-   settings and the sounds on the right. --tc is the sound's texture color. */
+/* Laid out as the Music page (.music-body): the sounds, the sound under its bar, and at the right
+   the sound open, then the samples it is drawn with. */
 #sounds-page {
   position: fixed;
   inset: 0;
@@ -5109,109 +5506,104 @@ body[data-page='languages'] #languages-page {
   flex-direction: column;
   background: var(--bg);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  --tc: var(--accent);
 }
 body[data-page='sounds'] #sounds-page {
   display: flex;
 }
-#sounds-page .music-body {
-  grid-template-columns: var(--tools-w) minmax(0, 1fr) 260px;
-}
-.sound-stage {
-  display: grid;
-  place-items: center;
-  container-type: size;
-}
-/* The grid, square, as large as the stage allows. */
-.sound-grid {
-  position: relative;
-  width: min(calc(100cqw - 32px), calc(100cqh - 32px));
-  aspect-ratio: 1;
-  display: grid;
-  grid-template-columns: repeat(24, 1fr);
-  grid-template-rows: repeat(24, 1fr);
-  gap: 2px;
-  touch-action: none;
+.sound-canvas {
   cursor: crosshair;
   user-select: none;
   -webkit-user-select: none;
 }
-.sound-grid[hidden] {
-  display: none;
-}
-.sound-grid i {
-  display: block;
-  border-radius: 2px;
-  background: var(--panel-2);
-}
-.sound-grid i.octave {
-  background: #2e2e3a;
-}
-/* After the last pixel: not heard. */
-.sound-grid i.after {
-  background: color-mix(in srgb, var(--panel-2) 60%, var(--stage-bg));
-}
-.sound-grid i.on {
-  background: var(--tc);
-}
-.sound-grid.volume {
-  cursor: ns-resize;
-}
-.sound-grid.volume i.on {
-  box-shadow: inset 0 0 0 2px var(--text);
-}
-.sound-grid i.bar {
-  background: color-mix(in srgb, var(--tc) 38%, var(--panel-2));
-}
-.sound-grid i.empty-bar {
-  background: var(--line);
-}
-.sound-playhead {
+/* What the lane under the pixels is, in the margin beside it: as wide as it (GUTTER in timeline.ts). */
+.sound-lane-name {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
-  width: calc(100% / 24);
-  border: 2px solid var(--text);
-  border-radius: 4px;
-  pointer-events: none;
-}
-.sound-playhead[hidden] {
-  display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sound-playhead {
-    display: none;
-  }
-}
-.sound-settings {
-  flex: none;
-  gap: 14px;
-}
-.sound-settings[hidden] {
-  display: none;
-}
-.sound-settings .panel-head {
-  margin-bottom: 0;
-}
-.sound-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-/* A setting's name, and a slider's step named across from it. */
-.sound-key {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 12px;
+  left: 0;
+  width: 36px;
+  display: grid;
+  place-items: center;
   color: var(--muted);
 }
-.sound-value {
-  color: var(--text);
+.sound-lane-name[hidden] {
+  display: none;
+}
+.sound-lane-name svg {
+  width: 16px;
+  height: 16px;
+}
+/* A setting of the whole sound: its name, or its value while it moves, and its slider. */
+.sound-prop input[type='range'] {
+  flex: none;
+  width: 128px;
+}
+.sound-prop .card-prop-name {
   font-variant-numeric: tabular-nums;
 }
+.song-card[hidden],
+.song-bar > .world-tools[hidden] {
+  display: none;
+}
+/* The samples: a palette, two side by side, each its color and its name. Those the sound uses are
+   as bright as their colors; the others wait. */
+.sample-list {
+  padding: 0 0 4px;
+}
+.sample-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 2px;
+}
+.sample-title {
+  margin: 14px 0 4px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.sample-title:first-child {
+  margin-top: 0;
+}
+.sample-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  transition: background-color 0.12s, color 0.12s;
+}
+.sample-item .instrument-swatch {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+.sample-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sample-item.used {
+  color: var(--text);
+}
+.sample-item:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--text);
+}
+.sample-item.active {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.sample-item.missing {
+  color: var(--danger);
+}
 /* One of a few: the sunken strip of the World page's tabs, the one chosen a flat chip on it.
-   Never a color: the texture's is the drawing's. */
+   */
 .sound-segment {
   display: grid;
   gap: 2px;
@@ -5240,23 +5632,6 @@ body[data-page='sounds'] #sounds-page {
   background: var(--panel-2);
   color: var(--text);
 }
-/* Glide: its name, and its switch across from it, as the image card's Place on maps. */
-.sound-check {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 22px;
-  cursor: pointer;
-}
-/* The sliders, closer to one another than to the choices above. */
-.sound-sliders {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.sound-sliders .sound-field {
-  gap: 2px;
-}
 .sound-thumb-box {
   display: contents;
 }
@@ -5269,11 +5644,99 @@ body[data-page='sounds'] #sounds-page {
   shape-rendering: crispEdges;
 }
 
+/* --- Search (⌘P) ------------------------------------------------------------------- */
+
+/* Near the top, where it stays as the list under the field grows and shrinks. */
+.search-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: none;
+  margin-top: min(14vh, 120px);
+  padding: 0;
+  overflow: hidden;
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+}
+.search-field svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+}
+.search-list {
+  max-height: min(432px, 60vh);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+}
+/* Every row is as high as the others, whatever it shows. */
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 12px 0 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.search-row[aria-selected='true'] {
+  background: var(--panel-2);
+}
+/* One box for every picture (search/previews.ts draws at this size). */
+.search-preview {
+  flex: none;
+  width: 64px;
+  height: 40px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.search-preview canvas,
+.search-preview .sound-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.search-preview .sound-thumb {
+  background: none;
+}
+.search-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-kind {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.search-none {
+  margin: 0;
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+
 /* --- Code page -------------------------------------------------------------------- */
 
-/* The open file, edge to edge, its errors under it; the files on the right, one group at a
-   time under tabs, as the Pixels page lists its images. The build's status sits in the top
-   bar, where the other pages say "Saved". */
+/* Laid out as the other pages: the files on the left, a tree of the game's folders, and the open
+   file under its bar, its errors under it. The code has the rest of the page, as nothing of a file is
+   set beside it. The build's status sits in the top bar, where the other pages say "Saved". */
 #code-page {
   position: fixed;
   inset: 0;
@@ -5286,50 +5749,68 @@ body[data-page='sounds'] #sounds-page {
 body[data-page='code'] #code-page {
   display: flex;
 }
-/* Code: the file, the files in the panel on the right. */
 .code-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: var(--list) minmax(0, 1fr);
 }
 .code-main {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  background: var(--stage-bg);
 }
 .code-host {
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
-.code-files h3 {
-  padding: 0 6px;
-}
-/* Whose a part of the drawing is, at the row's end, before where its ⋮ goes. */
-.code-owner {
+/* A file of the engine's, at the row's end: it has no ⋮, and its mark stays before where the others' is. */
+.code-base {
+  margin-right: 36px;
   color: var(--muted);
   font-size: 12px;
 }
-/* The base rows have no ⋮: their mark stays in the column of the others'. */
-.code-owner.base {
-  margin-right: 36px;
-}
-.code-owner.custom {
-  color: var(--text);
-}
-.code-engine {
+/* The bar over the code, as high as the head of the list beside it, as over a song. */
+.code-bar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px 8px 20px;
+  gap: 16px;
+  height: 43px;
+  padding: 0 8px 0 20px;
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 13px;
 }
-.code-engine[hidden],
+/* The folders give their room to the name. */
+.code-title {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: pre;
+}
+.code-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.code-title > .code-folders {
+  flex: 0 1000 auto;
+  color: var(--muted);
+  font-weight: 400;
+}
+.code-engine {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .code-host[hidden],
 .code-empty[hidden],
 .code-errors[hidden] {
@@ -5337,17 +5818,23 @@ body[data-page='code'] #code-page {
 }
 .code-empty {
   flex: 1;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.code-empty p {
+  margin: 0;
 }
 
-/* The code: the page's own background, quiet line numbers with no gutter of their own, the
+/* The code: the background of the other pages' work, quiet line numbers with no gutter of their own, the
    line worked on barely lit, and fold arrows only where the pointer is. */
 .code-host .cm-editor {
   height: 100%;
   color: var(--text);
-  background: var(--bg);
+  background: var(--stage-bg);
   font-size: 13px;
 }
 .code-host .cm-editor.cm-focused {
@@ -5365,7 +5852,7 @@ body[data-page='code'] #code-page {
   padding: 0 24px 0 8px;
 }
 .code-host .cm-gutters {
-  background: var(--bg);
+  background: var(--stage-bg);
   color: #4b4b5a;
   border-right: 0;
 }
@@ -5433,7 +5920,7 @@ body[data-page='code'] #code-page {
 }
 .code-host .cm-scroller::-webkit-scrollbar-thumb {
   background: var(--line);
-  border: 3px solid var(--bg);
+  border: 3px solid var(--stage-bg);
   border-radius: 10px;
 }
 .code-host .cm-scroller::-webkit-scrollbar-track,
@@ -5441,32 +5928,36 @@ body[data-page='code'] #code-page {
   background: transparent;
 }
 
-/* The errors: one line each, the message first and its place after, a click away. */
+/* The errors, a row each: where, then what, in two columns, a click away. The dots are under the
+   bar's title. */
 .code-errors {
+  flex: none;
   max-height: 28%;
   overflow: auto;
   border-top: 1px solid var(--line);
   background: var(--panel);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: 6px 8px;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
 }
 .code-error {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: 10px;
+  column-gap: 12px;
+  min-height: 28px;
   text-align: left;
   border: 0;
   border-radius: 6px;
   background: none;
-  padding: 5px 10px;
-  font-size: 12px;
+  padding: 5px 12px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--text);
 }
 .code-error::before {
   content: '';
-  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -5476,36 +5967,17 @@ body[data-page='code'] #code-page {
 .code-error:hover:not(:disabled) {
   background: var(--panel-2);
 }
+.code-place {
+  color: var(--muted);
+}
 .code-message {
-  flex: 1;
+  grid-column: 3;
   white-space: pre-wrap;
 }
-.code-place {
-  flex: none;
-  color: var(--muted);
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-}
 
-/* The files, as the Pixels page's images: tabs, then the rows, then the New button. */
-.code-side {
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  outline: none;
-}
-.code-files {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-}
-.code-files .image-list > .muted {
-  margin: 4px 6px;
-  font-size: 12px;
+/* The errors of a file, or of those a folder closed hides, in the list. */
+.tree-item[aria-expanded='true'] > .code-count {
+  display: none;
 }
 .code-count {
   flex: none;
@@ -5518,14 +5990,6 @@ body[data-page='code'] #code-page {
   line-height: 18px;
   text-align: center;
 }
-.quick-open div {
-  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
-  padding: 2px 0;
-  color: var(--muted);
-}
-.quick-open div:first-child {
-  color: var(--text);
-}
 /* The inspector's sprite picker: the game's sprites, each with its thumbnail. The one chosen
    reads as a field, as a choice does. */
 .sprite-choice {
@@ -5537,11 +6001,17 @@ body[data-page='code'] #code-page {
   height: 24px;
   padding: 0 8px 0 4px;
   font-size: 12px;
-  font-family: ui-monospace, monospace;
   border-color: transparent;
   background: var(--bg);
   overflow: hidden;
   white-space: nowrap;
+}
+.inspector-head .sprite-choice-thumb > .thumb {
+  display: block;
+  max-width: 18px;
+  max-height: 18px;
+  object-fit: contain;
+  border-radius: 3px;
 }
 .inspector-head > .sprite-choice:hover {
   border-color: var(--line-strong);

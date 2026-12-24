@@ -76,12 +76,13 @@ export async function readStore(root) {
  * Sorts these, of `dir`, newest first, by when each came into the store: its first commit. A
  * store is a git repository, and its history is the one date nobody can forget to write or get
  * wrong. What git does not have yet (just taken) is newer than all, and without git all are the
- * same age: sorted by name before, two of the same age keep that order.
+ * same age: sorted by name before, two of the same age keep that order. One renamed came when it
+ * took that name.
  */
 async function newestFirst(root, dir, list) {
   const added = new Map()
   try {
-    const { stdout } = await promisify(execFile)('git', ['log', '--format=%ct', '--diff-filter=A', '--name-only', '--relative', '--', dir], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+    const { stdout } = await promisify(execFile)('git', ['log', '--format=%ct', '--diff-filter=A', '--no-renames', '--name-only', '--relative', '--', dir], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
     // Newest first: the last time one is seen is when it came. An item is a folder, a game its
     // files: either way, its name is the path's second part without its ending.
     let time = 0

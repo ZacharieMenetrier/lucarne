@@ -32,8 +32,9 @@ the code has type errors, `step` and `play` reject with them.
 
 ```js
 await lucarne.step(60, ['right'])   // 60 updates with "right" held, then shows the result
-                                    // → { ticks, frozen, actors, sounds: ['jump'], log }: the sounds played, not heard;
-                                    //   what log() wrote during these updates
+                                    // → { ticks, frozen, actors, sounds: ['jump'], rumbles: [{ strength: 0.8, updates: 12 }], log }:
+                                    //    the sounds played, not heard, player 1's rumbles, not felt (on a pad: device 'xbox'),
+                                    //    and what log() wrote during these updates
 await lucarne.step(60, { 1: ['right'], 2: ['south'] })    // each player's buttons
 await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger at (40, 20) on the screen: a tap
                                     // (down: false hovers, as the mouse; a list keeps each pointer's id

@@ -3,6 +3,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { listFiles } from './gamefiles.mjs'
 import { ICON_SPRITE, SPRITES_DIR } from './layout.mjs'
 import { decodePng } from './png.mjs'
 
@@ -11,7 +12,9 @@ import { decodePng } from './png.mjs'
  * null when the game has none.
  */
 export async function iconFrame(gameDir) {
-  const base = path.join(gameDir, SPRITES_DIR, ICON_SPRITE)
+  // In a group of the board or not (layout.mjs).
+  const file = (await listFiles(gameDir, SPRITES_DIR)).find((n) => path.posix.basename(n) === `${ICON_SPRITE}.png`) ?? `${ICON_SPRITE}.png`
+  const base = path.join(gameDir, SPRITES_DIR, file.slice(0, -4))
   const png = await read(`${base}.png`)
   if (!png) return null
   let sheet, meta

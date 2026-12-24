@@ -22,6 +22,7 @@ import { WorldPage } from './world/worldpage'
 import { CodePage } from './code/codepage'
 import { enablePages } from './menu'
 import { buildBuildPage } from './play/buildpage'
+import { enableSearch } from './search/searchwindow'
 import { Player } from './play/play'
 import { buildPluginsPage, loadPlugins } from './plugins/pluginspage'
 import { openCode, setOpenCode } from './code/codelinks'
@@ -45,17 +46,20 @@ async function main() {
   await world.load()
   const music = new MusicPage(project, session)
   await music.load()
-  const sounds = new SoundsPage(project, session)
+  const sounds = new SoundsPage(project, session, music.instruments)
   await sounds.load()
   await new LanguagesPage(project, session, app, world).load()
   enableSubmit(project, session, app, sounds)
   buildStorePage(store, project, session, { app, world, music, sounds })
+  let code: CodePage | null = null
   if (storage.kind === 'server') {
-    await new CodePage(project, session, world).load()
+    code = new CodePage(project, session, world)
+    await code.load()
     openPlace(params)
     buildBuildPage(project, session, app)
     buildPluginsPage(project, session, plugins)
   }
+  enableSearch(project, { app, world, music, sounds, code })
   buildSettingsPage(storage, () => session.refreshSync(), {
     settings: () => project.settings,
     maps: () => world.mapSizes,

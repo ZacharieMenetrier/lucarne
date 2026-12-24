@@ -279,7 +279,7 @@ export function font(name?: string): Font {
   }
   if (loaded.size === 1) return loaded.values().next().value!
   if (loaded.size === 0) {
-    throw new Error('No font in fonts/: make or import one in the editor (Fonts, under Tilesets) to write text.')
+    throw new Error('No font in fonts/: make or import one in the editor (New, on the Pixels page) to write text.')
   }
   throw new Error(`There are several fonts in fonts/ (${[...loaded.keys()].join(', ')}): name the one to use, with font("…").`)
 }

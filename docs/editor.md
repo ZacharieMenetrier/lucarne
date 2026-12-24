@@ -64,6 +64,43 @@ holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, t
 collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md))
 and **Plugins** ([Plugins](plugins.md)): tools with a tab of their own, after Code.
 
+### Maps, songs and sounds
+
+The World page lists its maps on the left, in its Maps mode, the Music page its songs and the
+Sounds page its sounds there too, as the Pixels page lists the sprites, and as [the Code page](#the-code-page) lists the files:
+
+- Over the list, the **+** makes a map, a song or a sound in the group selected, or a **New Group**
+  (beside the search of the game). The name is typed in the list (a sound's in a dialog, with what it starts from);
+  `caves/entrance` makes `entrance` in the group `caves`. Enter accepts a name, Escape gives up.
+- A click shows a map, opens a song, opens and plays a sound. ⌘ or Ctrl + click selects more rows
+  one by one, ⇧ + click all of them up to there.
+- Drag what is selected onto a group to put it there, and onto the rows in no group, or under
+  them, to take it out.
+- A right click, or a row's ⋮, has the rest: Rename, Duplicate, Delete, and for a group
+  **Ungroup** too, which keeps what it holds; deleting a group deletes it all, after asking.
+- After a click in the list, ↑ and ↓ show the next one, ← and → close and open a group (or a map),
+  F2 (Enter on a Mac) renames and ⌘⌫ (Delete) deletes what is selected. The page keeps its own
+  keys: Space plays, ⌘Z undoes what was drawn or written, not what was done in the list.
+
+A group is a folder of the game (`maps/caves/entrance.json`), one level deep, and changes nothing
+in it: the map is still `entrance`, so two maps in two groups cannot have the same name. An empty
+group is only in this browser until something is in it.
+
+## Searching the game
+
+**⌘P**, on any page, searches everything in the game: sprites, tilesets, fonts, maps, songs,
+sounds, the game's own instruments and, with `lucarne dev`, its code, texts and shaders. Each
+result shows a small picture of itself: an actor as it draws itself, a song's notes, a sound's
+drawing, the first lines of a file.
+
+- Type words of its name, in any order (`yellow tree` finds `city-tree-yellow`), or its kind
+  (`map`, `chest sound`). When nothing matches, one letter wrong in a word is forgiven.
+- ↑ and ↓ choose, Enter or a click opens it on its page, Esc closes.
+- With nothing typed, what you opened last comes first: ⌘P then Enter goes back to it.
+
+A sprite, a tileset, a font or a map opens in the middle of the view, at a zoom to work on it,
+from the search as from the list of its page.
+
 ## The Community page
 
 **Community**, in the menu, is the store online, the same for every game.
@@ -91,7 +128,7 @@ by title, description, author or file name, or filter by kind, packs or author.
 - A shader or a script does nothing until the game uses it: place the actor on a map, or draw
   with `shader('shine')`. Scripts need `lucarne dev`, which builds the code: the editor online
   adds the rest of the item (its art, maps, songs and sounds), without its scripts, and an item
-  that is only scripts not at all: its card says so.
+  that is only scripts not at all: its details say so.
 - An item with tiles or maps fits a game of the same tile size only.
 
 Once downloaded, **Show** in the message at the bottom opens what came (its map on the World
@@ -105,7 +142,7 @@ Submit uses it to recognize what came from the store.
 On the Community page, open **Assets** and choose **Submit your own…** to share things you made.
 Enter a title, a short description and an author, search for what to include, and choose a
 license (CC0 lets anyone use it, and CC BY requires credit). A map brings its tilesets and
-sprites, and a song brings its instruments. The picker offers things you made that can be
+sprites, and a song or a sound brings its instruments. The picker offers things you made that can be
 submitted. Scripts, their text documents, and maps with actors go through the store's
 maintainers, who add them in its repository.
 
@@ -167,7 +204,9 @@ and the base shaders are each game's own, and never in an item.
 | A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile is on one, all of its tiles: its card's Layer) | U | its card |
 | An animation, chosen in a tileset's card: click a tile to add it as the next frame | | its card |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
-| Move a sprite on the board | V, or drag its name with any tool | same |
+| Delete the sprites selected in the list (no pixels selected) | Delete | a row's menu |
+| Move a sprite on the board | V, then drag it | same |
+| Move a group, with all it holds; draw a new one | V, then drag its name or where it is empty; drag on the empty board | same |
 | Zoom in on a sprite | double-click its name (or the sprite, with V) | double tap |
 | Palette colors 1 to 9 | 1 … 9 | |
 | Undo / redo | ⌘Z / ⇧⌘Z | two- / three-finger tap |
@@ -242,11 +281,37 @@ color, as fewer, or one color, are found everywhere by chance. Changing the fram
 linked sprite (adding, deleting, moving one) or its size ends the link; flipping, turning,
 cutting and pasting wait for Done.
 
-**The list**, on the right under the palette, has three tabs: **Sprites**, **Tilesets**
-and **Fonts**, one kind of image at a time; **+** makes one of the kind shown. It follows
-the image being drawn: picking a tileset on the board shows the Tilesets tab, its row lit.
+**The list**, on the left, holds everything on the board: the groups, which
+open and close as folders, then the sprites, tilesets and fonts in none, by name. It works as
+[the Code page's](#the-code-page):
 
-**Tilesets** have their own tab in the list. They sit on the board and are drawn like
+- Over it, the magnifier [searches the game](#searching-the-game), and the **+** makes a sprite, a
+  tileset or a font in the group selected, or a **New Group**. A sprite's name is typed in the list; it is one tile large, and with the Move tool (V)
+  its corners resize it. `farm/cow` makes `cow` in the group `farm`. Enter accepts a name, Escape
+  gives up.
+- A click shows a sprite, a double click closes in on it. The row of the image being drawn is
+  lit, its group opened. ⌘ or Ctrl + click selects more rows one by one, ⇧ + click all of them up
+  to there.
+- Drag what is selected onto a group, or a row in it, to put it there, and onto the rows in no
+  group, or under them, to take it out: the group's frame grows when it has no room left. (With a
+  finger, drag on the board instead.)
+- A right click, or a row's ⋮, has the rest: Rename, Duplicate, Delete.
+- After a click in the list, ↑ and ↓ show the next sprite, ← and → close and open a group, F2
+  (Enter on a Mac) renames and ⌘⌫ (Delete) deletes what is selected, after asking once; what a map
+  still uses stays. The tools keep their keys. With pixels selected on the canvas, Delete clears
+  those instead.
+
+**Groups** keep the board in order: a frame with a name, holding sprites, tilesets and fonts
+together. With the Move tool (V), drag on the empty board to draw one around what it should
+hold, then name it in the list. What is dropped in a frame is in the group, what is dragged out is not. A
+group moves with all it holds, by its name or where it is empty; a corner makes it larger or
+smaller. In the list, opening it goes to it, and its menu also packs what it holds tightly in a
+square, a little apart, its frame around them (**Repack**), takes the frame away (**Ungroup**:
+everything stays where it is), or deletes it with all it holds. There are no groups in groups. In the game folder a group is a folder (`sprites/farm/cow.png`), and it
+changes nothing in the game: the sprite is still `sprite('cow')`, so two sprites in two
+groups cannot have the same name.
+
+**Tilesets** sit on the board and are drawn like
 sprites, with their tile grid shown; a plain one is 8 tiles wide, adds or removes rows from
 a bottom corner (the maps point to its tiles by row), and has no frames (its animations are
 its own, see [Animated tiles](maps.md#animated-tiles)); an autotile is 4 × 4 tiles, its template shown faintly over
@@ -257,7 +322,7 @@ their own are marked with its place from the bottom, those on the layer chosen t
 blue; with the Animation tool, the tiles of the animation chosen are marked with their
 frames' numbers.
 
-**The image's card**, small, over the canvas at the bottom right, shows the image being
+**The image's card**, on the right under the palette, shows the image being
 drawn as a sheet: its name and size, then its settings, a row each: **Animation**, a toggle
 button that shows or hides the panel of its frames and their speed under the canvas (A),
 saying how many frames there are; a sprite's **Origin**, where it is (X and Y) and a button that
@@ -266,8 +331,7 @@ placed on maps its **Layer**, picked from the game's. Then
 what is placed on it, a section each, marked as the board marks it: a sprite's **Points**, a
 tileset's **Layers** (U, made on the Settings page) and **Animations**, and
 every image's **Boxes** (see [Points](drawing.md#points), [Layers](maps.md#layers), [Animated tiles](maps.md#animated-tiles), [Boxes and tags](boxes.md#boxes-and-tags)). A row
-chooses what it places and the tool with it. A click on its name folds the card to its name
-and size, for room on the canvas, and another unfolds it. A font has no card. Opening another kind of image while one of these tools is
+chooses what it places and the tool with it. A font has no card. Opening another kind of image while one of these tools is
 in use gives the pencil back.
 
 The **world editor** (World, in the switch at the left of the top bar) shows every map at
@@ -275,14 +339,15 @@ its place (see [The world page](world.md#the-world-page)). Zoom, pan and undo wo
 
 | Action | Keyboard / mouse |
 | --- | --- |
-| Palette tab: Tiles (painting), Objects | 1, 2 |
-| Select; pencil (puts down what the palette's tab holds); eraser (takes away what its tab holds: on the Tiles tab, the layer chosen in its bar) | V, B, E |
+| Mode: Maps, Tiles (painting), Objects | 1, 2, 3 |
+| Maps: move a map (drag it), resize the map selected from any corner | |
+| Objects: Select | V |
+| Tiles and Objects: pencil; eraser (Tiles: of the layer chosen in its bar) | B, E |
 | The eraser's layer, down and up its bar (All layers above the top one) | [, ] |
-| Fill: what the pencil holds, over the cells joined that hold the same on its layer | G |
-| Rectangle: what the pencil holds, over the cells dragged across | R |
-| Eyedropper (painting: the top tile, the one under it when taken again on the same cell; otherwise the actor, sprite or tile in front) | I |
-| Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar over the maps), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |
-| Map tool: move a map (drag it), resize the map selected from any corner | M |
+| Tiles: Fill, what the pencil holds, over the cells joined that hold the same on its layer | G |
+| Tiles: the rectangle, what the pencil holds, over the cells dragged across | R |
+| Eyedropper (Tiles: the top tile, the one under it when taken again on the same cell; Objects: the actor or sprite in front) | I |
+| Flip horizontally, vertically; rotate 90° clockwise: the tiles the pencil holds (also in the bar beside the tools), or the sprites selected (also in their card) | ⇧H, ⇧V, ⇧T |
 | Copy, cut, paste, duplicate, select all, delete | ⌘C, ⌘X, ⌘V, ⌘D, ⌘A, Delete |
 | Show every map | 0 |
 | Select nothing; then back to the board | Esc |
@@ -293,29 +358,53 @@ On the Mac, **Code** (last in the switch) writes the game's code inside the edit
 TypeScript 7's own language server: the compiler that blocks Play, so the page and the build
 never disagree.
 
-- On the right, the files: **Services**, **Actors**, **Code** (with its folders), each with
-  **+**. A new actor or service holds only its class, named after the file
-  (`export default class BigSlime extends Actor {}`); a new file of `code/` is empty.
-  **Render** holds how the game draws ([Rendering](rendering.md)): the **pipeline**
-  (`render.ts`), the **base shaders** (`sprite`, `fill`, `text`) and the game's own
-  **shaders** (`shaders/`), whose **+** makes one that draws the art as it is. The pipeline
-  and the base shaders are marked **base** or **custom**. A base one opens read only;
-  **Modify** over it copies it into the game, to edit, and **Revert** in the copy's menu
-  deletes it. A shader is colored as GLSL there, without completion or errors as you type:
+- On the left, the files, as in VS Code: a tree of the game's folders, `services/`, `actors/`,
+  `code/` and `shaders/`, each with any folders inside, then `render.ts`. A click opens a file,
+  or opens and closes a folder; those closed stay so the next time, and count the errors in them.
+- Over the files, the magnifier [searches the game](#searching-the-game), and the **+** makes a
+  **New File** or a **New Folder**. A field opens in the folder
+  selected (or the selected file's), and the name is typed there: Enter makes it, Esc gives up.
+  The folder says what the file is, so its ending is not typed: a file of `actors/` is an actor,
+  one of `shaders/` a shader; in `code/`, type `.txt` for a text (see
+  [The game folder](folder.md)). `enemies/slime` makes the folder too.
+  A new actor or service holds only its class, named after the file
+  (`export default class BigSlime extends Actor {}`); a new code file or text is empty; a new
+  shader draws the art as it is.
+- **Drag** files and folders to another folder; over a closed one, wait and it opens. ⌘-click and
+  ⇧-click select several. They stay in their folder at the top (an actor stays in `actors/`).
+  Every import follows.
+- **Right-click** a row, or click the **⋮** at its right (there under the pointer, and on the rows
+  selected), for New File, New Folder, Rename and Delete. The keys, in the list:
+
+  | | |
+  | --- | --- |
+  | Move in the tree; open and close a folder | ↑ ↓; → ← |
+  | Open a file | ⌘↓; Space, to stay in the list |
+  | Rename | Enter or F2 |
+  | Delete | ⌘⌫ |
+  | Undo, redo what was done to files | ⌘Z, ⇧⌘Z |
+
+- `render.ts` and `shaders/` hold how the game draws ([Rendering](rendering.md)): the
+  **pipeline**, the **base shaders** (`sprite`, `fill`, `text`), always listed, and the game's
+  own shaders. The pipeline
+  and the base shaders are marked **base** while they are the engine's. A base one opens read only;
+  **Modify** over it copies it into the game, to edit, and **Revert**, then in the same place,
+  deletes the copy. A shader is colored as GLSL there, without completion or errors as you type:
   its mistakes show with the build's errors, and Play finds those only a GPU can.
-- In the middle, the open file: completion (the engine and the game's own classes), types on
+- Beside them, the open file, under its folders and its name: completion (the engine and the game's own classes), types on
   hover, signature help, errors underlined as you type, go to definition (⌘-click, F12; into
   `lucarne/lucarne.d.ts` too, read only), find references (⇧F12), rename a symbol everywhere (F2),
   comment (⌘/), format (⇧⌥F: 2 spaces, no semicolons, never automatic). Each file keeps its
   own undo while the editor is open.
-- Over it, the build: Building…, Ready, or how many errors; under it, every error (the
-  rules', the build's, tsc's), each a link to its place.
+- In the top bar, the build: Building…, Saved, or how many errors; under the file, every error (the
+  rules', the build's, tsc's), its file and line first, each a link to its place.
 - Saved like everything else, about 0.4 s after the last keystroke; ⌘S only saves now, ⌘↵
   plays. A file changed by another app (an AI, git) reloads in place, cursor kept; one changed
-  while typed in is as on disk, and ⌘Z brings back what was typed.
-- **Rename** (⋮ on a row) renames the file and its class together, every import and every
-  use, and an actor in every map that places it. **Delete** asks first (an actor still placed
+  while typed in is as on disk, and ⌘Z brings back what was typed. One deleted by another app
+  closes; deleted while typed in, ⌘Z in the list brings it back with what was typed.
+- **Rename** renames the file and its class together, every import and every
+  use, and an actor in every map that places it; a text, in every import of it. **Delete** asks first (an actor still placed
   says how many times; those places show red). Both are undone with ⌘Z in the list.
-- **⌘P** opens any file by name, from any page. An error of the running game links to its
-  place in the game's files (the build keeps `game.js`'s source map in memory), and so does
+- **⌘P** finds any file, as everything else ([Searching the game](#searching-the-game)). An
+  error of the running game links to its place in the game's files (the build keeps `game.js`'s source map in memory), and so does
   an actor's picture that fails on the World page; there, **Code** opens the actors selected.

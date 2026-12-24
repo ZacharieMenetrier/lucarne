@@ -1,5 +1,5 @@
-// A map drawn small, for its card in the store: its tiles as the game lays them, its sprites
-// over them. Its actors are code, which has not run: they do not show.
+// A map drawn small, for its card in the store and its row in the search (⌘P): its tiles as the
+// game lays them, its sprites over them. Its actors are code, which has not run: they do not show.
 
 import { h } from '../dialog'
 import { codesAt, type GameMap } from '../map'
@@ -11,11 +11,16 @@ import type { LayerSettings } from '../../../runtime/layers'
 import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn, holdsAutoIn, turnedAround } from '../../../runtime/maps'
 
 /** The map's picture, at most `size` pixels wide on screen. `art`: its tilesets and sprites, by board name. */
-export function mapPicture(map: GameMap, art: ReadonlyMap<string, Sprite>, tileSize: number, { layers, defaultLayer }: LayerSettings, size: number): HTMLCanvasElement {
-  const t = tileSize
-  const canvas = h('canvas', { className: 'thumb', width: map.width * t, height: map.height * t, title: map.name })
+export function mapPicture(map: GameMap, art: ReadonlyMap<string, Sprite>, tileSize: number, layers: LayerSettings, size: number): HTMLCanvasElement {
+  const canvas = h('canvas', { className: 'thumb', width: map.width * tileSize, height: map.height * tileSize, title: map.name })
   canvas.style.width = `${Math.min(size, canvas.width)}px`
-  const ctx = canvas.getContext('2d')!
+  drawMap(canvas.getContext('2d')!, map, art, tileSize, layers)
+  return canvas
+}
+
+/** Draws a map from its top left at the context's origin, a game pixel being its unit. */
+export function drawMap(ctx: CanvasRenderingContext2D, map: GameMap, art: ReadonlyMap<string, Sprite>, tileSize: number, { layers, defaultLayer }: LayerSettings) {
+  const t = tileSize
   const sheets = new Map([...art].map(([name, s]) => {
     const c = h('canvas', { width: s.frames[0].width, height: s.frames[0].height })
     c.getContext('2d')!.putImageData(toImageData(s.frames[0]), 0, 0)
@@ -60,5 +65,4 @@ export function mapPicture(map: GameMap, art: ReadonlyMap<string, Sprite>, tileS
       drawTurned(ctx, sheets.get(p.sprite)!, 0, 0, width, height, p.x + r.x, p.y + r.y, r.width, r.height, p.turn ?? 0)
     }
   }
-  return canvas
 }

@@ -3,7 +3,7 @@
 // (windows-player.exe, compiled once from windows/ by `npm run windows`) with, for each game:
 //
 //   after its end   the web build's files (see export.mjs), and how to find them (the layout
-//                   is described in windows/src/main.rs)
+//                   is described in packed.mjs)
 //   its icon        the first frame of its sprite `icon` (icon.mjs), drawn over the player's
 //                   own pictures, in place; Lucarne's when it has none
 //   its name        in place of the player's, in what Windows says the program is
@@ -22,11 +22,9 @@ import { parseScreenSettings, readSettings, screenSize } from '../runtime/screen
 import { appId } from './android.mjs'
 import { iconFrame, iconPicture } from './icon.mjs'
 import { SETTINGS_FILE } from './layout.mjs'
+import { oneLine, withGame } from './packed.mjs'
 
 export const PLAYER_EXE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'windows-player.exe')
-
-/** What ends a game's exe, after where its files start and how long their list is. */
-export const MAGIC = 'LUCARNE1'
 
 /** What windows/player.rc names the player, in its 64 characters: a game's exe has its own name there. */
 export const PLAYER_NAME = 'Lucarne Player'.padEnd(64)
@@ -43,40 +41,7 @@ export async function windowsApp(gameDir, webFiles) {
   nameIn(exe, name)
   const frame = await iconFrame(gameDir)
   if (frame) for (const picture of iconPictures(exe)) drawIcon(exe, picture, iconPicture(frame, picture.size))
-
-  let at = 0
-  const lines = [oneLine(name), appId(name), String(width), String(height)]
-  for (const [file, data] of webFiles) {
-    lines.push(`${file}\t${at}\t${data.length}`)
-    at += data.length
-  }
-  const list = Buffer.from(lines.join('\n'), 'utf8')
-  const end = Buffer.alloc(24)
-  end.writeBigUInt64LE(BigInt(exe.length), 0)
-  end.writeBigUInt64LE(BigInt(list.length), 8)
-  end.write(MAGIC, 16, 'latin1')
-  return Buffer.concat([exe, ...webFiles.map(([, data]) => data), list, end])
-}
-
-/**
- * The files a game's exe holds after its end: { name, id, width, height, files: Map(path →
- * bytes) }, or null when it holds none (the player alone). What the player reads, read here.
- */
-export function gameIn(exe) {
-  if (exe.length < 24 || exe.toString('latin1', exe.length - 8) !== MAGIC) return null
-  const start = Number(exe.readBigUInt64LE(exe.length - 24))
-  const listed = Number(exe.readBigUInt64LE(exe.length - 16))
-  const [name, id, width, height, ...lines] = exe.toString('utf8', exe.length - 24 - listed, exe.length - 24).split('\n')
-  const files = new Map(lines.map((line) => {
-    const [file, from, length] = line.split('\t')
-    return [file, exe.subarray(start + Number(from), start + Number(from) + Number(length))]
-  }))
-  return { name, id, width: Number(width), height: Number(height), files }
-}
-
-/** A name on one line: the list's lines are split at line breaks. */
-function oneLine(text) {
-  return text.replace(/[\r\n\t]+/g, ' ')
+  return withGame(exe, { name, id: appId(name), width, height }, webFiles)
 }
 
 /**

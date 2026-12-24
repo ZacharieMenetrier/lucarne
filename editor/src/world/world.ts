@@ -5,19 +5,18 @@
 // cells of the game's tile size. Maps are moved and resized like sprites on the board, and
 // never overlap. Undo covers every map.
 //
-// The tools, always the same: Select, the pencil, the eraser, the eyedropper, and for tiles
-// Fill and the rectangle (what the pencil holds, over the cells dragged across). The tab
-// of the page's palette (Tiles, Sprites, Actors) says what the pencil puts down and what
-// the eraser takes away. The Tiles tab is the one mode: painting, where only the tiles
-// react and the actors and sprites fade, out of the way; painting under a villager never
-// grabs it. Select and the eyedropper work on everything.
-// - Select takes actors and placed sprites alike (a drag on the ground draws a box around
-//   them), to drag, nudge, copy, paste, turn or delete them. A map is selected from the
-//   page's list of maps: with Select, a drag inside it moves it and its corners resize it,
-//   so a map is never dragged by accident. One selection holds either things or a map.
-// - The pencil, holding a sprite or an actor, puts one down where pressed, held until let
-//   go (dragging puts it where it goes) and then selected; a press on one already placed
-//   of that kind drags it instead. Holding tiles, it paints.
+// The page has three modes, and in each only one kind of thing reacts, with the tools for it:
+// - Maps: a press on a map selects it, a drag moves it, whatever is on it, and its corners
+//   resize it. The mode is the tool: there is none to choose. An actor or a sprite is selected
+//   there from the page's list of maps only.
+// - Tiles: painting, with what the pencil holds (the pencil, Fill, the rectangle), the eraser and
+//   the eyedropper. The actors and sprites fade, out of the way: painting under a villager never
+//   grabs it, and none stays selected.
+// - Objects: actors and placed sprites alike. Select takes them (a drag on the ground draws a box
+//   around them), to drag, nudge, copy, paste, turn or delete them. The pencil puts one down
+//   where pressed, held until let go (dragging puts it where it goes) and then selected; a press
+//   on one already placed drags it instead. The eraser and the eyedropper take what is in front.
+// Each mode keeps its tool. One selection holds either things or a map.
 //
 // Actors (instances of the game's actors, actors/<name>.ts) are kept by the map they
 // start in, in pixels from its top left, so they move with it, with the values set for
@@ -42,7 +41,7 @@
 import { Model } from '../model'
 import { rectContains, linePoints, type Point, type Rect } from '../bitmap'
 import { Grid, type Listed } from '../../../runtime/grid'
-import { Layout, resizeRect, type Corner } from '../layout'
+import { Layout, resizeRect, type Corner, boundsOf } from '../layout'
 import { History } from '../history'
 import { sameValue } from '../actors'
 import { isPlace, type Place } from '../../../runtime/values'
@@ -50,12 +49,16 @@ import { MIRRORED, holdsAutoIn, turnMirrored, turnRight, turnedAround, type Tile
 import type { AutotileFormat } from '../../../runtime/autotiles'
 import { cloneMap, clonePlacement, eraseCell, holdsAnimation, holdsSprite, insideMap, newActorId, paintCells, reframe, renameActor, renameAnimation, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from '../map'
 
-/** What the pencil puts down and the eraser takes away: the palette's tab. */
-export type WorldTab = 'tiles' | 'objects'
-export type WorldTool = 'select' | 'pencil' | 'eraser' | 'fill' | 'rect' | 'picker' | 'map'
+/** What reacts on the maps, and what the panel beside them shows. */
+export type WorldMode = 'maps' | 'tiles' | 'objects'
+export type WorldTool = 'select' | 'pencil' | 'eraser' | 'fill' | 'rect' | 'picker'
 
-/** The palette's tabs, in the order a map is made: painted, furnished, peopled. */
-export const TABS: WorldTab[] = ['tiles', 'objects']
+/** The modes, in the order a map is made (made, painted, peopled), each with its tools. */
+export const MODES: Record<WorldMode, readonly WorldTool[]> = {
+  maps: [],
+  tiles: ['pencil', 'eraser', 'fill', 'rect', 'picker'],
+  objects: ['select', 'pencil', 'eraser', 'picker'],
+}
 
 /** What is under a point: the actor or the placed sprite in front. */
 export type Thing = { actor: Placement; sprite?: undefined } | { sprite: SpritePlacement; actor?: undefined }
@@ -176,9 +179,8 @@ type Drag =
    * the one held snapping. Every map they have been in keeps its state from before the
    * drag (and from before the one held was put down, when the pencil just placed it). */
   | { kind: 'things'; start: Point; actors: Map<Placement, Point>; sprites: Map<SpritePlacement, Point>; befores: Map<string, GameMap>; held: Thing }
-  /** The eraser going over the maps on the Actors tab, removing every actor it passes over. */
+  /** The eraser going over the maps in the Objects mode, removing every actor and sprite it passes over. */
   | { kind: 'erase'; last: Point; befores: Map<string, GameMap> }
-  /** The eraser going over the maps on the Sprites tab: removes every sprite it passes over. */
   /** A box drawn to select the actors and sprites it touches, added to the base ones (Shift held). */
   | { kind: 'box'; start: Point; end: Point; base: Set<Placement>; baseSprites: Set<SpritePlacement> }
   /** Where the place variable `name` of these actors leads, being dropped. */
@@ -186,9 +188,9 @@ type Drag =
 
 export class World extends Model {
   readonly maps = new Map<string, GameMap>()
-  tool: WorldTool = 'pencil'
-  /** The palette's tab: what the pencil puts down and the eraser takes away. */
-  tab: WorldTab = 'tiles'
+  mode: WorldMode = 'tiles'
+  /** The tool each mode was left with. */
+  private readonly held: Record<'tiles' | 'objects', WorldTool> = { tiles: 'pencil', objects: 'select' }
   brush: Brush | null = null
   /** The game's tile size, and its screen in tiles (game.json). */
   tileSize = 16
@@ -197,7 +199,7 @@ export class World extends Model {
   active: string | null = null
   /** Pointer position, in world pixels. */
   hover: Point | null = null
-  /** The actor the pencil places on the Actors tab (by name). */
+  /** The actor the pencil places in the Objects mode (by name). */
   placing: string | null = null
   /** The actors selected. The very objects in the maps' lists. */
   selection = new Set<Placement>()
@@ -231,7 +233,7 @@ export class World extends Model {
   actorLayer: (actor: string) => number = () => this.defaultLayer
   /** The layer a placed sprite is drawn on, as its art says (the page knows the board). */
   spriteLayer: (sprite: string) => number = () => this.defaultLayer
-  /** What the eraser takes away on the Tiles tab: the tiles of one layer (its place from the
+  /** What the eraser takes away in the Tiles mode: the tiles of one layer (its place from the
    * bottom), chosen in its bar, or of all (null). Nothing else ever chooses a layer. */
   eraseLayer: number | null = null
   /** The frame of an actor's sprite around its feet, which it snaps by, or null (see `snapActor`). */
@@ -242,7 +244,7 @@ export class World extends Model {
   placeVariables: (actor: string) => readonly string[] = () => []
   /** The links each actor declares, and for each the actors it may lead to (set by the page). */
   linkVariables: (actor: string) => readonly { name: string; targets: readonly string[] }[] = () => []
-  /** The sprite the pencil places on the Sprites tab, by name, and how it is turned. */
+  /** The sprite the pencil places in the Objects mode, by name, and how it is turned. */
   sprite: string | null = null
   spriteTurn: Turn = 0
   /** A sprite's frame around its origin, which it stands on, or null when the game has no
@@ -261,7 +263,7 @@ export class World extends Model {
   onMessage: (text: string) => void = () => {}
 
   private drag: Drag | null = null
-  /** The eyedropper's last pick on the Tiles tab: picking the same cell again picks the tile
+  /** The eyedropper's last pick in the Tiles mode: picking the same cell again picks the tile
    * under it. */
   private picked: { name: string; x: number; y: number; depth: number } | null = null
   private history = new History<Change>(changeBytes)
@@ -328,9 +330,14 @@ export class World extends Model {
     return this.drag !== null
   }
 
-  /** Painting: only the tiles react, the actors and sprites fade (the Tiles tab). */
+  /** Painting: only the tiles react, the actors and sprites fade (the Tiles mode). */
   get painting() {
-    return this.tab === 'tiles'
+    return this.mode === 'tiles'
+  }
+
+  /** The tool in hand; none in the Maps mode, which is one by itself. */
+  get tool(): WorldTool | null {
+    return this.mode === 'maps' ? null : this.held[this.mode]
   }
 
   /** The rectangle being dragged, in cells, inside its map; null when none is. */
@@ -454,12 +461,14 @@ export class World extends Model {
 
   /** Selects every placed one of an actor (to find them, or move them all). */
   selectAllOf(actor: string) {
+    this.setMode('objects')
     this.setTool('select')
     this.select(this.index.list.filter((p) => p.placement.actor === actor).map((p) => p.placement))
   }
 
   /** Selects every placed actor and sprite. */
   selectAll() {
+    if (this.mode !== 'objects') return
     this.select(this.index.list.map((p) => p.placement), this.sprites.list.map((p) => p.placement))
   }
 
@@ -515,6 +524,24 @@ export class World extends Model {
     return { x: p.x + b.x, y: p.y + b.y, w: b.w, h: b.h }
   }
 
+  /** One screen of the game around an actor or a sprite of a map, in world pixels: what a player sees of it. */
+  screenAround(map: GameMap, thing: Thing): Rect {
+    const t = this.tileSize
+    const at = thing.actor ?? thing.sprite
+    const b = thing.actor ? this.boundsOf(thing.actor.actor) : this.spriteBounds(thing.sprite.sprite, thing.sprite.turn)
+    const w = this.screen.columns * t
+    const h = this.screen.rows * t
+    return { x: Math.round(map.x * t + at.x + b.x + (b.w - w) / 2), y: Math.round(map.y * t + at.y + b.y + (b.h - h) / 2), w, h }
+  }
+
+  /** The rectangle that everything selected covers, in world pixels (null: nothing is). */
+  selectionRect(): Rect | null {
+    return boundsOf([
+      ...[...this.selection].flatMap((t) => this.placed(t) ?? []).map((p) => this.actorRect(p)),
+      ...[...this.spriteSelection].flatMap((s) => this.placedSprite(s) ?? []).map((p) => this.spriteRect(p)),
+    ])
+  }
+
   /** The placed sprites overlapping a rectangle of the world, from the back to the front. */
   spritesIn(r: Rect): PlacedSprite[] {
     return this.sprites.list.filter((p) => {
@@ -541,22 +568,32 @@ export class World extends Model {
   }
 
   /** Picks the sprite the pencil places, upright unless a turn is given, in place of an
-   * actor: the pencil takes it, on the Objects tab. */
+   * actor: the pencil takes it, in the Objects mode. */
   setSprite(name: string | null, turn: Turn = 0) {
     if (this.drag) return
     this.sprite = name
     this.spriteTurn = turn
     if (name) this.placing = null
-    this.tab = 'objects'
+    this.enter('objects')
     this.setTool('pencil')
   }
 
-  /** Shows a tab of the palette: the pencil and the eraser work on what it holds. */
-  setTab(tab: WorldTab) {
-    if (this.drag || this.tab === tab) return
-    this.tab = tab
-    this.aiming = null
+  /** Changes mode: only what it is about reacts from there on. */
+  setMode(mode: WorldMode) {
+    if (this.drag || this.mode === mode) return
+    this.enter(mode)
     this.emit()
+  }
+
+  /** Nothing stays selected that the mode would not show: Delete would take it away unseen. */
+  private enter(mode: WorldMode) {
+    if (this.mode === mode) return
+    this.mode = mode
+    this.aiming = null
+    if (mode !== 'maps') this.selectedMap = null
+    if (mode !== 'tiles') return
+    this.selection = new Set()
+    this.spriteSelection = new Set()
   }
 
   /** Where a sprite stands with the pointer at `p`, turned as the pencil's: held by the middle
@@ -581,7 +618,7 @@ export class World extends Model {
    */
   private turnSprites(change: (turn: Turn) => Turn) {
     if (this.drag) return
-    if (this.tool === 'pencil' && this.tab === 'objects' && this.sprite) this.spriteTurn = change(this.spriteTurn)
+    if (this.tool === 'pencil' && this.mode === 'objects' && this.sprite) this.spriteTurn = change(this.spriteTurn)
     const befores = new Map<string, GameMap>()
     for (const s of this.spriteSelection) {
       const p = this.placedSprite(s)
@@ -746,13 +783,13 @@ export class World extends Model {
     return null
   }
 
-  /** Chooses the actor to place, in place of a sprite: the pencil takes it, on the Objects
-   * tab. */
+  /** Chooses the actor to place, in place of a sprite: the pencil takes it, in the Objects
+   * mode. */
   setPlacing(actor: string | null) {
     if (this.drag) return
     this.placing = actor
     if (actor) this.sprite = null
-    this.tab = 'objects'
+    this.enter('objects')
     if (actor) this.setTool('pencil')
     else this.emit()
   }
@@ -1019,7 +1056,7 @@ export class World extends Model {
    * becomes the selection.
    */
   paste() {
-    if (this.drag || !this.canPaste) return
+    if (this.drag || this.painting || !this.canPaste) return
     const step = this.actorStep
     let at: Point | null = null
     const hv = this.hover
@@ -1322,15 +1359,16 @@ export class World extends Model {
   // -------------------------------------------------------------------------
   // Tools
 
+  /** Takes a tool, if the mode has it. */
   setTool(tool: WorldTool) {
-    if (this.drag) return
+    if (this.drag || this.mode === 'maps' || !MODES[this.mode].includes(tool)) return
     this.aiming = null
-    this.tool = tool
+    this.held[this.mode] = tool
     this.emit()
   }
 
   /**
-   * Selects a map, in place of the actors and sprites selected: the Map tool takes over, its
+   * Selects a map, in place of the actors and sprites selected, in the Maps mode: its
    * corners show, and a drag inside it moves it. Null selects nothing.
    */
   selectMap(name: string | null) {
@@ -1341,7 +1379,7 @@ export class World extends Model {
     this.selectedMap = name
     if (name) {
       this.active = name
-      this.tool = 'map'
+      this.enter('maps')
     }
     this.emit()
   }
@@ -1364,11 +1402,11 @@ export class World extends Model {
     this.emit()
   }
 
-  /** Picks tiles in a tileset to stamp: the pencil takes them, on the Tiles tab. */
+  /** Picks tiles in a tileset to stamp: the pencil takes them, in the Tiles mode. */
   setBrush(brush: Brush | null) {
     if (this.drag) return
     this.brush = brush
-    this.tab = 'tiles'
+    this.enter('tiles')
     if (brush) this.setTool('pencil')
     else this.emit()
   }
@@ -1426,14 +1464,10 @@ export class World extends Model {
     if (link) {
       this.aiming = null
       this.drag = { kind: 'link', placements: [...link.placements], name: link.name }
-    } else if (this.tool === 'select') this.downSelect(p)
-    else if (this.tool === 'map') this.downMap(p)
+    } else if (this.mode === 'maps') this.downMap(p)
+    else if (this.tool === 'select') this.downSelect(p)
     else if (this.tool === 'picker') this.pick(p)
-    else if (this.tab === 'objects') {
-      if (this.tool === 'fill' || this.tool === 'rect') {
-        this.onMessage(`${this.tool === 'fill' ? 'Fill' : 'The rectangle'} paints tiles: on the Tiles tab`)
-        return
-      }
+    else if (this.mode === 'objects') {
       if (this.tool === 'eraser') {
         this.drag = { kind: 'erase', last: { x: p.x, y: p.y }, befores: new Map() }
         this.eraseAt(p, this.drag.befores)
@@ -1466,14 +1500,16 @@ export class World extends Model {
   }
 
   /**
-   * The eyedropper. Painting, it picks the tile under it; otherwise what is in front: an
-   * actor, a sprite (with its turn), else the tile. The palette shows what it picked, and
-   * the pencil takes it.
+   * The eyedropper. Painting, it picks the tile under it; otherwise the actor or the sprite in
+   * front (with its turn). The palette shows what it picked, and the pencil takes it.
    */
   private pick(p: Point) {
-    const thing = this.painting ? null : this.thingAt(p)
-    if (thing?.actor) return this.setPlacing(thing.actor.actor)
-    if (thing?.sprite) return this.setSprite(thing.sprite.sprite, thing.sprite.turn ?? 0)
+    if (!this.painting) {
+      const thing = this.thingAt(p)
+      if (thing?.actor) this.setPlacing(thing.actor.actor)
+      else if (thing?.sprite) this.setSprite(thing.sprite.sprite, thing.sprite.turn ?? 0)
+      return
+    }
     const name = this.hitTest(p)
     const c = this.cellOf(p)
     // The top tile first; the same cell again, the one under it, round and round.
@@ -1519,14 +1555,14 @@ export class World extends Model {
     return first ? this.tileLayer(tile.tileset, first.column, first.row) : this.defaultLayer
   }
 
-  /** Chooses what the eraser takes away on the Tiles tab: a layer's place from the bottom, or every layer (null). */
+  /** Chooses what the eraser takes away in the Tiles mode: a layer's place from the bottom, or every layer (null). */
   setEraseLayer(layer: number | null) {
     this.eraseLayer = layer === null || (layer >= 0 && layer < this.layers.length) ? layer : null
     this.emit()
   }
 
   /**
-   * The Map tool: a press on a map selects it and dragging moves it (its corners resize
+   * The Maps mode: a press on a map selects it and dragging moves it (its corners resize
    * it); on nothing, selects nothing. What is on the maps never reacts: a map is moved by
    * grabbing it anywhere, without first finding it in the list.
    */
@@ -1578,7 +1614,7 @@ export class World extends Model {
   }
 
   /**
-   * The pencil on the Objects tab: a press on an actor or a sprite drags it (selected);
+   * The pencil in the Objects mode: a press on an actor or a sprite drags it (selected);
    * elsewhere, the actor or the sprite picked is put down (a sprite turned as the pencil's),
    * held until let go, and selected.
    */
@@ -1600,7 +1636,7 @@ export class World extends Model {
       this.select([actor])
       return this.hold({ actor }, p, befores)
     }
-    if (!this.sprite) return this.onMessage('Pick an actor or a sprite in the Objects tab first')
+    if (!this.sprite) return this.onMessage('Pick an actor or a sprite first')
     const at = this.placeSpriteAt(this.sprite, p)
     const name = this.mapForSprite(at)
     if (!name) return this.onMessage('Sprites go inside a map')
@@ -1614,7 +1650,7 @@ export class World extends Model {
     this.hold({ sprite }, p, befores)
   }
 
-  /** Takes away what is in front under a point (the eraser on the Objects tab): an actor or a
+  /** Takes away what is in front under a point (the eraser in the Objects mode): an actor or a
    * sprite, keeping its map as it was before. */
   private eraseAt(p: Point, befores: Map<string, GameMap>) {
     const hit = this.thingAt(p)
@@ -1644,10 +1680,9 @@ export class World extends Model {
     return { x: Math.min(d.start.x, d.end.x), y: Math.min(d.start.y, d.end.y), w: Math.abs(d.end.x - d.start.x), h: Math.abs(d.end.y - d.start.y) }
   }
 
-  /** The maps whose corners can be grabbed to resize them: the one selected, with the Map
-   * tool. */
+  /** The maps whose corners can be grabbed to resize them: the one selected. */
   resizable(): string[] {
-    return this.tool === 'map' && this.selectedMap ? [this.selectedMap] : []
+    return this.selectedMap ? [this.selectedMap] : []
   }
 
   /** Starts resizing a map by one of its corners: the opposite corner stays, and the tiles

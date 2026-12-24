@@ -7,13 +7,16 @@ my-game/
   game.json          { "columns": 20, "rows": 11, "tileSize": 16,    // every one optional
                        "tags": ["solid", "water"], "collide": [[0, 0], [0, 1]] }   // boxes.md
   palette.json       { "colors": ["#1a1c2c", …], "shadows": { "#ffd4a3": "#ffaa5e", … } }
-  board.json         where each sprite sits on the editor's board, and its color
+  board.json         where each sprite and each group's frame sits on the editor's board, and its color
   texts.json         every text the game shows, in each of its languages (languages.md)
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
                        "frames": [{ "duration": 100 }],  // each may list its points and its boxes
                        "origin": { "x": 8, "y": 15 },    // a pixel; its top left if left out
                        "place": true }   // optional: placed on maps by itself (world.md)
+  sprites/farm/cow.png   the same, in the group "farm": still sprite('cow'). One folder deep, in
+                     sprites/, tiles/, fonts/, maps/, songs/ and sounds/ only; a name is used once,
+                     whatever the group (editor.md)
   sprites/hero.license.txt   its license, when it has one (from the Community page); every kind of file here can have one
   tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
   tiles/outdoor.json its format and frames (an autotile), the boxes of its tiles, its tiles on
@@ -24,20 +27,23 @@ my-game/
   fonts/name.json    { "characters": "ąćę…" }: the characters it has after those, only when it has
                      some, in the order of their cells
   fonts/name.license.txt   the font's license, when it has one
-  instruments/lute.wav   an instrument of the game's own: one note, as it plays (16 kHz, 16-bit)
+  instruments/lute.wav   an instrument of the game's own, or a sample for its sounds (16 kHz, 16-bit)
   instruments/lute.json  { "note": "C4", "volume": 4 }: the note it was recorded at (none: a
-                         drum) and its volume in dB, each only when it has one
+                         drum) and its volume in dB, each only when it has one; "loop": 0, when
+                         all of it repeats, from that second
   instruments/snare.json { "volume": 6 } alone, with no .wav: the engine's snare's volume in this game
   songs/town.json    a song: its tempo, its time and its instruments' notes (music.md)
-  sounds/jump.json   a sound effect: how it is drawn and its settings (sounds.md)
+  sounds/jump.json   a sound effect: its samples, how they are drawn, its settings (sounds.md)
   actors/hero.ts     an actor: default export extends Actor; the name is the file's (actors.md)
+  actors/enemies/slime.ts   the same, in folders of any depth: still the actor slime. services/ too
   services/menus.ts  a service: default export extends Service; the name is the file's (services.md)
   services/game.ts   the game service (optional): its draw() is the ground, its ui() the one UI render
   code/**/*.ts       plain helpers (functions, scripts, constants): nothing here is special
   code/**/*.txt      plain text, imported as a string (import story from './story.txt')
                      from a relative path into code/. The game parses it as it likes.
   shaders/smoke.glsl a shader: one function, `vec4 draw(vec2 at)`, its values as uniforms
-                     (rendering.md); shaders/sprite.glsl (fill, text) replaces the engine's
+                     (rendering.md), in folders of any depth too; one named sprite.glsl (fill,
+                     text) replaces the engine's
   render.ts          the game's own pipeline (optional): a copy of lucarne/render.ts it owns,
                      drawing in place of the engine's (rendering.md)
   game.js            built from actors/, services/, code/ and render.ts by `lucarne dev`: commit it, never edit it
@@ -55,7 +61,10 @@ my-game/
 ```
 In actors/ and services/, the class is named after its file in PascalCase (`hero.ts` gives
 `Hero`, `big-slime.ts` gives `BigSlime`), and a file name starts with a letter: the build
-refuses anything else (see [Checking the code](#checking-the-code)). Lucarne refreshes
+refuses anything else (see [Checking the code](#checking-the-code)). Both hold any folders, only
+to sort: the name never has them in it, so moving a file changes no map, and two actors (or two
+services) cannot have the same name in two folders. Every `.ts` in them is an actor or a service:
+a helper goes in `code/`. Lucarne refreshes
 `tsconfig.json` and `lucarne/` at startup so they match the running engine. Commit them and the
 two root instruction files so a fresh clone already has the guide and the types. Lucarne
 seeds the root files with the first guide and preserves any files already there. Put

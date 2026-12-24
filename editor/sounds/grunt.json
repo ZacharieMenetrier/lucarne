@@ -1,6 +1,7 @@
 {
-  "texture": "voice",
-  "grit": "warm",
-  "pitch": [4, 4, 3, 2, 1],
-  "volume": [16, 23, 21, 14, 6]
+  "tempo": 60,
+  "instruments": {
+    "growl": [4, 4, 4, null, 3, null, 2, null, 1, 1]
+  },
+  "volume": [16, 16, 23, 23, 21, 21, 14, 14, 6]
 }

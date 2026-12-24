@@ -252,11 +252,6 @@ function runPipeline(frame: Frame) {
   }
 }
 
-/** Display pixels per game pixel. */
-export function screenScale() {
-  return pixelScale
-}
-
 /** The text written on the screen on the last frame shown, in screen order. */
 export function writtenText(): readonly { text: string; x: number; y: number }[] {
   return lastWritten

@@ -56,7 +56,8 @@ A game that wants another pipeline owns it: [Owning the pipeline](#owning-the-pi
 ## Shaders
 
 A shader says the color of each pixel of what it draws. A game writes its own in
-`shaders/<name>.glsl` (a [name](folder.md) like any other: `shaders/smoke.glsl` is `smoke`); the
+`shaders/<name>.glsl` (a [name](folder.md) like any other: `shaders/smoke.glsl` is `smoke`), in
+folders if you like: `shaders/water/foam.glsl` is `foam`, so a name is used once in all of them. The
 engine's are in `lucarne/shaders/`, to read. A game's shaders are checked, typed and loaded
 wherever the game runs, its web build and online too; drawing calls take them by name,
 `shader('smoke')`, where they take a color ([Drawing](drawing.md#shaders)), and passes take

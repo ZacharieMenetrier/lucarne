@@ -61,3 +61,13 @@ From the **Windows** tab, the Build page writes `build/<folder>.exe` (`windows.m
 `windows-player.exe`: compiled from `windows/` by `npm run windows` (Rust and the Visual Studio
 C++ build tools needed) and committed, so commit both together. The exe runs on Windows only:
 open it there, and close it when done. The player alone says it holds no game.
+
+## Checking a Linux app
+
+From the **Linux** tab, the Build page writes `build/<folder>.sh` (`linux.mjs`): a script, Electron
+with `linux-player.mjs` in it, then the game. Electron is downloaded once into `~/.lucarne/linux/`;
+its version and checksum are in `linux.mjs`. On a Linux, `tests/linux.test.mjs` runs the script
+with a stand-in for Electron. The game itself is checked on a Linux or a Steam Deck. The player
+runs in any Electron, whatever the system: give `electron` a folder with `linux-player.mjs`,
+`packed.mjs` and a `package.json` whose `main` is the first and `type` is `module`, and the `.sh`'s
+path in `LUCARNE_GAME`.

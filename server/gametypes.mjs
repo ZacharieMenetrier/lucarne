@@ -41,7 +41,8 @@ import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXTS_FILE, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE } from './layout.mjs'
+import { listFiles } from './gamefiles.mjs'
+import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXTS_FILE, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE, shaderIn } from './layout.mjs'
 import { replaceFile } from './replace.mjs'
 import { NO_TEXTS, parseTexts, textErrors, textsTypes } from './texts.mjs'
 import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
@@ -130,16 +131,22 @@ function namesOf(raw, key, max, fallback) {
   return names.length ? [...new Set(names)] : [fallback]
 }
 
-/** The game's tilesets, sorted: tiles/<name>.png. */
+/** The game's tilesets, sorted: tiles/<name>.png, in a group or not. */
 async function tilesetsOf(gameDir) {
-  const names = await fsp.readdir(path.join(gameDir, TILES_DIR)).catch(() => [])
+  const names = (await listFiles(gameDir, TILES_DIR)).map((n) => path.posix.basename(n))
   return names.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)).filter((n) => !n.includes("'")).sort()
 }
 
-/** The .glsl files of a folder, [name, text], sorted by name. */
-async function glslFiles(dir) {
-  const names = (await fsp.readdir(dir).catch(() => [])).filter((n) => n.endsWith('.glsl')).sort()
-  return Promise.all(names.map(async (n) => [n.slice(0, -5), await fsp.readFile(path.join(dir, n), 'utf8')]))
+/** The engine's own .glsl files, [name, text], sorted by name. */
+async function engineShaders() {
+  const names = (await fsp.readdir(ENGINE_SHADERS)).filter((n) => n.endsWith('.glsl')).sort()
+  return Promise.all(names.map(async (n) => [n.slice(0, -5), await fsp.readFile(path.join(ENGINE_SHADERS, n), 'utf8')]))
+}
+
+/** The game's, in any folders of shaders/, [name, text, file], those in none first. */
+async function ownShaders(gameDir) {
+  const files = (await listFiles(gameDir, SHADERS_DIR)).filter((n) => n.endsWith('.glsl')).map((n) => `${SHADERS_DIR}/${n}`)
+  return Promise.all(files.map(async (file) => [shaderIn(file), await fsp.readFile(path.join(gameDir, file), 'utf8'), file]))
 }
 
 /**
@@ -148,8 +155,9 @@ async function glslFiles(dir) {
  * (decisions/drawing.md).
  */
 export async function gameShaders(gameDir) {
-  const own = await glslFiles(path.join(gameDir, SHADERS_DIR))
-  const base = (await glslFiles(ENGINE_SHADERS)).filter(([name]) => name !== PRELUDE && !own.some(([o]) => o === name))
+  // Of two of one name, the first: `shaderErrors` says so.
+  const own = (await ownShaders(gameDir)).filter(([name], i, all) => all.findIndex(([n]) => n === name) === i)
+  const base = (await engineShaders()).filter(([name]) => name !== PRELUDE && !own.some(([o]) => o === name))
   return [...base, ...own].map(([name, text]) => [name, parseShader(name, text)]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
@@ -160,11 +168,14 @@ export async function gameShaders(gameDir) {
  */
 export async function shaderErrors(gameDir) {
   const errors = []
-  const base = new Map(await glslFiles(ENGINE_SHADERS))
-  for (const [name, text] of await glslFiles(path.join(gameDir, SHADERS_DIR))) {
+  const base = new Map(await engineShaders())
+  const seen = new Map()
+  for (const [name, text, file] of await ownShaders(gameDir)) {
+    if (seen.has(name)) errors.push({ file, line: 1, col: 1, message: `${file} and ${seen.get(name)} have the same name, and the game could draw through either: rename one of the files.` })
+    else seen.set(name, file)
     const own = parseShader(name, text)
     const replaced = name !== PRELUDE && base.has(name) ? replacingErrors(name, own, parseShader(name, base.get(name))) : []
-    for (const e of [...own.errors, ...replaced]) errors.push({ file: `${SHADERS_DIR}/${name}.glsl`, ...e })
+    for (const e of [...own.errors, ...replaced]) errors.push({ file, ...e })
   }
   return errors
 }
@@ -213,7 +224,7 @@ export async function gameTypes(gameDir) {
  * they differ from what they should be.
  */
 export async function writeGameTypes(gameDir) {
-  const shaders = await glslFiles(ENGINE_SHADERS)
+  const shaders = await engineShaders()
   await writeFiles(gameDir, [
     [TSCONFIG_FILE, `${JSON.stringify(TSCONFIG, null, 2)}\n`],
     [TYPES_FILE, await gameTypes(gameDir)],

@@ -5,7 +5,7 @@
 // imported. The declarations are read from each class (never from an instance). To draw them,
 // the editor builds instances as the engine would, without the world and without `create()`
 // (steps 1 to 3 of "Construction order", docs/actors.md): one per class with its declared
-// defaults for the Objects tab, and one per placed actor with its map values, so a sprite
+// defaults for the Objects panel, and one per placed actor with its map values, so a sprite
 // declared per actor shows. In these, links read null, time is 0, and `use()` gives services
 // built without `create()`. Each is drawn by its own `draw()`: the editor shows what the game's
 // first frame shows, with no picture to choose for the editor.
@@ -180,15 +180,17 @@ export function bodyOf(frames: readonly SpriteFrame[]): Rect | null {
 }
 
 /** A class's picture in a list row: its pixels whole, as large as fit in 32 × 32 (at least 1×). */
-export function actorThumb(p: ActorPicture | null): HTMLCanvasElement {
+export function actorThumb(p: ActorPicture | null, size = 32): HTMLCanvasElement {
   const thumb = document.createElement('canvas')
   thumb.className = 'thumb'
   const dpr = window.devicePixelRatio || 1
-  const scale = p ? Math.max(1, Math.floor(32 / Math.max(p.w, p.h))) : 1
-  thumb.width = Math.round(32 * dpr)
-  thumb.height = Math.round(32 * dpr)
-  thumb.style.width = '32px'
-  thumb.style.height = '32px'
+  // In whole pixels while it fits, else shrunk to fit.
+  const fit = p ? size / Math.max(p.w, p.h) : 1
+  const scale = fit >= 1 ? Math.floor(fit) : fit
+  thumb.width = Math.round(size * dpr)
+  thumb.height = Math.round(size * dpr)
+  thumb.style.width = `${size}px`
+  thumb.style.height = `${size}px`
   if (p) {
     const ctx = thumb.getContext('2d')!
     ctx.imageSmoothingEnabled = false

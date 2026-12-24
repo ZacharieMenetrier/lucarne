@@ -75,7 +75,7 @@ const font = { name: 'm5x7', sheet: {} as CanvasImageSource, width: 128, height:
 const sheet = {} as CanvasImageSource
 const beep = () => {
   const s = emptySound()
-  s.pitch[0] = 12
+  s.instruments = [{ instrument: 'soft', pitch: [12] }]
   return s
 }
 const data: GameData = {

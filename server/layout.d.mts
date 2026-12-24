@@ -30,6 +30,15 @@ export const SOUNDS_DIR: 'sounds'
 export type EditorFolder = 'shaders' | 'sprites' | 'tiles' | 'fonts' | 'maps' | 'instruments' | 'songs' | 'sounds'
 export const EDITOR_FOLDERS: Record<EditorFolder, string[]>
 export const MAX_ART_SIZE: number
+export const ART_FOLDERS: string[]
+export const GROUP_FOLDERS: string[]
+export function groupIn(path: string): string
+export function withoutGroup(path: string): string
+export function sameNameError(paths: Iterable<string>): string | null
 export const EDITOR_FILES: string[]
 export function isEditorFile(path: string): boolean
+export function classFile(path: string): { kind: 'actor' | 'service'; name: string } | null
+export function shaderIn(path: string): string | null
+export const CODE_ROOTS: string[]
+export function isInCode(path: string): boolean
 export function isCodeSource(path: string): boolean

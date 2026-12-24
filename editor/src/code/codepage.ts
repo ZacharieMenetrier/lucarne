@@ -2,16 +2,21 @@
 // language server (server/lsp.mjs): the same compiler that blocks Play, so the page and the
 // build never disagree.
 //
-// On the right, the files: services/, actors/ and code/, each group under its tab, with a New
-// button; and, under Render, the pipeline (render.ts), the base shaders and the game's own
-// (shaders/). The pipeline and the base shaders are the engine's until made the game's: its file
-// is shown read only, under a bar whose button copies it into the game, and the copy's "Revert"
-// deletes it. A shader is colored as GLSL (glsl.ts) and nothing more: the language server
-// reads TypeScript, and a shader's errors are the build's (server/shaders.mjs) and Play's. In the middle, the
-// open file (CodeMirror), above it how the build is (Building…, Ready, or how many errors),
-// under it the errors: the build's, the rules' (server/rules.mjs) and tsc's, each a link to its
-// place. Each file keeps its own undo while the editor is open; creating, renaming and deleting
-// files are undone from the list (⌘Z there).
+// On the left, the files (filetree.ts), as a tree of the game's folders: services/, actors/,
+// code/ and shaders/, each with any folders inside; then the pipeline (render.ts). code/ holds
+// the texts the game imports too (.txt), edited as plain prose. This page makes, moves and
+// deletes what is asked there.
+//
+// The pipeline and the base shaders are the engine's until made the game's: the engine's file is
+// shown read only, and Modify, in the bar over it, copies it into the game; Revert, there then,
+// deletes the copy. A shader is colored as GLSL (glsl.ts) and nothing more: the language server
+// reads TypeScript, and a shader's errors are the build's (server/shaders.mjs) and Play's.
+//
+// Beside them, the open file (CodeMirror) under a bar that says which one it is, and with nothing
+// at its right, as a file has nothing to set. How the build is shows in the top bar (Building…, Saved, or how
+// many errors), and under the file the errors: the build's, the rules' (server/rules.mjs) and tsc's, each a
+// link to its place. Each file keeps its own undo while the editor is open; creating, renaming,
+// moving and deleting files and folders are undone from the list (⌘Z there).
 //
 // A file is saved like everything else, about 0.4 s after the last keystroke, refused if it
 // changed on disk since it was read: the file on disk wins, and ⌘Z brings back what was typed.
@@ -26,17 +31,17 @@ import { tags as t } from '@lezer/highlight'
 import { indentWithTab, toggleComment } from '@codemirror/commands'
 import { linter, type Diagnostic } from '@codemirror/lint'
 import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
-import { className, NAME_RE, NAME_RULE } from '../../../server/names.mjs'
-import { SHADERS_DIR } from '../../../server/layout.mjs'
+import { className } from '../../../server/names.mjs'
+import { classFile, isInCode } from '../../../server/layout.mjs'
 import { versionOf } from '../../../server/version.mjs'
-import { actorOfFile, CODE_GROUPS, DRAWING, drawingLists, engineFile, fileLabel, fileUri, groupOf, isCodeFile, newFileText, pathInRoot, shaderNameError, takenOver, type DrawingRow } from './code'
-import { setOpenCode } from './codelinks'
+import { actorOfFile, codeTree, copyOf, engineFile, filesOf, fileUri, foldersOf, isCodeFile, isTextFile, movedFiles, moveImports, newFileText, parentOf, pathError, pathInRoot, placeOf, takenOver, titleOf } from './code'
+import { setActorFolders, setOpenCode } from './codelinks'
+import { FileTree } from './filetree'
 import { glsl } from './glsl'
-import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
-import { icon } from '../icons'
-import { dockNew } from '../listnew'
-import { createActionsMenu, createEditorSwitch, createMenu, goTo, onPage } from '../menu'
+import { confirmDialog, h, toast } from '../dialog'
+import { createEditorSwitch, createMenu, goTo, onPage } from '../menu'
 import type { TypeError as GameError } from '../play/play'
+import { foldersOfActors } from '../world/objects'
 import type { Project } from '../project'
 import type { Session } from '../session'
 import { ChangedOnDisk, readText, type Storage } from '../storage'
@@ -45,13 +50,9 @@ import type { WorldPage } from '../world/worldpage'
 /** How long after the last keystroke a file is saved, as everything else (see autosave.ts). */
 const SAVE_MS = 400
 const LSP_EVENT = 'lucarne:lsp'
+/** A folder of the code came, went or changed on disk (server/fs-plugin.mjs). */
+const FOLDER_EVENT = 'lucarne:folder'
 const encoder = new TextEncoder()
-
-/** What the button under a group's list makes. */
-function newLabel(dir: string): string {
-  if (dir === 'code') return 'New file in code/'
-  return `New ${dir === DRAWING ? 'shader' : dir === 'actors' ? 'actor' : 'service'}`
-}
 
 /** The language server, over Vite's websocket (see server/lsp.mjs). */
 class SocketTransport implements Transport {
@@ -151,9 +152,20 @@ interface Known {
   timer: number
 }
 
-/** A file operation, for the list's undo: what each file held before and after (null: none). */
+/** A folder made (`from` null), deleted (`to` null; only once empty), or moved with all it holds. */
+interface FolderStep {
+  from: string | null
+  to: string | null
+}
+
+/**
+ * An operation of the list, for its undo: what is done to folders, in order, and what each file
+ * held before and after (null: none). When a folder moves, the files are those whose text
+ * changes with it, `before` where they were and `after` where they are.
+ */
 interface FileStep {
   label: string
+  folders?: FolderStep[]
   before: Map<string, string | null>
   after: Map<string, string | null>
   /** An actor renamed in the maps. */
@@ -162,20 +174,19 @@ interface FileStep {
 
 export class CodePage {
   readonly root: HTMLElement
-  private readonly list = h('div', { className: 'image-list' })
-  /** The tabs over the list, as the Pixels page's: one group of files at a time. */
-  private readonly tabs = CODE_GROUPS.map((g) => h('button', { type: 'button', role: 'tab', onclick: () => this.showTab(g.id) }, g.label))
-  private readonly newButton = h('button', { type: 'button', className: 'list-new', onclick: () => void this.create(this.tab) })
+  private readonly tree: FileTree
   /** How the build is, in the top bar where the other pages say "Saved". */
   private readonly status = h('span', { className: 'save-status', 'data-status': 'saving' }, 'Building…')
   private readonly errorsPanel = h('div', { className: 'code-errors', hidden: true })
   private readonly host = h('div', { className: 'code-host', hidden: true })
-  /** Over a file of the engine's drawing: whose it is, and the button that makes it the game's. */
-  private readonly engineNote = h('span')
-  private readonly engineBar = h('div', { className: 'code-engine', hidden: true }, this.engineNote, h('button', { type: 'button', onclick: () => void this.takeOver() }, 'Modify'))
-  private readonly empty = h('div', { className: 'code-empty muted' }, 'Pick a file on the right, or make a new one under the list.')
-  /** The group of files listed: it follows the file open. */
-  private tab: string = CODE_GROUPS[0].id
+  /** The file open, in the bar over it: the folders it is in, then its name. */
+  private readonly title = h('h1', { className: 'code-title' })
+  /** At the bar's end, for a file of the engine or one that takes over its drawing: what it is, and
+   * the button that makes it the game's, or gives the game's up. */
+  private readonly engine = h('div', { className: 'code-engine' })
+  private readonly empty = h('div', { className: 'code-empty' },
+    h('p', {}, 'No file open.'),
+    h('button', { type: 'button', className: 'primary', onclick: () => this.tree.nameNew(false) }, 'New file'))
   /** Every error, the build's and tsc's, with its place when it has one. */
   private problems: GameError[] = []
   private view: EditorView | null = null
@@ -183,6 +194,8 @@ export class CodePage {
   /** The game folder's path on this computer: the language server's files are under it. */
   private rootPath = ''
   private files = new Map<string, Known>()
+  /** The folders inside actors/, services/, code/ and shaders/, empty ones too. */
+  private folders = new Set<string>()
   private shown: string | null = null
   private errors: GameError[] = []
   private buildError: string | null = null
@@ -195,35 +208,40 @@ export class CodePage {
     private readonly session: Session,
     private readonly world: WorldPage,
   ) {
+    this.tree = new FileTree({
+      open: (path, write) => void this.open(path, undefined, undefined, write),
+      create: (path, isFolder, write) => void this.create(path, isFolder, write),
+      move: (moves) => void this.move(moves),
+      remove: (paths) => void this.remove(paths),
+      undo: (again) => this.undo(again),
+      errorsIn: (path) => this.problems.filter((e) => e.file === path || e.file.startsWith(`${path}/`)).length,
+    }, `lucarne:closed-folders:${project.name}`)
     this.root = h('div', { id: 'code-page' },
       h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('span', { className: 'spacer' }), this.status, ...this.session.barEnd()),
       h('div', { className: 'code-body' },
-        h('main', { className: 'code-main' }, this.engineBar, this.host, this.empty, this.errorsPanel),
-        h('aside', { className: 'code-side', tabIndex: -1, onkeydown: (e: KeyboardEvent) => this.onListKey(e) },
-          h('section', { className: 'code-files' },
-            h('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Files' }, ...this.tabs),
-            this.list,
-            this.newButton))))
-    this.showTab(this.tab)
+        this.tree.root,
+        h('main', { className: 'code-main' }, h('div', { className: 'code-bar' }, this.title, this.engine), this.host, this.empty, this.errorsPanel)))
     document.body.append(this.root)
-    dockNew(this.newButton, () => this.list)
     setOpenCode((path, line, col) => {
       goTo('code')
       void this.open(path, line, col)
+    }, (name) => {
+      goTo('code')
+      const path = [...this.files.keys()].find((p) => actorOfFile(p) === name)
+      if (path) void this.open(path)
+      else toast(`No file of actors/ is named ${name}.ts.`)
     })
     session.onSave(() => this.flush())
     project.onChange((path) => {
       if (isCodeFile(path)) void this.changedOnDisk(path)
     })
-    // ⌘S keeps the browser's save dialog away; ⌘P opens any file, from any page.
+    import.meta.hot?.on(FOLDER_EVENT, () => void this.foldersOnDisk())
+    // ⌘S keeps the browser's save dialog away.
     window.addEventListener('keydown', (e) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       if (e.key === 's' && document.body.dataset.page === 'code') {
         e.preventDefault()
         void this.flush()
-      } else if (e.key === 'p' && document.body.dataset.playing !== 'true') {
-        e.preventDefault()
-        void this.quickOpen()
       }
     })
   }
@@ -242,7 +260,8 @@ export class CodePage {
       if (page !== 'code') return void this.flush()
       this.connect()
       if (!this.shown) {
-        const first = [...this.files.keys()][0]
+        // The first of the game's files in sight: the folders closed stay so.
+        const first = this.tree.inSight().find(isCodeFile)
         if (first) void this.open(first)
       }
       requestAnimationFrame(() => this.view?.requestMeasure())
@@ -300,88 +319,87 @@ export class CodePage {
 
   // --- Files -------------------------------------------------------------------
 
-  private async refreshList() {
+  /** The last reading of the list: one asked before it may answer after, with an older list. */
+  private listing: Promise<void> = Promise.resolve()
+
+  private refreshList(): Promise<void> {
+    const mine: Promise<void> = this.readList(() => this.listing === mine).then((read) => (read ? undefined : this.listing))
+    this.listing = mine
+    return mine
+  }
+
+  /** Reads the files and folders there are now; false, with nothing done, when `latest` is no longer true. */
+  private async readList(latest: () => boolean): Promise<boolean> {
     const res = await fetch('/__lucarne/code', { cache: 'no-store' })
-    const paths = res.ok ? ((await res.json()) as string[]) : []
+    const { files: paths, folders } = res.ok ? ((await res.json()) as { files: string[]; folders: string[] }) : { files: [], folders: [] }
+    if (!latest()) return false
+    this.folders = new Set(folders)
     for (const p of paths) if (!this.files.has(p)) this.files.set(p, { path: p, base: null, state: null, dirty: false, timer: 0 })
     // The engine's files, read only, are not among them.
-    for (const p of [...this.files.keys()]) if (isCodeFile(p) && !paths.includes(p) && !this.files.get(p)!.dirty) this.files.delete(p)
+    for (const p of [...this.files.keys()]) if (isCodeFile(p) && !paths.includes(p) && !this.files.get(p)!.dirty) await this.forget(p)
     this.renderList()
     await this.showInUse()
+    return true
   }
 
-  /**
-   * A part of the drawing shown is the one the game draws with: the engine's file gives way to
-   * the game's copy once there is one, and comes back when the copy is gone.
-   */
+  /** Another app made, moved or deleted folders: the files in them are heard of with them. */
+  private async foldersOnDisk() {
+    const files = () => [...this.files.keys()].join()
+    const before = files()
+    await this.refreshList()
+    if (files() !== before) void this.rebuild()
+  }
+
+  /** The engine's file shown gives way to the game's copy, once there is one. */
   private async showInUse() {
-    if (!this.shown) return
-    const engine = engineFile(this.shown)
-    if (engine && this.files.has(engine.path)) return void (await this.open(engine.path))
-    const own = takenOver(this.shown)
-    if (own && !this.files.has(this.shown)) {
-      this.shown = null
-      await this.open(own.engine)
-    }
+    const engine = this.shown ? engineFile(this.shown) : undefined
+    const copy = engine && copyOf(engine, this.files.keys())
+    if (copy) await this.open(copy)
   }
 
-  /** Lists one group of files, its tab lit; the button under the list makes a file of that group. */
-  private showTab(dir: string) {
-    this.tab = dir
-    CODE_GROUPS.forEach((g, i) => {
-      this.tabs[i].classList.toggle('active', g.id === dir)
-      this.tabs[i].setAttribute('aria-selected', String(g.id === dir))
-    })
-    this.newButton.innerHTML = `${icon('add')}<span>${newLabel(dir)}</span>`
-    this.renderList()
+  /** A file is gone from the game folder: shown, it closes (typed in, it would be saved nowhere),
+   * or the engine's file comes back in the place of the game's copy. */
+  private async forget(path: string) {
+    this.files.delete(path)
+    if (this.shown !== path) return
+    this.shown = null
+    this.host.hidden = true
+    this.empty.hidden = false
+    const d = takenOver(path)
+    if (d) await this.open(d.engine)
   }
 
   private renderList() {
-    this.renderEngineBar()
-    if (this.tab === DRAWING) {
-      this.list.replaceChildren(...drawingLists([...this.files.keys()]).flatMap((s) => [h('h3', {}, s.title), ...s.rows.map((r) => this.row(r.path, r.owner))]))
-      return
-    }
-    const paths = [...this.files.keys()].filter((p) => groupOf(p) === this.tab).sort()
-    this.list.replaceChildren(...(paths.length
-      ? paths.map((p) => this.row(p))
-      : [h('p', { className: 'muted' }, 'None yet.')]))
+    this.renderBar()
+    this.tree.show(this.files.keys(), this.folders)
+    setActorFolders(foldersOfActors(this.files.keys()))
   }
 
-  private renderEngineBar() {
-    const d = this.shown ? engineFile(this.shown) : undefined
-    this.engineBar.hidden = !d || this.files.has(d.path)
-    if (d) this.engineNote.textContent = `The base ${d.what}, read only.`
+  private renderBar() {
+    const { shown } = this
+    const { folders, name } = titleOf(shown ?? '')
+    this.title.replaceChildren(...(folders ? [h('span', { className: 'code-folders' }, folders)] : []), h('span', {}, name))
+    this.title.title = shown ? placeOf(shown) : ''
+    const button = (label: string, run: () => void) => h('button', { type: 'button', className: 'small', onclick: run }, label)
+    const base = shown ? engineFile(shown) : undefined
+    const own = shown ? takenOver(shown) : undefined
+    this.engine.replaceChildren(...(base ? [`Base ${base.what}, read only`, button('Modify', () => void this.takeOver())]
+      : own ? [`Replaces the base ${own.what}`, button('Revert', () => void this.remove([shown!]))]
+      : shown && !isCodeFile(shown) ? ['Read only'] : []))
   }
 
   /** Copies the engine's file shown into the game, which draws with its copy from then on. */
   private async takeOver() {
     const d = this.shown ? engineFile(this.shown) : undefined
-    if (!d || (await this.storage.read(d.path))) return
+    if (!d || copyOf(d, this.files.keys()) || (await this.storage.read(d.path))) return
     const text = await readText(this.storage, d.engine)
     if (text === null) return
     await this.apply({ label: `Create ${d.path}`, before: new Map([[d.path, null]]), after: new Map([[d.path, text]]) })
   }
 
-  /** A file's row, as the Pixels page's: its name (without .ts), whose it is, its errors, ⋮ on hover. */
-  private row(path: string, owner: DrawingRow['owner'] = null) {
-    const label = fileLabel(path)
-    const menu = owner === 'base' ? null : createActionsMenu(`Options for ${label}`, [
-      // A pipeline or a shader is known by its file name alone: renaming is the file's own business.
-      ...(groupOf(path) === DRAWING ? [] : [{ label: 'Rename', run: () => void this.rename(path) }]),
-      { label: owner === 'custom' ? 'Revert' : 'Delete', run: () => void this.remove(path), danger: true },
-    ])
-    const errors = this.problems.filter((e) => e.file === path).length
-    return h('div', { className: 'sprite-row' },
-      h('button', { type: 'button', className: `sprite-item${path === this.shown ? ' active' : ''}`, onclick: () => void this.open(path) },
-        h('span', { className: 'sprite-label' }, label),
-        ...(owner ? [h('span', { className: `code-owner ${owner}` }, owner)] : []),
-        ...(errors ? [h('span', { className: 'code-count', title: `${errors} error${errors === 1 ? '' : 's'}` }, String(errors))] : [])),
-      ...(menu ? [menu.el] : []))
-  }
-
-  /** Opens a file of the game (a .ts of the code, or one of the engine's read only), at a place when given. */
-  async open(path: string, line?: number, col?: number) {
+  /** Opens a file of the game (a .ts of the code, or one of the engine's read only), at a place when
+   * given; `write`: the keyboard goes to it. */
+  async open(path: string, line?: number, col?: number, write = true) {
     const readOnly = !isCodeFile(path)
     let known = this.files.get(path)
     if (!known) {
@@ -407,23 +425,29 @@ export class CodePage {
     } else this.view.setState(known.state)
     this.empty.hidden = true
     this.host.hidden = false
-    // The list shows the file's group, as the Pixels list follows the image drawn.
-    const group = groupOf(path)
-    if (group && group !== this.tab) this.showTab(group)
-    else this.renderList()
+    this.renderList()
+    this.tree.select([path])
     if (line) {
       const doc = this.view.state.doc
       const l = doc.line(Math.min(Math.max(1, line), doc.lines))
       const at = Math.min(l.to, l.from + Math.max(0, (col ?? 1) - 1))
       this.view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
     }
-    this.view.focus()
+    if (write) this.view.focus()
   }
 
   private extensionsFor(path: string, readOnly: boolean): Extension[] {
     const shader = path.endsWith('.glsl')
-    if (!shader) this.connect()
-    const out: Extension[] = shader ? [
+    const text = isTextFile(path)
+    if (!shader && !text) this.connect()
+    // A text is prose: long lines wrap, and nothing is colored, completed or closed for it.
+    const out: Extension[] = text ? [
+      basicSetup,
+      EditorState.languageData.of(() => [{ closeBrackets: { brackets: [] } }]),
+      keymap.of([{ key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
+      EditorView.lineWrapping,
+      EditorView.theme({}, { dark: true }),
+    ] : shader ? [
       basicSetup,
       glsl,
       keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
@@ -474,8 +498,17 @@ export class CodePage {
       k.base = versionOf(bytes)
     } catch (err) {
       if (err instanceof ChangedOnDisk) {
-        toast(`${path} changed on disk while you typed: it is as on disk now. Undo (⌘Z) to bring your text back.`)
-        await this.reload(path)
+        const now = await this.storage.read(path)
+        if (now) {
+          toast(`${path} changed on disk while you typed: it is as on disk now. Undo (⌘Z) to bring your text back.`)
+          this.reload(path, now)
+        } else {
+          toast(`${path} was deleted on disk while you typed. Undo (⌘Z in the list) brings it back, with your text.`)
+          this.steps.push({ label: `Delete ${path}`, before: new Map([[path, text]]), after: new Map([[path, null]]) })
+          this.redos.length = 0
+          await this.refreshList()
+          this.tree.focus()
+        }
       } else {
         k.dirty = true
         toast(`${path} could not be saved: ${(err as Error).message}`)
@@ -508,19 +541,17 @@ export class CodePage {
     }
     if (versionOf(bytes) === k.base) return
     if (k.dirty) return
-    await this.reload(path, bytes)
+    this.reload(path, bytes)
     void this.rebuild()
   }
 
   /**
-   * Reads a file again and shows it in place: only what changed is replaced, so the cursor,
+   * Shows a file as it is on disk now, in place: only what changed is replaced, so the cursor,
    * the selection and the scroll stay. One step of the file's undo: ⌘Z brings back what was there.
    */
-  private async reload(path: string, bytes?: Uint8Array | null) {
+  private reload(path: string, bytes: Uint8Array) {
     const k = this.files.get(path)
     if (!k) return
-    bytes ??= await this.storage.read(path)
-    if (!bytes) return
     k.base = versionOf(bytes)
     const text = new TextDecoder().decode(bytes)
     const state = path === this.shown && this.view ? this.view.state : k.state
@@ -567,133 +598,198 @@ export class CodePage {
       className: 'code-error',
       disabled: !e.file,
       onclick: () => void this.open(e.file, e.line, e.col),
-    }, h('span', { className: 'code-message' }, e.message), e.file ? h('span', { className: 'code-place' }, `${e.file}:${e.line}`) : '')))
+    }, ...(e.file ? [h('span', { className: 'code-place', title: e.file }, `${titleOf(e.file).name}:${e.line}`)] : []), h('span', { className: 'code-message' }, e.message))))
   }
 
   // --- Creating, renaming, deleting ----------------------------------------------------
 
-  private async askName(title: string, dir: string, current = ''): Promise<string | null> {
-    if (dir === DRAWING) {
-      const taken = (v: string) => this.files.has(`${SHADERS_DIR}/${v}.glsl`)
-      return askName(title, current, 'Create', (v) => shaderNameError(v, taken), 'Name')
-    }
-    const named = dir !== 'code'
-    const name = await askName(title, current, current ? 'Rename' : 'Create', (v) => {
-      if (named) {
-        if (!NAME_RE.test(v) || !/^[a-z]/.test(v)) return `Name: ${NAME_RULE}, starting with a letter (e.g. big-slime).`
-        const taken = [...this.files.keys()].some((p) => p !== `${dir}/${current}.ts` && className(p.slice(dir.length + 1, -3)) === className(v) && p.startsWith(`${dir}/`))
-        if (taken) return `Another file of ${dir}/ gives the class ${className(v)}.`
-        return null
-      }
-      const parts = v.replace(/\.ts$/, '').split('/')
-      if (!parts.every((p) => /^[A-Za-z0-9_-]+$/.test(p))) return 'A path of letters, digits, “-” and “_”, folders with “/” (e.g. ai/path).'
-      if (this.files.has(`code/${parts.join('/')}.ts`) && `code/${parts.join('/')}` !== `code/${current}`) return 'A file with this path already exists.'
-      return null
-    }, named ? 'Name' : 'Path in code/')
-    return name?.replace(/\.ts$/, '') ?? null
+  /** What makes the folders of a path that are not there yet, one by one, so that undo takes them all away. */
+  private missing(folders: string[]): FolderStep[] {
+    return folders.filter((dir) => isInCode(dir) && !this.folders.has(dir)).map((to) => ({ from: null, to }))
   }
 
-  /** + in a group: a new file, with only what makes it valid. */
-  private async create(dir: string) {
-    const name = await this.askName(newLabel(dir), dir)
-    if (!name) return
-    const path = dir === DRAWING ? `${SHADERS_DIR}/${name}.glsl` : `${dir}/${name}.ts`
-    const text = newFileText(path)
-    await this.apply({ label: `Create ${path}`, before: new Map([[path, null]]), after: new Map([[path, text]]) })
-    await this.open(path)
+  /** Makes a file, with only what makes it valid, or a folder; `write`: goes on in it. */
+  private async create(path: string, isFolder: boolean, write: boolean) {
+    const nothing = new Map<string, string | null>()
+    try {
+      await this.apply({
+        label: `Create ${path}`,
+        folders: this.missing([...foldersOf(path), ...(isFolder ? [path] : [])]),
+        before: isFolder ? nothing : new Map([[path, null]]),
+        after: isFolder ? nothing : new Map([[path, newFileText(path)]]),
+      })
+    } catch (err) {
+      return toast(`${path} could not be made: ${(err as Error).message}`)
+    }
+    if (!isFolder && write) return this.open(path)
+    if (!write) return
+    this.tree.select([path])
+    this.tree.focus()
   }
 
   /**
-   * Renames a file, and with it its class (actors/, services/), every import of it and every
-   * use, through the language server, and an actor in every map that places it: one undo.
+   * Moves files and folders (from → to), or renames one, which is the same: every import
+   * follows, and for an actor or a service with a new name, its class and its every use (through
+   * the language server), and an actor in every map that places it: one undo.
    */
-  private async rename(path: string) {
-    const dir = path.split('/')[0]
-    const old = path.slice(dir.length + 1, -3)
-    const name = await this.askName(`Rename ${path}`, dir, old)
-    if (!name || name === old) return
+  private async move(moves: ReadonlyMap<string, string>) {
+    const [[from, to]] = moves
+    const all = [...moves]
+    const wrong = new Set(moves.values()).size < moves.size
+      ? 'Two of them have the same name: they cannot be in one folder.'
+      : all.map(([a, b]) => pathError(b, this.folders.has(a), { files: this.files.keys(), folders: this.folders }, a)).find(Boolean)
+    if (wrong) return toast(wrong)
     await this.flush()
-    const to = `${dir}/${name}.ts`
+    const shown = this.shown
+    const paths = new Set([...this.files.keys()].filter(isCodeFile))
+    const moved = new Map(all.flatMap(([a, b]) => [...movedFiles(paths, a, b)]))
+    const texts = new Map(await Promise.all([...paths].map(async (p) => [p, this.textOf(p) ?? (await readText(this.storage, p)) ?? ''] as const)))
     const edits = new Map<string, string>()
-    // Each file as it was (for undo), and as the edits so far leave it.
-    const original = async (p: string) => this.textOf(p) ?? (await readText(this.storage, p))
-    const textOf = async (p: string) => edits.get(p) ?? (await original(p)) ?? ''
-    this.connect()
-    const client = this.client!
-    try {
-      // The imports first, while the file still has its old name.
-      const importEdit = await client.request<unknown, WorkspaceEdit | null>('workspace/willRenameFiles', { files: [{ oldUri: this.uriOf(path), newUri: this.uriOf(to) }] })
-      await this.collect(importEdit, edits, textOf)
-      if (dir !== 'code') {
-        const text = await textOf(path)
-        const m = /export\s+default\s+class\s+([A-Za-z_$][\w$]*)/.exec(text)
-        if (m) {
-          const at = m.index + m[0].length - m[1].length
-          const pos = positionAt(text, at)
-          // The class's uses everywhere, as the language server finds them (on the file as saved).
-          const classEdit = await client.request<unknown, WorkspaceEdit | null>('textDocument/rename', { textDocument: { uri: this.uriOf(path) }, position: pos, newName: className(name) })
-          await this.collect(classEdit, edits, textOf)
-        }
-      }
+    // An actor or a service that only changes folder keeps its name: its class and the maps stay.
+    const name = classFile(to)?.name
+    const renamed = moves.size === 1 && !this.folders.has(from) && name !== undefined && name !== classFile(from)?.name
+    const m = renamed && /export\s+default\s+class\s+([A-Za-z_$][\w$]*)/.exec(texts.get(from)!)
+    if (m) try {
+      this.connect()
+      // The class's uses everywhere, as the language server finds them (on the files as saved).
+      const position = positionAt(texts.get(from)!, m.index + m[0].length - m[1].length)
+      const edit = await this.client!.request<unknown, WorkspaceEdit | null>('textDocument/rename', { textDocument: { uri: this.uriOf(from) }, position, newName: className(name!) })
+      this.collect(edit, edits, texts)
     } catch (err) {
-      toast(`The language server could not rename: ${(err as Error).message ?? err}. The file is renamed alone.`)
+      toast(`The language server could not rename: ${(err as Error).message ?? err}. The class ${m[1]} keeps its name.`)
+    }
+    for (const p of paths) {
+      if (!p.endsWith('.ts')) continue
+      const text = edits.get(p) ?? texts.get(p)!
+      const now = moveImports(text, p, paths, moved)
+      if (now !== text) edits.set(p, now)
     }
     const before = new Map<string, string | null>()
     const after = new Map<string, string | null>()
     for (const [p, text] of edits) {
-      if (p === path) continue
-      before.set(p, await original(p))
-      after.set(p, text)
+      before.set(p, texts.get(p)!)
+      after.set(moved.get(p) ?? p, text)
     }
-    before.set(path, await original(path))
-    before.set(to, null)
-    after.set(path, null)
-    after.set(to, edits.get(path) ?? before.get(path)!)
-    const actor = actorOfFile(path)
-    await this.apply({ label: `Rename ${path}`, before, after, actor: actor ? { from: actor, to: name } : undefined })
-    await this.open(to)
+    const folders = all.filter(([a]) => this.folders.has(a)).map(([a, b]) => ({ from: a, to: b }))
+    for (const [a, b] of all) {
+      if (this.folders.has(a)) continue
+      before.set(a, texts.get(a)!).set(b, null)
+      after.set(a, null).set(b, edits.get(a) ?? texts.get(a)!)
+    }
+    const actor = renamed ? actorOfFile(from) : null
+    const what = all.length > 1 ? `${all.length} items` : from
+    try {
+      await this.apply({
+        label: `${parentOf(from) === parentOf(to) ? 'Rename' : 'Move'} ${what}`,
+        folders: [...this.missing([...new Set([...moves.values()].flatMap(foldersOf))]), ...folders],
+        before,
+        after,
+        actor: actor ? { from: actor, to: name! } : undefined,
+      })
+    } catch (err) {
+      return toast(`${what} could not move: ${(err as Error).message}`)
+    }
+    const open = shown && moved.get(shown)
+    if (open) await this.open(open, undefined, undefined, false)
+    this.tree.select([...moves.values()])
+    this.tree.focus()
   }
 
-  /** Applies a language server's WorkspaceEdit to the texts being changed. */
-  private async collect(edit: WorkspaceEdit | null, texts: Map<string, string>, textOf: (p: string) => Promise<string>) {
+  /** Applies a language server's WorkspaceEdit to these texts: those it changes go in `edits`. */
+  private collect(edit: WorkspaceEdit | null, edits: Map<string, string>, texts: ReadonlyMap<string, string>) {
     if (!edit) return
     const byUri = new Map<string, TextEdit[]>()
     for (const [uri, list] of Object.entries(edit.changes ?? {})) byUri.set(uri, [...(byUri.get(uri) ?? []), ...list])
     for (const d of edit.documentChanges ?? []) if ('textDocument' in d) byUri.set(d.textDocument.uri, [...(byUri.get(d.textDocument.uri) ?? []), ...d.edits])
     for (const [uri, list] of byUri) {
       const p = this.pathOf(uri)
-      if (!p || !isCodeFile(p)) continue
-      texts.set(p, applyEdits(await textOf(p), list))
+      const text = p && texts.get(p)
+      if (p && typeof text === 'string') edits.set(p, applyEdits(text, list))
     }
   }
 
-  /** Deletes a file, asked first; an actor still placed says how many times (its places show red). */
-  private async remove(path: string) {
-    const actor = actorOfFile(path)
-    const placed = actor ? this.world.placedCount(actor) : 0
-    const message = placed
-      ? `${path} is placed ${placed} time${placed === 1 ? '' : 's'} on the maps: those places show as red frames until removed. Undo (⌘Z in the list) brings the file back.`
-      : `Undo (⌘Z in the list) brings it back.`
-    const d = takenOver(path)
-    const asked = d
+  /** Deletes files, and folders with the files in them, asked first; actors still placed say how
+   * many times (their places show red). */
+  private async remove(paths: string[]) {
+    const inside = (p: string) => paths.some((from) => p.startsWith(`${from}/`))
+    const files = [...this.files.keys()].filter((p) => paths.includes(p) || inside(p))
+    const [path] = paths
+    const placed = files.reduce((n, p) => n + (actorOfFile(p) ? this.world.placedCount(actorOfFile(p)!) : 0), 0)
+    const held = files.filter(inside).length
+    const d = paths.length === 1 ? takenOver(path) : undefined
+    const message = [
+      held && `${held} file${held === 1 ? '' : 's'} in ${paths.length === 1 ? 'it' : 'them'} ${held === 1 ? 'is' : 'are'} deleted too.`,
+      placed && `${files.length === 1 ? 'It is' : 'The actors are'} placed ${placed} time${placed === 1 ? '' : 's'} on the maps: those places show as red frames until removed.`,
+      'Undo (⌘Z in the list) brings everything back.',
+    ].filter(Boolean).join(' ')
+    // Empty folders hold nothing to lose.
+    const sure = !files.length || (await (d
       ? confirmDialog(`Revert the ${d.what}?`, `Your custom ${path} is deleted. Undo (⌘Z in the list) brings it back.`, 'Revert', true)
-      : confirmDialog(`Delete ${path}?`, message, 'Delete', true)
-    if (!(await asked)) return
+      : confirmDialog(`Delete ${paths.length === 1 ? path : `${paths.length} items`}?`, message, 'Delete', true)))
+    // The dialog leaves the keyboard nowhere: ⌘Z works at once, as it said.
+    if (!sure) return this.tree.focus()
     await this.flush()
-    const text = this.textOf(path) ?? (await readText(this.storage, path))
-    await this.apply({ label: `Delete ${path}`, before: new Map([[path, text]]), after: new Map([[path, null]]) })
+    const before = new Map(await Promise.all(files.map(async (p) => [p, this.textOf(p) ?? (await readText(this.storage, p))] as const)))
+    // The deepest first: a folder is deleted empty only.
+    const folders = [...this.folders].filter((dir) => paths.includes(dir) || inside(dir)).sort().reverse()
+    await this.apply({ label: `Delete ${paths.length === 1 ? path : `${paths.length} items`}`, folders: folders.map((from) => ({ from, to: null })), before, after: new Map(files.map((p) => [p, null])) })
+    this.tree.focus()
+    // Never deleted unseen: a file of another kind (a note, a picture) keeps its folder.
+    const kept = paths.find((p) => this.folders.has(p))
+    if (kept) toast(`${kept}/ stays: it holds files that are not code.`)
   }
 
-  /** Writes a file step (each file to its `after`), and keeps it for undo. */
+  /**
+   * Does a step (the files gone, then the folders, then the files written: none is written where
+   * a folder is to go), and keeps it for undo. Throws when a folder cannot move, with nothing changed.
+   */
   private async apply(step: FileStep, undoing = false) {
-    for (const [p, text] of step.after) await this.writeFile(p, text)
+    for (const [p, text] of step.after) if (text === null) await this.writeFile(p, null)
+    const done: FolderStep[] = []
+    try {
+      for (const folder of step.folders ?? []) {
+        await this.applyFolder(folder)
+        done.unshift({ from: folder.to, to: folder.from })
+      }
+    } catch (err) {
+      for (const folder of done) await this.applyFolder(folder)
+      for (const [p, text] of step.before) if (text !== null && step.after.get(p) === null) await this.writeFile(p, text)
+      await this.refreshList()
+      throw err
+    }
+    for (const [p, text] of step.after) if (text !== null) await this.writeFile(p, text)
     if (step.actor) this.world.renameActorEverywhere(step.actor.from, step.actor.to)
     if (!undoing) {
       this.steps.push(step)
       this.redos.length = 0
     }
     await this.refreshList()
+    this.tellServer(step)
     void this.rebuild()
+  }
+
+  private async applyFolder({ from, to }: FolderStep) {
+    const query = new URLSearchParams({ path: (from ?? to)!, ...(from && to ? { to } : {}) })
+    const res = await fetch(`/__lucarne/folder?${query}`, { method: to ? 'POST' : 'DELETE' })
+    // A folder that holds something else is not deleted: the list still shows it.
+    if (!res.ok && !(res.status === 409 && !to)) throw new Error(await res.text())
+    if (!from || !to) return
+    // Read again where they are now, by who opens them.
+    for (const p of [...this.files.keys()]) if (p.startsWith(`${from}/`)) await this.forget(p)
+    this.tree.followed(from, to)
+  }
+
+  /** The language server watches no disk: it hears of the files that came, went or changed here. */
+  private tellServer(step: FileStep) {
+    const { client } = this
+    if (!client) return
+    const changes = new Map<string, number>()
+    for (const [p, text] of step.after) changes.set(p, text === null ? 3 : step.before.get(p) === null ? 1 : 2)
+    for (const { from, to } of step.folders ?? []) {
+      if (from) changes.set(from, 3)
+      if (from && to) for (const p of this.files.keys()) if (p.startsWith(`${to}/`)) changes.set(p, 1).set(from + p.slice(to.length), 3)
+    }
+    void client.initializing.then(() => client.notification('workspace/didChangeWatchedFiles', { changes: [...changes].map(([p, type]) => ({ uri: this.uriOf(p), type })) }), () => {})
   }
 
   private async writeFile(path: string, text: string | null) {
@@ -701,17 +797,7 @@ export class CodePage {
     if (k) clearTimeout(k.timer)
     if (text === null) {
       await this.storage.remove(path)
-      if (k) {
-        this.files.delete(path)
-        if (this.shown === path) {
-          this.shown = null
-          this.host.hidden = true
-          this.empty.hidden = false
-          // The engine's file shows in the place of the copy that is gone.
-          const d = takenOver(path)
-          if (d) await this.open(d.engine)
-        }
-      }
+      if (k) await this.forget(path)
       return
     }
     const bytes = encoder.encode(text)
@@ -730,34 +816,51 @@ export class CodePage {
     await this.showInUse()
   }
 
-  /** ⌘Z and ⇧⌘Z in the file list: the file operations. */
-  private onListKey(e: KeyboardEvent) {
-    if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
-    e.preventDefault()
-    const from = e.shiftKey ? this.redos : this.steps
-    const step = from.pop()
-    if (!step) return
-    const back: FileStep = e.shiftKey ? step : { label: step.label, before: step.after, after: step.before, actor: step.actor && { from: step.actor.to, to: step.actor.from } }
-    ;(e.shiftKey ? this.steps : this.redos).push(step)
-    void this.apply(back, true).then(() => toast(`${e.shiftKey ? 'Redone' : 'Undone'}: ${step.label}`))
+  /** Does a step again or backwards: the file open stays open where it goes. */
+  private async redo(step: FileStep) {
+    await this.flush()
+    // A move changes the imports of many files: what was typed in one since is never lost with them.
+    for (const [p, text] of step.before) {
+      if ((this.textOf(p) ?? (await readText(this.storage, p))) !== text) throw new Error(`${p} was changed since`)
+    }
+    const { shown } = this
+    await this.apply(step, true)
+    if (!shown || this.shown) return
+    const folder = step.folders?.find(({ from, to }) => from && to && shown.startsWith(`${from}/`))
+    // A file that moved alone is the one gone and the one come.
+    const come = [...step.after].filter(([, text]) => text !== null && !this.files.get(shown)).map(([p]) => p).find((p) => step.before.get(p) === null)
+    const now = folder ? folder.to! + shown.slice(folder.from!.length) : step.after.get(shown) === null ? come : undefined
+    if (now && this.files.has(now)) await this.open(now, undefined, undefined, false)
+    this.tree.focus()
   }
 
-  /** ⌘P: any file, by name. */
-  private async quickOpen() {
-    if (!this.rootPath) return
-    const input = textField({ placeholder: 'File name' })
-    const results = h('div', { className: 'quick-open' })
-    const matches = () => [...this.files.keys()].filter((p) => isCodeFile(p) && p.toLowerCase().includes(input.value.trim().toLowerCase())).sort()
-    const render = () => results.replaceChildren(...matches().slice(0, 12).map((p) => h('div', {}, p)))
-    input.addEventListener('input', render)
-    render()
-    const res = await openDialog('Open a file', h('div', { className: 'fields' }, input, results), [
-      { label: 'Cancel', value: 'cancel' },
-      { label: 'Open', value: 'ok', kind: 'primary' },
-    ], () => (matches().length ? null : 'No file has this name.'))
-    if (res !== 'ok') return
-    goTo('code')
-    await this.open(matches()[0])
+  /** ⌘Z in the file list, and ⇧⌘Z (`again`): the file operations. */
+  private undo(again: boolean) {
+    const from = again ? this.redos : this.steps
+    const step = from.pop()
+    if (!step) return
+    const back: FileStep = again ? step : { label: step.label, folders: step.folders?.map(({ from, to }) => ({ from: to, to: from })).reverse(), before: step.after, after: step.before, actor: step.actor && { from: step.actor.to, to: step.actor.from } }
+    void this.redo(back).then(() => {
+      ;(again ? this.steps : this.redos).push(step)
+      toast(`${again ? 'Redone' : 'Undone'}: ${step.label}`)
+    }, (err: Error) => toast(`${step.label} could not be ${again ? 'redone' : 'undone'}: ${err.message}`))
+  }
+
+  // --- What the search (⌘P) lists -----------------------------------------------------
+
+  /** The files of the tree, the engine's among them. */
+  paths(): string[] {
+    return filesOf(codeTree(this.files.keys())).map((f) => f.path)
+  }
+
+  /** The file open. */
+  get shownPath(): string | null {
+    return this.shown
+  }
+
+  /** A file's text, as typed when it is open. */
+  async read(path: string): Promise<string> {
+    return this.textOf(path) ?? (await readText(this.storage, path)) ?? ''
   }
 }
 

@@ -11,6 +11,7 @@
 // then, nothing is written and it throws `ChangedOnDisk`: the editor never replaces what it
 // has not seen. `watch` hears of the changes as they happen.
 
+import { GROUP_FOLDERS, SHADERS_DIR, groupIn } from '../../server/layout.mjs'
 import { versionOf } from '../../server/version.mjs'
 
 export { versionOf }
@@ -26,15 +27,16 @@ export interface Storage {
   /** Writes and removals throw: a web build, and the editor opened with ?play (`playOnly`). */
   readonly readOnly?: boolean
   read(path: string): Promise<Uint8Array | null>
-  /** Every file (not folder) directly inside `dir`, by name, in one read: one request on
-   * Mac instead of one per file, for what reads a whole folder (opening the board, playing). */
+  /** Every file `list` gives, by name, in one read: one request on Mac instead of one per
+   * file, for what reads a whole folder (opening the board, playing). */
   readAll(dir: string): Promise<Map<string, Uint8Array>>
   write(path: string, data: Uint8Array, base?: Base): Promise<void>
-  /** Names of the files (not folders) directly inside `dir`. */
+  /** Names of the files (not folders) directly inside `dir`, and in a folder of the board, those
+   * of its groups after them ("farm/cow.png", see GROUP_FOLDERS in server/layout.mjs). */
   list(dir: string): Promise<string[]>
   remove(path: string, base?: Base): Promise<void>
   /** Calls `listener` with each file of the game folder that changes, whoever changed it (the
-   * editor's own writes too), with its version (null: removed). */
+   * editor's own writes too), with its version (null: removed). Only the local server does. */
   watch(listener: (path: string, version: string | null) => void): void
 }
 
@@ -234,10 +236,14 @@ class OpfsStorage implements Storage {
     try {
       const dir = await this.dir(dirPath === '' ? [] : splitPath(dirPath), false)
       const names: string[] = []
+      const inside: string[] = []
       for await (const [name, handle] of dir.entries()) {
         if (handle.kind === 'file') names.push(name)
+        else if (dirPath.split('/')[0] === SHADERS_DIR || (GROUP_FOLDERS.includes(dirPath) && groupIn(`${dirPath}/${name}/-`))) {
+          inside.push(...(await this.list(`${dirPath}/${name}`)).map((n) => `${name}/${n}`))
+        }
       }
-      return names.sort()
+      return [...names.sort(), ...inside.sort()]
     } catch (err) {
       if (isNotFound(err)) return []
       throw err
@@ -252,7 +258,8 @@ class OpfsStorage implements Storage {
     if ((data ? versionOf(data) : null) !== base) throw new ChangedOnDisk(path)
   }
 
-  /** No other app writes the browser's files: nothing changes but what the editor writes. */
+  /** No other app writes the browser's files: nothing changes but what the editor writes, and
+   * tells its pages itself (project.ts, `putOutside`). */
   watch() {}
 
   async remove(path: string, base?: Base) {
@@ -264,6 +271,8 @@ class OpfsStorage implements Storage {
     } catch (err) {
       if (!isNotFound(err)) throw err
     }
+    // A group's folder goes with its last file (a folder that holds something is not removed).
+    if (groupIn(path) && GROUP_FOLDERS.includes(parts[0])) await this.dir([parts[0]], false).then((dir) => dir.removeEntry(parts[1])).catch(() => {})
   }
 }
 
@@ -313,10 +322,6 @@ function workerWrite(projectDir: string, path: string, data: Uint8Array): Promis
 // ---------------------------------------------------------------------------
 
 /**
- * Picks the storage: the local server if it answers, otherwise OPFS.
- * `?storage=opfs` in the URL forces OPFS (handy for testing on Mac).
- */
-/**
  * `storage`, read only: what ?play plays from. An AI plays the game at ?play while the person
  * draws and the AI writes: a page that played and also edited would hold a copy of every
  * file, and could save one over theirs. So ?play writes nothing, ever, and loudly.
@@ -338,6 +343,10 @@ export function playOnly(storage: Storage): Storage {
   }
 }
 
+/**
+ * Picks the storage: the local server if it answers, otherwise OPFS.
+ * `?storage=opfs` in the URL forces OPFS (handy for testing on Mac).
+ */
 export async function openStorage(): Promise<Storage> {
   const forced = new URLSearchParams(location.search).get('storage')
   if (forced !== 'opfs') {

@@ -262,12 +262,12 @@ describe('undo history', () => {
 describe('board', () => {
   it('saves and reads positions and the board color', () => {
     const placements = new Map([['slime', { x: 24, y: -8 }], ['hero', { x: 0, y: 0 }]])
-    const text = serializeBoard({ placements, background: null, paletteRows: null })
+    const text = serializeBoard({ placements, groups: new Map(), background: null, paletteRows: null })
     expect(text).toContain('"hero": { "x": 0, "y": 0 },\n    "slime"')
     expect(text).not.toContain('background')
-    expect(parseBoard(text)).toEqual({ placements: new Map([['hero', { x: 0, y: 0 }], ['slime', { x: 24, y: -8 }]]), background: null, paletteRows: null })
+    expect(parseBoard(text)).toEqual({ placements: new Map([['hero', { x: 0, y: 0 }], ['slime', { x: 24, y: -8 }]]), groups: new Map(), background: null, paletteRows: null })
     expect(parseBoard('{"sprites": {"bad": {"x": 1.5, "y": 0}}}').placements.size).toBe(0)
-    const parsed = parseBoard(serializeBoard({ placements, background: '#2a2a33', paletteRows: 4 }))
+    const parsed = parseBoard(serializeBoard({ placements, groups: new Map([['forest', { x: 0, y: -8, w: 40, h: 24 }]]), background: '#2a2a33', paletteRows: 4 }))
     expect(parsed.background).toBe('#2a2a33')
     expect(parsed.paletteRows).toBe(4)
     expect(parseBoard('{"background": "nope"}').background).toBeNull()

@@ -158,7 +158,7 @@ describe('shaders on calls', () => {
     expect([s.values, t.values, t.with({ tint: '#ff0000' }).values]).toEqual([{}, { since: 1.5 }, { since: 1.5, tint: '#ff0000' }])
     expect(Object.isFrozen(t)).toBe(true)
     expect(() => shader('fog')).toThrow('There is no shader "fog" (there are: sprite, fill, text, flash)')
-    expect(() => s.with({ sinse: 1 } as never)).toThrow("shader('flash').with({ sinse: … }): shaders/flash.glsl has no value named sinse (it has: since, tint, mask)")
+    expect(() => s.with({ sinse: 1 } as never)).toThrow("shader('flash').with({ sinse: … }): flash.glsl has no value named sinse (it has: since, tint, mask)")
     expect(() => s.with({ since: 'now' } as never)).toThrow('it is a float, so a number; not "now"')
     expect(() => s.with({ tint: 'red' })).toThrow('it is a vec4, so a color')
     expect(() => s.with({ mask: '#fff' } as never)).toThrow('mask is a sampler2D, an input: give it a sprite')
@@ -251,7 +251,7 @@ describe('shaders', () => {
     expect(s.fragment).toContain('  on = lucarne_values[2].z != 0.0;')
     // The file's own lines are numbered from 1 in errors.
     expect(s.fragment).toContain('#line 1\nfloat a;')
-    expect(() => assemble('t', 'uniform mat4 m;\nvec4 draw(vec2 at) { return vec4(0.0); }')).toThrow('shaders/t.glsl:1:1 A value is a float')
+    expect(() => assemble('t', 'uniform mat4 m;\nvec4 draw(vec2 at) { return vec4(0.0); }')).toThrow('t.glsl:1:1 A value is a float')
     // Defaults are stripped, every line kept where it was.
     expect(assemble('t', 'uniform float d = 0.5;\nvec4 draw(vec2 at) { return vec4(d); }').fragment).toContain('#line 1\nfloat d;\nvec4 draw')
     expect(Object.keys(BASE_SHADERS).sort()).toEqual(['fill', 'sprite', 'text'])
@@ -285,7 +285,7 @@ describe('shaders', () => {
   })
 
   it("refuse a game's copy of an engine's shader that drops or changes a value the engine gives it", () => {
-    expect(() => assemble('fill', 'vec4 draw(vec2 at) { return vec4(0.0); }')).toThrow("shaders/fill.glsl:1:1 shaders/fill.glsl replaces the engine's fill shader, which is given color")
+    expect(() => assemble('fill', 'vec4 draw(vec2 at) { return vec4(0.0); }')).toThrow("fill.glsl:1:1 fill.glsl replaces the engine's fill shader, which is given color")
     expect(() => assemble('text', 'uniform vec3 color;\nvec4 draw(vec2 at) { return vec4(color, 1.0); }')).toThrow('whose color is a vec4')
     expect(() => assemble('sprite', 'uniform float extra = 1.0;\nvec4 draw(vec2 at) { return picture(at) * extra; }')).not.toThrow()
   })

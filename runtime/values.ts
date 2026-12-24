@@ -292,7 +292,7 @@ export function checkValues(values: Record<string, unknown>, schema: Schema, fil
     const d = schema.declarations.find((x) => x.name === name)
     if (!d) {
       const known = schema.declarations.map((x) => x.name).join(', ') || 'none'
-      throw new Error(`${file} sets "${name}", but the ${actor} declares nothing named so (its declarations: ${known}). Declare it in the header of actors/${actor}.ts, or remove it in the editor.`)
+      throw new Error(`${file} sets "${name}", but the ${actor} declares nothing named so (its declarations: ${known}). Declare it in the header of ${actor}.ts, or remove it in the editor.`)
     }
     if (!isFileValue(d, v)) throw new Error(`${file}: "${name}" of the ${actor} must be ${shapeOf(d)}, not ${JSON.stringify(v)}.`)
     if (d.kind === 'sprite') {

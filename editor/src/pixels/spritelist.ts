@@ -1,18 +1,22 @@
-// The lists of the Pixels page (sprites, tilesets, fonts), and what is done from them:
-// creating one, renaming, duplicating, deleting, importing a font.
+// The list of the Pixels page: everything on the board, the groups (groups.ts) as its folders,
+// one level deep. The list itself is tree.ts, as the Code page's; this file says what its rows
+// are and does what is asked there: making a sprite, a tileset, a font or a group, renaming,
+// duplicating, deleting, importing a font, moving to a group or out of one.
 
 import { AUTOTILE_SIZE, type AutotileFormat } from '../../../runtime/autotiles'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { BOARD_GAP } from '../board'
-import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
+import { confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import type { Editor } from './editor'
 import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, type PresetFont } from '../font'
-import { icon } from '../icons'
-import { dockNew } from '../listnew'
-import { createActionsMenu } from '../menu'
+import type { MenuAction } from '../menu'
+import { DELETE_KEY, RENAME_KEY, Tree, type TreeItem } from '../tree'
+import { groupKey, groupNameError, groupOfKey, typedIn } from '../grouping'
+import { deletionOf } from './deletion'
 import { boardBase, type Project } from '../project'
 import { MAX_ART_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
 import { makeThumb } from '../thumbs'
+import type { Rect } from '../bitmap'
 import type { View } from './view'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -37,50 +41,65 @@ export interface SpriteListHost {
   renamed(from: string, to: string): Promise<void>
 }
 
-type ImageKind = 'sprite' | 'tileset' | 'font'
-const KIND_LABELS: Record<ImageKind, string> = { sprite: 'sprite', tileset: 'tileset', font: 'font' }
+/** By the name shown, whatever it is: a tileset is found among the sprites it goes with. */
+const byName = (a: string, b: string) => shownName(a).localeCompare(shownName(b), 'en', { numeric: true }) || (a < b ? -1 : 1)
 
-function kindOf(name: string): ImageKind {
-  return isTileset(name) ? 'tileset' : isFont(name) ? 'font' : 'sprite'
-}
+/** The group a folder of the list is, "" for none. */
+const groupOf = (key: string | null) => (key === null ? '' : groupOfKey(key) ?? '')
+
+/** A new group's side when it is not drawn on the board, in sprite pixels. */
+const GROUP_SIDE = 128
 
 export class SpriteList {
   private spriteNames: string[] = []
-  /** The kind of image the list shows: it follows the image being drawn. */
-  private tab: ImageKind = 'sprite'
+  private readonly tree: Tree
   private readonly thumbs = new Map<string, HTMLCanvasElement>()
-  private readonly rows = new Map<string, HTMLElement>()
-  /** The sprite whose row is marked active. */
-  private marked: string | null = null
+  /** The sprite drawn that the list last selected: another one is selected when it changes. */
+  private seen: string | null = null
   private thumbTimer = 0
   private readonly staleThumbs = new Set<string>()
 
   constructor(private readonly host: SpriteListHost) {
-    $('empty-new').addEventListener('click', () => void this.newSprite())
-    $('images-new').addEventListener('click', () => {
-      if (this.tab === 'tileset') void this.newTileset()
-      else if (this.tab === 'font') void this.newFont()
-      else void this.newSprite()
+    const { editor, view } = host
+    $('empty-new').addEventListener('click', () => this.newSprite(null))
+    this.tree = new Tree($('images-panel'), {
+      title: 'Sprites',
+      makes: (into) => this.makesAll(into),
+      empty: 'Nothing on the board yet.',
+      kept: `lucarne:open-groups:${host.project.name}`,
+      startsClosed: true,
+      sharesKeys: true,
+    }, {
+      open: (name, go) => {
+        editor.activate(name)
+        this.seen = editor.active
+        view.focus(name, go)
+        if (go) this.toBoard()
+      },
+      opened: (key) => view.focus(key),
+      menu: (key) => this.menu(key),
+      rename: (key) => this.rename(key),
+      remove: (keys) => void this.deleteAll(keys).then(() => this.tree.focus()),
+      // A group stays at the top: there is one level of them.
+      dragged: (key) => (groupOfKey(key) === null ? this.tree.actedOn(key).filter((k) => groupOfKey(k) === null) : []),
+      ghost: (names) => [makeThumb(editor.sprites.get(names[0])!.sprite.frames[0]), names.length > 1 ? `${names.length} items` : shownName(names[0])],
+      drop: (names, into) => {
+        const group = groupOf(into)
+        if (names.every((n) => editor.sprites.get(n)?.group === group)) return null
+        return () => {
+          editor.moveToGroup(names, group)
+          this.tree.select(names)
+          view.reveal(names[0])
+        }
+      },
     })
-    for (const el of document.querySelectorAll<HTMLElement>('[data-image-tab]')) {
-      el.addEventListener('click', () => this.showTab(el.dataset.imageTab as ImageKind))
-    }
-    this.showTab('sprite')
-    dockNew($('images-new'), () => $(`${this.tab}-list`))
-  }
-
-  /** Shows one kind of image in the list, its tab lit, and the button under it makes that kind. */
-  private showTab(tab: ImageKind) {
-    this.tab = tab
-    for (const el of document.querySelectorAll<HTMLElement>('[data-image-tab]')) {
-      const on = el.dataset.imageTab === tab
-      el.classList.toggle('active', on)
-      el.setAttribute('aria-selected', String(on))
-    }
-    $('sprite-list').hidden = tab !== 'sprite'
-    $('tileset-list').hidden = tab !== 'tileset'
-    $('font-list').hidden = tab !== 'font'
-    $('images-new').innerHTML = `${icon('add')}<span>New ${KIND_LABELS[tab]}</span>`
+    // Dropped in a group, or out of one, a sprite changes place in the list.
+    let revision = 0
+    editor.subscribe(() => {
+      if (revision === editor.groupRevision) return
+      revision = editor.groupRevision
+      this.show()
+    })
   }
 
   /** The names on the board, sorted. */
@@ -91,13 +110,22 @@ export class SpriteList {
   /** Free space for a sprite of this size, near the middle of the screen. */
   freeSpot(w: number, hh: number) {
     const c = this.host.view.center()
-    return this.host.editor.layout.freeSpot(w, hh, { x: c.x - w / 2, y: c.y - hh / 2 }, BOARD_GAP)
+    return this.host.editor.newSpot(w, hh, { x: Math.round(c.x - w / 2), y: Math.round(c.y - hh / 2) })
   }
 
-  /** Makes a sprite active and brings it into view (sprite list). */
+  /** Makes a sprite active, brings it into view and selects its row. */
   focusSprite(name: string) {
     this.host.editor.activate(name)
     this.host.view.focus(name)
+    // Not in the list yet: selected once it is (`mark`).
+    if (!this.spriteNames.includes(name)) return
+    this.seen = name
+    this.tree.select([name])
+  }
+
+  /** The keyboard goes from the list to the board: its keys are the tools'. */
+  private toBoard() {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   }
 
   /** Brings the list up to date with the board: sprites created, renamed or deleted. */
@@ -107,7 +135,7 @@ export class SpriteList {
       if (!this.thumbs.has(name)) this.thumbs.set(name, makeThumb(this.host.editor.sprites.get(name)!.sprite.frames[0]))
     }
     for (const name of this.thumbs.keys()) if (!this.host.editor.sprites.has(name)) this.thumbs.delete(name)
-    this.renderRows()
+    this.show()
   }
 
   /** A sprite that could not be read keeps its name: a new one must not overwrite its files. */
@@ -117,33 +145,6 @@ export class SpriteList {
 
   private uniqueName(base: string) {
     return uniqueName(base, (n) => this.nameTaken(n))
-  }
-
-  private sizeFields(w: number, hgt: number) {
-    const width = h('input', { type: 'number', min: 1, max: MAX_ART_SIZE, value: w, name: 'width', inputMode: 'numeric' })
-    const height = h('input', { type: 'number', min: 1, max: MAX_ART_SIZE, value: hgt, name: 'height', inputMode: 'numeric' })
-    const presets = h('div', { className: 'presets' })
-    for (const n of [8, 16, 32, 64]) {
-      presets.append(
-        h('button', {
-          type: 'button',
-          onclick: () => {
-            width.value = height.value = String(n)
-          },
-        }, `${n}×${n}`),
-      )
-    }
-    const row = h('div', { className: 'size-row' },
-      h('label', {}, 'Width', width),
-      h('label', {}, 'Height', height),
-    )
-    const read = () => ({ w: Number(width.value), h: Number(height.value) })
-    const check = () => {
-      const { w, h: hh } = read()
-      const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_ART_SIZE
-      return ok(w) && ok(hh) ? null : `Size must be a whole number between 1 and ${MAX_ART_SIZE}.`
-    }
-    return { el: h('div', {}, row, presets), read, check }
   }
 
   /** What is wrong with a name typed for a sprite, a tileset or a font (`prefix`: its
@@ -172,7 +173,7 @@ export class SpriteList {
    * by one, as many rows as wanted; or an autotile, Dual grid or Lines, made at the exact size
    * of its template, 4 × 4 tiles, which the board shows faintly to draw on.
    */
-  async newTileset() {
+  private async newTileset(group: string) {
     const nameInput = textField({ value: shownName(this.uniqueName(tilesetKey('tileset'))) })
     const size = this.tileFields(8)
     const t = this.host.editor.tileSize
@@ -201,11 +202,11 @@ export class SpriteList {
       const side = AUTOTILE_SIZE * t
       const sprite = newSprite(name, side, side)
       sprite.meta.format = format
-      await this.create(sprite)
+      await this.create(sprite, group)
       return
     }
     const { w, h: hh } = size.read()
-    await this.create(newSprite(name, w, hh))
+    await this.create(newSprite(name, w, hh), group)
   }
 
   /**
@@ -213,7 +214,7 @@ export class SpriteList {
    * of a preset, each shown writing a line. Picking one names the font after it, unless a
    * name was typed.
    */
-  async newFont() {
+  private async newFont(group: string) {
     const unique = (base: string) => shownName(this.uniqueName(fontKey(base)))
     let auto = unique('font')
     let chosen: PresetFont | null = null
@@ -244,14 +245,14 @@ export class SpriteList {
     ], (v) => (v === 'ok' ? this.nameError(nameInput.value.trim(), undefined, 'fonts/') : null), 'instrument-dialog')
     // The file picker opens in the click itself: Safari opens none once the click is over
     // (the dialog answers a moment later).
-    body.closest('dialog')!.querySelector('button[value="import"]')!.addEventListener('click', () => this.importFont())
+    body.closest('dialog')!.querySelector('button[value="import"]')!.addEventListener('click', () => this.importFont(group))
     const res = await closed
     if (res !== 'ok') return
     const name = fontKey(nameInput.value.trim())
     const preset = chosen as PresetFont | null
     const sheet = preset ? preset.sheet.clone() : blankFont()
     if (preset?.license) await this.host.project.saveLicense(boardBase(name), preset.license)
-    await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
+    await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] }, group)
   }
 
   /** Gives a font cells for the characters of a text it does not have: another language's. */
@@ -268,13 +269,13 @@ export class SpriteList {
   }
 
   /** Asks for a pixel font file (and its license, if it has one) and puts it on the board. */
-  importFont() {
+  private importFont(group: string) {
     const picker = h('input', { type: 'file', multiple: true, accept: '.ttf,.otf,.woff,.woff2,.txt,.md' })
-    picker.addEventListener('change', () => void this.importFontFiles([...(picker.files ?? [])]))
+    picker.addEventListener('change', () => void this.importFontFiles([...(picker.files ?? [])], group))
     picker.click()
   }
 
-  private async importFontFiles(files: File[]) {
+  private async importFontFiles(files: File[], group: string) {
     const source = files.find((f) => /\.(ttf|otf|woff2?)$/i.test(f.name))
     if (!source) return toast('Choose a font file: .ttf, .otf or .woff (and its license).')
     const licenseFile = files.find((f) => f !== source && /\.(txt|md)$/i.test(f.name))
@@ -286,44 +287,112 @@ export class SpriteList {
     }
     const name = this.uniqueName(fontKey(fontNameFromFile(source.name)))
     if (licenseFile) await this.host.project.saveLicense(boardBase(name), await licenseFile.text())
-    await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] })
+    await this.create({ name, meta: defaultMeta(sheet.width, sheet.height), frames: [sheet] }, group)
   }
 
-  async newSprite() {
-    const nameInput = textField({ value: this.uniqueName('sprite') })
-    const size = this.sizeFields(16, 16)
-    const body = h('div', { className: 'fields' }, h('label', {}, 'Name', nameInput), size.el)
-    const res = await openDialog('New sprite', body, [
-      { label: 'Cancel', value: 'cancel' },
-      { label: 'Create', value: 'ok', kind: 'primary' },
-    ], () => this.nameError(nameInput.value.trim()) ?? size.check())
-    if (!res) return
-
-    const { w, h: hh } = size.read()
-    await this.create(newSprite(nameInput.value.trim(), w, hh))
+  /** Types the name of a new sprite in a folder of the list: one tile large, its corners resize it (Move tool). */
+  private newSprite(into: string | null) {
+    const side = this.host.editor.tileSize
+    this.tree.nameNew(into, false, {
+      label: 'Name of the sprite',
+      error: (typed) => {
+        const { group, name } = typedIn(groupOf(into), typed)
+        return (into === null && typed.includes('/') ? groupNameError(group) : null) ?? this.nameError(name)
+      },
+      done: async (typed, byKey) => {
+        if (!typed) return
+        const { group, name } = typedIn(groupOf(into), typed)
+        if (group && !this.host.editor.groups.has(group)) this.makeGroup(group)
+        await this.create(newSprite(name, side, side), group)
+        // On to drawing it.
+        if (byKey) this.toBoard()
+      },
+    })
   }
 
-  /** Saves a new sprite or tileset and puts it on the board, in free space near the middle of the screen. */
-  async create(sprite: Sprite) {
+  // --- Groups
+
+  private groupError(name: string, current?: string) {
+    return groupNameError(name, (n) => this.host.editor.groups.has(n), current)
+  }
+
+  /** Types the name of a new group: of a frame drawn on the board, with what is in it, or an empty one. */
+  newGroup(frame?: Rect) {
+    const { editor } = this.host
+    this.tree.settle()
+    this.tree.nameNew(null, true, {
+      label: 'Name of the group',
+      error: (typed) => this.groupError(typed),
+      done: (name, byKey) => {
+        // Another may be drawn by now.
+        if (editor.draft === frame) editor.draft = null
+        if (!name) return editor.emit()
+        this.makeGroup(name, frame)
+        if (!byKey) return
+        this.tree.select([groupKey(name)])
+        this.tree.focus()
+      },
+      // A frame drawn starts with a name, so that a click elsewhere keeps it.
+    }, frame ? uniqueName('group', (n) => editor.groups.has(n)) : '')
+  }
+
+  /** Makes a group, empty near the middle of the screen unless its frame is drawn. */
+  private makeGroup(name: string, frame?: Rect) {
+    const { editor, view } = this.host
+    if (frame) return editor.addGroup(name, frame)
+    const c = view.center()
+    // In no group: there is one level of them.
+    const spot = editor.newSpot(GROUP_SIDE, GROUP_SIDE, { x: Math.round(c.x - GROUP_SIDE / 2), y: Math.round(c.y - GROUP_SIDE / 2) }, '')
+    editor.addGroup(name, { ...spot, w: GROUP_SIDE, h: GROUP_SIDE })
+    view.reveal(groupKey(name))
+  }
+
+  private repackGroup(group: string) {
+    this.host.editor.repackGroup(group)
+    this.host.view.reveal(groupKey(group))
+  }
+
+  /** Saves something new and puts it on the board, near the middle of the screen: in `group` ("" for none), or, not said, in the one shown there. */
+  async create(sprite: Sprite, group?: string) {
     try {
       await this.host.project.saveSprite(sprite)
     } catch (err) {
       return toast(`Could not create: ${(err as Error).message}`)
     }
     const { width: w, height: hh } = sprite.frames[0]
-    const spot = this.freeSpot(w, hh)
-    this.host.editor.addSprite(sprite, spot.x, spot.y)
+    if (group === undefined) {
+      const spot = this.freeSpot(w, hh)
+      this.host.editor.addSprite(sprite, spot.x, spot.y)
+    } else {
+      const c = this.host.view.center()
+      this.host.editor.addTo(sprite, group, { x: Math.round(c.x - w / 2), y: Math.round(c.y - hh / 2) })
+    }
     this.host.boardChanged()
     this.refresh()
     this.focusSprite(sprite.name)
   }
 
-  private async askRename(from: string) {
-    const shown = shownName(from)
-    const prefix = from.slice(0, from.length - shown.length)
-    const name = await askName(isTileset(from) ? 'Rename tileset' : isFont(from) ? 'Rename font' : 'Rename sprite', shown, 'Rename', (n) => this.nameError(n, shown, prefix))
-    if (!name || name === shown || !this.host.editor.sprites.has(from)) return
-    await this.renameSprite(from, prefix + name)
+  /** Types another name in the place of a row. */
+  private rename(key: string) {
+    const group = groupOfKey(key)
+    const shown = group ?? shownName(key)
+    const prefix = key.slice(0, key.length - shown.length)
+    const { editor } = this.host
+    this.tree.rename(key, {
+      label: `New name of ${shown}`,
+      error: (typed) => (group === null ? this.nameError(typed, shown, prefix) : this.groupError(typed, group)),
+      done: async (typed, byKey) => {
+        if (!typed || typed === shown) return
+        const to = prefix + typed
+        if (group !== null) {
+          this.tree.renamed((k) => (k === key ? to : k))
+          editor.renameGroup(group, typed)
+        } else if (!editor.sprites.has(key) || !(await this.renameSprite(key, to))) return
+        if (!byKey) return
+        this.tree.select([to])
+        this.tree.focus()
+      },
+    })
   }
 
   /** Copies a sprite under a new name, next to it on the board. */
@@ -339,25 +408,27 @@ export class SpriteList {
       return toast(`Could not duplicate: ${(err as Error).message}`)
     }
     const r = this.host.editor.rectOf(from)!
-    const spot = this.host.editor.layout.freeSpot(r.w, r.h, { x: r.x + r.w + BOARD_GAP, y: r.y }, BOARD_GAP)
-    this.host.editor.addSprite(copy, spot.x, spot.y)
+    this.host.editor.addTo(copy, this.host.editor.sprites.get(from)!.group, { x: r.x + r.w + BOARD_GAP, y: r.y })
     this.host.boardChanged()
     this.refresh()
     this.focusSprite(copy.name)
   }
 
-  private async renameSprite(from: string, to: string) {
+  /** Returns whether its row is still the one the keyboard is on: another may be by the time its files are written. */
+  private async renameSprite(from: string, to: string): Promise<boolean> {
     await this.host.flush()
     const snapshot = this.host.editor.snapshot(from)
-    if (!snapshot) return
+    if (!snapshot) return false
     snapshot.name = to
     try {
       await this.host.project.saveSprite(snapshot)
       await this.host.project.copyLicense(boardBase(from), boardBase(to))
       await this.host.project.deleteSprite(from)
     } catch (err) {
-      return toast(`Could not rename: ${(err as Error).message}`)
+      toast(`Could not rename: ${(err as Error).message}`)
+      return false
     }
+    const on = this.tree.at === from
     this.host.editor.renameSprite(from, to)
     this.host.boardChanged()
     await this.host.renamed(from, to)
@@ -365,40 +436,49 @@ export class SpriteList {
     this.thumbs.delete(from)
     if (thumb) this.thumbs.set(to, thumb)
     this.refresh()
+    return on
   }
 
-  private async deleteSprite(name: string) {
-    const maps = this.host.mapsUsing(name)
-    if (maps.length) {
-      const list = maps.map((m) => `“${m}”`).join(', ')
-      const s = maps.length > 1 ? '' : 's'
-      const [title, why] = isTileset(name)
-        ? ['Tileset in use', `the map${maps.length > 1 ? 's' : ''} ${list} use${s} its tiles. Erase them from the map first.`]
-        : ['Sprite in use', `the map${maps.length > 1 ? 's' : ''} ${list} place${s} it. Erase it from the map first (Tiles mode, on the sprites).`]
-      await openDialog(title, h('p', {}, `“${shownName(name)}” cannot be deleted: ${why}`), [{ label: 'OK', value: 'ok', kind: 'primary' }])
-      return
+  /** Deletes the rows selected (Delete, on the board too), once confirmed. */
+  deletePicked() {
+    return this.deleteAll(this.tree.selected)
+  }
+
+  private async deleteAll(keys: string[]) {
+    if (!keys.length) return
+    const { editor, project } = this.host
+    const held = new Map(keys.flatMap((key) => {
+      const group = groupOfKey(key)
+      return group === null ? [] : [[group, this.heldBy(group)] as const]
+    }))
+    const { title, message, remove, groups } = deletionOf(keys.filter((k) => groupOfKey(k) === null), this.host.mapsUsing, held)
+    // Empty groups hold nothing to lose, and ⌘Z brings them back.
+    const empty = !remove.length && groups.length === held.size && groups.length > 0
+    if (!empty) {
+      if (!remove.length) return void (await openDialog(title, h('p', {}, message), [{ label: 'OK', value: 'ok', kind: 'primary' }]))
+      if (!(await confirmDialog(title, message, 'Delete', true))) return
     }
-    const shown = shownName(name)
-    const ok = await confirmDialog(
-      isTileset(name) ? 'Delete tileset' : isFont(name) ? 'Delete font' : 'Delete sprite',
-      isTileset(name)
-        ? `“${shown}” (tiles/${shown}.png) will be deleted from the game folder. Git keeps the history of versions already committed.`
-        : isFont(name)
-          ? `“${shown}” (fonts/${shown}.png, and the files with it) will be deleted from the game folder. Git keeps the history of versions already committed.`
-          : `“${name}” (PNG and JSON) will be deleted from the game folder. Git keeps the history of versions already committed.`,
-      'Delete',
-      true,
-    )
-    if (!ok || !this.host.editor.sprites.has(name)) return
-    this.host.forget(name)
-    try {
-      await this.host.project.deleteSprite(name)
-    } catch (err) {
-      return toast(`Could not delete: ${(err as Error).message}`)
+    for (const name of remove) {
+      // Gone meanwhile (another app, git).
+      if (!editor.sprites.has(name)) continue
+      this.host.forget(name)
+      try {
+        await project.deleteSprite(name)
+      } catch (err) {
+        toast(`Could not delete “${shownName(name)}”: ${(err as Error).message}`)
+        break
+      }
+      editor.removeSprite(name)
+      this.host.boardChanged()
     }
-    this.host.editor.removeSprite(name)
-    this.host.boardChanged()
+    for (const group of groups) if (!this.heldBy(group).length) editor.ungroup(group)
     this.refresh()
+  }
+
+  /** What is in a group, by name. */
+  private heldBy(group: string): string[] {
+    const { sprites } = this.host.editor
+    return this.spriteNames.filter((n) => sprites.get(n)?.group === group).sort(byName)
   }
 
   /** A sprite was drawn on: its thumbnail follows, a moment later. */
@@ -420,69 +500,73 @@ export class SpriteList {
     }, 250)
   }
 
-  /**
-   * The rows of the three lists (sprites, tilesets, fonts), in order. Only the rows of what
-   * came or went are made or removed: a board of thousands of sprites keeps the others.
-   */
-  private renderRows() {
-    const lists = { sprite: $('sprite-list'), tileset: $('tileset-list'), font: $('font-list') }
-    for (const [name, row] of this.rows) {
-      if (!this.host.editor.sprites.has(name)) {
-        row.remove()
-        this.rows.delete(name)
-      }
+  /** The rows of the list: the groups, each with what it holds, then what is in none. */
+  private show() {
+    const { editor } = this.host
+    const groups = new Map<string, TreeItem[]>([...editor.groups.keys()].sort().map((g) => [g, []]))
+    const free: TreeItem[] = []
+    for (const name of [...this.spriteNames].sort(byName)) {
+      const pl = editor.sprites.get(name)
+      if (pl) (groups.get(pl.group) ?? free).push(this.item(name))
     }
-    const next = { sprite: null as ChildNode | null, tileset: null as ChildNode | null, font: null as ChildNode | null }
-    for (const list of Object.values(lists)) list.querySelector(':scope > p')?.remove()
-    for (const [kind, list] of Object.entries(lists) as [keyof typeof lists, HTMLElement][]) next[kind] = list.firstChild
-    for (const name of this.spriteNames) {
-      const kind = kindOf(name)
-      let row = this.rows.get(name)
-      if (!row) {
-        row = this.makeRow(name)
-        this.rows.set(name, row)
-      }
-      const thumb = this.thumbs.get(name)
-      const shown = row.querySelector('.thumb')
-      if (thumb && shown !== thumb) shown?.replaceWith(thumb)
-      // Already in its place: nothing moves.
-      if (next[kind] === row) next[kind] = row.nextSibling
-      else lists[kind].insertBefore(row, next[kind])
-    }
-    for (const [kind, list] of Object.entries(lists) as [ImageKind, HTMLElement][]) {
-      // Before the New button, when it is in the list.
-      if (!list.querySelector(':scope > .sprite-row')) list.prepend(h('p', { className: 'muted' }, `No ${KIND_LABELS[kind]}s yet.`))
-    }
+    this.tree.show([...[...groups].map(([group, holds]) => ({ key: groupKey(group), name: group, holds, menu: true })), ...free])
     this.mark()
   }
 
-  private makeRow(name: string) {
-    const label = shownName(name)
-    const menu = createActionsMenu(`Options for ${label}`, [
-      { label: 'Rename', run: () => void this.askRename(name) },
-      { label: 'Duplicate', run: () => void this.duplicateSprite(name) },
-      ...(isFont(name) ? [{ label: 'Add characters…', run: () => void this.addCharacters(name) }] : []),
-      { label: 'Delete', run: () => void this.deleteSprite(name), danger: true },
-    ])
-    return h('div', { className: 'sprite-row', 'data-row': name },
-      h('button', { className: 'sprite-item', 'data-name': name, onclick: () => this.focusSprite(name) },
-        this.thumbs.get(name) ?? h('span', { className: 'thumb' }),
-        h('span', { className: 'sprite-label' }, label)),
-      menu.el)
+  private item(name: string): TreeItem {
+    const kind = isTileset(name) ? 'tileset' : isFont(name) ? 'font' : ''
+    return {
+      key: name,
+      name: shownName(name),
+      picture: () => this.thumbs.get(name) ?? h('span', { className: 'thumb' }),
+      after: () => (kind ? [h('span', { className: 'tree-count muted' }, kind)] : []),
+      menu: true,
+    }
   }
 
-  /** Marks the row of the sprite being drawn. */
-  mark() {
-    const active = this.host.editor.active
-    if (this.marked === active) return
-    if (this.marked !== null) this.rows.get(this.marked)?.querySelector('.sprite-item')?.classList.remove('active')
-    if (active !== null) this.rows.get(active)?.querySelector('.sprite-item')?.classList.add('active')
-    this.marked = active
-    // Another image drawn (picked on the board, made, undone to): the list shows its kind,
-    // and its row.
-    if (active !== null) {
-      this.showTab(kindOf(active))
-      this.rows.get(active)?.scrollIntoView({ block: 'nearest' })
+  /** What makes something, in this folder of the list. */
+  private makes(into: string | null): MenuAction[] {
+    return [
+      { label: 'New Sprite…', run: () => this.newSprite(into) },
+      { label: 'New Tileset…', run: () => void this.newTileset(groupOf(into)) },
+      { label: 'New Font…', run: () => void this.newFont(groupOf(into)) },
+    ]
+  }
+
+  /** Everything that can be made: a group too, which goes in none. */
+  private makesAll(into: string | null): MenuAction[] {
+    return [...this.makes(into), { label: 'New Group…', separated: true, run: () => this.newGroup() }]
+  }
+
+  private menu(key: string | null): MenuAction[] {
+    if (key === null) return this.makesAll(null)
+    const on = this.tree.actedOn(key)
+    const remove = { key: DELETE_KEY, danger: true, run: () => void this.deleteAll(on).then(() => this.tree.focus()) }
+    if (on.length > 1) return [{ label: `Delete ${on.length} items`, ...remove }]
+    const group = groupOfKey(key)
+    const rename = { label: 'Rename…', key: RENAME_KEY, run: () => this.rename(key) }
+    if (group === null) {
+      return [
+        rename,
+        { label: 'Duplicate', run: () => void this.duplicateSprite(key) },
+        ...(isFont(key) ? [{ label: 'Add characters…', run: () => void this.addCharacters(key) }] : []),
+        { label: 'Delete', ...remove },
+      ]
     }
+    return [
+      ...this.makes(key),
+      { ...rename, separated: true },
+      ...(this.heldBy(group).length ? [{ label: 'Repack', run: () => this.repackGroup(group) }] : []),
+      { label: 'Ungroup', run: () => this.host.editor.ungroup(group) },
+      { label: 'Delete', ...remove },
+    ]
+  }
+
+  /** Selects the sprite being drawn, its group opened, when it is another one: closing a group, or moving a sprite, changes nothing. */
+  mark() {
+    const { active } = this.host.editor
+    if (active === this.seen || (active !== null && !this.spriteNames.includes(active))) return
+    this.seen = active
+    if (active !== null) this.tree.select([active])
   }
 }

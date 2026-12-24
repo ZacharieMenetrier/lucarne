@@ -12,7 +12,7 @@ import { parseSettings, serializeSettings, type GameSettings } from '../../../ru
 import { MAX_LAYERS, type LayerSettings } from '../../../runtime/layers'
 import { oklab } from '../../../runtime/palette'
 import { parseSong, serializeSong, type Song } from '../../../runtime/sound/sound'
-import { parseSound, type Sound } from '../../../runtime/sound/sfx'
+import { parseSound, serializeSound, type Sound } from '../../../runtime/sound/sfx'
 import { TAG_SLOTS, normalCollide, type TagSettings } from '../../../runtime/tags'
 import { ACTORS_DIR, CODE_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TEXT_EXTENSION, TILES_DIR } from '../../../server/layout.mjs'
 import { NAME_RE } from '../../../server/names.mjs'
@@ -197,7 +197,7 @@ export function isOnlyCode(files: readonly string[]): boolean {
 }
 
 /** Fits an item to a game; throws what stops it, before anything is written. */
-export function fitItem({ item, files, art, maps, songs, settings }: ItemContents, game: FitGame): FittedItem {
+export function fitItem({ item, files, art, maps, songs, sounds, settings }: ItemContents, game: FitGame): FittedItem {
   const code = hasCode(item.files)
   const names = namesFor(item, code, game.taken)
   const renamed = (dir: string, name: string) => names.get(`${dir}/${name}`)?.slice(dir.length + 1) ?? name
@@ -225,11 +225,15 @@ export function fitItem({ item, files, art, maps, songs, settings }: ItemContent
       continue
     }
     license(to, false)
-    if (dir !== SONGS_DIR) out.set(`${to}.${ext}`, data)
-    else {
+    // A song and a sound name their instruments, which may have another name here.
+    const playing = <T extends { instrument: string }>(parts: T[]) => parts.map((p) => ({ ...p, instrument: renamed(INSTRUMENTS_DIR, p.instrument) }))
+    if (dir === SONGS_DIR) {
       const song = songs.get(name)!
-      out.set(`${to}.json`, encoder.encode(serializeSong({ ...song, instruments: song.instruments.map((p) => ({ ...p, instrument: renamed(INSTRUMENTS_DIR, p.instrument) })) })))
-    }
+      out.set(`${to}.json`, encoder.encode(serializeSong({ ...song, instruments: playing(song.instruments) })))
+    } else if (dir === SOUNDS_DIR && sounds.get(name)!.instruments.some((p) => renamed(INSTRUMENTS_DIR, p.instrument) !== p.instrument)) {
+      const sound = sounds.get(name)!
+      out.set(`${to}.json`, encoder.encode(serializeSound({ ...sound, instruments: playing(sound.instruments) })))
+    } else out.set(`${to}.${ext}`, data)
   }
   // Last: a map shows what the others hold.
   for (const map of placeMaps(maps, game)) {
@@ -253,7 +257,7 @@ export function fitItem({ item, files, art, maps, songs, settings }: ItemContent
 /**
  * The name in the game of each thing of an item (`sprites/slime` → `sprites/slime2`). Code
  * names things in its text, so an item with code keeps its names, and cannot be added to a
- * game that has one of them. Only its songs name its instruments: those can always change.
+ * game that has one of them. Only its songs and sounds name its instruments: those can always change.
  */
 function namesFor(item: StoreItem, code: boolean, taken: (base: string) => boolean): Map<string, string> {
   const bases = [...new Set(item.files.filter((f) => f !== SETTINGS_FILE).map((f) => partsOf(f).base))]
@@ -478,7 +482,7 @@ export async function submissionBases(files: Iterable<string>, read: (path: stri
 }
 
 /**
- * What is chosen with what it needs: a map its tilesets and sprites, a song its instruments.
+ * What is chosen with what it needs: a map its tilesets and sprites, a song or a sound its instruments.
  * `has`: the game has that one (the engine's own instruments are in no item).
  */
 export async function withNeeds(chosen: Iterable<string>, read: (path: string) => Promise<Uint8Array | null>, has: (base: string) => boolean): Promise<Set<string>> {
@@ -486,13 +490,13 @@ export async function withNeeds(chosen: Iterable<string>, read: (path: string) =
   // A set goes on with what is added to it meanwhile.
   for (const base of out) {
     const dir = dirOf(base)
-    if (dir !== MAPS_DIR && dir !== SONGS_DIR) continue
+    if (dir !== MAPS_DIR && dir !== SONGS_DIR && dir !== SOUNDS_DIR) continue
     const data = await read(mainFile(base))
     if (!data) continue
     const text = decoder.decode(data)
     const needs = dir === MAPS_DIR
       ? mapItemFiles(JSON.parse(text)).map((file) => partsOf(file).base)
-      : parseSong(text).instruments.map((p) => `${INSTRUMENTS_DIR}/${p.instrument}`)
+      : (dir === SONGS_DIR ? parseSong(text) : parseSound(text)).instruments.map((p) => `${INSTRUMENTS_DIR}/${p.instrument}`)
     for (const n of needs) if (has(n)) out.add(n)
   }
   return out

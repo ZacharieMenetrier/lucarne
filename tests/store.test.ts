@@ -102,6 +102,15 @@ const game = (more: Partial<FitGame> = {}): FitGame => ({ settings: DEFAULT_SETT
 const MAP = '{ "x": 5, "y": 5, "width": 20, "height": 11, "tilesets": ["meadow"], "cells": [[0, 1, 0]], "sprites": [{ "sprite": "tree", "x": 8, "y": 9 }] }'
 
 describe('an item added', () => {
+  it('a sound follows its samples, renamed, and brings those that are its own', async () => {
+    const files = { 'sounds/hop.json': '{ "instruments": { "soft": [3], "bird": [null, 5] } }', 'instruments/bird.wav': 'wav' }
+    const fitted = fitItem(await read(files), game({ taken: (b) => b === 'instruments/bird' }))
+    expect(JSON.parse(dec(fitted.files.get('sounds/hop2.json')))).toEqual({ instruments: { soft: [3], bird2: [null, 5] } })
+    expect(dec(fitted.files.get('instruments/bird2.wav'))).toBe('wav')
+    const from = async (path: string) => (path in files ? enc(files[path as keyof typeof files]) : null)
+    expect([...(await withNeeds(['sounds/hop'], from, (b) => b === 'instruments/bird'))]).toEqual(['sounds/hop', 'instruments/bird'])
+  })
+
   it('is all renumbered when one of its names is taken, what names the others with them', async () => {
     const contents = await read({ 'maps/field.json': MAP, 'tiles/meadow.png': '', 'sprites/tree.png': '', 'sprites/tree.json': '', 'songs/walk.json': '{ "instruments": { "flute": [[0, "C5", 1]], "bird": [[0, "C5", 1]] } }', 'instruments/bird.wav': 'wav' })
     const fitted = fitItem(contents, game({ taken: (b) => b === 'sprites/tree' }))
@@ -183,6 +192,26 @@ describe('an item added', () => {
     await project.addFiles(new Map([['sounds/a.json', enc('a')]]), { ...DEFAULT_SETTINGS, tags: ['solid', 'hurt'] })
     await later()
     expect(heard).toEqual(['game.json', 'sounds/a.json'])
+    // The settings it needs are put back too when a file cannot be written.
+    const before = storage.file('game.json')
+    await expect(project.addFiles(new Map([['sounds/b.json', enc('b')]]), { ...DEFAULT_SETTINGS, tags: ['slime'] })).rejects.toThrow()
+    expect(storage.file('game.json')).toBe(before)
+  })
+
+  it('is heard by the pages online too, where the storage tells of no change', async () => {
+    class BrowserStorage extends MemoryStorage {
+      readonly kind = 'opfs'
+      watch() {}
+    }
+    const project = new Project(new BrowserStorage())
+    await project.load()
+    const heard: string[] = []
+    project.onChange((path) => heard.push(path))
+    const before = project.settings
+    await project.addFiles(new Map([['sounds/a.json', enc('a')]]), { ...DEFAULT_SETTINGS, tags: ['solid', 'hurt'] })
+    expect(heard).toEqual(['game.json', 'sounds/a.json'])
+    await project.removeFiles(['sounds/a.json'], before)
+    expect(heard.slice(2)).toEqual(['sounds/a.json', 'game.json'])
   })
 
   it('is taken out again, with the settings from before, and the pages hear of it', async () => {

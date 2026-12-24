@@ -1,35 +1,36 @@
-// The Music page (#music), after World: the game's songs. Like the Pixels page, the tools on
-// the left, the song in the middle, and on the right what is painted with (the instruments, as
-// the palette) and what is painted (the songs, as the sprites).
+// The Music page (#music), after World: the game's songs. Like the Pixels page, what the game
+// has (the songs) on the left, the song in the middle, under one bar with the tools and what plays
+// it, and on the right the song open: its tempo and its time, then its instruments, which are its
+// own (sprites share a palette, songs share nothing).
 //
 // The song is one grid: time from left to right, in sixteenths (a line at every bar), the
-// notes from bottom to top along a piano's keys (a line at every octave). Every instrument of
+// notes from bottom to top, a row each (a line at every octave, named at its left). Every instrument of
 // the song is on it: the one selected filled with its color, the others behind it faint and
 // outlined in theirs, so that the one edited is the only solid color in the grid (they are not
 // edited there: an instrument is picked in the list; hovering it in the list outlines its notes
 // in its color, over the others). A drum has no pitch: it is a row of its own, under the notes,
-// named in its color. The ruler on top shows the bars, and where playing starts
+// its color at its left. The ruler on top shows the bars, and where playing starts
 // (a click); dragging across it selects bars, every instrument at once (music.ts), and dragging
 // them moves them.
-// Under the grid, the tempo, the time, Play and Stop: Play plays from the flag, the song or the
+// Over the grid, Play, Stop and Sing: Play plays from the flag, the song or the
 // bars selected in a loop, and stops (the flag stays where it was); Stop goes back to the
 // beginning, nothing selected, to hear the song from its start. A note plays as it is placed.
 
 import type { Session } from '../session'
 import { renderOnChange } from '../model'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
-import { askName, confirmDialog, h, openDialog, toast } from '../dialog'
+import { confirmDialog, h, openDialog, toast } from '../dialog'
 import { icon } from '../icons'
-import { dockNew } from '../listnew'
-import { Instruments } from './instruments'
+import { GroupList } from '../grouplist'
+import { Instruments, type InstrumentEntry } from './instruments'
 import { MusicEditor, type MusicTool } from './music'
 import { MusicPlayer } from './musicplayer'
 import { SongGrid, instrumentColor } from './songgrid'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
 import { isPlaying } from '../play/play'
+import { sheet } from '../sheet'
 import { singTake } from './singdialog'
 import { songBase, type Project } from '../project'
-import { nameError, uniqueName } from '../../../server/names.mjs'
 import {
   MAX_TEMPO,
   MIN_TEMPO,
@@ -61,7 +62,12 @@ export class MusicPage {
   private readonly status: HTMLElement
   private readonly instrumentList: HTMLElement
   private readonly instrumentsPanel: HTMLElement
-  private readonly songList: HTMLElement
+  private readonly tools: HTMLElement
+  /** The song open, over its instruments: its name and length, its tempo and time. */
+  private readonly card: HTMLElement
+  private readonly cardTitle: HTMLElement
+  private readonly length: HTMLElement
+  private readonly songList: GroupList
   private readonly tempo: HTMLInputElement
   private readonly time: HTMLElement
   private readonly playButton: HTMLButtonElement
@@ -70,23 +76,24 @@ export class MusicPage {
   /** What can be done with the selection, floating over the grid, as on the Pixels page. */
   private readonly selbar: HTMLElement
   private singing = false
-  private readonly length: HTMLElement
-  private readonly songs = new Map<string, Song>()
+  /** The game's songs (songs/). */
+  readonly songs = new Map<string, Song>()
   /** Saves the songs, by name. */
   private readonly autosave: Autosave
   private renderTimer = 0
   private frame = 0
   private listKey = ''
+  private songsKey: string | null = null
 
   constructor(
     private readonly project: Project,
     private readonly session: Session,
   ) {
     this.instruments = new Instruments(project)
-    this.instruments.onChange = () => {
+    this.instruments.onChange(() => {
       this.editor.emit()
       this.refreshSound()
-    }
+    })
     this.editor.isDrum = (name) => this.instruments.isDrum(name)
     this.autosave = new Autosave({
       save: (name) => {
@@ -105,7 +112,7 @@ export class MusicPage {
       const file = project.kindOf(path)
       if (file?.kind === 'song') this.autosave.changed(file.name)
       // The recordings are read once the page has shown (see `load`): then again, in one go.
-      else if (file?.kind === 'instrument' && this.instrumentsRead) {
+      else if (file?.kind === 'instrument' && this.instruments.wanted) {
         clearTimeout(instrumentsTimer)
         instrumentsTimer = window.setTimeout(() => void this.instruments.loadOwn(), 100)
       }
@@ -115,10 +122,23 @@ export class MusicPage {
     this.grid = new SongGrid(this)
     this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
     this.instrumentList = h('div', { className: 'world-list' })
-    this.songList = h('div', { className: 'world-list' })
+    this.songList = new GroupList(h('aside', { className: 'side-list song-list', 'aria-label': 'Songs' }), project, {
+      title: 'Songs',
+      kind: 'song',
+      example: 'town',
+      empty: 'A song is notes played by instruments, in a loop.',
+      base: songBase,
+      names: () => this.songs.keys(),
+      open: (name) => this.openSong(name),
+      make: (name) => this.newSong(name),
+      rename: (from, to) => this.renameSong(from, to),
+      duplicate: (from, to) => this.duplicateSong(from, to),
+      remove: (name) => this.deleteSong(name),
+      flush: () => this.flush(),
+    })
     this.empty = h('div', { className: 'music-empty' },
       h('p', {}, 'No songs yet.'),
-      h('button', { type: 'button', className: 'primary', onclick: () => void this.newSong() }, 'New song'))
+      h('button', { type: 'button', className: 'primary', onclick: () => this.songList.makeNew() }, 'New song'))
     this.tempo = h('input', {
       type: 'number',
       min: MIN_TEMPO,
@@ -152,8 +172,16 @@ export class MusicPage {
       void this.sing()
       this.recordButton.blur()
     } })
-    this.length = h('span', { className: 'music-length' })
-    const tools = h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
+    const song = sheet({ className: 'world-card song-card' }, null,
+      h('div', { className: 'card-section' },
+        h('label', { className: 'card-prop', title: 'Tempo: quarter notes per minute' },
+          h('span', { className: 'card-prop-name' }, 'Tempo'),
+          h('span', { className: 'music-tempo' }, this.tempo, h('span', {}, 'bpm'))),
+        h('div', { className: 'card-prop' }, h('span', { className: 'card-prop-name' }, 'Time'), this.time)))
+    this.card = song.card
+    this.cardTitle = song.name
+    this.length = song.aside
+    this.tools = h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
       ...TOOLS.map((t) => h('button', {
         className: 'tool',
         title: `${t.label} (${t.key})`,
@@ -162,8 +190,6 @@ export class MusicPage {
         html: icon(t.icon),
         onclick: () => this.editor.setTool(t.id),
       })))
-    const addInstrument = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>Add an instrument</span>`, onclick: () => void this.addInstrument() })
-    const newSong = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New song</span>`, onclick: () => void this.newSong() })
     this.root = h('div', { id: 'music-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -172,27 +198,19 @@ export class MusicPage {
         this.status,
         ...this.session.barEnd()),
       h('div', { className: 'music-body' },
-        tools,
+        this.songList.root,
         this.stage = h('main', { className: 'music-stage' }, this.grid.canvas, this.selbar = this.buildSelectionBar(), this.empty),
-        h('div', { className: 'music-transport' },
-          h('div', { className: 'bar-side' },
-            // The tempo in the unit it is said in: no label needed.
-            h('label', { className: 'music-tempo', title: 'Tempo: quarter notes per minute' }, this.tempo, h('span', {}, 'bpm')),
-            this.time),
-          h('div', { className: 'music-buttons' }, this.playButton, this.stopButton, this.recordButton),
-          h('div', { className: 'bar-side end' }, this.length)),
-        h('aside', { className: 'world-side' },
+        h('div', { className: 'song-bar' },
+          this.tools,
+          h('div', { className: 'music-buttons' }, this.playButton, this.stopButton, this.recordButton)),
+        h('aside', { className: 'world-side', 'aria-label': 'Song' },
+          this.card,
           this.instrumentsPanel = h('section', { className: 'music-instruments' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Instruments')),
-            this.instrumentList,
-            addInstrument),
-          h('section', { className: 'music-songs' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Songs')),
-            this.songList,
-            newSong))))
+            h('div', { className: 'panel-head' },
+              h('h2', {}, 'Instruments'),
+              h('button', { type: 'button', className: 'small icon-btn', title: 'Add an instrument', 'aria-label': 'Add an instrument', html: icon('add'), onclick: () => void this.addInstrument() })),
+            this.instrumentList))))
     document.body.append(this.root)
-    dockNew(addInstrument, () => this.instrumentList)
-    dockNew(newSong, () => this.songList)
 
     new ResizeObserver(() => this.grid.fit()).observe(this.stage)
     this.bindKeys()
@@ -204,13 +222,9 @@ export class MusicPage {
     })
   }
 
-  private instrumentsRead = false
-
-  /** The recordings are read the first time they are needed: the page shows, or the store plays a song. */
-  async readInstruments() {
-    if (this.instrumentsRead) return
-    this.instrumentsRead = true
-    await this.instruments.load()
+  /** The recordings are read the first time they are needed: this page or the Sounds page shows, or the store plays. */
+  readInstruments(): Promise<void> {
+    return this.instruments.load()
   }
 
   /** Reads the songs and the instruments, then follows the page. */
@@ -242,6 +256,20 @@ export class MusicPage {
     openWhenThere(() => this.songs.has(name), () => this.openSong(name))
   }
 
+  /** Shows one of the game's instruments, for the search (⌘P): heard, and selected in the song
+   * open, or in the first song that has it. */
+  async showInstrument(name: string) {
+    goTo('music')
+    const at = (song: Song | null | undefined) => song?.instruments.findIndex((p) => p.instrument === name) ?? -1
+    if (at(this.editor.song) < 0) {
+      const found = [...this.songs].find(([, song]) => at(song) >= 0)
+      if (found) this.openSong(found[0])
+    }
+    this.editor.select(at(this.editor.song))
+    await this.readInstruments()
+    this.listen(name)
+  }
+
   private get lastKey() {
     return `lucarne:last-song:${this.project.name}`
   }
@@ -269,18 +297,7 @@ export class MusicPage {
     this.grid.draw()
   }
 
-  private uniqueSong(base: string) {
-    return uniqueName(base, (n) => this.songs.has(n))
-  }
-
-
-  private songNameError(name: string, current?: string) {
-    return nameError(name, 'song', 'town', (n) => this.songs.has(n), current)
-  }
-
-  async newSong() {
-    const name = await askName('New song', this.uniqueSong('song'), 'Create', (n) => this.songNameError(n))
-    if (!name) return
+  private async newSong(name: string) {
     // A first instrument, to paint notes right away.
     const song: Song = { tempo: 120, time: DEFAULT_TIME, instruments: [{ instrument: 'flute', notes: [] }] }
     try {
@@ -292,52 +309,55 @@ export class MusicPage {
     this.openSong(name)
   }
 
-  private async renameSong(from: string) {
-    const to = await askName('Rename song', from, 'Rename', (n) => this.songNameError(n, from))
-    if (!to || to === from) return
+  private async renameSong(from: string, to: string): Promise<boolean> {
     await this.flush()
-    const song = this.songs.get(from)!
+    const song = this.songs.get(from)
+    if (!song) return false
     try {
       await this.project.saveSong(to, song)
       await this.project.copyLicense(songBase(from), songBase(to))
       await this.project.deleteSong(from)
     } catch (err) {
-      return toast(`Could not rename: ${(err as Error).message}`)
+      toast(`Could not rename: ${(err as Error).message}`)
+      return false
     }
     this.songs.delete(from)
     this.songs.set(to, song)
     this.editor.renamed(from, to)
     if (this.editor.name === to) this.openSong(to)
     else this.renderLists()
+    return true
   }
 
-  private async duplicateSong(from: string) {
+  private async duplicateSong(from: string, name: string): Promise<boolean> {
     await this.flush()
-    const name = this.uniqueSong(`${from}-copy`)
-    const song: Song = structuredClone(this.songs.get(from)!)
+    const song = structuredClone(this.songs.get(from))
+    if (!song) return false
     try {
       await this.project.saveSong(name, song)
       await this.project.copyLicense(songBase(from), songBase(name))
     } catch (err) {
-      return toast(`Could not duplicate: ${(err as Error).message}`)
+      toast(`Could not duplicate: ${(err as Error).message}`)
+      return false
     }
     this.songs.set(name, song)
     this.openSong(name)
+    return true
   }
 
-  private async deleteSong(name: string) {
-    const ok = await confirmDialog('Delete song', `“${name}” (songs/${name}.json) will be deleted from the game folder. Git keeps the history of versions already committed.`, 'Delete', true)
-    if (!ok) return
+  private async deleteSong(name: string): Promise<boolean> {
     this.autosave.drop(name)
     try {
       await this.project.deleteSong(name)
     } catch (err) {
-      return toast(`Could not delete: ${(err as Error).message}`)
+      toast(`Could not delete: ${(err as Error).message}`)
+      return false
     }
     this.songs.delete(name)
     this.editor.forget(name)
     if (this.editor.name === name) this.openSong([...this.songs.keys()][0] ?? null)
     else this.renderLists()
+    return true
   }
 
   // --- Saving -----------------------------------------------------------------
@@ -389,8 +409,8 @@ export class MusicPage {
     const taken = new Set(this.editor.song?.instruments.map((p) => p.instrument).filter((n) => n !== current))
     const list = h('div', { className: 'instrument-list' })
     const items: HTMLButtonElement[] = []
-    const group = (label: string, drums: boolean) => {
-      const insts = this.instruments.list().filter((i) => i.drum === drums)
+    const group = (label: string, of: (i: InstrumentEntry) => boolean) => {
+      const insts = this.instruments.list().filter(of)
       if (!insts.length) return
       list.append(h('h3', {}, label))
       const grid = h('div', { className: 'instrument-grid' })
@@ -413,8 +433,9 @@ export class MusicPage {
       list.append(grid)
     }
     if (!this.instruments.list().length) list.append(h('p', { className: 'muted' }, 'Loading the instruments…'))
-    group('Instruments', false)
-    group('Drums', true)
+    group('Instruments', (i) => !i.drum && !i.sample)
+    group('Drums', (i) => i.drum)
+    group('Sounds', (i) => i.sample)
     const res = openDialog(title, list, [
       { label: 'Import…', value: 'import', kind: 'left' },
       { label: 'Cancel', value: 'cancel' },
@@ -592,7 +613,7 @@ export class MusicPage {
   private bindKeys() {
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement
-      if (currentPage() !== 'music' || isPlaying() || target.closest('input, select, textarea, dialog')) return
+      if (e.defaultPrevented || currentPage() !== 'music' || isPlaying() || target.closest('input, select, textarea, dialog')) return
       const ed = this.editor
       const k = e.key.toLowerCase()
       if (e.metaKey || e.ctrlKey) {
@@ -654,6 +675,8 @@ export class MusicPage {
     const hasSong = !!ed.song
     this.empty.hidden = this.songs.size > 0
     this.grid.canvas.hidden = !hasSong
+    this.tools.hidden = !hasSong
+    this.card.hidden = !hasSong
     this.instrumentsPanel.hidden = !hasSong
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-music-tool]')) el.classList.toggle('active', el.dataset.musicTool === ed.tool)
     this.renderLists()
@@ -715,6 +738,7 @@ export class MusicPage {
     this.recordButton.disabled = !song || !this.editor.current
     const bars = song ? songSteps(song) / this.grid.bar : 0
     const seconds = song ? songSteps(song) * stepSeconds(song.tempo) : 0
+    this.cardTitle.textContent = this.cardTitle.title = this.editor.name ?? ''
     this.length.textContent = song ? `${bars} bar${bars > 1 ? 's' : ''} · ${seconds.toFixed(1)} s` : ''
   }
 
@@ -722,7 +746,13 @@ export class MusicPage {
   private renderLists() {
     const ed = this.editor
     const song = ed.song
-    const key = JSON.stringify([ed.name, ed.selected, song?.instruments.map((t) => t.instrument), [...ed.muted], [...this.songs.keys()], this.instruments.list().length])
+    const songs = [...this.songs.keys()].sort().join()
+    if (songs !== this.songsKey) {
+      this.songsKey = songs
+      this.songList.show()
+    }
+    this.songList.mark(ed.name ? [ed.name] : [])
+    const key = JSON.stringify([ed.name, ed.selected, song?.instruments.map((t) => t.instrument), [...ed.muted], this.instruments.list().length])
     if (key === this.listKey) return
     this.listKey = key
 
@@ -769,20 +799,5 @@ export class MusicPage {
           }),
           menu.el))
     })
-
-    this.songList.replaceChildren()
-    if (!this.songs.size) this.songList.append(h('p', { className: 'muted' }, 'A song is notes played by instruments, in a loop.'))
-    for (const name of [...this.songs.keys()].sort()) {
-      const menu = createActionsMenu(`Options for ${name}`, [
-        { label: 'Rename', run: () => void this.renameSong(name) },
-        { label: 'Duplicate', run: () => void this.duplicateSong(name) },
-        { label: 'Delete', run: () => void this.deleteSong(name), danger: true },
-      ])
-      this.songList.append(
-        h('div', { className: 'sprite-row' },
-          h('button', { className: 'sprite-item' + (name === ed.name ? ' active' : ''), onclick: () => this.openSong(name) },
-            h('span', { className: 'sprite-label' }, name)),
-          menu.el))
-    }
   }
 }

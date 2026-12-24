@@ -153,7 +153,7 @@ function actorId(rnd) {
 /** A sound drawn with a few pixels. */
 function soundFile(rnd) {
   const pitch = Array.from({ length: 8 }, () => Math.floor(rnd() * 24))
-  return `{ "texture": "retro", "pitch": ${JSON.stringify(pitch)} }\n`
+  return `{ "instruments": { "retro": ${JSON.stringify(pitch)} } }\n`
 }
 
 function songFile(rnd) {

@@ -129,6 +129,21 @@ describe('the project', () => {
     expect(heard).toEqual(['maps/town.json', 'sprites/hero.png', 'maps/town.json'])
   })
 
+  it("hears of each file it holds in a group's folder that goes whole", async () => {
+    const storage = new MemoryStorage({ 'maps/caves/deep.json': townText, 'maps/caves/lake.json': townText, 'maps/town.json': townText })
+    const project = new Project(storage)
+    for (const map of (await project.loadMaps()).values()) map.hold()
+    const heard: string[] = []
+    project.onChange((path) => heard.push(path))
+    // Moved to the trash: the server says the folder's path, and nothing of what was in it.
+    for (const name of ['deep', 'lake']) storage.files.delete(`maps/caves/${name}.json`)
+    storage.outside('maps/caves', null)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(heard).toEqual(['maps/caves/deep.json', 'maps/caves/lake.json', 'maps/caves'])
+    expect((await project.loadMap('deep')).value).toBeNull()
+    expect(project.groupAt('maps/deep')).toBe('')
+  })
+
   it('counts the changes to what the code of the game runs with, by its pages or another app, its maps aside', async () => {
     const storage = new MemoryStorage({ 'maps/town.json': townText })
     const project = new Project(storage)
@@ -326,11 +341,11 @@ describe('reloading a model', () => {
     const sounds = new SoundEditor()
     const sound = emptySound()
     sounds.open('jump', sound)
-    const next = { ...emptySound(), texture: 'glass' as const }
+    const next = { ...emptySound(), tempo: 60 }
     sounds.reloaded('jump', sound, next)
-    expect(sound.texture).toBe('glass')
+    expect(sound.tempo).toBe(60)
     sounds.undo()
-    expect(sound.texture).toBe(emptySound().texture)
+    expect(sound.tempo).toBe(emptySound().tempo)
 
     const songs = new MusicEditor()
     const song = { tempo: 120, time: '4/4' as const, instruments: [] }

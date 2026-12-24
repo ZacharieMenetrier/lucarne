@@ -105,3 +105,21 @@ stops. Changing the game, it works in scripts and `create()`, not in `draw()` or
 ```
 - Each player's pointers are their own, in their screen's pixels (online too): in the world,
   through their `player.camera`.
+
+## Rumble
+
+```ts
+input.rumble(0.8, 12)            // a hard hit: how hard (0 to 1), and for how many updates (1 to 300)
+player.input.rumble(0.3, 6)      // another player's gamepad, online too
+```
+
+- Only the gamepad the player is using rumbles. With a keyboard, on a pad without motors or in a
+  browser that cannot (Firefox), nothing happens, and the game need not check. So never tell
+  something by a rumble alone: it goes with what is seen and heard.
+- While one lasts, a weaker one changes nothing, and one as strong or stronger takes its place: a
+  big hit is never cut short by a small one.
+- Both motors turn together. How it feels differs from pad to pad (a Steam Deck's is light):
+  tune it in hand. Under 3 updates, most pads barely start.
+- It stops when the game is paused, stopped or started again. `lucarne.step()` lists the
+  rumbles instead of giving them ([Testing](testing.md)).
+- Changing the game, it works in scripts and `create()`, not in `draw()` or `ui()`.

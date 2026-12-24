@@ -17,11 +17,15 @@ Decided and built 2026-12-06:
   keyboard prints on the key of a button. The browser's layout where there is one (Chromium);
   elsewhere, the keys pressed, and one letter that only AZERTY or QWERTZ prints there tells
   the rest. The keys stay places: only their names follow the layout.
+- **Rumble** (2026-12-24): `input.rumble(strength, updates)`, on the pad in hand only. One strength
+  for both motors: which motor does what differs between pads, and a Steam Deck has neither.
+  A weaker one never cuts a stronger one short, so a game needs no priorities. Sent to guests with
+  their pictures, as sounds are.
 - **No engine-drawn controller**: games draw their touch controls and turn fingers into
   buttons with `input.hold`.
 
 **Why:** an on-screen controller is UI, which every game wants differently ([ui.md](ui.md)).
-**Rejected:** analog input; keys mapped by the letter printed (`KeyboardEvent.key`), which
+**Rejected:** analog input; rumble patterns and presets, which a game writes with a script; keys mapped by the letter printed (`KeyboardEvent.key`), which
 would scatter the buttons on other layouts and change with Shift or a dead key; guessing the
 layout from the language; a touch-only API; anything "touchable" decided by the engine.
 **Open:** how Safari reports a Switch controller (by position? recognised as Nintendo?).

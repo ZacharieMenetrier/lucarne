@@ -7,7 +7,7 @@
 //   the same on every display and from the same seed.
 // - No console: `log()` shows in Play who logged and when.
 // - No endless loop without a yield: it would freeze the game.
-// - Services are services/<name>.ts, actors actors/<name>.ts, each its default export.
+// - Services are services/<name>.ts, actors actors/<name>.ts, in any folders inside, each its default export.
 // - In actors/ and services/, the class is named after its file in PascalCase.
 // - render.ts, a game's own pipeline, exports `function render(frame: Frame)`.
 // - Text imports point to documents in code/, where changing one rebuilds the game.
@@ -18,7 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseAst } from 'rolldown/parseAst'
-import { ACTORS_DIR, CODE_DIR, ENGINE_RENDER_FILE, RENDER_FILE, SERVICES_DIR, TEXT_EXTENSION } from './layout.mjs'
+import { ACTORS_DIR, CODE_DIR, CODE_ROOTS, ENGINE_RENDER_FILE, RENDER_FILE, SERVICES_DIR, TEXT_EXTENSION, classFile } from './layout.mjs'
 import { className } from './names.mjs'
 
 /** Names a game's code may not reach (unless the file declares its own): what each is instead. */
@@ -47,8 +47,8 @@ const TYPE_ONLY = new Set(['TSInterfaceDeclaration', 'TSTypeAliasDeclaration', '
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
 const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement'])
 
-/** The .ts files of a folder of the game, and of its subfolders, relative to the game ("code/a/b.ts"). */
-function tsFiles(gameDir, dir) {
+/** The files with an ending in a folder of the game, and in its subfolders, relative to the game ("code/a/b.ts"). */
+function filesIn(gameDir, dir, ending) {
   const out = []
   const walk = (rel) => {
     const abs = path.join(gameDir, rel)
@@ -57,7 +57,7 @@ function tsFiles(gameDir, dir) {
       if (e.name.startsWith('.')) continue
       const r = `${rel}/${e.name}`
       if (e.isDirectory()) walk(r)
-      else if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) out.push(r)
+      else if (e.name.endsWith(ending) && !e.name.endsWith('.d.ts')) out.push(r)
     }
   }
   walk(dir)
@@ -66,9 +66,30 @@ function tsFiles(gameDir, dir) {
 
 /** Every source file the rules read: actors/, services/ and code/, then render.ts when the game has its own pipeline. */
 export function gameSources(gameDir) {
-  const files = [ACTORS_DIR, SERVICES_DIR, CODE_DIR].flatMap((d) => tsFiles(gameDir, d))
+  const files = [ACTORS_DIR, SERVICES_DIR, CODE_DIR].flatMap((d) => filesIn(gameDir, d, '.ts'))
   if (fs.existsSync(path.join(gameDir, RENDER_FILE))) files.push(RENDER_FILE)
   return files
+}
+
+/** The folders inside actors/, services/, code/ and shaders/, empty ones too ("actors/enemies"), sorted. */
+export function codeFolders(gameDir) {
+  const out = []
+  const walk = (rel) => {
+    const abs = path.join(gameDir, rel)
+    if (!fs.existsSync(abs)) return
+    for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name.startsWith('.')) continue
+      out.push(`${rel}/${e.name}`)
+      walk(`${rel}/${e.name}`)
+    }
+  }
+  for (const dir of CODE_ROOTS) walk(dir)
+  return out.sort()
+}
+
+/** Every text the game's code may import: the .txt files of code/. */
+export function gameTexts(gameDir) {
+  return filesIn(gameDir, CODE_DIR, TEXT_EXTENSION)
 }
 
 /**
@@ -99,27 +120,24 @@ export function checkRules(gameDir) {
       if (!exportsRender(ast)) report(0, `${RENDER_FILE} is the game's own pipeline: it exports \`function render(frame: Frame)\`, as ${ENGINE_RENDER_FILE} does (copy that file to start from it).`)
       continue
     }
-    const top = file.split('/')[0]
-    if (top !== ACTORS_DIR && top !== SERVICES_DIR) continue
-    // Only files at the top of actors/ and services/ are actors and services.
-    if (file.split('/').length !== 2) continue
-    const name = path.basename(file, '.ts')
-    const kind = top === ACTORS_DIR ? 'actor' : 'service'
+    const found = classFile(file)
+    if (!found) continue
+    const { kind, name } = found
     const cls = defaultClass(ast)
     if (!/^[a-z]/.test(name)) report(0, `${file}: the file name of an ${kind === 'actor' ? 'actor' : 'service'} starts with a letter (it is the name of its class, in PascalCase).`)
     if (!cls) {
       report(0, kind === 'actor'
-        ? `${file} must end with \`export default class ${className(name)} extends Actor\` (or a class extending one).`
-        : `A service is services/<name>.ts, its default export extending Service: \`export default class ${className(name)} extends Service\`.`)
+        ? `${file} must end with \`export default class ${className(name)} extends Actor\` (or a class extending one). A helper goes in code/.`
+        : `A service is services/<name>.ts, its default export extending Service: \`export default class ${className(name)} extends Service\`. A helper goes in code/.`)
       continue
     }
     if (!cls.superClass) report(cls.start, kind === 'actor' ? `${file}: its class extends Actor (or a class extending one).` : `A service is services/<name>.ts, its default export extending Service.`)
     const want = className(name)
     if (!cls.id) report(cls.start, `${file} exports a class without a name: name it ${want} (the class is named after its file).`)
     else if (cls.id.name !== want) report(cls.id.start, `${file} exports class ${cls.id.name}: name it ${want} (the class is named after its file).`)
-    const twin = classNames.get(`${top}/${want}`)
+    const twin = classNames.get(`${kind} ${want}`)
     if (twin) report(cls.id?.start ?? cls.start, `${file} and ${twin} both give the class ${want}: rename one of the files.`)
-    else classNames.set(`${top}/${want}`, file)
+    else classNames.set(`${kind} ${want}`, file)
   }
   return errors.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.col - b.col))
 }

@@ -219,6 +219,10 @@ export interface Instrument {
   loopEnd: number
   /** What its notes are multiplied by: as loud as every other one, then its volume. */
   gain: number
+  /** It sounds as long as it is held (a flute, a stream); if not, it dies out by itself (a bell). */
+  held: boolean
+  /** All of it repeats: it has no beginning of its own, and can be picked up anywhere. */
+  anywhere: boolean
 }
 
 /**
@@ -238,21 +242,28 @@ export interface InstrumentFile {
   note: number | null
   /** Unset: the engine's volume for a built-in instrument, 0 for any other. */
   volume?: number
+  /**
+   * From where the recording repeats while it is held, in seconds: a texture (water, fire) is not
+   * a wave, and repeats whole. Unset: only the last waves of a note do.
+   */
+  loop?: number
 }
 
 export function parseInstrumentFile(text: string): InstrumentFile {
-  const raw = JSON.parse(text) as { note?: unknown; volume?: unknown }
-  const note = typeof raw?.note === 'string' ? noteNumber(raw.note) : null
+  const raw = JSON.parse(text) as { note?: unknown; volume?: unknown; loop?: unknown }
+  const file: InstrumentFile = { note: typeof raw?.note === 'string' ? noteNumber(raw.note) : null }
   const v = Number(raw?.volume)
-  if (raw?.volume === undefined || !Number.isFinite(v)) return { note }
-  return { note, volume: Math.max(MIN_VOLUME, Math.min(MAX_VOLUME, Math.round(v))) }
+  if (raw?.volume !== undefined && Number.isFinite(v)) file.volume = Math.max(MIN_VOLUME, Math.min(MAX_VOLUME, Math.round(v)))
+  if (typeof raw?.loop === 'number' && raw.loop >= 0) file.loop = raw.loop
+  return file
 }
 
 /** The .json of an instrument; null when there is nothing to write. */
-export function serializeInstrumentFile({ note, volume }: InstrumentFile): string | null {
+export function serializeInstrumentFile({ note, volume, loop }: InstrumentFile): string | null {
   const parts = []
   if (note !== null) parts.push(`"note": "${noteName(note)}"`)
   if (volume !== undefined) parts.push(`"volume": ${volume}`)
+  if (loop !== undefined) parts.push(`"loop": ${loop}`)
   return parts.length ? `{ ${parts.join(', ')} }\n` : null
 }
 
@@ -278,12 +289,21 @@ export function loudnessGain(data: Float32Array): number {
   return level ? LOUDNESS / level : 1
 }
 
-/** Readies a recording to be played at its volume (dB): finds its last 5 waves and blends
- *  them so they loop without a seam. `data` is not changed. */
-export function instrument(data: Float32Array, note: number | null, volume = 0): Instrument {
+/** Seconds over which the end of a texture goes into where it repeats from. */
+const TEXTURE_CROSSING = 0.08
+
+/** Readies a recording to be played at its volume (dB): finds what repeats while it is held (its
+ *  last 5 waves, or all of it from `loop` on, in seconds) and blends its end into it, so that it
+ *  loops without a seam. `data` is not changed. */
+export function instrument(data: Float32Array, note: number | null, volume = 0, loop?: number): Instrument {
   const d = Float32Array.from(data)
   const gain = loudnessGain(d) * Math.pow(10, volume / 20)
-  if (note === null || d.length < 8) return { data: d, note, loopStart: d.length, loopEnd: d.length, gain }
+  if (loop !== undefined && d.length > RATE / 10) {
+    const crossing = Math.min(Math.round(TEXTURE_CROSSING * RATE), d.length >> 2)
+    const from = Math.min(Math.max(Math.round(loop * RATE), crossing + Math.round(RATE / 80)), d.length >> 1)
+    return { data: d, note, loopStart: seamless(d, from, d.length, crossing), loopEnd: d.length, gain, held: true, anywhere: loop === 0 }
+  }
+  if (note === null || d.length < 8) return { data: d, note, loopStart: d.length, loopEnd: d.length, gain, held: false, anywhere: false }
   // The loop is sized on the recording's real pitch (a player is rarely exactly on the
   // note), so its 5 waves are 5 whole waves and a held note stays in tune.
   const f0 = detectPitch(d, RATE, frequency(note)) || frequency(note)
@@ -311,12 +331,59 @@ export function instrument(data: Float32Array, note: number | null, volume = 0):
     const w = i / fade
     d[end - fade + i] = d[end - fade + i] * (1 - w) + d[start - fade + i] * w
   }
-  return { data: d, note, loopStart: start, loopEnd: end, gain }
+  return { data: d, note, loopStart: start, loopEnd: end, gain, held: isLoudAtItsEnd(d), anywhere: false }
+}
+
+/** Is a recording still sounding at its end: cut before the player stopped (a bow, a breath), where
+ *  a strike or a pluck is kept until it has died out (see `prepareRecording`)? */
+export function isLoudAtItsEnd(data: Float32Array): boolean {
+  const win = Math.min(RATE / 20, data.length >> 2)
+  let top = 0, last = 0
+  for (let s = 0; win && s + win <= data.length; s += win) {
+    let e = 0
+    for (let i = s; i < s + win; i++) e += data[i] * data[i]
+    last = Math.sqrt(e / win)
+    top = Math.max(top, last)
+  }
+  return top > 0 && last >= top * 0.3
+}
+
+/**
+ * Makes `d` repeat from `start` to `end` without a click: its end fades into what comes before the
+ * start, which moves back by a few milliseconds to where the two waves are most alike: returned.
+ */
+export function seamless(d: Float32Array, start: number, end: number, crossing: number): number {
+  const X = Math.min(crossing, end - start, start)
+  if (X < 2) return start
+  const reach = Math.min(Math.round(RATE / 80), start - X)
+  let best = start, alike = -Infinity
+  for (let at = start; at >= start - reach; at--) {
+    let dot = 0, a = 0, b = 0
+    for (let i = 1; i <= X; i++) {
+      const x = d[at - i], y = d[end - i]
+      dot += x * y
+      a += x * x
+      b += y * y
+    }
+    const now = a && b ? dot / Math.sqrt(a * b) : 0
+    if (now > alike + 1e-3) {
+      alike = now
+      best = at
+    }
+  }
+  alike = Math.max(0, alike)
+  for (let i = 0; i < X; i++) {
+    const w = (i + 1) / X
+    // As loud all along, whether the two are one wave or nothing alike.
+    const even = 1 / Math.sqrt(w * w + (1 - w) * (1 - w) + 2 * alike * w * (1 - w))
+    d[end - X + i] = (d[end - X + i] * (1 - w) + d[best - X + i] * w) * even
+  }
+  return best
 }
 
 // 4-point Gaussian interpolation, in a table of 256 positions between two samples: smooth,
 // a little soft, like the sample chips of old consoles.
-const GAUSS = (() => {
+export const GAUSS = (() => {
   const t = new Float32Array(256 * 4)
   const G = 2 * 0.55 * 0.55
   for (let p = 0; p < 256; p++) {
@@ -420,9 +487,10 @@ export function renderNote(inst: Instrument, pitch: number | null, seconds: numb
  * Makes an instrument of a recording: from the start of its note, cut where it should end,
  * at 16 kHz, 16-bit, as loud as it can be. A sustained sound (a flute, a bow) is cut before the
  * player stops, so its end still sounds and can repeat; a sound that fades (a strike, a
- * pluck) is kept until it has died out.
+ * pluck) is kept until it has died out. `whole`: kept to where it goes silent either way (a word, a
+ * door: a sample for a sound).
  */
-export function prepareRecording(src: Float32Array, rate: number): Float32Array {
+export function prepareRecording(src: Float32Array, rate: number, whole = false): Float32Array {
   const d = resample(src, rate, RATE)
   let peak = 0
   for (const v of d) peak = Math.max(peak, Math.abs(v))
@@ -443,7 +511,7 @@ export function prepareRecording(src: Float32Array, rate: number): Float32Array 
   let silent = level.findIndex((l, i) => i > 2 && l < top * 0.001)
   if (silent < 0) silent = level.length
   // Still strong two fifths of the way: a sustained sound.
-  const sustained = level[Math.floor(silent * 0.4)] >= top * 0.4
+  const sustained = !whole && level[Math.floor(silent * 0.4)] >= top * 0.4
   let end = start + silent * win
   if (sustained) {
     const mid = level.slice(Math.floor(silent * 0.2), Math.max(Math.floor(silent * 0.2) + 1, Math.floor(silent * 0.7))).sort((a, b) => a - b)

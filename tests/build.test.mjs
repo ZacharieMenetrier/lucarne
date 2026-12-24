@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { gameBuilder } from '../server/build.mjs'
 import { changeFeed, lucarneFs } from '../server/fs-plugin.mjs'
+import { gameSources, gameTexts } from '../server/rules.mjs'
 import { versionOf } from '../server/version.mjs'
 import { unpackFiles } from '../editor/src/storage.ts'
 import * as engine from '../runtime/index.ts'
@@ -59,6 +60,18 @@ describe('building game.js', () => {
     expect(serviceNames()).toEqual(['inventory'])
   })
 
+  it('finds actors and services in any folders, known by their name alone', async () => {
+    const result = await build({
+      'actors/enemies/forest/slime.ts': "import { Actor } from 'lucarne'\nexport default class Slime extends Actor {}\n",
+      'actors/hero.ts': "import Slime from './enemies/forest/slime'\nexport default class Hero extends Slime {}\n",
+      'services/ui/menus.ts': "import { Service } from 'lucarne'\nexport default class Menus extends Service {}\n",
+    })
+    expect(result).toEqual({ ok: true, typeErrors: [] })
+    await run()
+    expect([...actorClasses().keys()]).toEqual(['hero', 'slime'])
+    expect(serviceNames()).toEqual(['menus'])
+  })
+
   it('needs no actor: a game can be services alone, or code alone', async () => {
     expect(await build({ 'services/game.ts': "import { Service } from 'lucarne'\nexport default class Game extends Service {}\n" })).toEqual({ ok: true, typeErrors: [] })
   })
@@ -90,6 +103,21 @@ describe('building game.js', () => {
     expect(r).toEqual({ ok: true, typeErrors: [{ file: 'texts.json', line: 5, col: 5, message: expect.stringContaining('{vem}') }] })
     fs.rmSync(dir, { recursive: true, force: true })
     expect(await build({ 'actors/hero.ts': hero, 'texts.json': texts.replace('{vem}', '{who}') })).toEqual({ ok: true, typeErrors: [] })
+  })
+
+  it('finds shaders in any folders, known by their name alone', async () => {
+    const draw = 'vec4 draw(vec2 at) { return vec4(1.0); }\n'
+    const r = await build({
+      'actors/hero.ts': "import { Actor, shader } from 'lucarne'\nexport default class Hero extends Actor {\n  glow = shader('glow')\n}\n",
+      'shaders/ui/deep/glow.glsl': draw,
+      'shaders/ui/fill.glsl': draw,
+      'shaders/water/foam.glsl': draw,
+      'shaders/snow/foam.glsl': draw,
+    })
+    expect(r).toEqual({ ok: true, typeErrors: [
+      { file: 'shaders/ui/fill.glsl', line: 1, col: 1, message: expect.stringContaining("replaces the engine's fill shader") },
+      { file: 'shaders/water/foam.glsl', line: 1, col: 1, message: expect.stringContaining('shaders/water/foam.glsl and shaders/snow/foam.glsl have the same name') },
+    ] })
   })
 
   it("puts the game's own render.ts in game.js, its pipeline once imported; checks it as code", async () => {
@@ -139,6 +167,15 @@ describe('building game.js', () => {
     expect(result).toEqual({ ok: true, typeErrors: [] })
     expect(fs.readFileSync(path.join(dir, 'game.js'), 'utf8')).toContain(JSON.stringify(text))
   }, 60000)
+
+  it('finds the texts of code/ at any depth, apart from the code', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-texts-'))
+    fs.mkdirSync(path.join(dir, 'code/writing'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'actors'))
+    for (const file of ['code/writing/story.txt', 'code/a.txt', 'code/a.ts', 'actors/notes.txt']) fs.writeFileSync(path.join(dir, file), '')
+    expect(gameTexts(dir)).toEqual(['code/a.txt', 'code/writing/story.txt'])
+    expect(gameSources(dir)).toEqual(['code/a.ts'])
+  })
 
   it('rejects a text import outside code/, even in a helper the entry does not use', async () => {
     expect(await build({
@@ -234,7 +271,7 @@ describe('the rules of game code', () => {
       'code/a.ts:2:8 A service is services/<name>.ts, its default export extending Service: services live in services/.',
     ])
     expect(await broken({ 'services/hud.ts': 'export const x = 1\n' })).toEqual([
-      'services/hud.ts:1:1 A service is services/<name>.ts, its default export extending Service: `export default class Hud extends Service`.',
+      'services/hud.ts:1:1 A service is services/<name>.ts, its default export extending Service: `export default class Hud extends Service`. A helper goes in code/.',
     ])
   })
 
@@ -246,6 +283,14 @@ describe('the rules of game code', () => {
       'actors/big-slime.ts': actor('', 'BigSlime'),
       'actors/big_slime.ts': actor('', 'BigSlime'),
     })).toEqual(['actors/big_slime.ts:2:22 actors/big_slime.ts and actors/big-slime.ts both give the class BigSlime: rename one of the files.'])
+    expect(await broken({
+      'actors/cave/slime.ts': actor('', 'Slime'),
+      'actors/forest/slime.ts': actor('', 'Slime'),
+      'actors/forest/paths.ts': 'export const x = 1\n',
+    })).toEqual([
+      'actors/forest/paths.ts:1:1 actors/forest/paths.ts must end with `export default class Paths extends Actor` (or a class extending one). A helper goes in code/.',
+      'actors/forest/slime.ts:2:22 actors/forest/slime.ts and actors/cave/slime.ts both give the class Slime: rename one of the files.',
+    ])
     expect(await broken({ 'actors/2d.ts': actor('', 'Hero') })).toContain('actors/2d.ts:1:1 actors/2d.ts: the file name of an actor starts with a letter (it is the name of its class, in PascalCase).')
   })
 
@@ -284,12 +329,58 @@ describe('the server', () => {
 
   it('sends a whole folder in one response, files as they are', async () => {
     const png = Buffer.from([137, 80, 78, 71, 0, 255])
-    const { status, body } = await ask({ 'sprites/hero.png': png, 'sprites/hero.json': '{"a":1}', 'sprites/.hidden': 'x', 'sprites/sub/deep.png': 'y' }, '/files?dir=sprites')
+    const { status, body } = await ask({ 'sprites/hero.png': png, 'sprites/hero.json': '{"a":1}', 'sprites/.hidden': 'x', 'sprites/farm/cow.png': 'y', 'sprites/farm/old/cow.png': 'z', 'sprites/My Farm/pig.png': 'z' }, '/files?dir=sprites')
     expect(status).toBe(200)
     const files = unpackFiles(body)
-    expect([...files.keys()]).toEqual(['hero.json', 'hero.png'])
+    // Those of its groups too, one level deep, and after its own.
+    expect([...files.keys()]).toEqual(['hero.json', 'hero.png', 'farm/cow.png'])
     expect([...files.get('hero.png')]).toEqual([...png])
     expect(new TextDecoder().decode(files.get('hero.json'))).toBe('{"a":1}')
+  })
+
+  it('takes away a group folder with its last file, and no other folder', async () => {
+    const server = serve({ 'sprites/farm/cow.png': 'c', 'sprites/farm/cow.json': '{}', 'maps/town.json': '{}' })
+    try {
+      await server.request('DELETE', '/fs?path=sprites/farm/cow.png')
+      expect(fs.existsSync(path.join(dir, 'sprites/farm'))).toBe(true)
+      await server.request('DELETE', '/fs?path=sprites/farm/cow.json')
+      await server.request('DELETE', '/fs?path=maps/town.json')
+      expect(fs.readdirSync(path.join(dir, 'sprites'))).toEqual([])
+      expect(fs.existsSync(path.join(dir, 'maps'))).toBe(true)
+    } finally {
+      server.close()
+    }
+  })
+
+  it('makes, lists, moves and deletes the folders of the code, never one that holds something', async () => {
+    const server = serve({ 'actors/enemies/slime.ts': 'x', 'actors/enemies/notes.md': 'n', 'sprites/farm/cow.png': 'c' })
+    const folders = async () => JSON.parse((await server.request('GET', '/code')).body).folders
+    try {
+      // A shader's too, which stay when their last file goes.
+      expect((await server.request('POST', '/folder?path=shaders/ui')).status).toBe(204)
+      await fs.promises.writeFile(path.join(dir, 'shaders/ui/glow.glsl'), 'x')
+      expect(JSON.parse((await server.request('GET', '/code')).body)).toEqual({ files: ['actors/enemies/slime.ts', 'shaders/ui/glow.glsl'], folders: ['actors/enemies', 'shaders/ui'] })
+      await server.request('DELETE', '/fs?path=shaders/ui/glow.glsl')
+      expect(await folders()).toEqual(['actors/enemies', 'shaders/ui'])
+      expect((await server.request('DELETE', '/folder?path=shaders/ui')).status).toBe(204)
+      expect((await server.request('POST', '/folder?path=code/ai/path')).status).toBe(204)
+      expect(await folders()).toEqual(['actors/enemies', 'code/ai', 'code/ai/path'])
+      // Whole, with the files the page does not list.
+      expect((await server.request('POST', '/folder?path=actors/enemies&to=actors/world/foes')).status).toBe(204)
+      expect(fs.readdirSync(path.join(dir, 'actors/world/foes')).sort()).toEqual(['notes.md', 'slime.ts'])
+      expect((await server.request('POST', '/folder?path=code/ai&to=actors/world')).status).toBe(409)
+      expect((await server.request('POST', '/folder?path=code/ai&to=code/ai/in')).status).toBe(400)
+      // Its last file gone, a folder stays; it is deleted empty only.
+      expect((await server.request('DELETE', '/folder?path=actors/world')).status).toBe(409)
+      await server.request('DELETE', '/fs?path=actors/world/foes/slime.ts')
+      expect((await server.request('DELETE', '/folder?path=actors/world/foes')).status).toBe(409)
+      fs.renameSync(path.join(dir, 'actors/world/foes/notes.md'), path.join(dir, 'actors/world/foes/.DS_Store'))
+      expect((await server.request('DELETE', '/folder?path=actors/world/foes')).status).toBe(204)
+      expect(await folders()).toEqual(['actors/world', 'code/ai', 'code/ai/path'])
+      for (const bad of ['actors', 'sprites/farm', '../x', 'actors/../sprites', 'actors/.git']) expect((await server.request('DELETE', `/folder?path=${bad}`)).status, bad).toBe(400)
+    } finally {
+      server.close()
+    }
   })
 
   it('sends no files for a folder that does not exist, and refuses paths out of the game', async () => {
@@ -376,16 +467,18 @@ describe('the server', () => {
   it("sends each change to the editor's files once it settles, with its version", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-server-'))
     const sent = []
-    const changed = changeFeed(dir, (rel, version) => sent.push([rel, version]))
-    fs.mkdirSync(path.join(dir, 'maps/deep'), { recursive: true })
+    const folders = []
+    const changed = changeFeed(dir, (rel, version) => sent.push([rel, version]), (rel) => folders.push(rel))
+    fs.mkdirSync(path.join(dir, 'maps/deep/er'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'maps/town.json'), 'v1')
     changed('maps/town.json')
     fs.writeFileSync(path.join(dir, 'maps/town.json'), 'v2')
     changed('maps/town.json')
     changed('.git/index')
     changed('maps/.town.json.123.tmp')
-    changed('maps/deep/x.json')
+    changed('maps/deep/er/x.json')
     changed('maps/deep')
+    changed('code/.git/x.ts')
     await new Promise((r) => setTimeout(r, 80))
     expect(sent).toEqual([['maps/town.json', versionOf(Buffer.from('v2'))]])
     // The same version again (an app touching the file): not sent again.
@@ -394,6 +487,33 @@ describe('the server', () => {
     changed('game.js')
     await new Promise((r) => setTimeout(r, 80))
     expect(sent).toEqual([['maps/town.json', versionOf(Buffer.from('v2'))], ['game.js', null]])
+    // The code is in folders of any depth.
+    fs.mkdirSync(path.join(dir, 'code/ai/path'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'code/ai/path/find.ts'), 'v1')
+    fs.mkdirSync(path.join(dir, 'actors/foes'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'actors/foes/notes.md'), 'n')
+    for (const p of ['code/ai/path/find.ts', 'actors/foes/notes.md', 'code/ai/path', 'actors/gone/deep']) changed(p)
+    await new Promise((r) => setTimeout(r, 80))
+    expect(sent.slice(2)).toEqual([['code/ai/path/find.ts', versionOf(Buffer.from('v1'))]])
+    // So are its folders, there or gone, whatever the disk says of what they hold.
+    expect(folders.sort()).toEqual(['actors/gone/deep', 'code/ai/path'])
+    // A group's folder renamed whole is heard of alone: its files are sent.
+    fs.mkdirSync(path.join(dir, 'sprites/farm'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'sprites/farm/cow.png'), 'v1')
+    changed('sprites/farm')
+    await new Promise((r) => setTimeout(r, 160))
+    expect(sent.slice(3)).toEqual([['sprites/farm/cow.png', versionOf(Buffer.from('v1'))]])
+    // So is one put in the trash, then put back as it was: a group's, or a whole folder of files.
+    for (const folder of ['sprites/farm', 'sprites/farm', 'sprites']) {
+      fs.renameSync(path.join(dir, folder), path.join(dir, 'trash'))
+      changed(folder)
+      await new Promise((r) => setTimeout(r, 80))
+      fs.renameSync(path.join(dir, 'trash'), path.join(dir, folder))
+      changed(folder)
+      await new Promise((r) => setTimeout(r, 160))
+    }
+    const back = ['sprites/farm/cow.png', versionOf(Buffer.from('v1'))]
+    expect(sent.slice(4)).toEqual([['sprites/farm', null], back, ['sprites/farm', null], back, ['sprites', null], back])
   })
 
   it('hears the game folder change on disk', async () => {

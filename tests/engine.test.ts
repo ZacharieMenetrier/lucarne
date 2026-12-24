@@ -598,7 +598,7 @@ describe('services', () => {
     class B extends Service {
       a = use(A)
     }
-    await expect(play({ services: { a: A, b: B } })).rejects.toThrow('services/a.ts and services/b.ts use each other while being constructed: call use() inside a method.')
+    await expect(play({ services: { a: A, b: B } })).rejects.toThrow('a.ts and b.ts use each other while being constructed: call use() inside a method.')
   })
 
   it('are refused an update(), and draw() or ui() unless they are the game service', () => {

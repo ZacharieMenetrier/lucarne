@@ -58,7 +58,7 @@ export function parseShader(name, text) {
   const errors = []
   const fail = (line, col, message) => errors.push({ line, col, message })
   if (name === PRELUDE) fail(1, 1, `"${PRELUDE}" is the engine's prelude (lucarne/shaders/${PRELUDE}.glsl): name this shader otherwise.`)
-  else if (!NAME_RE.test(name)) fail(1, 1, `A shader's file name is ${NAME_RULE}: rename shaders/${name}.glsl.`)
+  else if (!NAME_RE.test(name)) fail(1, 1, `A shader's file name is ${NAME_RULE}: rename ${name}.glsl.`)
 
   const lines = text.split('\n')
   const bare = withoutComments(text).split('\n')
@@ -138,10 +138,10 @@ export function replacingErrors(name, own, base) {
   const errors = []
   for (const b of base.values) {
     const v = own.values.find((x) => x.name === b.name)
-    if (!v) errors.push({ line: 1, col: 1, message: `shaders/${name}.glsl replaces the engine's ${name} shader, which is given ${b.name}: keep \`uniform ${b.type} ${b.name};\` (see lucarne/shaders/${name}.glsl).` })
-    else if (v.type !== b.type) errors.push({ line: 1, col: 1, message: `shaders/${name}.glsl replaces the engine's ${name} shader, whose ${b.name} is a ${b.type}: declare it \`uniform ${b.type} ${b.name};\` (see lucarne/shaders/${name}.glsl).` })
+    if (!v) errors.push({ line: 1, col: 1, message: `${name}.glsl replaces the engine's ${name} shader, which is given ${b.name}: keep \`uniform ${b.type} ${b.name};\` (see lucarne/shaders/${name}.glsl).` })
+    else if (v.type !== b.type) errors.push({ line: 1, col: 1, message: `${name}.glsl replaces the engine's ${name} shader, whose ${b.name} is a ${b.type}: declare it \`uniform ${b.type} ${b.name};\` (see lucarne/shaders/${name}.glsl).` })
   }
-  for (const i of base.inputs) if (!own.inputs.includes(i)) errors.push({ line: 1, col: 1, message: `shaders/${name}.glsl replaces the engine's ${name} shader, which is given ${i}: keep \`uniform sampler2D ${i};\` (see lucarne/shaders/${name}.glsl).` })
+  for (const i of base.inputs) if (!own.inputs.includes(i)) errors.push({ line: 1, col: 1, message: `${name}.glsl replaces the engine's ${name} shader, which is given ${i}: keep \`uniform sampler2D ${i};\` (see lucarne/shaders/${name}.glsl).` })
   return errors
 }
 

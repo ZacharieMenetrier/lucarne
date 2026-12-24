@@ -55,7 +55,7 @@ export function assemble(name: string, source: string): Assembled {
   const { source: body, values, inputs } = parsed
   const base = BASE_SHADERS[name]
   const errors = base !== undefined && source !== base ? [...parsed.errors, ...replacingErrors(name, parsed, parseShader(name, base))] : parsed.errors
-  if (errors.length) throw new Error(`shaders/${name}.glsl:${errors[0].line}:${errors[0].col} ${errors[0].message}`)
+  if (errors.length) throw new Error(`${name}.glsl:${errors[0].line}:${errors[0].col} ${errors[0].message}`)
   const withInputs = body.replace(/^([ \t]*)uniform[ \t]+(?:(?:lowp|mediump|highp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*;[ \t]*$/gm, (_line, indent: string, type: string, id: string) => {
     if (type === 'sampler2D') return `${indent}uniform Input ${id};`
     return `${indent}${type} ${id};`

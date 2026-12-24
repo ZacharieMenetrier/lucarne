@@ -109,17 +109,17 @@ export class WorldView extends Viewport {
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
     const tool = world.tool
-    const tab = world.tab
+    const mode = world.mode
     const painting = world.painting
     const hv = world.hover
     const under = hv ? world.hitTest(hv) : null
     const resizable = world.resizable()
     // What a press would take with Select: an actor or a sprite.
     const thing = hv && tool === 'select' && !world.dragging ? world.thingAt(hv) : null
-    canvas.classList.toggle('tool-draw', tool !== 'select' && tool !== 'map')
+    canvas.classList.toggle('tool-draw', tool !== null && tool !== 'select')
     canvas.classList.toggle('on-active', under !== null)
-    // The Map tool grabs any map.
-    canvas.classList.toggle('on-map', under !== null && tool === 'map')
+    // In the Maps mode, any map is grabbed.
+    canvas.classList.toggle('on-map', under !== null && mode === 'maps')
     const corner = resizable.length ? (world.resizeCorner ?? this.hoverHandle?.corner ?? null) : null
     canvas.classList.toggle('resize-nwse', corner === 'nw' || corner === 'se')
     canvas.classList.toggle('resize-nesw', corner === 'ne' || corner === 'sw')
@@ -199,26 +199,25 @@ export class WorldView extends Viewport {
     }
 
     // What a press would take: with Select or the eyedropper, the thing in front; with the
-    // pencil or the eraser, the actor or sprite of the tab (the pencil drags it, the eraser
-    // removes it); with the Map tool, only the map. The pencil elsewhere shows what it would put down.
+    // pencil or the eraser in the Objects mode, too (the pencil drags it, the eraser removes it);
+    // in the Maps mode, only the map. The pencil elsewhere shows what it would put down.
     if (hv && !world.dragging && !world.linking) {
       const hit = tool === 'select' ? thing
-        : tool === 'map' ? null
         : tool === 'picker' ? (painting ? null : world.thingAt(hv))
-        : tab === 'objects' && (tool === 'pencil' || tool === 'eraser') ? world.thingAt(hv)
+        : mode === 'objects' && (tool === 'pencil' || tool === 'eraser') ? world.thingAt(hv)
         : null
       const selected = hit && (hit.actor ? world.selection.has(hit.actor) : world.spriteSelection.has(hit.sprite!))
       if (hit && !selected) {
         const r = hit.actor ? world.actorRect(world.placed(hit.actor)!) : world.spriteRect(world.placedSprite(hit.sprite!)!)
         this.outline(r, ink.cursor)
-      } else if (!hit && tool === 'pencil' && tab === 'objects' && world.placing) {
+      } else if (!hit && tool === 'pencil' && mode === 'objects' && world.placing) {
         const at = world.placeAt(world.placing, hv)
         if (world.mapForActor(at)) {
           ctx.globalAlpha = 0.6
           this.drawActor(world.placing, at.x, at.y, ink)
           ctx.globalAlpha = 1
         }
-      } else if (!hit && tool === 'pencil' && tab === 'objects' && world.sprite) {
+      } else if (!hit && tool === 'pencil' && mode === 'objects' && world.sprite) {
         const at = world.placeSpriteAt(world.sprite, hv)
         if (world.mapForSprite(at)) {
           ctx.globalAlpha = 0.6
@@ -229,7 +228,6 @@ export class WorldView extends Viewport {
     }
 
     // The block about to be stamped, under the pointer.
-    const onTiles = painting || (tool === 'picker' && !(hv && world.thingAt(hv)))
     const paintRect = world.paintRect
     if (painting && hv && under && tool === 'pencil' && world.brush) {
       const sheet = this.sheet(world.brush.tileset)
@@ -255,7 +253,7 @@ export class WorldView extends Viewport {
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw
       ctx.strokeRect(this.ox + r.x * tz + lw / 2, this.oy + r.y * tz + lw / 2, r.w * tz - lw, r.h * tz - lw)
-    } else if (onTiles && hv && under && (tool === 'eraser' || tool === 'picker' || tool === 'fill' || tool === 'rect')) {
+    } else if (painting && hv && under && (tool === 'eraser' || tool === 'picker' || tool === 'fill' || tool === 'rect')) {
       const c = world.cellOf(hv)
       ctx.strokeStyle = ink.cursor
       ctx.lineWidth = lw

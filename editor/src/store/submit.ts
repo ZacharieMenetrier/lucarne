@@ -11,7 +11,7 @@ import { icon } from '../icons'
 import { readText } from '../storage'
 import { makeThumb } from '../thumbs'
 import type { App } from '../pixels/app'
-import { MAPS_DIR, SHADERS_DIR, SOUNDS_DIR, SPRITES_DIR } from '../../../server/layout.mjs'
+import { MAPS_DIR, SHADERS_DIR, SOUNDS_DIR, SPRITES_DIR, withoutGroup } from '../../../server/layout.mjs'
 import { CODE_FOLDERS, ITEM_FOLDERS, KINDS, LICENSES, MAX_DESCRIPTION, MAX_LINE, checkSubmission, packItem, type License } from '../../../server/storeformat.mjs'
 import { isFromStore, itemFiles, mainFile, submissionBases, withNeeds } from './store'
 
@@ -35,7 +35,7 @@ function submitUrl(): string {
 /** What to submit, each by its file without its ending (`sprites/slime`). */
 type Chosen = Set<string>
 
-let open: (chosen: Chosen, title?: string) => Promise<void> = async () => {}
+let open: (chosen: Chosen, title?: string, description?: string) => Promise<void> = async () => {}
 
 /** Opens the Submit dialog from the Community page. */
 export function submitToStore() {
@@ -44,11 +44,11 @@ export function submitToStore() {
 
 /** Makes `submitToStore` work, once the pages it takes from are there. */
 export function enableSubmit(project: Project, session: Session, app: App, sounds: SoundsPage) {
-  // What was typed stays for the next time, and when sending failed.
+  // Who made it stays for the next time; all that was typed does when sending failed.
   let author = ''
   let license: License = 'CC0-1.0'
 
-  open = async (chosen, title = '') => {
+  open = async (chosen, title = '', description = '') => {
     // The files are sent as they are in the game folder.
     await session.saveAll()
     if (Autosave.anyFailed()) return toast('Some changes could not be saved: nothing can be sent yet.')
@@ -58,14 +58,16 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
       Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => `${dir}/${f}`))),
       project.loadSounds(),
     ])
-    const files = new Set(lists.flat())
-    const read = (file: string) => project.storage.read(file)
+    // An item has no groups and no folders: its files go by their paths without them.
+    const at = new Map(lists.flat().reverse().map((path) => [withoutGroup(path), path]))
+    const files = new Set([...at.keys()].reverse())
+    const read = (file: string) => project.storage.read(at.get(file) ?? file)
     const bases = await submissionBases(files, read)
     const foreign = new Set<string>()
     for (const base of bases) {
       const main = mainFile(base)
       if (files.has(`${base}.license.txt`)) foreign.add(base)
-      else if (base.startsWith(`${SHADERS_DIR}/`) && isFromStore((await readText(project.storage, main)) ?? '')) foreign.add(base)
+      else if (base.startsWith(`${SHADERS_DIR}/`) && isFromStore((await readText(project.storage, at.get(main) ?? main)) ?? '')) foreign.add(base)
     }
     const all = new Set(bases)
     for (const base of chosen) if (!all.has(base) || foreign.has(base)) chosen.delete(base)
@@ -112,7 +114,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
     void showNeeds()
 
     const titleInput = textField({ value: title, maxLength: MAX_LINE, placeholder: 'Slime' })
-    const descriptionInput = textField({ maxLength: MAX_DESCRIPTION, placeholder: 'What it is, in a sentence: a slime that hops toward the player' })
+    const descriptionInput = textField({ value: description, maxLength: MAX_DESCRIPTION, placeholder: 'What it is, in a sentence: a slime that hops toward the player' })
     const authorInput = textField({ value: author, maxLength: MAX_LINE, placeholder: 'Your name, as others will see it' })
     const licenses = (Object.keys(LICENSES) as License[]).map((id) =>
       h('label', { className: 'format-choice' },
@@ -142,11 +144,12 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
     if (res !== 'ok') return
 
     title = titleInput.value.trim()
+    description = descriptionInput.value.trim()
     try {
       const sending = await needed()
       const theirs = [...sending].filter((base) => foreign.has(base))
       if (theirs.length) throw new Error(`it needs ${theirs.join(', ')}, which came with a license of its own.`)
-      const files = await itemFiles({ title, author, description: descriptionInput.value.trim(), license }, sending, project.settings, read)
+      const files = await itemFiles({ title, author, description, license }, sending, project.settings, read)
       // The store checks it too: here, it is said without sending anything.
       checkSubmission(files)
       const sent = await fetch(submitUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packItem(files) })
@@ -156,7 +159,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
         { label: 'Cancel', value: 'cancel' },
         { label: 'Back', value: 'ok', kind: 'primary' },
       ])
-      if (again === 'ok') await open(chosen, title)
+      if (again === 'ok') await open(chosen, title, description)
       return
     }
     await openDialog('Submitted', h('p', {}, `“${title}” is on the Community page: everyone sees it within a minute or two.`), [{ label: 'OK', value: 'ok', kind: 'primary' }])

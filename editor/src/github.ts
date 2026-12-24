@@ -20,7 +20,7 @@
 // CORS headers: a browser cannot read them.
 
 import type { Storage } from './storage'
-import { EDITOR_FOLDERS, GAME_CODE_FILE, SPRITES_DIR, isEditorFile, type EditorFolder } from '../../server/layout.mjs'
+import { EDITOR_FOLDERS, GAME_CODE_FILE, SPRITES_DIR, isEditorFile, withoutGroup, type EditorFolder } from '../../server/layout.mjs'
 
 export interface GitHubSettings {
   token: string
@@ -81,7 +81,7 @@ export function isSyncedFile(path: string) {
  * choice in a conflict. "sprites/hero" for sprites/hero.png, the path itself for a file alone.
  */
 export function groupOf(path: string) {
-  const m = /^([^/]+)\/([^/.]+)\.[^/]+$/.exec(path)
+  const m = /^([^/]+)\/([^/.]+)\.[^/]+$/.exec(withoutGroup(path))
   return m && (EDITOR_FOLDERS[m[1] as EditorFolder]?.length ?? 0) > 1 ? `${m[1]}/${m[2]}` : path
 }
 

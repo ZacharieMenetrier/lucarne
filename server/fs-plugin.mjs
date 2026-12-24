@@ -1,7 +1,7 @@
 // Vite plugin that exposes the game folder to the editor, locally only.
 //
 //   GET    /__lucarne/info              → { name, root }: the game folder, its name and its path (for the language server)
-//   GET    /__lucarne/list?dir=sprites  → ["hero.png", "hero.json", …] (files only)
+//   GET    /__lucarne/list?dir=sprites  → ["hero.png", "hero.json", "farm/cow.png", …] (files only, those of its groups too: see gamefiles.mjs)
 //   GET    /__lucarne/files?dir=sprites → every file of the folder in one response (see sendFiles)
 //   GET    /__lucarne/fs?path=…         → raw content (404 if missing)
 //   PUT    /__lucarne/fs?path=…         → writes the request body
@@ -9,10 +9,14 @@
 //   POST   /__lucarne/build             → rebuilds game.js from actors/, services/ and code/, and
 //                                         type-checks it → { ok, error?, missing?, typeErrors? }
 //   GET    /__lucarne/build/map         → the source map of the last game.js built (in memory only)
-//   GET    /__lucarne/code              → the files of the Code page: every .ts of actors/, services/, code/, render.ts, shaders/*.glsl
-//   GET    /__lucarne/export            → { zip, apk, aab, exe }: the last builds, { path, size, time } each, or null
+//   GET    /__lucarne/code              → { files, folders }: the Code page's. Its files: every .ts of actors/, services/, code/, render.ts, every .txt of code/, every .glsl of shaders/;
+//                                         the folders inside those four, empty ones too
+//   POST   /__lucarne/folder?path=…     → makes a folder of the code
+//   POST   /__lucarne/folder?path=…&to=… → moves it, with all it holds (409 when `to` is there)
+//   DELETE /__lucarne/folder?path=…     → deletes it when it is empty (409 when it is not)
+//   GET    /__lucarne/export            → { zip, apk, aab, exe, sh }: the last builds, { path, size, time } each, or null
 //   POST   /__lucarne/export?platform=web → builds the game for one platform (see export.mjs)
-//                                         → { ok, zip?, apk?, aab?, exe?, error?, typeErrors? }
+//                                         → { ok, zip?, apk?, aab?, exe?, sh?, error?, typeErrors? }
 //   POST   /__lucarne/export/reveal?platform=web → { shown }: the platform's build, shown in its folder
 //
 // Paths are relative to the game folder. Paths that leave it, and paths that
@@ -23,10 +27,11 @@
 // - A write or a delete says the version it replaces (X-Lucarne-Base, see version.mjs, or
 //   NONE for a file that should not exist yet). When the file is another one by then, it is
 //   refused with 409, and the editor reads the file again instead.
-// - Every change to a file of the editor's (in the folder, or one folder down) is sent to it
-//   over Vite's websocket, which every page of the editor already has open: the event
-//   `lucarne:change`, { path, version } (version null: the file is gone). The editor's own
-//   writes come back too; it knows their versions, and lets them pass.
+// - Every change to a file of the editor's (in the folder, one folder down, or the code at any
+//   depth) is sent to it over Vite's websocket, which every page of the editor already has
+//   open: the event `lucarne:change`, { path, version } (version null: the file is gone). The
+//   editor's own writes come back too; it knows their versions, and lets them pass. A folder of
+//   the code that came, went or changed is `lucarne:folder`, { path }.
 
 import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
@@ -35,9 +40,10 @@ import { gameBuilder } from './build.mjs'
 import { PLATFORMS, exportGame, lastBuild, revealBuild } from './export.mjs'
 import { checkOrigin, httpError, readBody, sendJson } from './http.mjs'
 import { lspBridge } from './lsp.mjs'
-import { SHADERS_DIR } from './layout.mjs'
+import { listFiles } from './gamefiles.mjs'
+import { EDITOR_FOLDERS, GROUP_FOLDERS, SHADERS_DIR, groupIn, isCodeSource, isInCode, withoutGroup } from './layout.mjs'
 import { replaceFile } from './replace.mjs'
-import { gameSources } from './rules.mjs'
+import { codeFolders, gameSources, gameTexts } from './rules.mjs'
 import { versionOf } from './version.mjs'
 
 /** X-Lucarne-Base for a file that should not exist: not a version, which is base 36. */
@@ -93,12 +99,14 @@ export function lucarneFs(gameDir) {
 
     if (route === '/list' && req.method === 'GET') {
       const dir = url.searchParams.get('dir') ?? ''
-      return sendJson(res, await listFiles(dir === '' ? root : resolveSafe(dir)))
+      if (dir !== '') resolveSafe(dir)
+      return sendJson(res, await listFiles(root, dir))
     }
 
     if (route === '/files' && req.method === 'GET') {
-      const abs = resolveSafe(url.searchParams.get('dir'))
-      const names = await listFiles(abs)
+      const dir = url.searchParams.get('dir')
+      const abs = resolveSafe(dir)
+      const names = await listFiles(root, dir)
       const contents = new Array(names.length)
       // A few files at a time: thousands opened at once would run out of file descriptors.
       let next = 0
@@ -131,9 +139,35 @@ export function lucarneFs(gameDir) {
     }
 
     if (route === '/code' && req.method === 'GET') {
-      // The code, render.ts among it, then the shaders: what the Code page lists.
-      const shaders = (await fs.readdir(path.join(root, SHADERS_DIR)).catch(() => [])).filter((n) => n.endsWith('.glsl')).sort().map((n) => `${SHADERS_DIR}/${n}`)
-      return sendJson(res, [...gameSources(root), ...shaders])
+      // The code, render.ts among it, the texts it imports, then the shaders: what the Code page lists.
+      const shaders = (await listFiles(root, SHADERS_DIR)).filter((n) => n.endsWith('.glsl')).map((n) => `${SHADERS_DIR}/${n}`)
+      return sendJson(res, { files: [...gameSources(root), ...gameTexts(root), ...shaders], folders: codeFolders(root) })
+    }
+
+    if (route === '/folder' && (req.method === 'POST' || req.method === 'DELETE')) {
+      const from = url.searchParams.get('path')
+      const to = url.searchParams.get('to')
+      for (const p of to === null ? [from] : [from, to]) {
+        resolveSafe(p)
+        if (!isInCode(p)) throw httpError(400, `No folder of the code: ${p}`)
+      }
+      const abs = resolveSafe(from)
+      if (req.method === 'DELETE') {
+        // What the Finder leaves in a folder it showed is no file of the game's.
+        const held = await fs.readdir(abs).catch(() => null)
+        if (held?.some((n) => n !== '.DS_Store')) throw httpError(409, `${from}/ is not empty`)
+        await fs.rm(abs, { recursive: true, force: true })
+      } else if (to === null) await fs.mkdir(abs, { recursive: true })
+      else {
+        if (to.startsWith(`${from}/`)) throw httpError(400, `${from}/ cannot go inside itself`)
+        const there = await fs.stat(resolveSafe(to)).catch(() => null)
+        // On a disk that does not tell Enemies from enemies, that is the folder itself, renamed.
+        if (there && there.ino !== (await fs.stat(abs)).ino) throw httpError(409, `${to}/ is there already`)
+        await fs.mkdir(path.dirname(resolveSafe(to)), { recursive: true })
+        await fs.rename(abs, resolveSafe(to))
+      }
+      res.statusCode = 204
+      return res.end()
     }
 
     if (route === '/build/map' && req.method === 'GET') {
@@ -162,7 +196,12 @@ export function lucarneFs(gameDir) {
           await fs.mkdir(path.dirname(abs), { recursive: true })
           // Atomic write: a hidden temporary file of its own, then rename.
           const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${++writes}.tmp`)
-          await fs.writeFile(tmp, body)
+          // Its folder can go as it is written, a group's with its last file (DELETE below): made again.
+          await fs.writeFile(tmp, body).catch(async (err) => {
+            if (err.code !== 'ENOENT') throw err
+            await fs.mkdir(path.dirname(abs), { recursive: true })
+            await fs.writeFile(tmp, body)
+          })
           await replaceFile(tmp, abs)
         })
         res.statusCode = 204
@@ -172,6 +211,10 @@ export function lucarneFs(gameDir) {
         await alone(abs, async () => {
           await checkBase(req, abs)
           await fs.rm(abs, { force: true })
+          // A group's folder goes with its last file (rmdir refuses one that holds something).
+          // The code's stay: they are made and deleted on the Code page.
+          const rel = url.searchParams.get('path')
+          if (groupIn(rel) && GROUP_FOLDERS.includes(rel.split('/')[0])) await fs.rmdir(path.dirname(abs)).catch(() => {})
         })
         res.statusCode = 204
         return res.end()
@@ -188,7 +231,7 @@ export function lucarneFs(gameDir) {
       void builder.build()
       // The Code page's language server, over the same websocket (see lsp.mjs).
       lspBridge(server, root)
-      const changed = changeFeed(root, (rel, version) => server.ws.send('lucarne:change', { path: rel, version }))
+      const changed = changeFeed(root, (rel, version) => server.ws.send('lucarne:change', { path: rel, version }), (rel) => server.ws.send('lucarne:folder', { path: rel }))
       const unwatch = watchFolder(root, server.config.logger, (rel) => {
         builder.changed(rel)
         changed(rel)
@@ -240,15 +283,18 @@ function watchFolder(root, logger, onFile) {
 
 /**
  * Takes the paths that changed; once each has settled, sends its version to the editor when
- * it is not the one sent last. Only the editor's files: in the folder or one folder down
- * (sprites/hero.png), never hidden (.git, a temporary file).
+ * it is not the one sent last. Only the editor's files: in the folder, one folder down
+ * (sprites/hero.png), in a group (sprites/farm/cow.png) or the code at any depth
+ * (code/ai/path.ts), never hidden (.git, a temporary file). A folder of these files or a group's,
+ * moved whole (in the Finder), is heard of alone: the files in it are looked at then, or, gone, its
+ * path is sent. So is a folder of the code: `sendFolder` gets its path.
  */
-export function changeFeed(root, send) {
+export function changeFeed(root, send, sendFolder = () => {}) {
   const timers = new Map()
   const sent = new Map()
-  return (rel) => {
+  const changed = (rel) => {
     const parts = rel.split('/')
-    if (parts.length > 2 || parts.some((p) => p === '' || p.startsWith('.'))) return
+    if ((withoutGroup(rel).split('/').length > 2 && !isInCode(rel)) || parts.some((p) => p === '' || p.startsWith('.'))) return
     clearTimeout(timers.get(rel))
     timers.set(rel, setTimeout(async () => {
       timers.delete(rel)
@@ -257,26 +303,24 @@ export function changeFeed(root, send) {
         version = versionOf(await fs.readFile(path.join(root, ...parts)))
       } catch (err) {
         // A folder is not a file; anything else unreadable will change again.
+        if (parts.length === 1 ? Object.hasOwn(EDITOR_FOLDERS, rel) : parts.length === 2 && GROUP_FOLDERS.includes(parts[0])) {
+          if (err.code === 'EISDIR') for (const name of await listFiles(root, parts[0])) if (`${parts[0]}/${name}`.startsWith(`${rel}/`)) changed(`${parts[0]}/${name}`)
+          // Gone whole, what was sent of it says nothing any more: put back, its files are sent again.
+          if (err.code === 'ENOENT') for (const file of [...sent.keys()]) if (file === rel || file.startsWith(`${rel}/`)) sent.delete(file)
+        }
+        // Gone, a folder is told from a file by its name, which has no ending.
+        if (isInCode(rel) && (err.code === 'EISDIR' || (err.code === 'ENOENT' && !parts.at(-1).includes('.')))) return sendFolder(rel)
         if (err.code !== 'ENOENT') return
         version = null
       }
+      // Next to the code, deep in its folders, are files of no use to the editor.
+      if (parts.length > 2 && !groupIn(rel) && !isCodeSource(rel)) return
       if (sent.get(rel) === version) return
       sent.set(rel, version)
       send(rel, version)
     }, SETTLE_MS))
   }
-}
-
-/** The names of the files (not folders, not hidden) directly inside a folder, sorted;
- * none when the folder does not exist. */
-async function listFiles(abs) {
-  try {
-    const entries = await fs.readdir(abs, { withFileTypes: true })
-    return entries.filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => e.name).sort()
-  } catch (err) {
-    if (err.code === 'ENOENT') return []
-    throw err
-  }
+  return changed
 }
 
 /**
