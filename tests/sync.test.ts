@@ -33,7 +33,12 @@ describe('sync helpers', () => {
   it('knows the editor files and their groups', () => {
     expect(isSyncedFile('palette.json')).toBe(true)
     expect(isSyncedFile('sprites/hero.png')).toBe(true)
-    expect(isSyncedFile('sprites/a/b.png')).toBe(false)
+    // In a group, one level deep.
+    expect(isSyncedFile('sprites/a/b.png')).toBe(true)
+    expect(isSyncedFile('sprites/a/b/c.png')).toBe(false)
+    expect(groupOf('sprites/a/b.png')).toBe('sprites/b')
+    expect(isSyncedFile('songs/town/theme.json')).toBe(true)
+    expect(groupOf('maps/caves/town.license.txt')).toBe('maps/town')
     expect(isSyncedFile('README.md')).toBe(false)
     expect(isSyncedFile('game.json')).toBe(true)
     expect(isSyncedFile('tiles/outdoor.png')).toBe(true)

@@ -1,11 +1,10 @@
-// A sheet: a card floating over the work (the image being drawn, the selection on the maps),
+// A sheet: a card floating over the work or docked under a palette (the image being drawn, the selection on the maps),
 // its name and what it says beside it at the top, then a section a hairline apart for each
 // thing it shows (the look is `.sheet` in style.css). A click on its name folds it to that
 // line, for room on the work: a heading holding a button, as a disclosure is. Its chevron,
 // where the sections' buttons end, is always there but quiet, brighter while the head is
-// hovered: the head reads as a title first. What opens it elsewhere (an actor's code) may
-// go before the name: a button cannot hold another, so it is beside the name's button, and
-// so is the chevron, folding it too. Folded or not is kept by this browser, for each sheet: how one
+// hovered: the head reads as a title first. A
+// button cannot hold another, so the chevron is beside the name's button, folding it too. Folded or not is kept by this browser, for each sheet: how one
 // likes the page, not what the game is.
 
 import { h } from './dialog'
@@ -17,14 +16,18 @@ export interface Sheet {
   name: HTMLElement
   /** What it says beside its name, small and quiet (a size); empty: nothing. */
   aside: HTMLElement
-  /** Where a button goes on the line of its name, before the name. */
-  actions: HTMLElement
 }
 
-/** A sheet with these attributes and sections, folded as `key` last kept it. */
-export function sheet(props: Record<string, unknown>, key: string, ...sections: (Node | null)[]): Sheet {
+/**
+ * A sheet with these attributes and sections, folded as `key` last kept it; without a key it is
+ * docked, over nothing, so it never folds: its head is only its title.
+ */
+export function sheet(props: Record<string, unknown>, key: string | null, ...sections: (Node | null)[]): Sheet {
   const name = h('span', { className: 'sheet-name' })
   const aside = h('span', { className: 'sheet-aside' })
+  const make = (...head: Node[]) =>
+    h('section', { ...props, className: `float-card sheet ${key === null ? 'docked ' : ''}${String(props.className ?? '')}`.trim() }, h('h2', { className: 'sheet-head' }, ...head), ...sections)
+  if (key === null) return { card: make(h('span', { className: 'sheet-fold' }, name, aside)), name, aside }
   let folded = false
   try {
     folded = localStorage.getItem(key) === '1'
@@ -40,14 +43,12 @@ export function sheet(props: Record<string, unknown>, key: string, ...sections: 
       show()
     },
   }, name, aside)
-  const actions = h('span', { className: 'sheet-actions' })
   const chevron = h('span', { className: 'sheet-chevron', 'aria-hidden': 'true', html: icon('expand'), onclick: () => fold.click() })
-  const head = h('h2', { className: 'sheet-head' }, actions, fold, chevron)
-  const card = h('section', { ...props, className: `float-card sheet ${String(props.className ?? '')}`.trim() }, head, ...sections)
+  const card = make(fold, chevron)
   const show = () => {
     card.classList.toggle('folded', folded)
     fold.setAttribute('aria-expanded', String(!folded))
   }
   show()
-  return { card, name, aside, actions }
+  return { card, name, aside }
 }

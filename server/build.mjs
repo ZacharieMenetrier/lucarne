@@ -1,4 +1,4 @@
-// Builds the game's code: actors/*.ts, services/*.ts, code/ and render.ts (TypeScript) →
+// Builds the game's code: actors/**/*.ts, services/**/*.ts, code/ and render.ts (TypeScript) →
 // game.js (JavaScript), in the game folder, then type-checks it.
 //
 // The browser cannot run TypeScript. `lucarne dev` rebuilds game.js whenever a TypeScript
@@ -27,7 +27,8 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
 import { shaderErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
-import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, isCodeSource } from './layout.mjs'
+import { listFiles } from './gamefiles.mjs'
+import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TILES_DIR, classFile, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
@@ -46,15 +47,16 @@ const engineGlobal = {
 /** The module game.js starts from: it exists only in the build. */
 const ENTRY_ID = '\0lucarne-entry'
 
-/** The file names of a folder of classes (actors/, services/), sorted; throws on a name maps could not use. */
-function classFiles(gameDir, dir) {
-  const abs = path.join(gameDir, dir)
-  if (!fs.existsSync(abs)) return []
-  const names = fs.readdirSync(abs).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts')).map((f) => f.slice(0, -3)).sort()
-  for (const n of names) {
-    if (!NAME_RE.test(n)) throw new Error(`${dir}/${n}.ts: the file name of ${dir === ACTORS_DIR ? 'an actor' : 'a service'} is ${NAME_RULE} (it is the name maps and errors know it by).`)
+/** The game's actors or its services among its sources, each `{ name, file }`, by name; throws on a name maps could not use. */
+function classFiles(sources, kind) {
+  const found = sources.flatMap((file) => {
+    const c = classFile(file)
+    return c?.kind === kind ? [{ name: c.name, file }] : []
+  })
+  for (const { name, file } of found) {
+    if (!NAME_RE.test(name)) throw new Error(`${file}: the file name of ${kind === 'actor' ? 'an actor' : 'a service'} is ${NAME_RULE} (it is the name maps and errors know it by).`)
   }
-  return names
+  return found.sort((a, b) => (a.name < b.name ? -1 : 1))
 }
 
 /** The entry: every actor and service, by file name. */
@@ -67,12 +69,12 @@ function gameEntry(gameDir, actors, services) {
     load(id) {
       if (id !== ENTRY_ID) return
       const lines = []
-      const list = (dir, names, prefix) => {
-        names.forEach((n, i) => lines.push(`import ${prefix}${i} from ${JSON.stringify(path.join(gameDir, dir, `${n}.ts`))}`))
-        return names.map((n, i) => `${JSON.stringify(n)}: ${prefix}${i}`).join(', ')
+      const list = (found, prefix) => {
+        found.forEach(({ file }, i) => lines.push(`import ${prefix}${i} from ${JSON.stringify(path.join(gameDir, file))}`))
+        return found.map(({ name }, i) => `${JSON.stringify(name)}: ${prefix}${i}`).join(', ')
       }
-      const a = list(ACTORS_DIR, actors, 'a')
-      const s = list(SERVICES_DIR, services, 's')
+      const a = list(actors, 'a')
+      const s = list(services, 's')
       lines.push(`export const actors = { ${a} }`, `export const services = { ${s} }`)
       // The game's own pipeline, drawn with in place of the engine's (runtime/engine.ts).
       // Everything it exports: `values` is there only when it declares some.
@@ -100,9 +102,10 @@ export function gameBuilder(folder, logger) {
 
   async function buildOnce() {
     try {
-      const actors = classFiles(gameDir, ACTORS_DIR)
-      const services = classFiles(gameDir, SERVICES_DIR)
-      if (!gameSources(gameDir).length) {
+      const sources = gameSources(gameDir)
+      const actors = classFiles(sources, 'actor')
+      const services = classFiles(sources, 'service')
+      if (!sources.length) {
         return { ok: false, missing: true, error: `No ${ACTORS_DIR}/, ${SERVICES_DIR}/ or code/ file in the game folder.` }
       }
       const broken = checkRules(gameDir)
@@ -177,7 +180,8 @@ export function gameBuilder(folder, logger) {
 
   /** The tilesets' names, as one text. */
   async function tilesetList() {
-    const names = await fsp.readdir(path.join(gameDir, TILES_DIR)).catch(() => [])
+    // Without their groups: moving one to a group changes no name.
+    const names = (await listFiles(gameDir, TILES_DIR)).map((n) => path.posix.basename(n))
     return names.filter((n) => n.endsWith('.png')).sort().join('\n')
   }
 

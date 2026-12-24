@@ -89,7 +89,7 @@ export class Shader<N extends keyof Shaders = keyof Shaders> {
         if (!(value instanceof Sprite)) throw new Error(`${where}: ${key} is a sampler2D, an input: give it a sprite, sprite('cloud').`)
       } else {
         const names = [...layout.values.map((x) => x.name), ...layout.inputs]
-        throw new Error(`${where}: shaders/${name}.glsl has no value named ${key} (it has: ${names.join(', ') || 'none'}). A value is a uniform of the shader.`)
+        throw new Error(`${where}: ${name}.glsl has no value named ${key} (it has: ${names.join(', ') || 'none'}). A value is a uniform of the shader.`)
       }
       merged[key] = value
     }
@@ -104,7 +104,7 @@ export class Shader<N extends keyof Shaders = keyof Shaders> {
  * `with()` gives it other values.
  */
 export function shader<N extends keyof Shaders>(name: N): Shader<N> {
-  if (typeof name !== 'string' || !layoutOf(name)) throw new Error(`There is no shader "${String(name)}" (there are: ${shaderNames().join(', ')}). A shader is a file, shaders/<name>.glsl.`)
+  if (typeof name !== 'string' || !layoutOf(name)) throw new Error(`There is no shader "${String(name)}" (there are: ${shaderNames().join(', ')}). A shader is a file of shaders/, <name>.glsl.`)
   return new Shader(name, {})
 }
 

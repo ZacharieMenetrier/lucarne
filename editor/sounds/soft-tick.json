@@ -1,7 +1,7 @@
 {
-  "texture": "pluck",
-  "speed": "blink",
-  "grit": "warm",
-  "pitch": [17],
+  "tempo": 60,
+  "instruments": {
+    "pluck": [17]
+  },
   "volume": [16]
 }

@@ -23,6 +23,7 @@ const describe = (err: unknown) => describeGameError(err)
 export async function gameDataFrom(project: Project): Promise<GameData> {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
   const [{ value: settings }, board, sounds, songs, maps, instruments, shaders] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project), project.loadShaders()])
+  if (project.twice) throw new Error(project.twice)
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
   const [sprites, fonts, tilesets] = await Promise.all([
     loadSprites(project, items((name) => !isTileset(name) && !isFont(name))),

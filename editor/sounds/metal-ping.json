@@ -1,7 +1,8 @@
 {
-  "texture": "metal",
-  "speed": "blink",
+  "tempo": 60,
   "echo": "some",
-  "pitch": [17],
+  "instruments": {
+    "metal": [17]
+  },
   "volume": [20]
 }

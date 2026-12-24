@@ -22,6 +22,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseScreenSettings, readSettings } from '../runtime/screen-settings.mjs'
 import { editBundleManifest, signBundle } from './aab.mjs'
 import { editManifest, newKey, signApk } from './apk.mjs'
 import { iconFrame, iconPicture } from './icon.mjs'
@@ -51,9 +52,6 @@ const FIRST_DAY = Date.UTC(2026, 0, 1)
 /** The side of an icon's picture, in pixels: what the sharpest phones show. */
 const ICON_SIZE = 432
 
-/** The screen of a game whose game.json does not say: in tiles, of that many pixels (runtime/game.ts). */
-export const DEFAULT_SCREEN = { columns: 20, rows: 11, tileSize: 16 }
-
 /**
  * The game's app, signed, in its two formats: { apk, aab }. `webFiles` are its web build's,
  * [path, bytes]. Its key is read from `keys`, or made there.
@@ -63,7 +61,7 @@ export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
   const id = appId(name)
   const now = new Date()
   const icon = await gameIcon(gameDir)
-  const { columns, rows } = { ...DEFAULT_SCREEN, ...JSON.parse((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? '{}') }
+  const { columns, rows } = parseScreenSettings(readSettings((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? null))
   const values = {
     texts: { [PLAYER_ID]: id, [PLAYER_LABEL]: name, [PLAYER_VERSION]: now.toISOString().slice(0, 16).replace('T', ' ') },
     versionCode: Math.floor((now.getTime() - FIRST_DAY) / 60000),

@@ -81,6 +81,13 @@ describe('a store', () => {
     fs.writeFileSync(path.join(dir, 'items', 'just', 'item.json'), ABOUT)
     fs.writeFileSync(path.join(dir, 'items', 'just', 'sounds', 'a.json'), '{}')
     expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['just', 'new', 'mid', 'old'])
+    // Renamed, it came when it took that name, and one that comes later is newer.
+    fs.renameSync(path.join(dir, 'items', 'mid'), path.join(dir, 'items', 'renamed'))
+    git(['add', '--', 'items/mid', 'items/renamed'])
+    git(['commit', '-qm', 'renamed'], '2026-05-01T00:00:00Z')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'just'], '2026-06-01T00:00:00Z')
+    expect((await readStore(dir)).items.map((i) => i.name)).toEqual(['just', 'renamed', 'new', 'old'])
   })
 
   it('says what is wrong with an item, and leaves it out', async () => {

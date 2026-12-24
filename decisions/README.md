@@ -8,11 +8,15 @@ down a new decision here, in the file of its area, when it is made.
 | --- | --- |
 | [platforms.md](platforms.md) | Pure 2D, with and without the server, npm, the app, releases, the site, a person and an AI at once |
 | [agents.md](agents.md) | Shared agent instructions, game guidance, and browser testing |
+| [search.md](search.md) | ⌘P: one list of everything in the game, and where opening something puts the view |
+| [groups.md](groups.md) | Groups, a folder on disk: frames on the board and its list of everything, and the lists of maps, songs and sounds |
+| [layout.md](layout.md) | Where the lists, the tools, the palette and what is selected are on the editor's pages |
+| [code.md](code.md) | Folders in `actors/`, `services/` and `shaders/`, and the Code page's list of files, as VS Code's |
 | [ui.md](ui.md) | What the engine gives a game's UI, no engine pause |
 | [input.md](input.md) | A SNES pad named by position, pointers, touch controls |
 | [online.md](online.md) | Online coop by streaming, the meeting point, never billed |
 | [music.md](music.md) | Recorded instruments, the Music page |
-| [sound-effects.md](sound-effects.md) | Drawn, synthesized sound effects, the Sounds page |
+| [sound-effects.md](sound-effects.md) | Sound effects drawn with samples, the Sounds page |
 | [tiles.md](tiles.md) | Tilesets, animated tiles, autotiles, layers, the eraser |
 | [store.md](store.md) | The store: items copied into a game, its colors, names, tags, layers and maps, licenses, code |
 | [drawing.md](drawing.md) | The game's screen on WebGL2, `render.ts`, shaders, game and display pixels, shadows as the game's |

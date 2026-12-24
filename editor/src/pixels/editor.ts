@@ -29,7 +29,9 @@ import {
   type Rect,
 } from '../bitmap'
 import type { BoardFile, Placements } from '../board'
-import { Layout, overlaps, resizeRect, resolveOverlaps, type Corner } from '../layout'
+import { Layout, boundsOf, overlaps, resizeRect, type Corner } from '../layout'
+import { groupKey, groupOfKey } from '../grouping'
+import { adopt, drop, dropGroup, groupAt, groupUnder, newSpot, obstacles, putIn, repack, setFrame, tidy, walls, type Arrangement } from './groups'
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from '../color'
 import { History } from '../history'
 import { MAX_ART_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type SpriteMeta, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
@@ -71,6 +73,10 @@ export interface Placed {
   y: number
   /** Animation frame being edited. */
   frame: number
+  /** The group it is in, "" for none: the frame it was dropped in (see groups.ts). */
+  group: string
+  /** The group its files are in. Another than `group`: it was moved here, and is not saved yet. */
+  folder: string
 }
 
 /** One place the linked pixels are: frame `f` of a sprite (tileset, font), at (x, y) in it. */
@@ -138,6 +144,8 @@ type Change =
   | { kind: 'palette'; before: PaletteState; after: PaletteState }
   | { kind: 'pixels'; name: string; f: number; before: Bitmap; after: Bitmap }
   | { kind: 'place'; name: string; from: Point; to: Point }
+  /** A group's frame: made (no `before`), taken away (no `after`), moved or resized. */
+  | { kind: 'frame'; group: string; before: Rect | null; after: Rect | null }
   | { kind: 'frames'; name: string; before: FrameState; after: FrameState }
   | { kind: 'origin'; name: string; before: Point | null; after: Point | null }
   | { kind: 'points'; name: string; before: (FramePoints | undefined)[]; after: (FramePoints | undefined)[] }
@@ -174,10 +182,24 @@ type Drag =
   /** The Box tool on a sprite: the box of `tag` on the frame shown, or on every frame when the sprite has none of that tag. */
   | { kind: 'spriteBox'; before: (SpriteBox[] | undefined)[]; tag: number; every: boolean; start: Point; moved: boolean }
   | { kind: 'place'; name: string; start: Point; origin: Point }
+  /** A group moved with all it holds, from the board as it was. */
+  | { kind: 'group'; group: string; start: Point; origin: Rect; items: [name: string, at: Point][] }
+  | { kind: 'groupResize'; group: string; corner: Corner; start: Point; origin: Rect }
+  /** A new group's frame, drawn on the empty board. */
+  | { kind: 'draw'; start: Point }
   | { kind: 'resize'; name: string; corner: Corner; start: Point; origin: Rect; frames: Bitmap[]; rect: Rect }
+
+/** The smallest frame of a group, in sprite pixels: a click on the board draws none. */
+const SMALLEST_GROUP = 8
 
 export class Editor extends Model {
   readonly sprites = new Map<string, Placed>()
+  /** Each group's frame on the board, by its name. */
+  readonly groups = new Map<string, Rect>()
+  /** Counts the changes of the groups and of who is in them, for the list to follow. */
+  groupRevision = 0
+  /** The frame being drawn for a new group, until it has its name. */
+  draft: Rect | null = null
   active: string | null = null
   tool: ToolId = 'pencil'
   color: Color
@@ -251,6 +273,8 @@ export class Editor extends Model {
   onLayers: (layers: LayerSettings) => void = () => {}
   /** A sprite moved, the board color or the palette's rows changed (to save board.json). */
   onMoved: () => void = () => {}
+  /** A frame was drawn on the board (`draft`): it is asked its name. */
+  onDraft: (frame: Rect) => void = () => {}
   /** The palette changed, by `changePalette` or by undoing or redoing it (to save it and show it). */
   onPalette: (palette: PaletteState) => void = () => {}
   /** Undo touched a sprite that may be off screen. */
@@ -329,7 +353,10 @@ export class Editor extends Model {
     return this.history.canRedo
   }
 
+  /** Where a sprite, a tileset, a font or a group (by its key, see groups.ts) is on the board. */
   rectOf(name: string): Rect | null {
+    const group = groupOfKey(name)
+    if (group !== null) return this.groups.get(group) ?? null
     const pl = this.sprites.get(name)
     if (!pl) return null
     const b = pl.sprite.frames[0]
@@ -337,7 +364,7 @@ export class Editor extends Model {
   }
 
   bounds(): Rect | null {
-    return this.layout.bounds()
+    return boundsOf([this.layout.bounds(), ...this.groups.values()].filter((r) => r !== null))
   }
 
   /** Names in drawing order: alphabetical, active sprite last (on top). */
@@ -350,30 +377,236 @@ export class Editor extends Model {
     return this.layout.hitTest(p, this.active)
   }
 
-  /** Corner being dragged to resize a sprite, if any. */
+  /** Corner being dragged to resize a sprite or a group, if any. */
   get resizeCorner(): Corner | null {
-    return this.drag?.kind === 'resize' ? this.drag.corner : null
+    return this.drag?.kind === 'resize' || this.drag?.kind === 'groupResize' ? this.drag.corner : null
   }
 
-  /** True while a sprite being moved sits on another one (it will be pushed aside). */
+  /** True while a sprite or a group being moved sits on another one (it will be pushed aside). */
   get placeBlocked(): boolean {
     const d = this.drag
+    if (d?.kind === 'group') {
+      const r = this.groups.get(d.group)!
+      return obstacles(this.arrangement(), groupKey(d.group)).some((o) => overlaps(r, o))
+    }
     return d?.kind === 'place' && this.layout.blocked(d.name)
+  }
+
+  /** The key of the group being moved, or resized by a corner, if any. */
+  get draggedGroup(): string | null {
+    const d = this.drag
+    return d?.kind === 'group' || d?.kind === 'groupResize' ? groupKey(d.group) : null
+  }
+
+  /** The group being moved or resized, or the one what is being moved would join. */
+  get heldGroup(): string | null {
+    const d = this.drag
+    if (d?.kind === 'group' || d?.kind === 'groupResize') return d.group
+    return d?.kind === 'place' ? groupUnder(this.groups, this.rectOf(d.name)!) || null : null
+  }
+
+  /** What has corners to drag, with the Move tool: the groups, then the sprites over them. */
+  resizable(): string[] {
+    return this.tool === 'move' ? [...[...this.groups.keys()].map(groupKey), ...this.drawOrder()] : []
+  }
+
+  // --- Groups (groups.ts)
+
+  /** A copy of where everything is, for groups.ts to change. */
+  private arrangement(): Arrangement {
+    return { items: [...this.sprites].map(([name, pl]) => ({ name, rect: this.rectOf(name)!, group: pl.group })), frames: new Map(this.groups) }
+  }
+
+  /** Shows a board changed by groups.ts; what changed, for undo. */
+  private arrange(b: Arrangement): Change[] {
+    const changes: Change[] = []
+    for (const { name, rect, group } of b.items) {
+      const pl = this.sprites.get(name)!
+      if (pl.group !== group) this.groupRevision++
+      pl.group = group
+      if (pl.x === rect.x && pl.y === rect.y) continue
+      changes.push({ kind: 'place', name, from: { x: pl.x, y: pl.y }, to: { x: rect.x, y: rect.y } })
+      pl.x = rect.x
+      pl.y = rect.y
+    }
+    for (const group of new Set([...this.groups.keys(), ...b.frames.keys()])) {
+      const before = this.groups.get(group) ?? null
+      const after = b.frames.get(group) ?? null
+      if (before && after && before.x === after.x && before.y === after.y && before.w === after.w && before.h === after.h) continue
+      changes.push({ kind: 'frame', group, before, after })
+      this.setGroup(group, after)
+    }
+    return changes
+  }
+
+  private setGroup(group: string, frame: Rect | null) {
+    this.groupRevision++
+    if (frame) this.groups.set(group, frame)
+    else this.groups.delete(group)
+  }
+
+  /** Keeps what a change of the board did as one step of undo, and saves it. */
+  private moved(items: Change[]) {
+    if (items.length) {
+      this.history.push(items.length === 1 ? items[0] : { kind: 'group', items })
+      this.onMoved()
+    }
+    this.emit()
+  }
+
+  /** Who is in which group, by where everything is: after an undo. */
+  private regroup() {
+    this.groupRevision++
+    for (const [name, pl] of this.sprites) pl.group = groupUnder(this.groups, this.rectOf(name)!)
+  }
+
+  /** The group whose frame is under a board point, or null. */
+  groupAt(p: Point): string | null {
+    return groupAt(this.groups, p) || null
+  }
+
+  /** What was moved to a group here, or out of one, and its group: the files to move. */
+  toFile(): Map<string, string> {
+    return new Map([...this.sprites].filter(([, pl]) => pl.group !== pl.folder).map(([name, pl]) => [name, pl.group]))
+  }
+
+  /** The files of these are in these groups now. */
+  filed(groups: ReadonlyMap<string, string>) {
+    for (const [name, group] of groups) {
+      const pl = this.sprites.get(name)
+      if (pl) pl.folder = group
+    }
+  }
+
+  /** A free spot on the board for something new (see `newSpot`). */
+  newSpot(w: number, h: number, near: Point, group?: string): Point {
+    return newSpot(this.arrangement(), w, h, near, group)
+  }
+
+  /** Puts everything in the group its folder says (see `adopt`). Not undoable. Returns true if anything moved. */
+  adoptGroups(groupOf: (name: string) => string): boolean {
+    const b = this.arrangement()
+    adopt(b, groupOf)
+    for (const [name, pl] of this.sprites) pl.folder = groupOf(name)
+    const changed = this.arrange(b).length > 0
+    if (changed) this.emit()
+    return changed
+  }
+
+  /**
+   * The files of one are in this group on disk: another app moved them, or made them there
+   * (`isNew`). The board follows, unless it was moved here too: its save then moves the files.
+   * Only this one: the others may be on their way, here or on disk. Returns true if anything moved.
+   */
+  adoptGroup(name: string, group: string, isNew = false): boolean {
+    const pl = this.sprites.get(name)!
+    const movedHere = !isNew && pl.group !== pl.folder
+    pl.folder = group
+    if (movedHere || pl.group === group) return false
+    const b = this.arrangement()
+    adopt(b, (n) => (n === name ? group : this.sprites.get(n)!.group))
+    this.arrange(b)
+    this.emit()
+    return true
+  }
+
+  /** Makes a group of a frame of the board, with what is in it (see `setFrame`). */
+  addGroup(group: string, frame: Rect) {
+    const b = this.arrangement()
+    setFrame(b, group, frame)
+    this.moved(this.arrange(b))
+  }
+
+  /** Moves things to a group, or out of theirs (""), as one step of undo (see `putIn`). */
+  moveToGroup(names: readonly string[], group: string) {
+    const b = this.arrangement()
+    putIn(b, names.filter((n) => this.sprites.has(n)), group)
+    this.moved(this.arrange(b))
+  }
+
+  /** Packs what a group holds in a small square, as one step of undo (see `repack`). */
+  repackGroup(group: string) {
+    if (!this.groups.has(group)) return
+    const b = this.arrangement()
+    repack(b, group)
+    this.moved(this.arrange(b))
+  }
+
+  /** Takes a group's frame away: what it held stays where it is, in no group. */
+  ungroup(group: string) {
+    const before = this.groups.get(group)
+    if (!before) return
+    this.setGroup(group, null)
+    for (const pl of this.sprites.values()) if (pl.group === group) pl.group = ''
+    this.moved([{ kind: 'frame', group, before, after: null }])
+  }
+
+  /** Not a step of undo, as a sprite renamed is not: the history follows it. */
+  renameGroup(from: string, to: string) {
+    const frame = this.groups.get(from)
+    if (!frame) return
+    this.setGroup(from, null)
+    this.setGroup(to, frame)
+    for (const pl of this.sprites.values()) if (pl.group === from) pl.group = to
+    this.history.rewrite((c) => eachChange(c, (c) => (c.kind === 'frame' && c.group === from ? { ...c, group: to } : c)))
+    this.onMoved()
+    this.emit()
+  }
+
+  /** Starts moving a group with all it holds (Move tool, by its frame or its name). */
+  grabGroup(group: string, p: Point) {
+    const origin = this.groups.get(group)
+    if (this.drag || !origin) return
+    const items = [...this.sprites].filter(([, pl]) => pl.group === group).map(([name, pl]) => [name, { x: pl.x, y: pl.y }] as [string, Point])
+    this.drag = { kind: 'group', group, start: { x: p.x, y: p.y }, origin, items }
+    this.emit()
+  }
+
+  /** Shows the group being dragged, moved by (dx, dy). */
+  private shiftGroup(d: Extract<Drag, { kind: 'group' }>, dx: number, dy: number) {
+    this.groups.set(d.group, { ...d.origin, x: d.origin.x + dx, y: d.origin.y + dy })
+    for (const [name, at] of d.items) {
+      const pl = this.sprites.get(name)
+      if (pl) Object.assign(pl, { x: at.x + dx, y: at.y + dy })
+    }
+  }
+
+  /** A group's frame while a corner of it is dragged: it keeps what it holds, and stops against the other groups. */
+  private resizedGroup(d: Extract<Drag, { kind: 'groupResize' }>, p: Point): Rect {
+    const o = d.origin
+    const held = boundsOf([...this.sprites].filter(([, pl]) => pl.group === d.group).map(([name]) => this.rectOf(name)!))
+    const min = { w: SMALLEST_GROUP, h: SMALLEST_GROUP }
+    if (held) {
+      min.w = d.corner[1] === 'w' ? o.x + o.w - held.x : held.x + held.w - o.x
+      min.h = d.corner[0] === 'n' ? o.y + o.h - held.y : held.y + held.h - o.y
+    }
+    const others = [...this.groups].filter(([name]) => name !== d.group).map(([, r]) => r)
+    return resizeRect(o, d.corner, p.x - d.start.x, p.y - d.start.y, others, { min })
+  }
+
+  /** The frame drawn from `start` to `p`, stopped by the groups there are. */
+  private drawnFrame(start: Point, p: Point): Rect {
+    const corner = `${p.y < start.y ? 'n' : 's'}${p.x < start.x ? 'w' : 'e'}` as Corner
+    return resizeRect({ x: start.x, y: start.y, w: 1, h: 1 }, corner, p.x - start.x, p.y - start.y, [...this.groups.values()])
   }
 
   /** Separates sprites that overlap (board.json edited by hand, older boards).
    * Not undoable. Returns true if anything moved. */
   untangle(): boolean {
-    const names = [...this.sprites.keys()].sort()
-    const moved = resolveOverlaps([], names.map((name) => ({ name, rect: this.rectOf(name)! })))
-    for (const [name, p] of moved) this.sprites.get(name)!.x = p.x, this.sprites.get(name)!.y = p.y
-    if (moved.size) this.emit()
-    return moved.size > 0
+    const b = this.arrangement()
+    tidy(b, null)
+    const moved = this.arrange(b).length > 0
+    if (moved) this.emit()
+    return moved
   }
 
   /** Puts the sprites where board.json says, now that it changed on disk (not undoable,
    * like `untangle`). The places of sprites the board does not show are kept. */
-  placeAll(placements: Placements) {
+  placeAll(placements: Placements, groups: ReadonlyMap<string, Rect> = this.groups) {
+    const frames = [...groups]
+    this.groupRevision++
+    this.groups.clear()
+    for (const [name, r] of frames) this.groups.set(name, r)
     for (const [name, p] of placements) {
       const pl = this.sprites.get(name)
       if (pl) {
@@ -396,7 +629,7 @@ export class Editor extends Model {
   boardFile(): BoardFile {
     const placements = this.placements()
     for (const [name, p] of this.unread) if (!placements.has(name)) placements.set(name, p)
-    return { placements, background: this.background, paletteRows: this.paletteRows }
+    return { placements, groups: new Map(this.groups), background: this.background, paletteRows: this.paletteRows }
   }
 
   placements(): Placements {
@@ -404,7 +637,23 @@ export class Editor extends Model {
   }
 
   addSprite(sprite: Sprite, x: number, y: number) {
-    this.sprites.set(sprite.name, { sprite, x, y, frame: 0 })
+    this.sprites.set(sprite.name, { sprite, x, y, frame: 0, group: '', folder: '' })
+    this.sprites.get(sprite.name)!.group = groupUnder(this.groups, this.rectOf(sprite.name)!)
+    this.emit()
+  }
+
+  /**
+   * Puts something new in a group, or in none (""), near a point (its top left): a full group's
+   * frame grows to hold it. Not undoable, as making it is not.
+   */
+  addTo(sprite: Sprite, group: string, near: Point) {
+    const { width, height } = sprite.frames[0]
+    const spot = this.newSpot(width, height, near, group)
+    this.addSprite(sprite, spot.x, spot.y)
+    if (this.sprites.get(sprite.name)!.group === group) return
+    const b = this.arrangement()
+    putIn(b, [sprite.name], group)
+    this.arrange(b)
     this.emit()
   }
 
@@ -427,6 +676,8 @@ export class Editor extends Model {
     if (!pl) return
     this.sprites.delete(from)
     pl.sprite.name = to
+    // Its files are new ones, in no group until the board is saved.
+    pl.folder = ''
     this.sprites.set(to, pl)
     if (this.active === from) this.active = to
     for (const c of this.link?.copies ?? []) if (c.name === from) c.name = to
@@ -749,7 +1000,10 @@ export class Editor extends Model {
     if (this.drag) return
     if (this.tool === 'move') {
       const name = this.hitTest(p)
+      const group = name ? null : this.groupAt(p)
       if (name) this.grab(name, p)
+      else if (group) this.grabGroup(group, p)
+      else this.drag = { kind: 'draw', start: { x: p.x, y: p.y } }
       return
     }
     this.stop()
@@ -873,6 +1127,12 @@ export class Editor extends Model {
   /** Starts resizing a sprite by one of its corners (Move tool). The
    * opposite corner stays in place; drawn pixels stay where they are. */
   startResize(name: string, corner: Corner, p: Point) {
+    const group = groupOfKey(name)
+    if (group !== null) {
+      const origin = this.groups.get(group)
+      if (!this.drag && origin) this.drag = { kind: 'groupResize', group, corner, start: { x: p.x, y: p.y }, origin }
+      return this.emit()
+    }
     if (this.drag || !this.sprites.has(name)) return
     this.activate(name)
     const pl = this.sprites.get(name)!
@@ -900,6 +1160,14 @@ export class Editor extends Model {
     this.emit()
   }
 
+  /** What stops a sprite growing: the others and, in a group, its frame. */
+  private around(name: string): Rect[] {
+    const { group } = this.sprites.get(name)!
+    const b = this.arrangement()
+    if (!group) return obstacles(b, name)
+    return [...b.items.filter((i) => i.group === group && i.name !== name).map((i) => i.rect), ...walls(this.groups.get(group)!, MAX_ART_SIZE)]
+  }
+
   /** New footprint while dragging a corner: at least 1×1 (a tile, for a tileset; a cell,
    * for a font), at most MAX_ART_SIZE, and stopped by the other sprites (they may touch). A
    * tileset keeps its width (TILESET_COLUMNS tiles): only its rows change. A font keeps its
@@ -908,13 +1176,13 @@ export class Editor extends Model {
     if (isFont(d.name)) {
       const step = { w: FONT_COLUMNS, h: FONT_ROWS }
       const max = { w: Math.floor(MAX_ART_SIZE / FONT_COLUMNS) * FONT_COLUMNS, h: Math.floor(MAX_ART_SIZE / FONT_ROWS) * FONT_ROWS }
-      return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), { step, min: step, max })
+      return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.around(d.name), { step, min: step, max })
     }
     // A tileset is whole tiles: its edges move a tile at a time.
     const tileset = isTileset(d.name)
     const step = tileset ? this.tileSize : 1
     const most = Math.floor(MAX_ART_SIZE / step) * step
-    return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.layout.others(d.name), {
+    return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.around(d.name), {
       step,
       min: { w: tileset ? d.origin.w : step, h: step },
       max: { w: tileset ? d.origin.w : most, h: most },
@@ -966,6 +1234,18 @@ export class Editor extends Model {
         pl.x = d.origin.x + p.x - d.start.x
         pl.y = d.origin.y + p.y - d.start.y
       }
+      return this.emit()
+    }
+    if (d.kind === 'group') {
+      this.shiftGroup(d, p.x - d.start.x, p.y - d.start.y)
+      return this.emit()
+    }
+    if (d.kind === 'groupResize') {
+      this.groups.set(d.group, this.resizedGroup(d, p))
+      return this.emit()
+    }
+    if (d.kind === 'draw') {
+      this.draft = this.drawnFrame(d.start, p)
       return this.emit()
     }
     if (d.kind === 'resize') {
@@ -1023,13 +1303,33 @@ export class Editor extends Model {
     if (!d) return
     if (d.kind === 'place') {
       const pl = this.sprites.get(d.name)
-      // Sprites never overlap (they may touch): closest free spot.
-      if (pl) Object.assign(pl, this.layout.settle(d.name))
-      if (pl && (pl.x !== d.origin.x || pl.y !== d.origin.y)) {
-        this.history.push({ kind: 'place', name: d.name, from: d.origin, to: { x: pl.x, y: pl.y } })
-        this.onMoved()
-      }
-      return this.emit()
+      if (!pl) return this.emit()
+      // Sprites never overlap (they may touch): closest free spot, in the group it is dropped in.
+      const group = groupUnder(this.groups, this.rectOf(d.name)!)
+      const b = this.arrangement()
+      if (!drop(b, d.name)) this.onMessage(`No room left in “${group}”: drag a corner of its frame to make it larger`)
+      Object.assign(pl, d.origin)
+      return this.moved(this.arrange(b))
+    }
+    if (d.kind === 'group') {
+      const b = this.arrangement()
+      dropGroup(b, d.group)
+      this.shiftGroup(d, 0, 0)
+      return this.moved(this.arrange(b))
+    }
+    if (d.kind === 'groupResize') {
+      const frame = this.groups.get(d.group)!
+      this.groups.set(d.group, d.origin)
+      if (frame.x === d.origin.x && frame.y === d.origin.y && frame.w === d.origin.w && frame.h === d.origin.h) return this.emit()
+      return this.addGroup(d.group, frame)
+    }
+    if (d.kind === 'draw') {
+      const frame = this.draft
+      const large = frame && !p.cancelled && frame.w >= SMALLEST_GROUP && frame.h >= SMALLEST_GROUP
+      if (!large) this.draft = null
+      this.emit()
+      if (large) this.onDraft(frame)
+      return
     }
     if (d.kind === 'resize') {
       // Back to the original, then resize for real (one undo step).
@@ -2436,7 +2736,18 @@ export class Editor extends Model {
     if (c.kind === 'group') {
       const items = undo ? [...c.items].reverse() : c.items
       for (const item of items) this.apply(item, undo, false)
+      this.regroup()
       return this.emit()
+    }
+    if (c.kind === 'frame') {
+      this.setGroup(c.group, undo ? c.before : c.after)
+      this.onMoved()
+      if (single) {
+        this.regroup()
+        this.onReveal(groupKey(c.group))
+        this.emit()
+      }
+      return
     }
     if (c.kind === 'palette') {
       this.setPaletteState(undo ? c.before : c.after)
@@ -2497,6 +2808,7 @@ export class Editor extends Model {
       this.onMoved()
     }
     if (single) {
+      if (c.kind === 'place') this.regroup()
       // Show what was undone: make that sprite active, and visible.
       this.activate(c.name)
       if (c.kind === 'pixels') pl.frame = Math.min(c.f, pl.sprite.frames.length - 1)
@@ -2585,20 +2897,10 @@ export class Editor extends Model {
       pl.y -= oy
       items.push({ kind: 'place', name, from, to: { x: pl.x, y: pl.y } })
     }
-    // A bigger sprite pushes aside the neighbours it now covers.
-    const mine = this.rectOf(name)!
-    const others = [...this.sprites.keys()].filter((n) => n !== name).sort()
-    const covered = others.filter((n) => overlaps(mine, this.rectOf(n)!))
-    const pushed = resolveOverlaps(
-      [mine, ...others.filter((n) => !covered.includes(n)).map((n) => this.rectOf(n)!)],
-      covered.map((n) => ({ name: n, rect: this.rectOf(n)! })),
-    )
-    for (const [n, p] of pushed) {
-      const other = this.sprites.get(n)!
-      const from = { x: other.x, y: other.y }
-      Object.assign(other, p)
-      items.push({ kind: 'place', name: n, from, to: { x: other.x, y: other.y } })
-    }
+    // A bigger sprite pushes aside the neighbours it now covers, and its group's frame holds it.
+    const b = this.arrangement()
+    tidy(b, name)
+    items.push(...this.arrange(b))
     if (items.length > 1) this.onMoved()
     this.history.push({ kind: 'group', items })
     this.onEdit(name)
@@ -2696,7 +2998,7 @@ function sameState(a: SpriteState, b: SpriteState) {
 
 function renameChange(c: Change, rename: (name: string) => string | null): Change | null {
   return eachChange(c, (c) => {
-    if (c.kind === 'palette') return c
+    if (c.kind === 'palette' || c.kind === 'frame') return c
     const name = rename(c.name)
     return name === null ? null : { ...c, name }
   })

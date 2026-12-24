@@ -1,8 +1,8 @@
 // The inspector: what an actor's header declares, one row each, to set its values in the
 // editor. The world page uses it for the actors selected on the maps (each one alone).
 //
-// Each row shows the value the game will see. A value set here has its name in bold, and ↺
-// next to it to clear it (the code's default comes back): nothing else marks it.
+// Each row shows the value the game will see. A value set here has its name bright, the
+// others quiet, and, under the pointer, ↺ next to it to clear it (the code's default comes back).
 //
 // A row is selected by clicking it (its name too: no keyboard comes up on a touch screen) or a
 // field of it: the row being worked on, lit softly across the panel (fainter on hover).

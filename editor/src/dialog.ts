@@ -94,19 +94,6 @@ export async function confirmDialog(title: string, message: string, ok: string, 
   return res === 'ok'
 }
 
-/**
- * Asks for a name, starting from `value` (selected): the name typed, trimmed, or null when
- * cancelled. `error` says what is wrong with a name, or null, and keeps the dialog open.
- */
-export async function askName(title: string, value: string, action: string, error: (name: string) => string | null, label = 'Name'): Promise<string | null> {
-  const input = textField({ value })
-  const res = await openDialog(title, h('div', { className: 'fields' }, h('label', {}, label, input)), [
-    { label: 'Cancel', value: 'cancel' },
-    { label: action, value: 'ok', kind: 'primary' },
-  ], () => error(input.value.trim()))
-  return res === 'ok' ? input.value.trim() : null
-}
-
 let toastTimer = 0
 
 /**

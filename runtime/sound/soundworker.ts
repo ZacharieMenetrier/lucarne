@@ -3,11 +3,12 @@
 // two frames.
 
 import { renderSound, type Sound } from './sfx'
+import type { Instrument } from './sound'
 
-self.onmessage = (e: MessageEvent<{ name: string; sound: Sound; count: number }>) => {
-  const { name, sound, count } = e.data
+self.onmessage = (e: MessageEvent<{ name: string; sound: Sound; samples: Map<string, Instrument>; count: number }>) => {
+  const { name, sound, samples, count } = e.data
   for (let i = 0; i < count; i++) {
-    const data = renderSound(sound)
+    const data = renderSound(sound, (n) => samples.get(n))
     if (data) postMessage({ name, data }, { transfer: [data.buffer] })
   }
 }

@@ -7,6 +7,7 @@
 import { TRANSPARENT, colorToCss, hexToColor, type Color } from '../color'
 import { Bitmap, blit, type Point } from '../bitmap'
 import type { Editor } from './editor'
+import { groupKey } from '../grouping'
 import { toImageData } from '../png'
 import { AUTOTILE_SIZE, pieceMask, type AutotileFormat } from '../../../runtime/autotiles'
 import { isFont, isStill, isTileset, originOf, tileLayerName } from '../sprite'
@@ -21,8 +22,8 @@ import { Viewport, isLight, markLayer } from '../viewport'
 export { MAX_ZOOM, MIN_ZOOM } from '../viewport'
 
 /** Lines and text that stay visible on the board color. */
-const ON_DARK = { outline: 'rgba(255, 255, 255, 0.08)', active: 'rgba(255, 255, 255, 0.24)', grid: 'rgba(255, 255, 255, 0.07)', check: 'rgba(255, 255, 255, 0.05)', cursor: '#ffffff', handle: 'rgba(255, 255, 255, 0.35)', font: '#ffffff', guide: 'rgba(255, 255, 255, 0.16)' }
-const ON_LIGHT = { outline: 'rgba(0, 0, 0, 0.1)', active: 'rgba(0, 0, 0, 0.3)', grid: 'rgba(0, 0, 0, 0.09)', check: 'rgba(0, 0, 0, 0.06)', cursor: '#000000', handle: 'rgba(0, 0, 0, 0.35)', font: '#000000', guide: 'rgba(0, 0, 0, 0.18)' }
+const ON_DARK = { outline: 'rgba(255, 255, 255, 0.08)', active: 'rgba(255, 255, 255, 0.24)', grid: 'rgba(255, 255, 255, 0.07)', check: 'rgba(255, 255, 255, 0.05)', cursor: '#ffffff', handle: 'rgba(255, 255, 255, 0.35)', font: '#ffffff', guide: 'rgba(255, 255, 255, 0.16)', group: 'rgba(255, 255, 255, 0.05)', name: 'rgba(255, 255, 255, 0.6)' }
+const ON_LIGHT = { outline: 'rgba(0, 0, 0, 0.1)', active: 'rgba(0, 0, 0, 0.3)', grid: 'rgba(0, 0, 0, 0.09)', check: 'rgba(0, 0, 0, 0.06)', cursor: '#000000', handle: 'rgba(0, 0, 0, 0.35)', font: '#000000', guide: 'rgba(0, 0, 0, 0.18)', group: 'rgba(0, 0, 0, 0.05)', name: 'rgba(0, 0, 0, 0.6)' }
 
 const DANGER = '#e0566b'
 /** The origin's handle: the editor's accent. */
@@ -48,6 +49,8 @@ export class View extends Viewport {
   private cache = new WeakMap<Bitmap, HTMLCanvasElement>()
   /** Where each sprite not being edited has see-through pixels, in its pixels (null: none). */
   private seeThroughAreas = new WeakMap<Bitmap, Path2D | null>()
+  /** Where each group's name is written, in canvas pixels, as last drawn. */
+  private names: { group: string; x: number; y: number; w: number; h: number }[] = []
   /** A font's image in the board's ink color, by its image (and that color). */
   private fontInk = new WeakMap<Bitmap, { color: string; bmp: Bitmap }>()
 
@@ -130,6 +133,8 @@ export class View extends Viewport {
       if (x > canvas.width || y > canvas.height || x + w < 0 || y + h < 0) return []
       return [{ name, pl, bmp, x, y, w, h }]
     })
+
+    this.drawGroups(ink, lw)
 
     for (const name of this.live.keys()) if (!editor.sprites.has(name)) this.live.delete(name)
     const blocked = editor.placeBlocked
@@ -297,7 +302,7 @@ export class View extends Viewport {
     }
 
     // Resize handles at the corners of every sprite (Move tool)
-    if (tool === 'move') this.drawHandles(visible.map((v) => v.name), editor.active, editor.resizeCorner, ink)
+    if (tool === 'move') this.drawHandles([...[...editor.groups.keys()].map(groupKey), ...visible.map((v) => v.name)], editor.draggedGroup ?? editor.active, editor.resizeCorner, ink)
 
     // Linked copies: the board dims around them, so every place the pixels are stands out;
     // those left out dim with the rest, a dashed line around them.
@@ -368,6 +373,51 @@ export class View extends Viewport {
     const sel = editor.selection
     const pl = editor.placed
     if (sel && pl) this.ants(this.ox + (pl.x + sel.x) * z, this.oy + (pl.y + sel.y) * z, sel.w * z, sel.h * z)
+  }
+
+  /**
+   * The groups, under what they hold: each a frame a little apart from the board, its name
+   * over its top left corner. The one what is being moved would join is outlined; red, one
+   * being moved over something. Last, the frame being drawn for a new one.
+   */
+  private drawGroups(ink: typeof ON_DARK, lw: number) {
+    const { ctx, editor, canvas, dpr } = this
+    const z = this.zoom
+    const held = editor.heldGroup
+    const blocked = editor.placeBlocked
+    this.names = []
+    ctx.font = `600 ${Math.round(12 * dpr)}px system-ui, sans-serif`
+    const frame = (r: { x: number; y: number; w: number; h: number }, stroke: string) => {
+      const [x, y, w, h] = [this.ox + r.x * z, this.oy + r.y * z, r.w * z, r.h * z]
+      ctx.fillStyle = ink.group
+      ctx.fillRect(x, y, w, h)
+      ctx.strokeStyle = stroke
+      ctx.lineWidth = lw
+      ctx.strokeRect(x - lw / 2, y - lw / 2, w + lw, h + lw)
+      return { x, y, w }
+    }
+    for (const [group, r] of editor.groups) {
+      const { x, y, w } = frame(r, group !== held ? ink.active : blocked && editor.draggedGroup ? DANGER : ACCENT)
+      if (x > canvas.width || y > canvas.height + 20 * dpr || x + w < 0 || y + r.h * z < 0) continue
+      const h = Math.round(18 * dpr)
+      const width = Math.min(ctx.measureText(group).width, w)
+      // Cut at the frame's width: a small group seen from far keeps its name to itself.
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(x, y - h, w, h)
+      ctx.clip()
+      ctx.fillStyle = group === held ? ink.cursor : ink.name
+      ctx.fillText(group, x, y - Math.round(6 * dpr))
+      ctx.restore()
+      this.names.push({ group, x, y: y - h, w: width, h })
+    }
+    if (editor.draft) frame(editor.draft, ACCENT)
+  }
+
+  /** The group whose name is written at a screen point, or null. */
+  groupNamed(clientX: number, clientY: number): string | null {
+    const d = this.toDevice(clientX, clientY)
+    return this.names.find((n) => d.x >= n.x && d.x <= n.x + n.w && d.y >= n.y && d.y <= n.y + n.h)?.group ?? null
   }
 
   /** The template of an autotile tileset whose top left is at (x, y), its tiles `t` canvas pixels wide (see runtime/autotiles.ts). */

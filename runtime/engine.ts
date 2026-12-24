@@ -62,7 +62,7 @@ export interface GameData {
   fonts?: FontData[]
   sounds?: SoundData[]
   songs?: SongEntry[]
-  /** The instruments the songs play with: the engine's, and the game's own over them. */
+  /** The instruments the songs and the sounds play with: the engine's, and the game's own over them. */
   instruments?: (name: string) => Instrument | undefined
   tilesets?: TilesetData[]
   maps?: MapData[]
@@ -107,7 +107,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   declareValues(undefined)
   setSprites(data.sprites ?? [])
   setFonts(data.fonts ?? [])
-  setSounds(data.sounds ?? [])
+  setSounds(data.sounds ?? [], data.instruments)
   setSongs(data.songs ?? [], data.instruments ?? (() => undefined))
   setMaps(settings.tileSize, data.tilesets ?? [], data.maps ?? [])
 }

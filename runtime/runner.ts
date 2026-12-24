@@ -67,6 +67,7 @@ export class Runner implements Watcher {
   private last = 0
   private lag = 0
   private _paused = false
+  /** The game has loaded: until then it can be paused, resumed and fitted, but runs and shows nothing. */
   private started = false
   private stopped = false
   private _scale = 1
@@ -140,7 +141,6 @@ export class Runner implements Watcher {
 
   /** Starts the game (steps 1 to 8): resolves once its first frame is drawn, or it failed. */
   async start(): Promise<void> {
-    this.started = true
     // Before the game's first update: a `net.join()` in a `create()` joins through this runner.
     // A start that fails or is stopped lets it go (`stop`).
     setWatcher(this)
@@ -154,6 +154,7 @@ export class Runner implements Watcher {
       return
     }
     if (this.stopped) return
+    this.started = true
     attachScreen(this.painter, this._scale)
     listenInput(this._paused ? null : this.surface)
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).

@@ -1,6 +1,8 @@
 {
-  "texture": "water",
+  "tempo": 60,
   "echo": "a-little",
-  "pitch": [10, null, 13, 12, null, null, 16, null, 14],
-  "volume": [17, 23, 20, 14, 23, 23, 18, 23, 12]
+  "instruments": {
+    "water": [10, null, null, null, 13, null, 12, null, null, null, null, null, 16, null, null, null, 14]
+  },
+  "volume": [17, 17, 23, 23, 20, 20, 14, 14, 23, 23, 23, 23, 18, 18, 23, 23, 12]
 }

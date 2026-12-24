@@ -1,8 +1,8 @@
 {
-  "texture": "noise",
-  "speed": "mid",
-  "glide": true,
+  "tempo": 20,
   "echo": "some",
-  "pitch": [8, 11, 14, 16, 15, 12, 9],
+  "instruments": {
+    "noise": [8, 11, 14, 16, 15, 12, 9]
+  },
   "volume": [8, 14, 20, 23, 21, 15, 8]
 }

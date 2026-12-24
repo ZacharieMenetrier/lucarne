@@ -5,8 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_TILE_SIZE } from '../runtime/game'
-import { DEFAULT_SCREEN, androidApp, appId } from '../server/android.mjs'
+import { androidApp, appId } from '../server/android.mjs'
 import { derParts, readFields } from '../server/aab.mjs'
 import { contentDigest, readStrings } from '../server/apk.mjs'
 import { decodePng, encodePng } from '../server/png.mjs'
@@ -109,9 +108,11 @@ describe('the Android app', () => {
   })
 
   it('is held the way its screen is', async () => {
-    expect(DEFAULT_SCREEN).toEqual({ columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS, tileSize: DEFAULT_TILE_SIZE })
     expect(manifestOf(await app()).orientation).toBe(6)
     expect(manifestOf(await app({ 'game.json': '{ "columns": 9, "rows": 16 }' })).orientation).toBe(7)
+    // As the engine reads them: columns past the limit are the default 20, a broken file is no file.
+    expect(manifestOf(await app({ 'game.json': '{ "columns": 300, "rows": 200 }' })).orientation).toBe(7)
+    expect(manifestOf(await app({ 'game.json': '{ "columns": 9, "rows"' })).orientation).toBe(6)
   })
 
   it('has the first frame of the sprite "icon" for icon, drawn larger by a whole number', async () => {

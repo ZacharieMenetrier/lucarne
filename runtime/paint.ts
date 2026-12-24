@@ -125,6 +125,8 @@ export class Quads {
 export interface ShaderData {
   name: string
   source: string
+  /** Its file, for its mistakes: shaders/<name>.glsl when left out. */
+  file?: string
 }
 
 /** What a game draws with besides its sprites: its shaders, and its palette for theirs. */

@@ -4,6 +4,7 @@
 
 import { withAlpha } from '../color'
 import { h, toast } from '../dialog'
+import { FONT, GUTTER, RULER, bindWheel, dragScroll, gridColors, sizeCanvas } from '../timeline'
 import type { Instruments } from './instruments'
 import type { Bars, MusicEditor } from './music'
 import type { MusicPlayer } from './musicplayer'
@@ -20,14 +21,14 @@ export interface SongGridHost {
   replay(): void
 }
 
-/** Each instrument's color, by its place in the song: no setting, always told apart. */
-const COLORS = ['#41a6f6', '#ffcd75', '#a7f070', '#ef7d57', '#73eff7', '#e0566b', '#c49cf2', '#94b0c2']
+/** Each instrument's color, by its place in the song: no setting, always told apart (past twelve
+ * instruments, more than a song has, they come again). */
+const COLORS = ['#41a6f6', '#ffcd75', '#a7f070', '#ef7d57', '#73eff7', '#e0566b', '#c49cf2', '#94b0c2', '#ff8fc8', '#2fae74', '#6f78f0', '#b98c5c']
 export const instrumentColor = (i: number) => COLORS[i % COLORS.length]
 
-/** The grid's sizes, in CSS pixels. */
-const RULER = 28
-/** The keyboard on the left: wide enough for a piano's keys, and the drums' names. */
-const GUTTER = 72
+// The grid's sizes, in CSS pixels (the ruler and the margin: timeline.ts).
+/** A drum's color in the margin: a dot, as a square would read as a hit before the first bar. */
+const DOT = 8
 const ROW = 14
 const LANE = 28
 const MIN_STEP = 6
@@ -36,15 +37,6 @@ const MAX_STEP = 48
 const EDGE = 6
 /** CSS pixels a pointer moves on the ruler before a click becomes a drag (selecting bars). */
 const DRAG = 4
-/**
- * Dragging this close to an edge of the grid (CSS pixels), or past it, scrolls it: slowly at
- * the edge, faster further out. Inside the edge, so that it works full screen too, where the
- * pointer cannot leave the window.
- */
-const SCROLL_ZONE = 24
-/** Pixels scrolled per frame, for each pixel into the zone; and at most. */
-const SCROLL_RATE = 0.4
-const SCROLL_MAX = 40
 /**
  * The + and − buttons in the ruler, at the right end of the flag's bar (of the bars selected):
  * their size, and where each starts before that end (CSS pixels).
@@ -58,9 +50,6 @@ const ROWS = HIGHEST - LOWEST + 1
 /** The black keys, by their place in the octave from C: their rows are a little darker. */
 const BLACK = new Set([1, 3, 6, 8, 10])
 const isBlack = (pitch: number) => BLACK.has(pitch % 12)
-/** The grid's text: the editor's font. */
-const FONT = "500 10px 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
-
 /** What is under a point of the grid. */
 type Hit =
   | { area: 'ruler'; step: number }
@@ -85,6 +74,7 @@ export class SongGrid {
   sy = 0
   private stepWidth = 18
   private drag: Drag | null = null
+  /** Its step is -1 on a note's name, in the margin. */
   private hover: { step: number; pitch: number | null; lane: number | null } | null = null
   /** The instrument hovered in the list: its notes are shown in its color. */
   private shown: number | null = null
@@ -194,7 +184,7 @@ export class SongGrid {
     return { area: x < GUTTER ? 'keys' : 'notes', step, pitch: Math.max(LOWEST, Math.min(HIGHEST, pitch)) }
   }
 
-  private local(e: PointerEvent | WheelEvent) {
+  private local(e: PointerEvent) {
     const r = this.canvas.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
@@ -205,6 +195,8 @@ export class SongGrid {
     const c = this.canvas
     c.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return
+      // Writing notes takes the keyboard from the songs' list: its keys act on its rows.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       const p = this.local(e)
       // A mouse is one pointer: one left behind (its release lost) must not make this a pinch.
       if (e.pointerType !== 'touch') {
@@ -216,13 +208,10 @@ export class SongGrid {
         c.setPointerCapture(e.pointerId)
       } catch {}
       // Two fingers: the grid scrolls, whatever the tool.
-      if (this.pointers.size === 2) {
+      if (this.pointers.size > 1) {
         if (this.drag && this.drag.kind !== 'pan') this.editor.end()
-        const m = this.middle()
-        this.drag = { kind: 'pan', x: m.x, y: m.y, sx: this.sx, sy: this.sy }
-        return
+        return this.startPan()
       }
-      if (this.pointers.size > 2) return
       this.down(p.x, p.y, e)
     })
     c.addEventListener('pointermove', (e) => {
@@ -245,7 +234,9 @@ export class SongGrid {
     const up = (e: PointerEvent) => {
       this.pointers.delete(e.pointerId)
       if (this.drag?.kind === 'pan') {
-        if (!this.pointers.size) this.drag = null
+        // One of them lifted, the others go on from where the grid is.
+        if (this.pointers.size) this.startPan()
+        else this.drag = null
         return
       }
       if (this.drag) this.endDrag()
@@ -261,34 +252,17 @@ export class SongGrid {
       this.barButton = null
       this.draw()
     })
-    c.addEventListener('wheel', (e) => {
-      e.preventDefault()
-      const p = this.local(e)
-      if (pinch && e.ctrlKey) return // Safari: already zoomed by gesturechange
-      if (e.ctrlKey || e.metaKey) {
-        // Pinch (other browsers) or ⌘ + wheel.
-        return this.zoomAt(this.stepWidth * Math.exp(-e.deltaY * 0.01), p.x)
-      } else {
+    bindWheel(c, {
+      width: () => this.stepWidth,
+      zoom: (width, x) => this.zoomAt(width, x),
+      scroll: (e) => {
         this.sx += e.shiftKey ? e.deltaY : e.deltaX
         if (!e.shiftKey) this.sy += e.deltaY
-      }
-      this.clampScroll()
-      this.draw()
-    }, { passive: false })
-
-    // Safari (macOS) reports a trackpad pinch as GestureEvents with a cumulative `scale`,
-    // not as ctrl + wheel. On a touch screen the fingers are touch pointers already: ignored here.
-    type SafariGesture = Event & { scale: number; clientX: number; clientY: number }
-    let pinch: { width: number; x: number } | null = null
-    c.addEventListener('gesturestart', (e) => {
-      if (this.pointers.size) return
-      const g = e as SafariGesture
-      pinch = { width: this.stepWidth, x: g.clientX - c.getBoundingClientRect().left }
+        this.clampScroll()
+        this.draw()
+      },
+      touched: () => this.pointers.size > 0,
     })
-    c.addEventListener('gesturechange', (e) => {
-      if (pinch && !this.pointers.size) this.zoomAt(pinch.width * (e as SafariGesture).scale, pinch.x)
-    })
-    c.addEventListener('gestureend', () => (pinch = null))
   }
 
   /** Zooms the time to `width` CSS pixels per step, the step under `x` staying there. */
@@ -298,6 +272,12 @@ export class SongGrid {
     this.sx = at * this.stepWidth - (x - GUTTER)
     this.clampScroll()
     this.draw()
+  }
+
+  /** The fingers there now scroll the grid, from where it is. */
+  private startPan() {
+    const m = this.middle()
+    this.drag = { kind: 'pan', x: m.x, y: m.y, sx: this.sx, sy: this.sy }
   }
 
   private middle() {
@@ -483,11 +463,10 @@ export class SongGrid {
       const d = this.drag
       const p = this.dragAt
       if (!d || d.kind === 'pan' || !p) return
-      const speed = (into: number) => (into <= 0 ? 0 : Math.min(SCROLL_MAX, into * SCROLL_RATE))
       const W = this.canvas.clientWidth
-      const vx = speed(GUTTER + SCROLL_ZONE - p.x) ? -speed(GUTTER + SCROLL_ZONE - p.x) : speed(p.x - (W - SCROLL_ZONE))
+      const vx = dragScroll(p.x, GUTTER, W)
       const vertical = d.kind === 'move' || d.kind === 'erase' || (d.kind === 'box' && !d.lane)
-      const vy = !vertical ? 0 : speed(RULER + SCROLL_ZONE - p.y) ? -speed(RULER + SCROLL_ZONE - p.y) : speed(p.y - (this.lanesTop - SCROLL_ZONE))
+      const vy = vertical ? dragScroll(p.y, RULER, this.lanesTop) : 0
       const sx = this.sx
       const sy = this.sy
       // Not further right than the grid goes (the song and a few bars after it).
@@ -558,13 +537,16 @@ export class SongGrid {
       this.draw()
     }
     const hit = this.at(x, y)
-    const next = hit.area === 'notes' ? { step: hit.step, pitch: hit.pitch, lane: null } : hit.area === 'lane' && hit.lane !== undefined ? { step: hit.step, pitch: null, lane: hit.lane } : null
+    const next = hit.area === 'notes' ? { step: hit.step, pitch: hit.pitch, lane: null } : hit.area === 'lane' && hit.lane !== undefined ? { step: hit.step, pitch: null, lane: hit.lane } : hit.area === 'keys' ? { step: -1, pitch: hit.pitch, lane: null } : null
+    // A drum is only its color in the margin: its name comes under the pointer.
+    const drum = hit.area === 'gutter' && hit.part !== undefined ? this.editor.song?.instruments[hit.part]?.instrument : undefined
+    if (this.canvas.title !== (drum ?? '')) this.canvas.title = drum ?? ''
     const same = JSON.stringify(next) === JSON.stringify(this.hover)
     this.hover = next
     // The cursor: resizing at the end of a note, with the pencil.
     let cursor = ''
     const b = this.editor.bars
-    if (button) cursor = 'pointer'
+    if (button || hit.area === 'keys' || drum) cursor = 'pointer'
     else if (hit.area === 'ruler') cursor = b && hit.step >= b.from && hit.step < b.to ? 'grab' : 'pointer'
     else if (hit.area === 'notes' && this.editor.tool === 'pencil' && !this.editor.drum) {
       const note = this.editor.noteAt(hit.step, hit.pitch)
@@ -593,14 +575,8 @@ export class SongGrid {
     this.draw()
   }
 
-  private colors() {
-    const css = getComputedStyle(document.documentElement)
-    const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
-    return { stage: v('--stage-bg', '#202028'), panel: v('--panel', '#1e1e26'), line: v('--line', '#33333f'), text: v('--text', '#e8e8ee'), muted: v('--muted', '#8a8a99'), accent: v('--accent', '#41a6f6'), bg: v('--bg', '#16161c') }
-  }
-
   /**
-   * Drawn calm: the rows are the keys of a piano (the black keys' a little darker), with a line
+   * Drawn calm: the rows are the keys of a piano (the black keys' a little darker; no keyboard beside them), with a line
    * only under each C, where an octave starts; the columns have a line at every bar, a fainter
    * one at every beat, and one at every step only when zoomed in enough to aim at it. The
    * instrument edited is in its color; the others are there in theirs too, faint, so that each
@@ -612,19 +588,13 @@ export class SongGrid {
     if (!ctx || !song) return
     const ed = this.editor
     const dpr = window.devicePixelRatio || 1
+    // Sized here: the canvas may just have shown (a first song), with no resize to tell.
+    if (!sizeCanvas(this.canvas, ctx, () => this.clampScroll())) return
     const W = this.canvas.clientWidth
     const H = this.canvas.clientHeight
-    if (!W || !H) return
-    // Sized here: the canvas may just have shown (a first song), with no resize to tell.
-    if (this.canvas.width !== Math.round(W * dpr) || this.canvas.height !== Math.round(H * dpr)) {
-      this.canvas.width = Math.round(W * dpr)
-      this.canvas.height = Math.round(H * dpr)
-      this.clampScroll()
-    }
-    const C = this.colors()
+    const C = gridColors()
     const SW = this.stepWidth
     const px = 1 / dpr
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, W, H)
     ctx.fillStyle = C.stage
     ctx.fillRect(0, 0, W, H)
@@ -697,7 +667,7 @@ export class SongGrid {
     if (this.hover && this.hover.pitch !== null && !ed.drum && !this.drag) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.035)'
       ctx.fillRect(GUTTER, Y(this.hover.pitch), W, ROW)
-      if (ed.tool === 'pencil' && !ed.noteAt(this.hover.step, this.hover.pitch)) {
+      if (ed.tool === 'pencil' && this.hover.step >= 0 && !ed.noteAt(this.hover.step, this.hover.pitch)) {
         block(X(this.hover.step) + 1, Y(this.hover.pitch) + 1, Math.max(3, ed.length * SW - 2), ROW - 2, withAlpha(instrumentColor(ed.selected), 0.35))
       }
     }
@@ -823,9 +793,9 @@ export class SongGrid {
       ctx.stroke()
     }
 
-    // --- The keys: a piano on its side, C named at each octave, the key under the pointer lit.
-    ctx.fillStyle = C.panel
-    ctx.fillRect(0, RULER, GUTTER, H - RULER)
+    // --- The margin: C named at each octave, on its line, and the note under the pointer.
+    ctx.fillStyle = C.stage
+    ctx.fillRect(0, RULER, GUTTER, lanesTop - RULER)
     ctx.save()
     ctx.beginPath()
     ctx.rect(0, RULER, GUTTER, lanesTop - RULER)
@@ -834,34 +804,21 @@ export class SongGrid {
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'right'
     const hovered = this.hover?.lane === null && !ed.drum ? this.hover.pitch : null
-    const lit = withAlpha(instrumentColor(ed.selected), 0.55)
     for (let p = bottom; p <= top; p++) {
-      const y = Y(p)
-      if (isBlack(p)) continue
-      if (p === hovered) {
-        ctx.fillStyle = lit
-        ctx.fillRect(0, y, GUTTER, ROW)
+      if (p % 12 === 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.09)'
+        ctx.fillRect(0, Math.round(Y(p) + ROW) - px, GUTTER, px)
       }
-      // Between two white keys (B and C, E and F): a line, as on a piano.
-      if (p % 12 === 0 || p % 12 === 5) {
-        ctx.fillStyle = p % 12 === 0 ? C.line : 'rgba(255, 255, 255, 0.04)'
-        ctx.fillRect(0, Math.round(y + ROW) - px, GUTTER, px)
-      }
-    }
-    for (let p = bottom; p <= top; p++) {
-      if (!isBlack(p)) continue
-      block(-3, Y(p) + 2, 39, ROW - 4, p === hovered ? lit : C.bg)
-    }
-    for (let p = bottom; p <= top; p++) {
       if (p % 12 !== 0 && p !== hovered) continue
       ctx.fillStyle = p === hovered ? C.text : C.muted
-      ctx.fillText(noteName(p), GUTTER - 6, Y(p) + ROW / 2 + 0.5)
+      ctx.fillText(noteName(p), GUTTER - 8, Y(p) + ROW / 2 + 0.5)
     }
     ctx.restore()
-    // Each drum's row: its name, in its color, lit when it is the one edited.
-    ctx.font = FONT
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
+    // Each drum's row: its color, as in the instruments' list, solid when it is the one edited.
+    if (lanes.length) {
+      ctx.fillStyle = C.panel
+      ctx.fillRect(0, lanesTop, GUTTER, H - lanesTop)
+    }
     lanes.forEach((part, k) => {
       const y = lanesTop + k * LANE
       const front = part === ed.selected
@@ -872,7 +829,9 @@ export class SongGrid {
       ctx.fillStyle = k ? 'rgba(255, 255, 255, 0.05)' : C.line
       ctx.fillRect(0, y, GUTTER, px)
       ctx.fillStyle = front ? instrumentColor(part) : withAlpha(instrumentColor(part), 0.6)
-      ctx.fillText(fitText(ctx, song.instruments[part].instrument, GUTTER - 16), 8, y + LANE / 2 + 0.5)
+      ctx.beginPath()
+      ctx.arc(GUTTER / 2, y + LANE / 2, DOT / 2, 0, Math.PI * 2)
+      ctx.fill()
     })
     ctx.fillStyle = C.line
     ctx.fillRect(GUTTER - px, RULER, px, H - RULER)
@@ -938,12 +897,3 @@ export class SongGrid {
     }
   }
 }
-
-/** `text`, cut short with an ellipsis to fit `width` pixels in the context's font. */
-function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
-  if (ctx.measureText(text).width <= width) return text
-  let n = text.length
-  while (n > 1 && ctx.measureText(text.slice(0, n) + '…').width > width) n--
-  return text.slice(0, n) + '…'
-}
-

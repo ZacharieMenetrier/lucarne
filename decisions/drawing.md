@@ -183,14 +183,17 @@ is reversible.
   `shaders/sprite.glsl` (fill, text) replaces the engine's whether or not the game owns its
   pipeline, and must keep each value the engine's declares, with its type (else an error
   blocks Play).
-- **The Code page shows how the game draws** (decided with the user): a Render tab, always
-  there, with the pipeline, the base shaders and the game's own shaders. A game always draws
-  through a pipeline and the base shaders, so they are always listed, marked base or custom:
+- **The Code page shows how the game draws** (decided with the user): the pipeline, the base
+  shaders and the game's own shaders are in its tree of files, where the game's copies are in
+  its folder: `render.ts`, and `shaders/` (a tree since 2026-12-22, a Render tab before). A game
+  always draws through a pipeline and the base shaders, so they are always listed, marked base
+  or custom, in the same place either way:
   the base one opens read only, to be read before deciding anything, **Modify** copies
-  it into the game, **Revert** deletes the copy. A game's own shaders only exist
-  once made: the + makes one that draws the art as it is. So nothing about drawing needs a file
+  it into the game, **Revert**, in the same place, deletes the copy. A game's own shaders only exist
+  once made: New File in `shaders/` makes one that draws the art as it is. So nothing about drawing needs a file
   made outside the editor, and no name typed there replaces anything unseen.
-  **Rejected:** a tab shown only once the game has a shader (nothing said how to get one); the
+  **Rejected:** showing them only once the game has a shader (nothing said how to get one); the
   pipeline as one more file to create, like a shader (it is already there, the engine's);
   a new shader named `fill` starting as a copy of the engine's (a rule nothing showed); a page
-  of its own next to Pixels and World (for one file most games never change).
+  of its own next to Pixels and World (for one file most games never change); tabs over the
+  files, one per folder (one group in sight at a time, and code is read across them).

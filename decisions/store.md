@@ -17,8 +17,8 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   solve, and art nobody may touch. Copying was rejected for the engine's source
   (`decisions/platforms.md`) because the engine must stay one; art must become the game's.
 - **An item takes the game's colors.** Each opaque color becomes the nearest of the game's
-  palette (in Oklab, as Simplify measures them); see-through colors stay. The page shows the
-  art in the game's colors before it is added, next to the art as drawn when they differ.
+  palette (in Oklab, as Simplify measures them); see-through colors stay. The details show the
+  art in the game's colors before it is added.
   **Why:** the palette is what holds a game's look together. **Rejected:** adding the item's
   colors to the palette, or asking each time.
 - **Nothing is overwritten.** When a name is taken, everything in the item takes the same number
@@ -114,8 +114,8 @@ on the user's Cloudflare account. Every editor shows it, and submits to it.
   is when it came, a date nobody writes or gets wrong; what git does not have yet (just taken)
   is before all. The repo's workflow fetches the whole history for it. **Rejected:** a date in
   item.json, which a pull request can leave out or make up.
-- **A card reads its item when it comes near the screen** (2026-12-16): a store of hundreds
-  opens at once, and reads only what is looked at.
+- **An item is read when its details open** (2026-12-19): a card is its cover and what the index
+  says, so a store of hundreds opens at once, and reads only what is looked at.
 - **Submitting is done in the editor, without an account** (2026-12-15): **Submit your own…**
   on Community → Assets sends the files as they are, with all they need. `checkItem`
   (`server/storeformat.mjs`) checks the format before sending, on arrival, and when the store

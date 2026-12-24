@@ -1,4 +1,4 @@
-// A shader running, for its card in the store: drawn over a picture with what the game draws
+// A shader running, for its card in the store and its row in the search (⌘P): drawn over a picture with what the game draws
 // with (runtime/gpu/), its values the file's defaults, in the game's palette. A shader with
 // inputs (a pass's) reads that picture in each of them.
 //

@@ -1,3 +1,4 @@
+import { sample } from './samples'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeCanvas as makeCanvas } from './browser'
 import { loadGame, updateGame } from '../runtime/engine'
@@ -663,12 +664,29 @@ describe('runner', () => {
     expect(await run()).toEqual([10 + 75 - 12.5, 20])
     expect(await run()).toEqual(await run())
   })
+
+  it('runs one loop, from when the game has loaded, hidden and shown again meanwhile', async () => {
+    const frames: ((time: number) => void)[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: (time: number) => void) => frames.push(fn))
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    let loaded = () => {}
+    const r = new Runner(fakeCanvas(100, 100).canvas, (err) => { throw err }, () => new Promise<void>((go) => (loaded = go)), 1, { width: 100, height: 100 })
+    const starting = r.start()
+    r.pause()
+    r.resume()
+    expect(frames.length).toBe(0)
+    loaded()
+    await starting
+    expect(frames.length).toBe(1)
+    r.stop()
+    vi.unstubAllGlobals()
+  })
 })
 
 describe('sounds', () => {
   const drawn = () => {
     const s = emptySound()
-    s.pitch[0] = 12
+    s.instruments = [{ instrument: 'soft', pitch: [12] }]
     return s
   }
 
@@ -679,7 +697,7 @@ describe('sounds', () => {
   })
 
   it('are made when the game starts, not when it loads (the World page runs the code too)', async () => {
-    setSounds([{ name: 'jump', sound: drawn() }, { name: 'empty', sound: emptySound() }])
+    setSounds([{ name: 'jump', sound: drawn() }, { name: 'empty', sound: emptySound() }], sample)
     expect(sound('jump').takes.length).toBe(0)
     const r = runner(fakeCanvas(100, 100).canvas, (err) => { throw err })
     await r.start()
@@ -692,7 +710,7 @@ describe('sounds', () => {
     setSounds([{ name: 'jump', sound: drawn() }, { name: 'coin', sound: drawn() }])
     const [jump, coin] = [sound('jump'), sound('coin')]
     const louder = drawn()
-    louder.pitch[1] = 20
+    louder.instruments[0].pitch[1] = 20
     setSounds([{ name: 'jump', sound: drawn() }, { name: 'coin', sound: louder }])
     expect(sound('jump')).toBe(jump)
     expect(sound('coin')).not.toBe(coin)

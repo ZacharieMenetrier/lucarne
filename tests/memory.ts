@@ -2,13 +2,14 @@
 // does not replace, as the server does, and tells of every change, its own writes too.
 // `outside` is another app (an AI, git) changing a file.
 
+import { withoutGroup } from '../server/layout.mjs'
 import { ChangedOnDisk, versionOf, type Base, type Storage } from '../editor/src/storage'
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
 export class MemoryStorage implements Storage {
-  readonly kind = 'opfs'
+  readonly kind: Storage['kind'] = 'server'
   readonly label = 'memory'
   files = new Map<string, Uint8Array>()
   private listeners: ((path: string, version: string | null) => void)[] = []
@@ -33,7 +34,9 @@ export class MemoryStorage implements Storage {
 
   async list(dir: string) {
     const prefix = dir ? `${dir}/` : ''
-    return [...this.files.keys()].filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/')).map((p) => p.slice(prefix.length)).sort()
+    const names = [...this.files.keys()].filter((p) => p.startsWith(prefix) && !withoutGroup(p).slice(prefix.length).includes('/')).map((p) => p.slice(prefix.length))
+    // Those of the groups of a folder of the board come after its own, as the server lists them.
+    return [...names.filter((n) => !n.includes('/')).sort(), ...names.filter((n) => n.includes('/')).sort()]
   }
 
   async remove(path: string, base?: Base) {

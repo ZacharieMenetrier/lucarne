@@ -3,7 +3,8 @@
 ## Actors
 
 An actor is one file, `actors/<name>.ts`: a class that extends `Actor` as the default
-export. The name is the file's (lowercase, `-` and `_`): maps place an actor by it. A class
+export. The name is the file's (lowercase, `-` and `_`): maps place an actor by it. Folders in
+`actors/` only sort (`actors/enemies/slime.ts` is still `slime`). A class
 in `code/` that extends `Actor` is an actor that is never placed (it can be spawned).
 
 - Its **header**, `Actor.with({ … })`, declares what the editor can set (see [Declarations](#declarations-the-code-declares-the-editor-sets)).
@@ -117,7 +118,7 @@ the header's default  →  the placed actor (map)  →  spawn's values
 ```
 
 - **World** page: the values of the actors selected, for them alone, in the map. A value
-  set there has its name in bold, with ↺ next to it to clear it (the default comes back). A
+  set there has its name bright, the others quiet, with ↺ next to it under the pointer to clear it (the default comes back). A
   click on a row selects it, the one worked on.
 - A default in the header is the one every actor has unless its map says otherwise: an AI or
   a reader checks the maps before trusting it, or reads the actor as it runs
@@ -147,7 +148,7 @@ export default class Lever extends Actor.with({ door: link(Door) }) {
   A link is the target, or `null`: unset, or the target was removed. It is looked up on each
   read, so it never holds an actor removed. Links are only between placed actors: the code
   keeps spawned ones in plain fields.
-- On the World page (with Select), a selected actor shows an **arrow** to where each of its
+- On the World page (in the Objects mode, with Select), a selected actor shows an **arrow** to where each of its
   places leads and to each of its links' targets, however far in the world. Dragging the end
   of a place's arrow sets it again; one leading nowhere yet has a ⊕ handle beside it, to drag
   the same way. Dropped on a spot, it snaps like an actor's feet (half tiles, or by the pixel

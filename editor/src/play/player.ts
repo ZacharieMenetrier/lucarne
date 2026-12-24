@@ -44,7 +44,8 @@ class BuildStorage implements Storage {
   }
 
   private has(path: string) {
-    const at = path.lastIndexOf('/')
+    // A file in a group of the board is listed with its folder's ("farm/cow.png" in sprites).
+    const at = path.indexOf('/')
     return this.list(at < 0 ? '' : path.slice(0, at)).then((names) => names.includes(path.slice(at + 1)))
   }
 

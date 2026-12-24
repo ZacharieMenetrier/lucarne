@@ -106,6 +106,31 @@ describe('the web build', () => {
     })
   })
 
+  it('is named after any folder, without the files named as nothing of the editor may be', async () => {
+    const files = { 'palette.json': '{ "colors": [] }', 'actors/hero.ts': HERO, 'sprites/hero.png': PNG, 'sprites/hero.license.txt': 'by Ana', 'sprites/hero copy #2.png': PNG }
+    const dir = await game(files, 'Cash $& Co')
+    const { zip } = await exportGame(dir, gameBuilder(dir, quiet))
+    const built = unzip(fs.readFileSync(path.join(dir, zip.path)))
+    expect(built.get('index.html').toString('utf8')).toContain('<title>Cash $&amp; Co</title>')
+    expect([...built.keys()].filter((f) => f.startsWith('game/sprites/'))).toEqual(['game/sprites/hero.license.txt', 'game/sprites/hero.png'])
+    expect(JSON.parse(built.get('game/files.json').toString('utf8')).files.sprites).toEqual(['hero.license.txt', 'hero.png'])
+  })
+
+  it('holds what is in groups, and is refused when two of them have one name', async () => {
+    const dir = await game({ 'palette.json': '{ "colors": [] }', 'actors/hero.ts': HERO, 'sprites/farm/cow.png': PNG, 'sprites/hero.png': PNG, 'sounds/farm/moo.json': '{}' })
+    const { zip } = await exportGame(dir, gameBuilder(dir, quiet))
+    const built = unzip(fs.readFileSync(path.join(dir, zip.path)))
+    expect(built.get('game/sprites/farm/cow.png').equals(PNG)).toBe(true)
+    expect(JSON.parse(built.get('game/files.json').toString('utf8')).files).toMatchObject({ sprites: ['hero.png', 'farm/cow.png'], sounds: ['farm/moo.json'] })
+    fs.mkdirSync(path.join(dir, 'sprites/zoo'))
+    fs.writeFileSync(path.join(dir, 'sprites/zoo/cow.png'), PNG)
+    const refused = await exportGame(dir, gameBuilder(dir, quiet))
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('sprites/farm/cow.png and sprites/zoo/cow.png have the same name') })
+    fs.rmSync(path.join(dir, 'sprites/zoo'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'sounds/moo.json'), '{}')
+    expect((await exportGame(dir, gameBuilder(dir, quiet))).error).toContain('sounds/moo.json and sounds/farm/moo.json have the same name')
+  })
+
   it('is refused while the code has type errors, and keeps the build before', async () => {
     const dir = await game({ 'palette.json': '{ "colors": [] }', 'actors/hero.ts': HERO })
     const first = await exportGame(dir, gameBuilder(dir, quiet))

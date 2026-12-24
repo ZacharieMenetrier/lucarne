@@ -172,6 +172,8 @@ export interface MenuAction {
   danger?: boolean
   /** A line above it, where another kind of action starts. */
   separated?: boolean
+  /** The key that does the same, shown at its right. */
+  key?: string
 }
 
 /** A ⋮ button with a drop-down list of actions, opening below it towards the left,
@@ -190,13 +192,78 @@ export function createActionsMenu(title: string, actions: MenuAction[]): { el: H
   const wrap = h('div', { className: 'menu' }, button, items)
   // Fixed, so a scrolling list around the button does not clip it.
   const close = dropdown(wrap, button, items, () => {
-    const r = button.getBoundingClientRect()
-    const height = items.offsetHeight
-    const below = r.bottom + 4
-    const fits = below + height <= window.innerHeight - 8
-    items.style.top = `${fits ? below : Math.max(8, r.top - 4 - height)}px`
-    items.style.right = `${window.innerWidth - r.right}px`
+    placeMenu(items, button)
+    items.style.right = `${window.innerWidth - button.getBoundingClientRect().right}px`
   })
+  fillMenu(items, actions, () => close())
+  return { el: wrap, button }
+}
+
+/**
+ * Opens a list of actions at the pointer (a right click) or under a button, which closes it too,
+ * until one is chosen or anything else is clicked; `escaped`: closed with Escape, the keyboard
+ * goes back where it was.
+ */
+export function openMenuAt(at: { x: number; y: number } | HTMLElement, actions: MenuAction[], escaped: () => void) {
+  if (!actions.length) return
+  const items = h('div', { className: 'menu-list end', role: 'menu' })
+  const stop = new AbortController()
+  const { signal } = stop
+  const button = at instanceof HTMLElement ? at : null
+  const opened = (open: boolean) => {
+    button?.classList.toggle('active', open)
+    button?.setAttribute('aria-expanded', String(open))
+  }
+  const close = () => {
+    stop.abort()
+    items.remove()
+    opened(false)
+  }
+  fillMenu(items, actions, close)
+  document.body.append(items)
+  opened(true)
+  const x = at instanceof HTMLElement ? at.getBoundingClientRect().right - items.offsetWidth : at.x
+  items.style.left = `${Math.max(8, Math.min(x, window.innerWidth - items.offsetWidth - 8))}px`
+  if (at instanceof HTMLElement) placeMenu(items, at)
+  else items.style.top = `${Math.max(8, Math.min(at.y, window.innerHeight - items.offsetHeight - 8))}px`
+  document.addEventListener('pointerdown', (e) => {
+    const on = e.target as Node
+    if (!items.contains(on) && !button?.contains(on)) close()
+  }, { signal, capture: true })
+  button?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    close()
+  }, { signal })
+  window.addEventListener('blur', close, { signal })
+  document.addEventListener('keydown', (e) => {
+    const all = [...items.querySelectorAll<HTMLElement>('.menu-item')]
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    if (step) {
+      const i = all.indexOf(document.activeElement as HTMLElement)
+      all[i < 0 ? (step > 0 ? 0 : all.length - 1) : (i + step + all.length) % all.length].focus()
+    } else if (e.key === 'Escape') {
+      close()
+      escaped()
+    } else {
+      // The action chosen with the keyboard is pressed, whatever these keys do on the page.
+      if ((e.key === 'Enter' || e.key === ' ') && items.contains(document.activeElement)) e.stopPropagation()
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+  }, { signal, capture: true })
+}
+
+/** Puts a fixed menu under its button, or above it when there is no room below. */
+function placeMenu(items: HTMLElement, button: HTMLElement) {
+  const r = button.getBoundingClientRect()
+  const height = items.offsetHeight
+  const below = r.bottom + 4
+  const fits = below + height <= window.innerHeight - 8
+  items.style.top = `${fits ? below : Math.max(8, r.top - 4 - height)}px`
+}
+
+function fillMenu(items: HTMLElement, actions: MenuAction[], close: () => void) {
   items.append(
     ...actions.flatMap((a) => [
       ...(a.separated ? [h('hr')] : []),
@@ -208,17 +275,16 @@ export function createActionsMenu(title: string, actions: MenuAction[]): { el: H
           close()
           a.run()
         },
-      }, a.label),
+      }, a.label, ...(a.key ? [h('kbd', {}, a.key)] : [])),
     ]),
   )
-  return { el: wrap, button }
 }
 
 /** Opens and closes `items` under `button` (outside click and Escape close it). Returns `close`.
  *  `onOpen` runs once `items` shows, so it can measure it. */
 export function dropdown(wrap: HTMLElement, button: HTMLButtonElement, items: HTMLElement, onOpen?: () => void) {
   const onOutside = (e: PointerEvent) => {
-    if (!wrap.contains(e.target as Node)) close()
+    if (!wrap.contains(e.target as Node) && !button.contains(e.target as Node)) close()
   }
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {

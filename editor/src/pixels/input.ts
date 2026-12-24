@@ -6,18 +6,19 @@
 // - Two fingers: zoom and pan. Two-finger tap: undo. Three-finger tap: redo.
 // - Mouse: wheel or trackpad to pan, pinch or ⌥/⌘ + wheel to zoom,
 //   middle button or space + drag to pan.
-// - Dragging a sprite's name moves it, whatever the tool. Double tap on a
-//   name (or on a sprite with the Move tool) zooms in on that sprite.
+// - Move tool: a sprite moves by itself, a group by its name or where it is empty, with all it
+//   holds. Double tap on one zooms in on it.
 
 import type { Point } from '../bitmap'
 import type { Corner } from '../layout'
 import { colorToCss, type Color } from '../color'
 import type { PointerInput } from './editor'
 import type { Viewport } from '../viewport'
+import { groupKey } from '../grouping'
 
 /** What the pointer works on: the board (Editor), or the world (World). */
 export interface Surface {
-  readonly tool: string
+  readonly tool: string | null
   hitTest(p: Point): string | null
   startResize(name: string, corner: Corner, p: Point): void
   /** The items whose corners can be grabbed to resize them; without it, every one with the
@@ -32,6 +33,9 @@ export interface Surface {
   /** One finger held still picks the color under it (the board only). */
   pickAt?(p: Point, boardHex: string): { color: Color; ok: boolean }
   readonly color?: Color
+  /** The group under a point, and starting to move it (the board only). */
+  groupAt?(p: Point): string | null
+  grabGroup?(group: string, p: Point): void
 }
 
 const TAP_MAX_MS = 300
@@ -52,7 +56,8 @@ interface Gesture {
   oy0: number
 }
 
-export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: Surface) {
+/** `groupNamed`: the group whose name is written at a screen point (the board only). */
+export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: Surface, groupNamed: (clientX: number, clientY: number) => string | null = () => null) {
   const touches = new Map<number, { x: number; y: number }>()
   let gesture: Gesture | null = null
   let drawingId: number | null = null
@@ -219,8 +224,8 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
 
 
   canvas.addEventListener('pointerdown', (e) => {
-    // Drawing takes focus away from any text field (e.g. the sprite name).
-    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    // Drawing takes the keyboard from any text field, and from the list: its keys act on its rows.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     if (e.pointerType === 'touch') {
       if (!penDown) touchDown(e)
       return
@@ -234,7 +239,10 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     if (e.button !== 0 || drawingId !== null) return
     const p = toInput(e)
     const handle = handleAt(e.clientX, e.clientY)
-    const target = editor.tool === 'move' && !handle ? editor.hitTest(p) : null
+    const sprite = editor.tool === 'move' && !handle ? editor.hitTest(p) : null
+    const named = editor.tool === 'move' && !handle && !sprite ? groupNamed(e.clientX, e.clientY) : null
+    const group = named ?? (editor.tool === 'move' && !handle && !sprite ? (editor.groupAt?.(p) ?? null) : null)
+    const target = sprite ?? (group && groupKey(group))
     if (target && isDoubleTap(target, e)) {
       view.focus(target, true)
       return
@@ -249,6 +257,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     drawingId = e.pointerId
     capture(e.pointerId)
     if (handle) editor.startResize(handle.name, handle.corner, p)
+    else if (named) editor.grabGroup?.(named, p)
     else editor.down(p)
   })
 

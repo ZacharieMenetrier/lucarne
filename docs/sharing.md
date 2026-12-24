@@ -93,8 +93,8 @@ Use a fine-grained token limited to that repository, with **Contents: Read and w
 The token stays in the browser, on that device only.
 
 When the editor works from the browser's storage, a sync button shows in the top bar.
-It compares `game.json`, `palette.json`, `board.json`, `sprites/*`, `tiles/*`, `maps/*`,
-`fonts/*`, `instruments/*`, `songs/*` and `sounds/*` on the device, on GitHub, and
+It compares `game.json`, `palette.json`, `board.json`, `sprites/*`, `tiles/*`, `fonts/*`,
+`maps/*`, `songs/*`, `sounds/*` (their groups' folders too) and `instruments/*` on the device, on GitHub, and
 as they were at the last sync: changes on one side follow that side, changes sent to
 GitHub go out as one commit. A file (or sprite) changed on both sides is a conflict: the
 editor asks which version to keep. With `lucarne dev`, use git in the game folder.

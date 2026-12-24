@@ -1,9 +1,8 @@
 {
-  "texture": "wood",
-  "speed": "blink",
-  "grit": "warm",
+  "tempo": 60,
   "echo": "a-little",
-  "ring": "very-ringing",
-  "pitch": [11],
+  "instruments": {
+    "wood": [11]
+  },
   "volume": [21]
 }

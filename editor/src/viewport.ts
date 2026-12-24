@@ -14,6 +14,25 @@ export const HANDLE_SIZE = 6
 const HANDLE_REACH = 9
 export const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se']
 
+/** How much of the view what is opened takes, and at most, the size of its pixels (CSS pixels). */
+const OPENED_RATIO = 0.5
+const OPENED_CLOSEST = 24
+/** Pixels large enough to work on (CSS pixels): something large takes more of the view for them. */
+const OPENED_LEGIBLE = 4
+/** As much of the view as something takes with a margin left around it. */
+const WHOLE_RATIO = 0.85
+
+/**
+ * The zoom something of w × h pixels is opened at, in a view of vw × vh: half of the view, what
+ * is next to it in sight, a tiny one not blown up into blocks; a tileset or a map, whole and as
+ * large as it can be. All but w and h in screen pixels, as the zoom is.
+ */
+export function openedZoom(w: number, h: number, vw: number, vh: number, dpr: number): number {
+  const fit = Math.min(vw / w, vh / h)
+  const z = Math.max(Math.min(fit * OPENED_RATIO, OPENED_CLOSEST * dpr), Math.min(fit * WHOLE_RATIO, OPENED_LEGIBLE * dpr))
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.floor(z)))
+}
+
 /** What a viewport shows: named rectangles, in pixels, drawn in an order (the board, the world). */
 export interface Scene {
   drawOrder(): string[]
@@ -76,10 +95,11 @@ export abstract class Viewport {
   /** Shows everything. */
   fit() {
     const b = this.scene.bounds()
-    if (b) this.fitRect(b, 0.85)
+    if (b) this.fitRect(b)
   }
 
-  protected fitRect(r: Rect, ratio: number) {
+  /** Shows a whole rectangle of the world (or the board), as large as it can be. */
+  fitRect(r: Rect, ratio = WHOLE_RATIO) {
     const { width: cw, height: ch } = this.canvas
     const z = Math.min((cw * ratio) / r.w, (ch * ratio) / r.h)
     this.zoomRaw = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.floor(z)))
@@ -93,14 +113,24 @@ export abstract class Viewport {
     this.requestRender()
   }
 
-  /** Brings a sprite (or a map) into view; `zoomIn` frames it closely (double tap). */
-  focus(name: string, zoomIn = false) {
+  /**
+   * Puts a sprite (or a map) in the middle, at the zoom to work on it (see `openedZoom`): opened
+   * from a list or the search. `closely` (double tap) fills the view with it.
+   */
+  focus(name: string, closely = false) {
     const r = this.scene.rectOf(name)
     if (!r) return
-    const z = this.zoom
-    const tooBig = r.w * z > this.canvas.width * 0.9 || r.h * z > this.canvas.height * 0.9
-    if (zoomIn || tooBig) this.fitRect(r, zoomIn ? 0.7 : 0.85)
-    else this.centerOn(r)
+    // On a page only just shown, the canvas may not have its size yet; coming after, its first
+    // framing would show everything instead.
+    this.resize()
+    if (closely) return this.fitRect(r, 0.7)
+    this.focusRect(r)
+  }
+
+  /** Puts a rectangle in the middle, at the zoom to work on what it holds. */
+  focusRect(r: Rect) {
+    this.zoomRaw = openedZoom(r.w, r.h, this.canvas.width, this.canvas.height, this.dpr)
+    this.centerOn(r)
   }
 
   /** Centers a point of the world (or the board). */

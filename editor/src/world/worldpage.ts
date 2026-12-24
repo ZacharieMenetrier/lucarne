@@ -1,15 +1,14 @@
 // The world editor's page (#world): the whole world, every map at its place.
 //
-// - Over the maps, the tools (Select, pencil, eraser, fill, rectangle, eyedropper, Map), always the
-//   same; the bar of what the pencil holds, on top; the view's buttons, bottom left; and,
-//   while actors or sprites are selected, their card, bottom right: the actors' values, the
-//   sprites' turns (duplicate, delete and deselect are keys: ⌘D, Delete, Esc).
-// - On the right, the palette: Tiles, Sprites and Actors, what the pencil puts down and the
-//   eraser takes away (see world.ts). The Tiles tab is painting: the actors and sprites fade.
-//   The Tiles tab shows one tileset at a time, at the panel's width.
-// - Under it, the maps, each with its actors folded under it: a click on a row selects that
-//   map or actor (an actor that draws nothing, a spawner, is found there), its ⋮ renames,
-//   freezes, duplicates or deletes it, + makes a map. A map frozen says so in its row.
+// - At its left edge, its three modes (see world.ts), an icon each, and beside them the panel of
+//   the one shown. Maps: the maps (grouplist.ts), in their groups, each with its actors and
+//   sprites under it: a click on a row selects that map or actor (an actor that draws nothing, a
+//   spawner, is found there), and a map frozen says so. Tiles: one tileset at a time, at the
+//   panel's width. Objects: the pictures of the actors, then of the sprites.
+// - Over the maps, at their left, the mode's tools, and beside them the bar of what the pencil
+//   holds, or of what the eraser takes away, as on the Pixels page; the view's buttons, bottom left.
+// - On the right, what is selected on the maps, else the map last worked on: the actors' values, the sprites'
+//   turns, a map's size (duplicate, delete and deselect are keys: ⌘D, Delete, Esc).
 
 import { fullPiece } from '../../../runtime/autotiles'
 import type { App } from '../pixels/app'
@@ -19,30 +18,32 @@ import { sameValue, staleNames } from '../actors'
 import { isPlace } from '../../../runtime/values'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { Inspector, type Row } from './inspector'
-import { askName, confirmDialog, h, openDialog, textField, toast } from '../dialog'
+import { h, toast } from '../dialog'
 import { sheet } from '../sheet'
 import { icon } from '../icons'
-import { dockNew } from '../listnew'
+import { GroupList } from '../grouplist'
+import { DELETE_KEY, type TreeItem } from '../tree'
 import { attachInput } from '../pixels/input'
-import { newMap, repairIds, type Placement, type SpritePlacement } from '../map'
+import { newMap, repairIds, type Placement } from '../map'
 import { mapStack, type SourceMap } from '../code/code'
-import { openCode } from '../code/codelinks'
-import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
+import { actorFolders, onActorFolders, openActor, openCode } from '../code/codelinks'
+import { createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { mapBase, type Project } from '../project'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
-import { nameError, uniqueName } from '../../../server/names.mjs'
 import { actorThumb, loadActorKinds, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
-import { TABS, World, type Thing, type WorldTab, type WorldTool } from './world'
+import { sectionsOf, type Section } from './objects'
+import { MODES, World, type Thing, type WorldMode, type WorldTool } from './world'
 import { drawTurned } from '../../../runtime/canvas'
 import type { Bitmap } from '../bitmap'
 import { toImageData } from '../png'
 import { markLayer } from '../viewport'
 import { WorldView } from './worldview'
 
-const TAB_LABELS: Record<WorldTab, { label: string; key: string }> = {
-  tiles: { label: 'Tiles', key: '1' },
-  objects: { label: 'Objects', key: '2' },
+const MODE_LABELS: Record<WorldMode, { label: string; key: string; icon: string }> = {
+  maps: { label: 'Maps', key: '1', icon: 'map' },
+  tiles: { label: 'Tiles', key: '2', icon: 'grid' },
+  objects: { label: 'Objects', key: '3', icon: 'cube' },
 }
 const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
   select: { label: 'Select', key: 'V', icon: 'pointer' },
@@ -51,10 +52,11 @@ const TOOLS: Record<WorldTool, { label: string; key: string; icon: string }> = {
   fill: { label: 'Fill: what the pencil holds, over the cells joined that hold the same on its layer', key: 'G', icon: 'fill' },
   rect: { label: 'Rectangle: what the pencil holds, over the cells dragged across', key: 'R', icon: 'rect' },
   picker: { label: 'Eyedropper', key: 'I', icon: 'picker' },
-  map: { label: 'Map: move it, its corners resize it', key: 'M', icon: 'move' },
 }
-/** Where the page keeps the palette's tab it showed (for this browser). */
-const TAB_KEY = 'lucarne.world.tab'
+const MODE_IDS = Object.keys(MODES) as WorldMode[]
+const TOOL_IDS = Object.keys(TOOLS) as WorldTool[]
+/** Where the page keeps the mode it was left in (for this browser). */
+const MODE_KEY = 'lucarne.world.mode'
 /** Whether actors snap to half tiles: remembered by this browser, on until turned off. */
 const SNAP_KEY = 'lucarne.world.snap'
 /** Whether every link shows, not only the selected actors': remembered by this browser. */
@@ -65,31 +67,42 @@ export class WorldPage {
   private readonly view: WorldView
   private readonly root: HTMLElement
   private readonly status: HTMLElement
-  private readonly mapList: HTMLElement
+  private readonly mapList: GroupList
   private readonly pickers: HTMLElement
-  private readonly tilesPanel: HTMLElement
-  private readonly objectsPanel: HTMLElement
+  /** Each mode's panel: only the one shown is not hidden. */
+  private readonly panels: Record<WorldMode, HTMLElement>
+  private readonly tools: HTMLElement
   private readonly spriteList: HTMLElement
   private readonly actorList: HTMLElement
   private readonly objectSearch: HTMLInputElement
-  /** The actors and sprites selected, over the maps at the bottom right. */
+  /** What holds the actors and the sprites, and scrolls. */
+  private readonly objects: HTMLElement
+  /** Over them, one line: the folder they are of, as they scroll. It opens the list of them all, to go to one. */
+  private readonly folderLabel: HTMLElement
+  private readonly folderSelect: HTMLSelectElement
+  /** The sections shown, in the order of that list. */
+  private sections: HTMLElement[] = []
+  /** The folder last gone to, and where that scrolled: near the end, it cannot reach the top. */
+  private jumped: { section: HTMLElement; top: number } | null = null
+  /** The object the pencil holds, as last shown. */
+  private heldObject: string | null = null
+  /** What is selected on the maps, on the right. */
   private readonly card: HTMLElement
   private readonly cardTitle: HTMLElement
   private readonly cardInfo: HTMLElement
-  /** Opens the selected actors' file on the Code page (Mac only). */
-  private readonly codeButton: HTMLButtonElement
+  /** Beside the name of the map shown while nothing is selected, its size. */
+  private readonly cardSize: HTMLElement
+  /** Brings the view to what is selected. */
+  private readonly cardFocus: HTMLButtonElement
+  /** The selected actors' script: a click opens it on the Code page (with the local server only). */
+  private readonly cardScript: HTMLElement
+  private readonly scriptName: HTMLElement
   private readonly cardCounts: HTMLElement
   private readonly cardTurns: HTMLElement
-  /**
-   * The maps opened in the list, their actors listed under them. Maps start folded, showing
-   * how many actors they hold: a large game places thousands, one row each was slow to build.
-   */
-  private readonly opened = new Set<string>()
   /** What the list of maps shows, to build it again only when that changes. */
-  private treeKey = ''
-  /** The selection the tree last showed, and whether to scroll to it. */
-  private selectedKey = ''
-  private revealRow = false
+  private treeKey: string | null = null
+  /** Counts the times the actors were drawn: their rows are made again. */
+  private drawn = 0
   private readonly inspector = new Inspector()
   /** The game's actors, as its code was when last read. */
   private kinds: ActorKinds | null = null
@@ -99,14 +112,14 @@ export class WorldPage {
   /** Each actor's links, and the actors each may lead to (see `World.linkVariables`). */
   private linkDecls = new Map<string, { name: string; targets: string[] }[]>()
   private pictures = new Map<string, ActorPicture | null>()
-  /** Chooses the tileset shown in the Tiles tab. */
+  /** Chooses the tileset shown in the Tiles panel. */
   private readonly tilesetSelect: HTMLSelectElement
   private readonly tilesetSwitch: HTMLLabelElement
   private readonly tilesetLabel: HTMLSpanElement
-  /** The tileset shown in the Tiles tab (one at a time, so that it gets the panel's whole width). */
+  /** The tileset shown in the Tiles panel (one at a time, so that it gets the panel's whole width). */
   private shown: string | null = null
-  /** The sprites listed in the Sprites tab, to build the list again only when they change. */
-  private spritesKey = ''
+  /** The sprites listed in the Objects panel, to build the list again only when they change. */
+  private spritesKey: string | null = null
   /** Saves the maps, by name. */
   private readonly autosave: Autosave
   /**
@@ -118,7 +131,7 @@ export class WorldPage {
   private readonly stampPreview: HTMLCanvasElement
   private readonly stampActor: HTMLElement
   private readonly stampTurns: HTMLElement
-  /** The eraser's bar on the Tiles tab: the layer it takes tiles away from, or all of them. */
+  /** The eraser's bar in the Tiles mode: the layer it takes tiles away from, or all of them. */
   private readonly eraseBar: HTMLElement
   /** What the preview shows: drawn again only when it changes. */
   private previewed: { brush: unknown; sheet: unknown; sprite?: string | null; bitmap?: Bitmap | null; actor?: string | null } = { brush: null, sheet: null }
@@ -133,7 +146,36 @@ export class WorldPage {
   ) {
     const canvas = h('canvas', { className: 'world-canvas' })
     this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
-    this.mapList = h('div', { className: 'world-list world-tree' })
+    this.mapList = new GroupList(h('aside', { className: 'side-list', 'aria-label': 'Maps' }), project, {
+      title: 'Maps',
+      kind: 'map',
+      example: 'town',
+      empty: 'No maps yet.',
+      base: mapBase,
+      names: () => this.world.maps.keys(),
+      item: (name) => this.mapItem(name),
+      open: (name) => {
+        this.world.selectMap(name)
+        this.view.focus(name)
+      },
+      make: (name) => this.newMap(name),
+      rename: (from, to) => this.renameMap(from, to),
+      duplicate: (from, to) => this.duplicateMap(from, to),
+      remove: (name) => this.deleteMap(name),
+      flush: () => this.flush(),
+      actions: (name) => {
+        const frozen = !!this.world.maps.get(name)?.frozen
+        return [{ label: frozen ? 'Unfreeze its actors' : 'Freeze its actors', run: () => this.world.setFrozen(name, !frozen) }]
+      },
+      inner: {
+        select: (keys, show) => this.selectThings(keys, show),
+        menu: (keys) => [
+          { label: 'Duplicate', run: () => this.selectThings(keys) && this.world.duplicate() },
+          { label: keys.length > 1 ? `Delete ${keys.length} items` : 'Delete', key: DELETE_KEY, danger: true, run: () => this.selectThings(keys) && this.world.deleteSelection() },
+        ],
+        remove: (keys) => this.selectThings(keys) && this.world.deleteSelection(),
+      },
+    })
     this.pickers = h('div', { className: 'world-pickers' })
     this.stampPreview = h('canvas', { className: 'stamp-preview', hidden: true })
     new ResizeObserver(() => this.fitPickers()).observe(this.pickers)
@@ -169,12 +211,16 @@ export class WorldPage {
       })
       return input
     }
-    this.objectSearch = search('Search', () => this.filterObjects())
+    this.objectSearch = search('Search', () => {
+      this.filterObjects()
+      // What is found is read from its start.
+      this.objects.scrollTop = 0
+    })
     const button = (title: string, name: string, run: () => void, extra: Record<string, unknown> = {}) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run, ...extra })
-    // The tools, docked down the left, as on every page.
-    const tools = h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
-      ...(Object.keys(TOOLS) as WorldTool[]).map((id) => h('button', {
+    // The mode's tools, on the maps at their left, as on the Pixels page.
+    this.tools = h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
+      ...TOOL_IDS.map((id) => h('button', {
         type: 'button',
         className: 'tool',
         title: `${TOOLS[id].label} (${TOOLS[id].key})`,
@@ -183,38 +229,72 @@ export class WorldPage {
         html: icon(TOOLS[id].icon),
         onclick: () => this.world.setTool(id),
       })))
-    const turnButton = (title: string, name: string, run: () => void) =>
+    const iconButton = (title: string, name: string, run: () => void) =>
       h('button', { type: 'button', className: 'icon', title, 'aria-label': title, html: icon(name), onclick: run })
-    // A sheet, as the image's card on the Pixels page: the name of what is selected, the code
-    // button (<>) before it; what they are, when of several kinds; the sprites' turns; then the
-    // actors' values, a row each (the inspector), or why there are none. Duplicate, delete and deselect are keys (⌘D, Delete, Esc) and the ⋮ of the maps
-    // list: no buttons for them here.
+    // A sheet docked on the right: the map and the name of what is selected on it, on one line, as
+    // the objects' folders are, with the button that goes to it; what they are,
+    // when of several kinds; the sprites' turns; then the actors' script and their values, a row
+    // each (the inspector), or why there are none. Duplicate, delete and deselect are keys (⌘D,
+    // Delete, Esc) and the ⋮ of the maps list: no buttons for them here.
     this.inspector.root.classList.add('card-section')
-    const selection = sheet({ className: 'world-card', 'aria-label': 'Selection', hidden: true }, 'lucarne.world-card-folded',
+    const selection = sheet({ className: 'world-card', 'aria-label': 'Selection' }, null,
       this.cardCounts = h('div', { className: 'card-section world-card-counts' }),
       h('div', { className: 'card-section card-props' },
         this.cardTurns = h('div', { className: 'card-prop' },
           h('span', { className: 'card-prop-name' }, 'Turn'),
           h('div', { className: 'card-prop-value' },
-            turnButton('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorSprite(false)),
-            turnButton('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorSprite(true)),
-            turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnSprite())))),
+            iconButton('Flip horizontally (⇧H)', 'flipH', () => this.world.mirrorSprite(false)),
+            iconButton('Flip vertically (⇧V)', 'flipV', () => this.world.mirrorSprite(true)),
+            iconButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.world.turnSprite()))),
+        // As the values under it, but only read: which script it is is not chosen here.
+        this.cardScript = h('div', { className: 'card-prop', hidden: true },
+          h('span', { className: 'card-prop-name' }, 'Script'),
+          h('button', { type: 'button', className: 'script-field', title: 'Open it on the Code page', onclick: () => this.openActorCode() },
+            this.scriptName = h('span', { className: 'script-name' }),
+            h('span', { className: 'script-go', html: icon('goto') })))),
       this.cardInfo = h('p', { className: 'card-section card-note muted' }),
       this.inspector.root)
     this.card = selection.card
     this.cardTitle = selection.name
-    // Mac only: the actor's file, on the Code page.
-    this.codeButton = h('button', { type: 'button', className: 'card-toggle icon', title: 'Open its file on the Code page', 'aria-label': 'Open its file on the Code page', hidden: true, html: icon('code'), onclick: () => this.openActorCode() })
-    selection.actions.append(this.codeButton)
+    this.cardSize = selection.aside
+    this.cardFocus = iconButton('Go to it on the maps', 'focus', () => {
+      const r = this.world.selectionRect()
+      if (r) this.view.focusRect(r)
+    })
+    this.card.querySelector('.sheet-head')!.append(this.cardFocus)
     this.stampActor = h('span', { className: 'stamp-actor', hidden: true })
-    this.stampTurns = h('span', { className: 'stamp-turns' },
-      turnButton('Flip horizontally (⇧H)', 'flipH', () => this.mirror(false)),
-      turnButton('Flip vertically (⇧V)', 'flipV', () => this.mirror(true)),
-      turnButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.turn()))
-    this.stampBar = h('div', { className: 'selbar world-stampbar', role: 'toolbar', 'aria-label': 'What the pencil puts down', hidden: true },
+    this.stampTurns = h('span', { className: 'tool-options-group stamp-turns' },
+      iconButton('Flip horizontally (⇧H)', 'flipH', () => this.mirror(false)),
+      iconButton('Flip vertically (⇧V)', 'flipV', () => this.mirror(true)),
+      iconButton('Rotate 90° clockwise (⇧T)', 'rotate', () => this.turn()))
+    this.stampBar = h('div', { className: 'tool-options', role: 'toolbar', 'aria-label': 'What the pencil puts down', hidden: true },
       this.stampPreview, this.stampActor, this.stampTurns)
-    this.eraseBar = h('div', { className: 'selbar world-erasebar', role: 'toolbar', 'aria-label': 'What the eraser takes away', hidden: true })
-    const newMap = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New map</span>`, onclick: () => void this.newMap() })
+    this.eraseBar = h('div', { className: 'tool-options world-erasebar', role: 'toolbar', 'aria-label': 'What the eraser takes away', hidden: true })
+    this.panels = {
+      maps: this.mapList.root,
+      tiles: h('section', { className: 'world-tilesets' },
+        h('div', { className: 'panel-head' }, h('h2', {}, 'Tileset'), this.tilesetSwitch),
+        this.pickers),
+      // The actors, then the sprites placed by themselves (flagged on the board, in their
+      // card): one scroll and one search, as an emoji picker: a title per folder, and over them
+      // the one of the pictures on top, which opens the list of the folders to go to one.
+      objects: h('section', { className: 'world-objects' },
+        this.objectSearch,
+        h('label', { className: 'chip-select object-folder' },
+          this.folderLabel = h('span', { className: 'chip-select-label' }),
+          h('span', { className: 'chip-select-icon', html: icon('expand') }),
+          this.folderSelect = h('select', {
+            'aria-label': 'Folder shown',
+            onchange: () => {
+              this.goToSection(this.sections[+this.folderSelect.value])
+              // The keyboard goes back to the tools.
+              this.folderSelect.blur()
+            },
+          })),
+        this.objects = h('div', { className: 'object-list', onscroll: () => this.nameSection() },
+          this.actorList = h('div', {}),
+          this.spriteList = h('div', {}))),
+    }
     this.root = h('div', { id: 'world-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -223,43 +303,25 @@ export class WorldPage {
         this.status,
         ...session.barEnd()),
       h('div', { className: 'world-body' },
-        tools,
+        h('nav', { className: 'mode-rail', role: 'tablist', 'aria-label': 'What to work on', 'aria-orientation': 'vertical' },
+          ...MODE_IDS.map((id) => h('button', {
+            type: 'button',
+            role: 'tab',
+            title: `${MODE_LABELS[id].label} (${MODE_LABELS[id].key})`,
+            'data-world-mode': id,
+            onclick: () => this.setMode(id),
+          }, h('span', { className: 'mode-icon', html: icon(MODE_LABELS[id].icon) }), MODE_LABELS[id].label))),
+        h('aside', { className: 'mode-panel', 'aria-label': 'Panel' }, ...MODE_IDS.map((id) => this.panels[id])),
         h('main', { className: 'world-stage' }, canvas,
+          this.tools,
           this.stampBar,
           this.eraseBar,
-          this.card,
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
             button('Show every map (0)', 'fit', () => this.view.fit()),
             this.snapButton = button('Snap actors and sprites to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
             this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }))),
-        h('aside', { className: 'world-side world-palette', 'aria-label': 'Palette' },
-          h('div', { className: 'palette-tabs', role: 'tablist', 'aria-label': 'What the pencil puts down' },
-            ...TABS.map((id) => h('button', {
-              type: 'button',
-              role: 'tab',
-              title: `${TAB_LABELS[id].label} (${TAB_LABELS[id].key})`,
-              'data-world-tab': id,
-              onclick: () => this.setTab(id),
-            }, TAB_LABELS[id].label))),
-          this.tilesPanel = h('section', { className: 'world-tilesets' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Tileset'), this.tilesetSwitch),
-            this.pickers),
-          // The actors, then the sprites placed by themselves (flagged on the board, in their
-          // card): one list, one search.
-          this.objectsPanel = h('section', { className: 'world-objects', hidden: true },
-            this.objectSearch,
-            h('div', { className: 'world-list' },
-              h('h3', { className: 'world-list-head' }, 'Actors'),
-              this.actorList = h('div', { className: 'world-group' }),
-              h('h3', { className: 'world-list-head' }, 'Sprites'),
-              this.spriteList = h('div', { className: 'world-group' }))),
-          // The maps, at the bottom, as the other pages list their sprites, songs and sounds.
-          h('section', { className: 'world-maps', 'aria-label': 'Maps' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Maps')),
-            this.mapList,
-            newMap))))
+        h('aside', { className: 'world-side', 'aria-label': 'Selection' }, this.card)))
     document.body.append(this.root)
-    dockNew(newMap, () => this.mapList)
 
     this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name))
     this.world.spriteFrame = (name) => {
@@ -305,11 +367,12 @@ export class WorldPage {
     })
     this.world.onEdit = (name) => this.autosave.edited(name)
     this.world.onMessage = toast
+    onActorFolders(() => this.renderActors())
     renderOnChange(this.world, () => this.render())
     this.bindKeys(attachInput(canvas, this.view, this.world))
     this.world.snap = readSnap()
     this.world.showLinks = readLinks()
-    this.world.setTab(readTab())
+    this.world.setMode(readMode())
 
     app.mapsUsing = (name) => (isTileset(name) ? this.world.mapsUsing(tilesetName(name)) : isFont(name) ? [] : this.world.mapsPlacing(name))
     app.onRenamed = async (from, to) => {
@@ -368,7 +431,7 @@ export class WorldPage {
   /** The selected actors' file, on the Code page. */
   private openActorCode() {
     const t = [...this.world.selection][0]
-    if (t) openCode?.(`actors/${t.actor}.ts`)
+    if (t) openActor?.(t.actor)
   }
 
   /** Under a picture's error in the card: where it was thrown, a link to the Code page (Mac only). */
@@ -423,7 +486,8 @@ export class WorldPage {
     return this.pictures.get(actor) ?? null
   }
 
-  private reading = false
+  /** The reading of the actors going on, if any. */
+  private reading: Promise<void> | null = null
   /** The code or sprites changed while they were being read: read once more after. */
   private readAgain = false
   /** The `codeRevision` the actors were read at: they are read again only once it moves. */
@@ -434,12 +498,22 @@ export class WorldPage {
    * since the last time. It takes a second in a large game (every sprite, map and sound
    * loaded, the code run): opening the page, or coming back to the window, must not.
    */
-  private async readActors() {
-    if (this.reading) {
-      this.readAgain = true
-      return
-    }
-    this.reading = true
+  private readActors(): Promise<void> {
+    if (this.reading) this.readAgain = true
+    else this.reading = (async () => {
+      try {
+        do {
+          this.readAgain = false
+          await this.runActors()
+        } while (this.readAgain)
+      } finally {
+        this.reading = null
+      }
+    })()
+    return this.reading
+  }
+
+  private async runActors() {
     try {
       // The sprites edited on the Pixels page are saved first: saving moves the revision.
       await this.app.saveSprites()
@@ -455,7 +529,7 @@ export class WorldPage {
       this.places = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((v) => v.kind === 'place').map((v) => v.name)]))
       this.linkDecls = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((v) => v.kind === 'link').map((v) => ({ name: v.name, targets: k.targets[v.name] ?? [] }))]))
       // The list of maps shows their pictures: built again with them.
-      this.treeKey = ''
+      this.drawn++
       this.renderActors()
       this.world.actorsChanged()
       this.world.emit()
@@ -467,13 +541,13 @@ export class WorldPage {
       this.places = new Map()
       this.linkDecls = new Map()
       this.renderActors()
-    } finally {
-      this.reading = false
-      if (this.readAgain) {
-        this.readAgain = false
-        void this.readActors()
-      }
     }
+  }
+
+  /** Every actor's picture, drawn by the game's code as it is now, for the search (⌘P). */
+  async actorPictures(): Promise<ReadonlyMap<string, ActorPicture | null>> {
+    await this.readActors()
+    return this.pictures
   }
 
   /** Loads every map of the game, then follows the page. */
@@ -489,6 +563,8 @@ export class WorldPage {
     this.autosave.start()
     // Placed actors without an id (a map written by hand) get one, saved: links and saves need it.
     for (const name of repairIds(this.world.maps.values())) this.autosave.edited(name)
+    // A new game starts by making a map.
+    if (!this.world.maps.size) this.world.setMode('maps')
     this.renderMaps()
     onPage((page) => {
       if (page !== 'world') return
@@ -497,7 +573,7 @@ export class WorldPage {
       this.world.screen = { columns: this.project.settings.columns, rows: this.project.settings.rows }
       this.takeLayers()
       this.view.invalidate()
-      this.spritesKey = ''
+      this.spritesKey = null
       this.renderPickers()
       this.world.actorsChanged()
       this.world.emit()
@@ -507,8 +583,8 @@ export class WorldPage {
     })
   }
 
-  /** Selects a map and brings it into view on this page, as the Community page's Show does with
-   * what it added. */
+  /** Brings a map into view on this page (⌘P, the Community page's Show), selected in the Maps
+   * mode; in the others, one goes on painting or placing there. */
   async showMap(name: string) {
     // Shown for the first time, the page would show every map instead.
     this.framed = true
@@ -516,7 +592,8 @@ export class WorldPage {
     // Just written, it may not have been read yet: the page reads the maps another app writes
     // a moment later.
     if (!this.world.maps.has(name)) await this.reloadMap(name, true)
-    this.world.selectMap(name)
+    if (this.world.mode === 'maps') this.world.selectMap(name)
+    this.world.active = name
     this.renderMaps()
     requestAnimationFrame(() => this.view.focus(name))
   }
@@ -560,11 +637,11 @@ export class WorldPage {
   /** What the eraser's bar was drawn for: drawn again only when it changes. */
   private erasing = ''
 
-  /** Shows the eraser's bar on the Tiles tab: every layer, top first, after All; the one it
+  /** Shows the eraser's bar in the Tiles mode: every layer, top first, after All; the one it
    * takes tiles away from lit. Nothing else chooses a layer: painting puts each tile on its own. */
   private renderEraseBar() {
     const w = this.world
-    this.eraseBar.hidden = w.tool !== 'eraser' || w.tab !== 'tiles'
+    this.eraseBar.hidden = w.tool !== 'eraser' || !w.painting
     if (this.eraseBar.hidden) return
     const key = JSON.stringify([w.layers, w.eraseLayer])
     if (key === this.erasing) return
@@ -606,7 +683,6 @@ export class WorldPage {
     return isStill(name) ? null : (this.app.editor.sprites.get(name)?.sprite.frames[0] ?? null)
   }
 
-  /** The game's sprites (not its tilesets or fonts), by name. */
   /** The sprites placed on maps by themselves: those flagged so (`SpriteMeta.place`). */
   private spriteNames() {
     const sprites = this.app.editor.sprites
@@ -621,27 +697,9 @@ export class WorldPage {
 
   // --- Maps -----------------------------------------------------------------
 
-  private nameError(name: string, current?: string) {
-    return nameError(name, 'map', 'town', (n) => this.world.maps.has(n), current)
-  }
-
-  private uniqueName(base: string) {
-    return uniqueName(base, (n) => this.world.maps.has(n))
-  }
-
   /** A new map, one screen big, in free space near the middle of the view. */
-  async newMap() {
-    const input = textField({ value: this.uniqueName('map') })
+  private async newMap(name: string) {
     const { w, h: hh } = this.world.minCells
-    const body = h('div', { className: 'fields' },
-      h('label', {}, 'Name', input),
-      h('p', { className: 'muted' }, `It starts one screen big (${w} × ${hh} tiles). Select it, then drag its corners to make it bigger.`))
-    const res = await openDialog('New map', body, [
-      { label: 'Cancel', value: 'cancel' },
-      { label: 'Create', value: 'ok', kind: 'primary' },
-    ], () => this.nameError(input.value.trim()))
-    if (res !== 'ok') return
-    const name = input.value.trim()
     const spot = this.world.freeSpot(w, hh, this.view.center())
     const map = newMap(name, spot.x, spot.y, w, hh)
     try {
@@ -655,70 +713,69 @@ export class WorldPage {
     this.view.focus(name)
   }
 
-  private async renameMap(from: string) {
-    const to = await askName('Rename map', from, 'Rename', (n) => this.nameError(n, from))
-    if (to) await this.renameMapTo(from, to)
-  }
-
-  /** Renames a map, in the game folder too (an invalid name is said, and nothing changes). */
-  private async renameMapTo(from: string, to: string) {
-    if (to === from || !this.world.maps.has(from)) return
-    const error = this.nameError(to, from)
-    if (error) return toast(error)
+  /** Renames a map, in the game folder too. */
+  private async renameMap(from: string, to: string): Promise<boolean> {
     await this.flush()
+    const map = this.world.maps.get(from)
+    if (!map) return false
     try {
-      await this.project.saveMap({ ...this.world.maps.get(from)!, name: to })
+      await this.project.saveMap({ ...map, name: to })
       await this.project.copyLicense(mapBase(from), mapBase(to))
       await this.project.deleteMap(from)
     } catch (err) {
-      return toast(`Could not rename: ${(err as Error).message}`)
+      toast(`Could not rename: ${(err as Error).message}`)
+      return false
     }
-    if (this.opened.delete(from)) this.opened.add(to)
     // The maps with places leading into it follow it, and are saved.
     for (const name of this.world.renameMap(from, to)) this.autosave.edited(name)
     this.renderMaps()
+    return true
   }
 
   /** Copies a map under a new name, beside it (see `World.mapCopy`), and selects the copy. */
-  private async duplicateMap(from: string) {
+  private async duplicateMap(from: string, to: string): Promise<boolean> {
     await this.flush()
-    const map = this.world.mapCopy(from, this.uniqueName(`${from}-copy`))
-    if (!map) return
+    const map = this.world.mapCopy(from, to)
+    if (!map) return false
     try {
       await this.project.saveMap(map)
-      await this.project.copyLicense(mapBase(from), mapBase(map.name))
+      await this.project.copyLicense(mapBase(from), mapBase(to))
     } catch (err) {
-      return toast(`Could not duplicate: ${(err as Error).message}`)
+      toast(`Could not duplicate: ${(err as Error).message}`)
+      return false
     }
     this.world.addMap(map)
     this.renderMaps()
-    this.world.selectMap(map.name)
-    this.view.reveal(map.name)
+    this.world.selectMap(to)
+    this.view.reveal(to)
+    return true
   }
 
-  private async deleteMap(name: string) {
-    const ok = await confirmDialog('Delete map', `“${name}” (maps/${name}.json) will be deleted from the game folder. Git keeps the history of versions already committed.`, 'Delete', true)
-    if (!ok || !this.world.maps.has(name)) return
+  private async deleteMap(name: string): Promise<boolean> {
     this.autosave.drop(name)
     try {
       await this.project.deleteMap(name)
     } catch (err) {
-      return toast(`Could not delete: ${(err as Error).message}`)
+      toast(`Could not delete: ${(err as Error).message}`)
+      return false
     }
     this.world.removeMap(name)
     this.renderMaps()
+    return true
   }
 
-  /** ⌘D or the card's Duplicate: the map selected (as from its menu), or the actors and sprites. */
+  /** ⌘D: the map selected (as from its menu), or the actors and sprites. */
   private duplicateSelection() {
-    if (this.world.selectedMap) void this.duplicateMap(this.world.selectedMap)
+    if (this.world.selectedMap) void this.mapList.duplicate(this.world.selectedMap)
     else this.world.duplicate()
   }
 
-  /** The card's Delete, or the Delete key: the map selected (asked first: it is a file, as
-   * from its menu), or the actors and sprites. */
+  /** The Delete key: the maps and groups selected in their list, the map selected (asked first:
+   * they are files), or the actors and sprites. */
   private deleteSelection() {
-    if (this.world.selectedMap) void this.deleteMap(this.world.selectedMap)
+    const held = this.world.mode === 'maps' ? this.mapList.held : []
+    if (held.length) void this.mapList.remove(held)
+    else if (this.world.selectedMap) void this.mapList.remove([this.world.selectedMap])
     else this.world.deleteSelection()
   }
 
@@ -727,7 +784,7 @@ export class WorldPage {
   private bindKeys(input: { setSpace(down: boolean): void }) {
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement
-      if (currentPage() !== 'world' || document.body.dataset.playing === 'true' || target.closest('input, select, textarea, dialog')) return
+      if (e.defaultPrevented || currentPage() !== 'world' || document.body.dataset.playing === 'true' || target.closest('input, select, textarea, dialog')) return
       const k = e.key.toLowerCase()
       const w = this.world
       if (e.key === ' ') {
@@ -767,12 +824,12 @@ export class WorldPage {
         return
       }
       if (e.altKey || e.shiftKey) return
-      const tab = TABS.find((t) => TAB_LABELS[t].key === e.key)
-      const tool = (Object.keys(TOOLS) as WorldTool[]).find((t) => TOOLS[t].key.toLowerCase() === k)
-      if (tab) this.setTab(tab)
+      const mode = MODE_IDS.find((m) => MODE_LABELS[m].key === e.key)
+      const tool = TOOL_IDS.find((t) => TOOLS[t].key.toLowerCase() === k)
+      if (mode) this.setMode(mode)
       else if (tool) w.setTool(tool)
       else if (e.key === 'Delete' || e.key === 'Backspace') this.deleteSelection()
-      else if ((e.key === '[' || e.key === ']') && w.tool === 'eraser' && w.tab === 'tiles') this.stepEraseLayer(e.key === ']')
+      else if ((e.key === '[' || e.key === ']') && w.tool === 'eraser' && w.painting) this.stepEraseLayer(e.key === ']')
       else if (e.key === '0') this.view.fit()
       else if (e.key === 'Escape') {
         if (w.aiming) w.aim(null)
@@ -805,15 +862,15 @@ export class WorldPage {
     this.world.emit()
   }
 
-  private setTab(tab: WorldTab) {
-    this.world.setTab(tab)
-    saveFlag(TAB_KEY, tab)
+  private setMode(mode: WorldMode) {
+    this.world.setMode(mode)
+    saveFlag(MODE_KEY, mode)
   }
 
   private render() {
     const w = this.world
-    // Snapping and links are about actors and sprites: not shown while painting.
-    this.snapButton.hidden = w.painting
+    // Snapping is about placing actors and sprites, links about seeing them.
+    this.snapButton.hidden = w.mode !== 'objects'
     this.snapButton.classList.toggle('active', w.snap)
     this.snapButton.setAttribute('aria-pressed', String(w.snap))
     this.linksButton.hidden = w.painting
@@ -821,20 +878,25 @@ export class WorldPage {
     this.linksButton.setAttribute('aria-pressed', String(w.showLinks))
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-world-tool]')) {
       el.classList.toggle('active', el.dataset.worldTool === w.tool)
+      el.hidden = !MODES[w.mode].includes(el.dataset.worldTool as WorldTool)
     }
-    for (const el of this.root.querySelectorAll<HTMLElement>('[data-world-tab]')) {
-      const on = el.dataset.worldTab === w.tab
+    // The Maps mode is a tool by itself.
+    this.tools.hidden = w.tool === null
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-world-mode]')) {
+      const on = el.dataset.worldMode === w.mode
       el.classList.toggle('active', on)
       el.setAttribute('aria-selected', String(on))
     }
-    const panels: [HTMLElement, WorldTab][] = [[this.tilesPanel, 'tiles'], [this.objectsPanel, 'objects']]
-    for (const [panel, tab] of panels) {
-      if (panel.hidden !== (tab !== w.tab)) {
-        panel.hidden = tab !== w.tab
-        if (tab === 'tiles' && !panel.hidden) this.fitPickers()
-      }
+    for (const mode of MODE_IDS) {
+      const panel = this.panels[mode]
+      if (panel.hidden === (mode !== w.mode)) continue
+      panel.hidden = mode !== w.mode
+      if (panel.hidden) continue
+      if (mode === 'tiles') this.fitPickers()
+      // Hidden, nothing has a place to compare.
+      if (mode === 'objects') this.nameSection()
     }
-    for (const el of this.actorList.querySelectorAll<HTMLElement>('.sprite-item')) {
+    for (const el of this.actorList.querySelectorAll<HTMLElement>('.object-pick')) {
       el.classList.toggle('active', el.dataset.name === w.placing)
     }
     for (const el of this.spriteList.querySelectorAll<HTMLElement>('[data-sprite]')) {
@@ -846,11 +908,15 @@ export class WorldPage {
       el.textContent = n ? String(n) : ''
       el.hidden = n === 0
     }
-    this.renderTree()
+    // Shown again, the list is as the maps are by then, what is selected in view.
+    if (w.mode === 'maps') this.renderTree()
     this.renderCard()
     this.renderStampBar()
     this.renderEraseBar()
-    if (w.tab === 'objects') this.renderSpriteList()
+    if (w.mode === 'objects') {
+      this.renderSpriteList()
+      this.showHeld()
+    }
     // Tiles picked from another place (the eyedropper on the map): show their tileset.
     const want = w.brush?.tileset
     if (want && want !== this.shown && this.view.sheet(want)) {
@@ -874,19 +940,18 @@ export class WorldPage {
     else this.world.mirrorSprite(vertical)
   }
 
-  /** Shows the bar with the pencil: what it puts down, as it will land; on the Tiles tab,
-   * its turn buttons, greyed out until tiles are picked. */
+  /** Shows the bar with the pencil: what it puts down, as it will land; in the Tiles mode,
+   * with its turn buttons. */
   private renderStampBar() {
     const w = this.world
-    // Out of the Tiles tab, it has nothing to show until a sprite or an actor is picked.
-    this.stampBar.hidden = w.tool !== 'pencil' || (w.tab === 'objects' && !w.sprite && !w.placing)
+    // It has nothing to show until a tile, a sprite or an actor is picked.
+    this.stampBar.hidden = w.tool !== 'pencil' || !(w.painting ? w.brush : w.sprite || w.placing)
     if (this.stampBar.hidden) return
     // Only tiles turn here: a sprite put down is selected, and turns from its card.
-    this.stampTurns.hidden = w.tab !== 'tiles'
-    for (const el of this.stampTurns.querySelectorAll<HTMLButtonElement>('button')) el.disabled = !w.brush
-    if (w.tab === 'objects' && w.placing) return this.renderActorPreview()
+    this.stampTurns.hidden = !w.painting
+    if (!w.painting && w.placing) return this.renderActorPreview()
     this.stampActor.hidden = true
-    if (w.tab === 'objects') return this.renderSpritePreview()
+    if (!w.painting) return this.renderSpritePreview()
     const brush = w.brush
     const sheet = brush ? this.view.sheet(brush.tileset) : null
     const p = this.previewed
@@ -900,7 +965,7 @@ export class WorldPage {
     const t = w.tileSize
     const { w: cols, h: rows } = w.brushSize
     const dpr = window.devicePixelRatio || 1
-    const k = Math.max(1, Math.floor(Math.min(36 / (rows * t), 108 / (cols * t)) * dpr))
+    const k = Math.max(1, Math.floor(Math.min(28 / (rows * t), 84 / (cols * t)) * dpr))
     canvas.width = cols * t * k
     canvas.height = rows * t * k
     canvas.style.width = `${canvas.width / dpr}px`
@@ -929,7 +994,7 @@ export class WorldPage {
     const quarter = w.spriteTurn & 1
     const [cols, rows] = quarter ? [bmp.height, bmp.width] : [bmp.width, bmp.height]
     const dpr = window.devicePixelRatio || 1
-    const k = Math.max(1, Math.floor(Math.min(36 / rows, 108 / cols) * dpr))
+    const k = Math.max(1, Math.floor(Math.min(28 / rows, 84 / cols) * dpr))
     canvas.width = cols * k
     canvas.height = rows * k
     canvas.style.width = `${canvas.width / dpr}px`
@@ -956,190 +1021,128 @@ export class WorldPage {
   }
 
   private renderMaps() {
-    this.treeKey = ''
+    this.treeKey = null
     this.render()
   }
 
   /**
-   * The list of maps, each with its actors and sprites under it when it is opened, in the
-   * order the game draws them. Built again only when what it lists changes; the selection is
-   * marked on every render, and a new selection opens its maps and scrolls to it, wherever
-   * it was made.
+   * The list of maps, each with its actors and sprites under it, in the order the game draws
+   * them. Built again only when what it lists changes; a new selection opens its maps and scrolls
+   * to it, wherever it was made.
    */
   private renderTree() {
     const w = this.world
-    const names = [...w.maps.keys()].sort()
-    const placedIn = (name: string) => {
-      const map = w.maps.get(name)!
-      return map.actors.length + map.sprites.length
-    }
-    // A new selection: its maps open (the key below then sees them opened).
-    const selected = this.selectedRows()
-    if (selected !== this.selectedKey) {
-      this.selectedKey = selected
-      for (const [name, map] of w.maps) {
-        if (map.actors.some((t) => w.selection.has(t)) || map.sprites.some((s) => w.spriteSelection.has(s))) this.opened.add(name)
-      }
-      this.revealRow = true
-    }
-    // A folded map lists only its count: the key looks at what the opened ones hold.
-    const key = names.map((n) => {
-      const map = w.maps.get(n)!
-      // A map frozen shows it in its row: it makes another key.
-      return (map.frozen ? '*' : '') + (this.opened.has(n)
-        ? `${n}+:${map.actors.map((t) => t.actor).join(',')}/${map.sprites.map((s) => s.sprite).join(',')}`
-        : `${n}-:${placedIn(n)}`)
-    }).join('|')
+    const key = [this.drawn, ...[...w.maps].map(([name, map]) =>
+      `${name}${map.frozen ? '*' : ''}:${map.actors.map((t) => t.actor).join()}/${map.sprites.map((s) => s.sprite).join()}`)].join('|')
     if (key !== this.treeKey) {
       this.treeKey = key
-      this.mapList.replaceChildren()
-      for (const name of names) {
-        const map = w.maps.get(name)!
-        const folded = !this.opened.has(name)
-        const count = placedIn(name)
-        this.mapList.append(
-          h('div', { className: 'tree-row tree-map', 'data-map': name },
-            h('button', {
-              type: 'button',
-              className: `tree-fold${folded ? ' folded' : ''}`,
-              title: folded ? 'Show what is on it' : 'Hide what is on it',
-              'aria-label': folded ? `Show what is on ${name}` : `Hide what is on ${name}`,
-              'aria-expanded': String(!folded),
-              hidden: !count,
-              html: icon('expand'),
-              onclick: () => {
-                if (folded) this.opened.add(name)
-                else this.opened.delete(name)
-                this.render()
-              },
-            }),
-            h('button', {
-              type: 'button',
-              className: 'tree-item',
-              onclick: () => {
-                w.selectMap(name)
-                this.view.reveal(name)
-              },
-            }, h('span', { className: 'tree-label' }, name),
-              map.frozen ? h('span', { className: 'tree-count muted', title: 'Its actors start frozen in the game' }, 'frozen') : '',
-              h('span', { className: 'tree-count muted' }, folded && count ? String(count) : '')),
-            createActionsMenu(`Options for ${name}`, [
-              { label: 'Rename', run: () => void this.renameMap(name) },
-              map.frozen
-                ? { label: 'Unfreeze its actors', run: () => w.setFrozen(name, false) }
-                : { label: 'Freeze its actors', run: () => w.setFrozen(name, true) },
-              { label: 'Duplicate', run: () => void this.duplicateMap(name) },
-              { label: 'Delete', run: () => void this.deleteMap(name), danger: true },
-            ]).el))
-        if (folded) continue
-        map.actors.forEach((t, i) => this.mapList.append(this.thingRow(name, 'actor', i, t.actor, actorThumb(this.pictures.get(t.actor) ?? null))))
-        map.sprites.forEach((s, i) => {
-          const frame = this.spriteBitmap(s.sprite)
-          this.mapList.append(this.thingRow(name, 'sprite', i, s.sprite, frame ? makeThumb(frame) : h('span', { className: 'thumb' })))
-        })
-      }
-      if (!w.maps.size) this.mapList.append(h('p', { className: 'muted' }, 'No maps yet: + makes one.'))
+      this.mapList.show()
     }
-    for (const el of this.mapList.querySelectorAll<HTMLElement>('.tree-map')) {
-      el.classList.toggle('active', el.dataset.map === w.selectedMap)
-    }
-    for (const el of this.mapList.querySelectorAll<HTMLElement>('.tree-thing')) {
-      el.classList.toggle('active', this.rowSelected(el))
-    }
-    if (this.revealRow) {
-      this.revealRow = false
-      this.mapList.querySelector('.tree-row.active')?.scrollIntoView({ block: 'nearest' })
+    this.mapList.mark(this.selectedRows())
+  }
+
+  /** A map's row, and those of what is on it. */
+  private mapItem(name: string): Partial<TreeItem> {
+    const map = this.world.maps.get(name)!
+    return {
+      whole: true,
+      holds: [
+        ...map.actors.map((t, i): TreeItem => ({
+          key: `${name}:actor:${i}`,
+          name: t.actor,
+          picture: () => actorThumb(this.pictures.get(t.actor) ?? null),
+          says: String(this.drawn),
+          menu: true,
+        })),
+        ...map.sprites.map((s, i): TreeItem => ({
+          key: `${name}:sprite:${i}`,
+          name: s.sprite,
+          picture: () => {
+            const frame = this.spriteBitmap(s.sprite)
+            return frame ? makeThumb(frame) : h('span', { className: 'thumb' })
+          },
+          says: String(this.drawn),
+          menu: true,
+        })),
+      ],
+      says: map.frozen ? 'frozen' : '',
+      after: () => (map.frozen ? [h('span', { className: 'tree-count muted', title: 'Its actors start frozen in the game' }, 'frozen')] : []),
     }
   }
 
-  /** What is selected, as the rows that list it: to know when it changes. */
-  private selectedRows() {
+  /** What is selected, as the rows that list it. */
+  private selectedRows(): string[] {
     const w = this.world
-    const rows: string[] = w.selectedMap ? [`map:${w.selectedMap}`] : []
-    for (const [name, map] of w.maps) {
-      map.actors.forEach((t, i) => w.selection.has(t) && rows.push(`${name}:actor:${i}`))
-      map.sprites.forEach((s, i) => w.spriteSelection.has(s) && rows.push(`${name}:sprite:${i}`))
-    }
-    return rows.join('|')
+    if (w.selectedMap) return [w.selectedMap]
+    if (!w.hasSelection) return []
+    return [...w.maps].flatMap(([name, map]) => [
+      ...map.actors.flatMap((t, i) => (w.selection.has(t) ? [`${name}:actor:${i}`] : [])),
+      ...map.sprites.flatMap((s, i) => (w.spriteSelection.has(s) ? [`${name}:sprite:${i}`] : [])),
+    ])
   }
 
-  /** The actor or sprite a row of the tree lists. */
-  private rowThing(el: HTMLElement): Thing | null {
-    const map = this.world.maps.get(el.dataset.map!)
-    const i = Number(el.dataset.index)
-    if (!map) return null
-    if (el.dataset.kind === 'actor') return map.actors[i] ? { actor: map.actors[i] } : null
-    return map.sprites[i] ? { sprite: map.sprites[i] } : null
-  }
-
-  private rowSelected(el: HTMLElement) {
-    const t = this.rowThing(el)
-    return !!t && (t.actor ? this.world.selection.has(t.actor) : this.world.spriteSelection.has(t.sprite!))
-  }
-
-  /** A row for an actor or a sprite under its map: a click selects it (Shift adds or
-   * removes it), Select taking over to drag it; its ⋮ duplicates or deletes it. */
-  private thingRow(map: string, kind: 'actor' | 'sprite', index: number, label: string, thumb: HTMLElement) {
+  /** Selects what these rows list, its values shown at the right; `show`: with one screen of the game around it. */
+  private selectThings(keys: string[], show = false): boolean {
     const w = this.world
-    const row: HTMLElement = h('div', { className: `tree-row tree-thing tree-${kind}`, 'data-map': map, 'data-kind': kind, 'data-index': String(index) })
-    const take = (alone: boolean) => {
-      const t = this.rowThing(row)
-      if (!t) return false
-      const actors = alone ? new Set<Placement>() : new Set(w.selection)
-      const sprites = alone ? new Set<SpritePlacement>() : new Set(w.spriteSelection)
-      if (t.actor) actors.has(t.actor) ? actors.delete(t.actor) : actors.add(t.actor)
-      else sprites.has(t.sprite!) ? sprites.delete(t.sprite!) : sprites.add(t.sprite!)
-      w.setTool('select')
-      w.select(actors, sprites)
-      w.active = map
-      return true
-    }
-    row.append(
-      h('button', {
-        type: 'button',
-        className: 'tree-item',
-        onclick: () => {
-          if (take(!w.shift)) this.view.reveal(map)
-        },
-      }, thumb, h('span', { className: 'tree-label' }, label)),
-      createActionsMenu(`Options for this ${label}`, [
-        { label: 'Duplicate', run: () => take(true) && w.duplicate() },
-        { label: 'Delete', run: () => take(true) && w.deleteSelection(), danger: true },
-      ]).el)
-    return row
+    const things = keys.flatMap((key) => {
+      const [name, kind, i] = key.split(':')
+      const map = w.maps.get(name)
+      const thing: Thing | null = !map ? null : kind === 'actor' ? map.actors[+i] && { actor: map.actors[+i] } : map.sprites[+i] && { sprite: map.sprites[+i] }
+      return map && thing ? [{ map, thing }] : []
+    })
+    if (!things.length) return false
+    w.select(things.flatMap(({ thing }) => thing.actor ?? []), things.flatMap(({ thing }) => thing.sprite ?? []))
+    w.active = things[0].map.name
+    if (show) this.view.fitRect(w.screenAround(things[0].map, things[0].thing))
+    return true
   }
 
   /**
-   * The card of the actors and sprites selected, over the maps. The actors' variables show
-   * as the game will see them, each set here for these actors alone, when they are all of
+   * The card of what is selected, on the right; with nothing selected, of the map last worked on.
+   * The map they are on is before their name. The actors' variables show as the game will see them, each set here for these actors alone, when they are all of
    * one kind; a value they do not share shows as differing. The sprites selected turn from
-   * it. A map selected has none: it has nothing to set (it is renamed from its menu in the
+   * it. A map says its size: it has nothing to set (it is renamed from its menu in the
    * list, moved and resized on the canvas).
    */
   private renderCard() {
     const w = this.world
     const actors = [...w.selection]
     const sprites = [...w.spriteSelection]
-    this.card.hidden = !actors.length && !sprites.length
-    if (this.card.hidden) return
-    this.cardTurns.hidden = !sprites.length
-    const kinds = new Set(actors.map((t) => t.actor))
-    const all = actors.length + sprites.length
-    const one = (names: string[]) => (new Set(names).size === 1 ? names[0] : null)
-    this.cardTitle.textContent = !sprites.length
-      ? (actors.length > 1 ? `${actors.length} ${kinds.size > 1 ? 'actors' : `${actors[0].actor}s`}` : actors[0].actor)
-      : !actors.length
-        ? (sprites.length > 1 ? `${sprites.length} ${one(sprites.map((s) => s.sprite)) ? `${sprites[0].sprite}s` : 'sprites'}` : sprites[0].sprite)
-        : `${all} selected`
-    // Several of mixed kinds: what they are, by name.
-    this.cardCounts.replaceChildren(...(kinds.size + new Set(sprites.map((s) => s.sprite)).size > 1
-      ? countRows([...tally(actors.map((t) => t.actor)), ...tally(sprites.map((s) => s.sprite)).map(([n, c]) => [`${n} (sprite)`, c] as [string, number])])
-      : []))
+    const map = w.hasSelection ? null : w.maps.get(w.selectedMap ?? w.active ?? '')
     const info = (text: string) => {
       this.cardInfo.textContent = text
       this.inspector.show([])
     }
-    this.codeButton.hidden = !openCode || kinds.size !== 1 || sprites.length > 0
+    this.cardTurns.hidden = !sprites.length
+    const on = [...new Set([...actors.map((t) => w.placed(t)?.map), ...sprites.map((s) => w.placedSprite(s)?.map)])].filter((n) => n !== undefined)
+    const title = (name: string) => {
+      const where = on.length > 1 ? `${on.length} maps` : on[0]
+      this.cardTitle.replaceChildren(...(where ? [h('span', { className: 'object-path' }, where), h('span', { className: 'object-path' }, '/')] : []), h('span', { title: name }, name))
+    }
+    this.cardFocus.hidden = !w.hasSelection
+    this.cardSize.textContent = map ? `${map.width} × ${map.height} tiles` : ''
+    // Only until a map is worked on.
+    this.card.classList.toggle('empty', !w.hasSelection && !map)
+    if (!w.hasSelection) {
+      title(map?.name ?? 'Nothing selected')
+      this.cardCounts.replaceChildren()
+      this.cardScript.hidden = true
+      return info('')
+    }
+    const kinds = new Set(actors.map((t) => t.actor))
+    const all = actors.length + sprites.length
+    const one = (names: string[]) => (new Set(names).size === 1 ? names[0] : null)
+    title(!sprites.length
+      ? (actors.length > 1 ? `${actors.length} ${kinds.size > 1 ? 'actors' : `${actors[0].actor}s`}` : actors[0].actor)
+      : !actors.length
+        ? (sprites.length > 1 ? `${sprites.length} ${one(sprites.map((s) => s.sprite)) ? `${sprites[0].sprite}s` : 'sprites'}` : sprites[0].sprite)
+        : `${all} selected`)
+    // Several of mixed kinds: what they are, by name.
+    this.cardCounts.replaceChildren(...(kinds.size + new Set(sprites.map((s) => s.sprite)).size > 1
+      ? countRows([...tally(actors.map((t) => t.actor)), ...tally(sprites.map((s) => s.sprite)).map(([n, c]) => [`${n} (sprite)`, c] as [string, number])])
+      : []))
+    this.cardScript.hidden = !openCode || kinds.size !== 1 || sprites.length > 0
+    this.scriptName.textContent = actors[0]?.actor ?? ''
     if (!actors.length) return info('')
     const name = actors[0].actor
     const kind = this.byName.get(name)
@@ -1153,7 +1156,6 @@ export class WorldPage {
     }
     const declarations = kind.declarations
     const stale = [...new Set(actors.flatMap((t) => staleNames(t.values, kind.declarations)))].sort()
-    if (!declarations.length && !stale.length) return info('Nothing declared to set')
     this.cardInfo.textContent = ''
     this.inspector.aiming = w.aiming
     this.inspector.show(declarations.map((variable): Row => {
@@ -1177,31 +1179,32 @@ export class WorldPage {
   /** The game's actors, to pick the one the pencil places. */
   private renderActors() {
     const k = this.kinds
+    const say = (...what: Node[]) => this.showObjects(this.actorList, 'Actors', [{ folder: '', names: [] }], () => [], what)
     const note = (...text: (string | Node)[]) => h('p', { className: 'muted' }, ...text)
-    this.actorList.replaceChildren()
-    if (!k) return
+    if (!k) return say()
     if ('missing' in k) {
-      this.actorList.append(note('The game has no actors yet. Write ', h('code', {}, 'actors/hero.ts'), ', a class that extends Actor as its default export: it appears here.'))
-      return
+      return say(note('The game has no actors yet. Write ', h('code', {}, 'actors/hero.ts'), ', a class that extends Actor as its default export: it appears here.'))
     }
     if ('error' in k) {
-      this.actorList.append(note("The game's code does not run, so its actors cannot be shown:"), h('pre', { className: 'world-error' }, k.error))
-      return
+      return say(note("The game's code does not run, so its actors cannot be shown:"), h('pre', { className: 'world-error' }, k.error))
     }
     if (!k.kinds.length) {
-      this.actorList.append(note('Write ', h('code', {}, 'actors/hero.ts'), ', a class that extends Actor as its default export, to place it on the maps.'))
-      return
+      return say(note('Write ', h('code', {}, 'actors/hero.ts'), ', a class that extends Actor as its default export, to place it on the maps.'))
     }
-    for (const kind of k.kinds) {
-      const thumb = actorThumb(kind.picture)
-      this.actorList.append(
-        h('div', { className: 'sprite-row', 'data-row': kind.name },
+    this.showObjects(this.actorList, 'Actors', sectionsOf(this.byName.keys(), (name) => actorFolders.get(name) ?? ''), (name) => {
+      const kind = this.byName.get(name)!
+      return [
+        h('div', { className: 'object-cell', 'data-row': kind.name },
           h('button', {
-            className: 'sprite-item',
+            type: 'button',
+            className: 'object-pick',
             'data-name': kind.name,
             title: kind.error ? `${kind.name}: ${kind.error}` : `Place ${kind.name} (B)`,
-            onclick: () => this.world.setPlacing(kind.name),
-          }, thumb, h('span', { className: 'sprite-label' }, kind.name)),
+            onclick: () => {
+              this.heldObject = `actor ${kind.name}`
+              this.world.setPlacing(kind.name)
+            },
+          }, h('span', { className: 'object-view' }, actorThumb(kind.picture, OBJECT_SIZE)), h('span', { className: 'object-name' }, kind.name)),
           // How many are placed: a click selects them all, to find them or move them.
           h('button', {
             type: 'button',
@@ -1210,9 +1213,8 @@ export class WorldPage {
             title: `Select every ${kind.name}`,
             onclick: () => this.world.selectAllOf(kind.name),
           })),
-      )
-    }
-    this.filterObjects()
+      ]
+    })
     this.render()
   }
 
@@ -1220,32 +1222,90 @@ export class WorldPage {
    * again only when the sprites change. */
   private renderSpriteList() {
     const names = this.spriteNames()
-    const key = names.join('|')
+    const groupOf = (name: string) => this.app.editor.sprites.get(name)!.group
+    const key = names.map((n) => `${groupOf(n)}/${n}`).join('|')
     if (key === this.spritesKey) return
     this.spritesKey = key
-    this.spriteList.replaceChildren()
     if (!names.length) {
-      this.spriteList.append(h('p', { className: 'muted' }, 'A sprite that stands on the maps by itself (a table, a tree) shows here once its card on the Pixels board says Place on maps.'))
-      return
+      return this.showObjects(this.spriteList, 'Sprites', [{ folder: '', names }], () => [], [h('p', { className: 'muted' }, 'A sprite that stands on the maps by itself (a table, a tree) shows here once its card on the Pixels board says Place on maps.')])
     }
-    for (const name of names) {
+    this.showObjects(this.spriteList, 'Sprites', sectionsOf(names, groupOf), (name) => {
       const frame = this.spriteBitmap(name)
-      this.spriteList.append(
-        h('div', { className: 'sprite-row', 'data-row': name },
+      return [
+        h('div', { className: 'object-cell', 'data-row': name },
           h('button', {
-            className: `sprite-item${this.world.sprite === name ? ' active' : ''}`,
+            type: 'button',
+            className: `object-pick${this.world.sprite === name ? ' active' : ''}`,
             'data-sprite': name,
             title: `Place ${name} (B)`,
-            onclick: () => this.world.setSprite(name),
-          }, ...(frame ? [makeThumb(frame)] : []), h('span', { className: 'sprite-label' }, name))))
-    }
+            onclick: () => {
+              this.heldObject = `sprite ${name}`
+              this.world.setSprite(name)
+            },
+          }, h('span', { className: 'object-view' }, ...(frame ? [makeThumb(frame, wholeSize(frame))] : [])), h('span', { className: 'object-name' }, name))),
+      ]
+    })
+  }
+
+  /** Lists the actors or the sprites, a section per folder; `notes`: why there are none. */
+  private showObjects(list: HTMLElement, title: string, sections: Section[], cells: (name: string) => Node[], notes: Node[] = []) {
+    // All of them in folders: none is of the actors or the sprites alone.
+    const held = sections.filter((s) => s.folder || s.names.length || sections.length === 1)
+    list.replaceChildren(...held.map(({ folder, names }) => h('div', { className: 'object-section', 'data-part': title, 'data-folder': folder },
+      h('h3', { className: 'object-head' }, ...folderPath(title, folder)),
+      h('div', { className: 'object-grid' }, ...names.flatMap(cells), ...notes))))
     this.filterObjects()
+  }
+
+  /** Its pictures on top, its title just over them: the line over the list says it. */
+  private goToSection(section: HTMLElement) {
+    this.objects.scrollTop = this.startOf(section)
+    this.jumped = { section, top: this.objects.scrollTop }
+    this.nameSection()
+  }
+
+  private startOf(section: HTMLElement) {
+    return section.querySelector<HTMLElement>('.object-grid')!.offsetTop
+  }
+
+  /** Names over the list the folder of the pictures at its top, or the one gone to. */
+  private nameSection() {
+    const { scrollTop } = this.objects
+    if (this.jumped?.top !== scrollTop || !this.sections.includes(this.jumped.section)) this.jumped = null
+    const at = this.jumped?.section ?? this.sections.findLast((s) => this.startOf(s) <= scrollTop + 8) ?? this.sections[0]
+    if (!at) return
+    this.folderSelect.value = String(this.sections.indexOf(at))
+    this.folderLabel.replaceChildren(...folderPath(at.dataset.part!, at.dataset.folder!))
+  }
+
+  /** Brings what the pencil holds into view when the eyedropper took it on a map: picked here, it is seen already. */
+  private showHeld() {
+    const { placing, sprite } = this.world
+    const held = placing ? `actor ${placing}` : sprite ? `sprite ${sprite}` : null
+    if (held === this.heldObject) return
+    this.heldObject = held
+    this.objects.querySelector('.object-pick.active')?.scrollIntoView({ block: 'nearest' })
   }
 
   /** Shows the actors and sprites whose name has what the search field holds. */
   private filterObjects() {
-    filterRows(this.actorList, this.objectSearch.value)
-    filterRows(this.spriteList, this.objectSearch.value)
+    filterRows(this.objects, this.objectSearch.value)
+    // Searching, only the folders where something is found.
+    const searching = this.objectSearch.value.trim() !== ''
+    const all = [...this.objects.querySelectorAll<HTMLElement>('.object-section')]
+    for (const section of all) section.hidden = searching && !section.querySelector('[data-row]:not([hidden])')
+    this.sections = all.filter((s) => !s.hidden)
+    // The line over the list says the first one's title.
+    for (const section of all) section.classList.toggle('first', section === this.sections[0])
+    // The actors, their folders under them; then the sprites.
+    this.folderSelect.replaceChildren(...this.sections.flatMap((section, i) => {
+      const { part, folder } = section.dataset
+      const option = h('option', { value: String(i) }, folder ? `\u2003${folder.replaceAll('/', ' / ')}` : part!)
+      const under = folder && this.sections[i - 1]?.dataset.part !== part
+      return under ? [h('option', { disabled: true }, part!), option] : [option]
+    }))
+    this.folderSelect.parentElement!.hidden = !this.sections.length
+    this.nameSection()
   }
 
   /** The picture of the tileset shown, at the panel's width, to pick tiles from, and the list
@@ -1254,14 +1314,14 @@ export class WorldPage {
     this.pickers.replaceChildren()
     const names = [...this.app.editor.sprites.keys()].filter(isTileset).map(tilesetName).sort()
     this.tilesetSelect.replaceChildren(...names.map((n) => h('option', { value: n }, n)))
-    if (this.world.tab === 'objects') this.renderSpriteList()
+    if (this.world.mode === 'objects') this.renderSpriteList()
     // The one shown stays shown; otherwise the brush's, otherwise the first.
     const brush = this.world.brush?.tileset
     const name = this.shown && names.includes(this.shown) ? this.shown : brush && names.includes(brush) ? brush : (names[0] ?? null)
     this.shown = name
     this.tilesetSwitch.hidden = !name
     if (!name) {
-      this.pickers.append(h('p', { className: 'muted' }, 'No tilesets yet. Make one on the Pixels page, in the Tilesets tab of its list.'))
+      this.pickers.append(h('p', { className: 'muted' }, 'No tilesets yet. Make one on the Pixels page, with New.'))
       return
     }
     this.tilesetSelect.value = name
@@ -1426,6 +1486,22 @@ export class WorldPage {
   }
 }
 
+/** Where a folder is, its own name brighter: "Sprites / city", "Actors / enemies / flying"; what is in none, "Actors". */
+function folderPath(part: string, folder: string): Node[] {
+  const path = [part, ...folder.split('/').filter(Boolean)]
+  const name = path.pop()!
+  return [...(path.length ? [h('span', { className: 'object-path' }, `${path.join(' / ')} / `)] : []), h('span', {}, name)]
+}
+
+/** The side of an object's picture in the palette. */
+const OBJECT_SIZE = 48
+
+/** The longest side of an object's picture: whole pixels while it fits, else shrunk to fit. */
+function wholeSize({ width, height }: Bitmap) {
+  const side = Math.max(width, height)
+  return side > OBJECT_SIZE ? OBJECT_SIZE : side * Math.floor(OBJECT_SIZE / side)
+}
+
 /** Shows the rows of a list whose name holds what is typed in its search field. */
 function filterRows(list: HTMLElement, query: string) {
   const q = query.trim().toLowerCase()
@@ -1444,13 +1520,13 @@ function countRows(list: [string, number][]) {
   return list.map(([name, n]) => h('div', { className: 'world-card-count' }, h('span', {}, name), h('span', { className: 'muted' }, String(n))))
 }
 
-/** The palette's tab last shown (Tiles the first time, or without storage). */
-function readTab(): WorldTab {
+/** The mode the page was left in (Tiles the first time, or without storage). */
+function readMode(): WorldMode {
   try {
-    const t = localStorage.getItem(TAB_KEY)
-    if (t && (TABS as string[]).includes(t)) return t as WorldTab
+    const m = localStorage.getItem(MODE_KEY)
+    if (m && (MODE_IDS as string[]).includes(m)) return m as WorldMode
   } catch {
-    // Private window, or storage blocked: the default tab.
+    // Private window, or storage blocked: the default mode.
   }
   return 'tiles'
 }

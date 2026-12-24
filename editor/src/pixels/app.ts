@@ -37,7 +37,7 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'rect', label: 'Rectangle', key: 'R' },
   { id: 'ellipse', label: 'Ellipse', key: 'C' },
   { id: 'select', label: 'Select', key: 'M' },
-  { id: 'move', label: 'Move sprite', key: 'V' },
+  { id: 'move', label: 'Move, or draw a group on the empty board', key: 'V' },
 ]
 
 /** The brush tools' sizes and onion skin, kept by this browser between sessions: how one
@@ -235,7 +235,13 @@ export class App {
         // Taken now: the editor's frames go on changing while it is written.
         if (key === BOARD_KEY) {
           const board = this.editor.boardFile()
-          return () => this.project.saveBoard(board)
+          const groups = this.editor.toFile()
+          // Who is in a group is said by the folders: the files go where the board shows them.
+          return async () => {
+            await this.project.moveToGroups(groups)
+            this.editor.filed(groups)
+            await this.project.saveBoard(board)
+          }
         }
         const sprite = this.editor.snapshot(key)
         return sprite ? () => this.project.saveSprite(sprite) : null
@@ -285,6 +291,7 @@ export class App {
       else if (file?.kind === 'settings') this.saver.changed(SETTINGS_KEY)
     })
     this.editor.onReveal = (name) => this.view.reveal(name)
+    this.editor.onDraft = (frame) => this.list.newGroup(frame)
     this.editor.onMessage = toast
   }
 
@@ -322,7 +329,7 @@ export class App {
   /** Loads every sprite and places it on the board. */
   private async loadBoard() {
     const [files, board] = await Promise.all([this.project.readBoard(), this.project.loadBoard()])
-    const { placements, background, paletteRows } = board.value
+    const { placements, groups, background, paletteRows } = board.value
     board.hold()
     this.editor.background = background
     this.editor.paletteRows = paletteRows
@@ -369,8 +376,9 @@ export class App {
     // Only sprites whose files are gone are dropped from board.json.
     const listed = new Set(names)
     const stale = [...placements.keys()].some((n) => !listed.has(n))
-    const untangled = this.editor.untangle()
-    if (unplaced.length || stale || untangled) this.saver.edited(BOARD_KEY)
+    this.editor.placeAll(new Map(), groups)
+    const arranged = this.editor.adoptGroups((name) => this.project.groupOf(name))
+    if (unplaced.length || stale || arranged) this.saver.edited(BOARD_KEY)
     // Layers the art names that game.json lacks (an older tileset's tiles above the actors)
     // become the game's.
     this.editor.adoptLayers()
@@ -398,6 +406,7 @@ export class App {
       this.editor.reloadSprite(sprite)
       const after = this.editor.rectOf(name)!
       if ((after.w !== before.w || after.h !== before.h) && this.editor.untangle()) this.saver.edited(BOARD_KEY)
+      this.adoptGroup(name)
       this.list.scheduleThumb(name)
     } else {
       // Where board.json places it (git brings both), or where a new sprite goes.
@@ -407,6 +416,7 @@ export class App {
       const spot = placed ?? this.list.freeSpot(w, hh)
       this.editor.addSprite(sprite, spot.x, spot.y)
       if (!placed || this.editor.untangle()) this.saver.edited(BOARD_KEY)
+      this.adoptGroup(name, true)
     }
     loaded.hold()
     if (refused && sprite && !(sprite instanceof Error)) toast(`“${shownName(name)}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
@@ -414,17 +424,22 @@ export class App {
     return true
   }
 
+  /** The board follows a file another app moved to a group's folder, out of one, or made there. */
+  private adoptGroup(name: string, isNew = false) {
+    if (this.editor.adoptGroup(name, this.project.groupOf(name), isNew)) this.saver.edited(BOARD_KEY)
+  }
+
   /** Reads board.json again (see `Saving.reload`): where the sprites are, the board's color. */
   private async reloadBoard(refused: boolean) {
     const loaded = await this.project.loadBoard()
     if (loaded.same) return true
     if (this.editor.dragging || (!refused && this.saver.waiting(BOARD_KEY))) return false
-    const { placements, background, paletteRows } = loaded.value
-    this.editor.placeAll(placements)
+    const { placements, groups, background, paletteRows } = loaded.value
+    this.editor.placeAll(placements, groups)
     this.editor.background = background
     this.editor.paletteRows = paletteRows
     loaded.hold()
-    if (this.editor.untangle()) this.saver.edited(BOARD_KEY)
+    if (this.editor.adoptGroups((name) => this.project.groupOf(name))) this.saver.edited(BOARD_KEY)
     if (refused) toast('The board changed on disk while you moved sprites: they are where it says now.')
     this.palette.render()
     this.render()
@@ -808,7 +823,7 @@ export class App {
   }
 
   /**
-   * The card of the image being drawn, over the canvas at the bottom right, as a sheet: its
+   * The card of the image being drawn, docked under the palette, as a sheet: its
    * name and size; then its own settings, one a row, its name at the left and what sets it
    * at the right (its frames, its origin, whether it is placed on maps); then what is placed
    * on it, a list each (points, layers, animations, boxes). A font has none.
@@ -863,7 +878,7 @@ export class App {
       h('div', { id: `${id}-row`, className: 'card-prop', title },
         h('span', { id, className: 'card-prop-name' }, label),
         h('div', { className: 'card-prop-value' }, ...controls))
-    const { card, name, aside } = sheet({ id: 'image-card', 'aria-label': 'Image', hidden: true }, 'lucarne.card-folded',
+    const { card, name, aside } = sheet({ id: 'image-card', 'aria-label': 'Image', hidden: true }, null,
       h('div', { className: 'card-section card-props' },
         prop('image-card-frames', 'Animation', '', frames),
         prop('image-card-origin', 'Origin', 'The pixel it is anchored by in the game: its top left until it is moved', coordinate('x'), coordinate('y'), pick),
@@ -879,7 +894,7 @@ export class App {
       this.buildBoxes())
     name.id = 'image-card-name'
     aside.id = 'image-card-size'
-    $('stage').append(card)
+    $('side').append(card)
   }
 
   /** The keys the points, layers and boxes lists were last drawn for: drawn again only when they change. */
@@ -1176,11 +1191,13 @@ export class App {
   }
 
   private bindKeys() {
-    const input = attachInput(this.view.canvas, this.view, this.editor)
+    const input = attachInput(this.view.canvas, this.view, this.editor, (x, y) => this.view.groupNamed(x, y))
     const toolKeys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', c: 'ellipse', m: 'select', o: 'origin', v: 'move', u: 'layer' }
 
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement
+      // Taken by the list, when the keyboard is there (tree.ts).
+      if (e.defaultPrevented) return
       if (currentPage() !== 'editor' || isPlaying() || target.closest('input, select, textarea, dialog')) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
@@ -1221,7 +1238,11 @@ export class App {
         if (ed.toolApplies(toolKeys[k])) ed.setTool(toolKeys[k])
         else toast(ed.whyNot(toolKeys[k]))
       }
-      else if (e.key === 'Delete' || e.key === 'Backspace') ed.deleteSelection()
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        // The pixels selected; with none, the sprites selected in the list. Not on a key held: it cleared pixels first.
+        if (ed.selection || ed.floating || ed.link) ed.deleteSelection()
+        else if (!e.repeat && !ed.dragging) void this.list.deletePicked()
+      }
       else if (k === 'a' && !e.shiftKey) this.toggleFrames()
       else if (k === 'f' && !e.shiftKey) ed.link ? ed.unlink() : ed.linkCopies()
       else if (e.key === 'Enter' && !ed.selection && !ed.floating && !ed.link) ed.playing ? ed.stop() : ed.play()

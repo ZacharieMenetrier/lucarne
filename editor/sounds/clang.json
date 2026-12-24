@@ -1,7 +1,7 @@
 {
-  "texture": "metal",
-  "speed": "blink",
-  "grit": "warm",
+  "tempo": 60,
   "echo": "a-little",
-  "pitch": [6]
+  "instruments": {
+    "metal": [6]
+  }
 }

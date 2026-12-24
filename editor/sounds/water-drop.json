@@ -1,7 +1,8 @@
 {
-  "texture": "water",
-  "speed": "blink",
+  "tempo": 60,
   "echo": "some",
-  "pitch": [14],
+  "instruments": {
+    "water": [14]
+  },
   "volume": [20]
 }

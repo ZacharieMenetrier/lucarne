@@ -2,59 +2,76 @@
 
 ## Sounds
 
-Sound effects are drawn, not recorded: a jump, a coin or an explosion is a shape in time.
-The **Sounds** page (after Music) makes them: the tools on the left, the sound in the
-middle with Play under it (Space), its settings and the game's sounds on the right.
+Sound effects are drawn: a jump, a coin or an explosion is a shape in time, and each color of
+the drawing is a **sample**, a short recording played higher or lower. The **Sounds** page (after
+Music) makes them: the game's sounds on the left, the sound in the middle under its tools and
+Play (Space), and on the right its settings, then the samples to draw with.
 
-- **The grid** is 24 columns of time by 24 rows of pitch, at most one pixel per column. The
-  rows are a pentatonic scale (no wrong note), from C2 at the bottom to G6, a lighter row at
-  every C. **The pencil** places pixels (a click on one, or the right button, erases), **the
-  eraser** takes them away, and **volume** sets how loud each column is, as bars: from
-  the loudest at the top down to 40 dB under it. A pixel plays as it is placed.
-- **The settings** are for the whole sound, and changing one plays it. **Texture**, its
-  source. Held ones join neighbouring pixels in one line: Soft (a sine), Retro (a triangle),
-  Buzz (hum, insects, motors, buzzers), Voice (grunts to squeaks: the pitch is the size of the
-  creature, a louder column opens its mouth), Sparkle (magic: small bells around the note),
-  Stream (running water: a rush with droplets over it), Creak (stick and slip: low a slow
-  door creak or a ratchet, high a squeal), Noise (footsteps, explosions), Wind (howling when
-  loud, whooshes), Fire (bursts of crackles over a low, lapping roar, a whoomph where a line
-  begins, a sizzle up high) and Rustle (leaves, paper, gravel). For the grainy ones (Sparkle, Stream, Fire, Rustle) a louder
-  column is also denser. Struck ones make every pixel a hit: Pluck, Twang (a bowstring, a
-  spring's boing), Glass, Metal, Wood, Click, Water (a drop), Slime (squishes, mud) and Bird
-  (chirps; with glide, one call along the line). **Grit** (Clean, Warm, Crunchy). **Glide**
-  slides the pitch from pixel to pixel (a struck sound bends rather than being struck again).
-  Then the sliders: **Speed**, how long a column lasts (Blink 1/60 s, Fast 1/30, Mid 1/20,
-  Slow 1/12). **Echo**, from Off to Huge. **Ring**: a struck texture rings shorter or longer,
-  a held one is cut shorter (dry) or gets a tail. **Volume**, the whole sound's, from the
-  loudest down to 40 dB under it: the columns' volumes only set how loud each is next to the
-  others. The two icons at the top of the panel act on the whole drawing: **Random** (the die)
-  makes one up, **Clear** (the broom) takes the pixels away. Undo and redo are ⌘Z, ⇧⌘Z.
+- **The grid** is time from left to right by 24 rows of pitch. The rows are a pentatonic scale
+  (no wrong note), from C2 at the bottom to G6; a click on their names, at the left, plays them.
+  It goes on to the right, up to 240 columns: scroll, or draw past the edge. A pinch, or ⌘ and the
+  wheel, zooms. The ruler says the time, and past the end of the sound the grid is darker.
+- **The pencil** (B) places pixels of the sample in hand: a click on one of them erases it. **The
+  eraser** (E), or the right button, takes any away. A pixel plays as it is placed.
+- **Neighbouring pixels of one color are one note**, held on a row, or sliding to another (a line
+  joins them); an empty column between them starts a new note. A color has one pixel per column at most,
+  but several colors can share a column: a low Boom under a burst of Noise is an explosion.
+- **The bars under the grid** are how loud each column is, from the loudest at the top to silence at
+  the bottom: drag across them, whatever the tool. It is the volume of all that sounds there, what still rings included: past the last
+  pixel it cuts a ring short.
+- **The settings** are for the whole sound, and changing one plays it: **Tempo**, how fast the
+  columns go by (4 to 120 a second); **Echo**, from Off to Huge; **Volume**, down to 40 dB under
+  the loudest.
+- **The die** (R) makes a variation of the sound, a little higher, faster or bent, or makes one up when
+  nothing is drawn; **the broom** takes every pixel away. Undo and redo are ⌘Z, ⇧⌘Z.
 - **Loop**, next to Play (L), plays the sound over and over, as a game can, and goes on as
   you change it. It is how the editor plays, not part of the sound. A loop is as long as the
-  drawing, to its last pixel (empty columns at the start are its pause), several times over
-  if it is shorter than 2 s and varies. What rings past its end, its ring and its echo, goes
-  on into the next time round, as in a room: there is no seam. A line drawn from the first
-  column to the last goes round without starting again.
+  drawing, to its last pixel (empty columns at the start are its pause). What rings past its
+  end goes on into the next time round, as in a room: there is no seam. A line drawn from the
+  first column to the last goes round without starting again.
+
+### Samples
+
+A click on a sample plays it and takes it in hand. The engine has 22 made for sounds. Some last as long
+as they are drawn: Soft, Retro and Buzz (tones), Sparkle, Voice, Growl, Creak, Noise, Wind,
+Stream, Fire and Rustle. The others are struck, and ring to their end: Pluck, Twang, Glass, Metal,
+Click, Wood, Slime, Water, Bird and Boom. The [songs' instruments](music.md) and drums are under
+them: every instrument is a sample, and a song can play every sample.
+
+**+**, over them, adds the game's own: **Record…** with the microphone (a word, a door, keys), or
+**Import a File…**. Silence before and after it is cut, and its note is found, so that the rows play it in tune. **Lasts
+as long as it is drawn** says whether it repeats, as a stream does, or plays once. It is saved in
+`instruments/`, as [an instrument is](music.md).
+
+### The file
 
 ```json
 {
-  "texture": "retro",
-  "grit": "crunchy",
-  "pitch": [19, 19, 21, 21, 21, 21, 21, 21, 21],
-  "volume": [23, 23, 23, 22, 20, 17, 13, 9, 5]
+  "tempo": 20,
+  "echo": "a-little",
+  "instruments": {
+    "noise": [19, 5, 3, 2, 1, 1, 0, 0],
+    "boom": [null, 4]
+  },
+  "volume": [23, 23, 23, 20, 16, 12, 8, 4]
 }
 ```
 
-The texture, then each setting only when it is not the default (`"speed": "fast"`, `"grit":
-"clean"`, `"glide": false`, `"echo": "off"`, `"ring": "normal"`, `"level": 23`, the volume), each column's row up to the
-last pixel (`null`: empty), and its volume (0 to 23) only when one is not the loudest.
+Each sample's row in each column, 0 at the bottom to 23, up to its last pixel (`null`: empty);
+each column's volume (0, silent, to 23), the last one staying after it. The rest is there only
+when it is not the default: `"tempo": 30`, `"echo": "off"` (then `a-little`, `some`, `lots`, `huge`),
+`"level": 23` (the whole sound's volume). A sound of an earlier version, with a `texture`, is still read,
+and is saved this way at its next change.
 
 The engine makes the sound from that file, and it sounds like the music: mono, 16 kHz,
-16-bit. It varies a little each time it is made (a struck pitch, noise), so repeats are not
-identical. A game has only its own sounds, the ones in its `sounds/` folder. **+** next to
-Sounds names a new one and picks what it starts from: empty, or one of 39 presets (coin,
-jump, laser, bomb, footstep, water-drop, door-creak, campfire, birdsong, grunt…), each played when pressed. A preset is copied
-into the game; the presets themselves are the editor's (`editor/sounds/`).
+16-bit. It varies a hair each time it is made, so repeats are not identical. A game has only its
+own sounds, the ones in its `sounds/` folder. **New Sound**, over their list, names a new one and
+picks what it starts from: empty, or one of 39 presets (coin, jump, laser, bomb, footstep,
+water-drop, door-creak, campfire, birdsong, grunt…), each played when pressed. A preset is copied
+into the game; the presets themselves are the editor's (`editor/sounds/`). The list sorts them in
+[groups](editor.md#maps-songs-and-sounds).
+
+### Playing it
 
 A game plays a sound by its name, as it draws a sprite:
 

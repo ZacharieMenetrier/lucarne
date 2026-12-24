@@ -1,7 +1,10 @@
 {
-  "texture": "noise",
-  "grit": "warm",
+  "tempo": 20,
   "echo": "a-little",
-  "pitch": [13, 15, 17, 19, null, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0],
-  "volume": [7, 9, 11, 13, 23, 23, 23, 22, 21, 19, 17, 15, 13, 11, 9, 7, 5, 3]
+  "instruments": {
+    "soft": [21, 20, 19, 18, 17, 16],
+    "noise": [null, null, null, null, null, null, 14, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0],
+    "boom": [null, null, null, null, null, null, 4]
+  },
+  "volume": [11, 12, 13, 14, 15, 16, 23, 23, 23, 22, 21, 19, 17, 14, 11, 8, 5, 3, 0]
 }

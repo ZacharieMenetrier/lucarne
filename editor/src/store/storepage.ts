@@ -20,9 +20,9 @@ import { makeThumb } from '../thumbs'
 import { toImageData } from '../png'
 import type { WorldPage } from '../world/worldpage'
 import { serializeSettings, type GameSettings } from '../../../runtime/game'
-import { RATE, decodeWav, instrument, parseInstrumentFile, renderNote, songSteps, stepSeconds, type Instrument, type Song } from '../../../runtime/sound/sound'
-import { renderSound } from '../../../runtime/sound/sfx'
-import { FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TEXT_EXTENSION, TILES_DIR } from '../../../server/layout.mjs'
+import { RATE, decodeWav, instrument, parseInstrumentFile, renderNote, songSteps, stepSeconds, type Instrument, type InstrumentFile, type Song } from '../../../runtime/sound/sound'
+import { drawnSeconds } from '../../../runtime/sound/sfx'
+import { ACTORS_DIR, FONTS_DIR, INSTRUMENTS_DIR, MAPS_DIR, SERVICES_DIR, SHADERS_DIR, SONGS_DIR, SOUNDS_DIR, SPRITES_DIR, TEXT_EXTENSION, TILES_DIR, classFile, withoutGroup } from '../../../server/layout.mjs'
 import { CODE_FOLDERS, GAMES_DIR, ITEMS_DIR, KINDS, LICENSES, THUMBNAIL_FILE, gameSite, hasCode, kindsIn } from '../../../server/storeformat.mjs'
 import { mapPicture } from './mapart'
 import { ball, releaseShaders, shaderPicture, type ShaderPicture } from './shaderart'
@@ -181,7 +181,12 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       contents = withoutCode(contents)
     }
     const dirs = [...new Set(contents.item.files.filter((f) => f.includes('/')).map((f) => f.slice(0, f.lastIndexOf('/'))))]
-    const there = new Set((await Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => `${dir}/${f.replace(/\..*$/, '')}`)))).flat())
+    const there = new Set((await Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => withoutGroup(`${dir}/${f}`).replace(/\..*$/, ''))))).flat())
+    // An actor or a service goes by its file's name, whatever folder the game keeps it in.
+    if (hasCode(contents.item.files)) for (const path of ((await (await fetch('/__lucarne/code', { cache: 'no-store' })).json()) as { files: string[] }).files) {
+      const file = classFile(path)
+      if (file) there.add(`${file.kind === 'actor' ? ACTORS_DIR : SERVICES_DIR}/${file.name}`)
+    }
     const maps = [...(await project.loadMaps()).values()].map((m) => {
       if (m.value instanceof Error) throw m.value
       return m.value
@@ -205,7 +210,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       await session.saveAll()
       if (Autosave.anyFailed()) throw new Error('some changes of the game could not be saved')
       for (const [path, data] of written) {
-        const now = await project.storage.read(path)
+        const now = await project.storage.read(project.fileOf(path))
         if (now && !sameBytes(now, data)) throw new Error(`${path} was changed since`)
       }
       if (fitted.settings && serializeSettings(project.settings) !== serializeSettings(fitted.settings)) throw new Error("the game's settings were changed since")
@@ -232,8 +237,6 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     else openCode!(mainFile(base))
     return true
   }
-
-  // --- What the game has already ------------------------------------------------
 
   // --- Audio previews -------------------------------------------------------------
 
@@ -366,8 +369,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
 
     const own = new Map(filesIn(item, [INSTRUMENTS_DIR]).filter((f) => f.endsWith('.wav')).map((f) => {
       const json = files.get(f.replace(/wav$/, 'json'))
-      const { note, volume } = json ? parseInstrumentFile(new TextDecoder().decode(json)) : { note: null, volume: undefined }
-      return [f.slice(INSTRUMENTS_DIR.length + 1, -4), instrument(decodeWav(files.get(f)!).data, note, volume)] as const
+      const { note, volume, loop }: InstrumentFile = json ? parseInstrumentFile(new TextDecoder().decode(json)) : { note: null }
+      return [f.slice(INSTRUMENTS_DIR.length + 1, -4), instrument(decodeWav(files.get(f)!).data, note, volume, loop)] as const
     }))
     for (const [name, song] of songs) out.push({ folder: SONGS_DIR, button: songButton(name, song, own) })
     // An instrument is heard once at its recorded pitch and length.
@@ -375,7 +378,8 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       out.push({ folder: INSTRUMENTS_DIR, button: clipButton(name, renderNote(i, i.note, i.data.length / RATE, RATE)) })
     }
     for (const [name, sound] of effects) {
-      out.push({ folder: SOUNDS_DIR, button: clipButton(name, renderSound(sound)) })
+      const seconds = drawnSeconds(sound)
+      out.push({ folder: SOUNDS_DIR, button: audioButton(name, seconds, seconds ? (_, ended) => sounds.hear(sound, own, ended) : undefined) })
     }
     for (const f of filesIn(item, [SHADERS_DIR, ...CODE_FOLDERS])) {
       const name = f.slice(f.indexOf('/') + 1)
@@ -431,7 +435,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
     return (await dialog.finally(stop)) === 'download'
   }
 
-  /** What a card with scripts says online, where scripts cannot come. */
+  /** What the details of an item with scripts say online, where scripts cannot come. */
   const SCRIPTS_LEFT = 'Its scripts need the desktop app: here, the rest comes without them.'
   const SCRIPTS_ONLY = 'Scripts only: they need the desktop app or `lucarne dev`.'
 

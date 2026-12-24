@@ -28,7 +28,7 @@
 import { audioContext, bufferOf, fade, soundsChannel } from './audio'
 import { checkChange } from '../phase'
 import type { Player } from '../players'
-import { RATE } from './sound'
+import { RATE, type Instrument } from './sound'
 import { renderSound, type Sound as Drawing } from './sfx'
 
 /** Takes of each sound: enough that a repeat is rarely heard twice in a row the same. */
@@ -66,8 +66,10 @@ export class Sound {
   /** @internal The sound as it plays (mono, at RATE), one per take; empty until it is made,
    *  and for good when nothing is drawn. */
   readonly takes: Float32Array[] = []
-  /** @internal What it is made from. */
+  /** @internal What it is made from: its drawing, and the samples it plays, by name. */
   readonly drawing: Drawing
+  /** @internal */
+  readonly samples: ReadonlyMap<string, Instrument>
   /** @internal Its first take was made (when nothing is drawn, there is none). */
   made = false
   private buffers: AudioBuffer[] = []
@@ -75,16 +77,17 @@ export class Sound {
   private playing: Playing | null = null
 
   /** @internal */
-  constructor(name: string, drawing: Drawing) {
+  constructor(name: string, drawing: Drawing, samples: ReadonlyMap<string, Instrument> = new Map()) {
     this.name = name
     this.drawing = drawing
+    this.samples = samples
   }
 
   /** @internal Makes its first take, if it has none yet. */
   make() {
     if (this.made) return
     this.made = true
-    const first = renderSound(this.drawing)
+    const first = renderSound(this.drawing, (name) => this.samples.get(name))
     if (first) this.takes.push(first)
   }
 
@@ -194,12 +197,15 @@ export function sound(name: string): Sound {
 /** The drawing each loaded sound was made from, as JSON. */
 let drawings = new Map<Sound, string>()
 
+/** Do two sounds play the very same samples? */
+const sameSamples = (a: ReadonlyMap<string, Instrument>, b: ReadonlyMap<string, Instrument>) => a.size === b.size && [...a].every(([name, i]) => b.get(name) === i)
+
 /**
- * Called by `loadGame`: the game's sounds, made later (see `makeSounds`). A sound drawn the
- * same as in the last game keeps its takes: making a sound takes milliseconds, and a game's
- * hundred sounds would delay every start.
+ * Called by `loadGame`: the game's sounds, made later (see `makeSounds`), and the instruments
+ * they play. A sound drawn the same as in the last game, with the same samples, keeps its takes:
+ * making a sound takes milliseconds, and a game's hundred sounds would delay every start.
  */
-export function setSounds(list: SoundData[]) {
+export function setSounds(list: SoundData[], instruments: (name: string) => Instrument | undefined = () => undefined) {
   stopSounds()
   quiet = false
   played = []
@@ -211,7 +217,11 @@ export function setSounds(list: SoundData[]) {
     list.map(({ name, sound }) => {
       const drawing = JSON.stringify(sound)
       const old = was.get(name)
-      const s = old && drawings.get(old) === drawing ? old : new Sound(name, sound)
+      const samples = new Map(sound.instruments.flatMap((p) => {
+        const i = instruments(p.instrument)
+        return i ? [[p.instrument, i] as const] : []
+      }))
+      const s = old && drawings.get(old) === drawing && sameSamples(old.samples, samples) ? old : new Sound(name, sound, samples)
       madeFrom.set(s, drawing)
       return [name, s]
     }),
@@ -230,7 +240,7 @@ export function makeSounds() {
   w.onmessage = (e: MessageEvent<{ name: string; data: Float32Array }>) => {
     if (worker === w) loaded.get(e.data.name)?.takes.push(e.data.data)
   }
-  for (const s of more) w.postMessage({ name: s.name, sound: s.drawing, count: missing(s) })
+  for (const s of more) w.postMessage({ name: s.name, sound: s.drawing, samples: s.samples, count: missing(s) })
 }
 
 /** Stops every sound playing (the game paused or stopped). */

@@ -793,11 +793,11 @@ function createActor(actor: Actor) {
 
 // --- Actor classes ----------------------------------------------------------
 //
-// An actor is actors/<name>.ts, exporting its class: its header, its behavior. The name is
+// An actor is actors/<name>.ts (in any folders inside), exporting its class: its header, its behavior. The name is
 // the file's: maps place an actor by it, with its own values. The engine registers the
 // classes once game.js is imported. Reuse goes through `extends`.
 
-/** The classes of actors/*.ts, by name, and the other way round. */
+/** The classes of actors/, by name, and the other way round. */
 let classes = new Map<string, typeof Actor>()
 let names = new WeakMap<Function, string>()
 /** Classes checked already (see `checkActorClass`). */
@@ -811,13 +811,13 @@ export function resetActorClasses() {
 }
 
 /**
- * Registers the default export of each actors/*.ts, by file name (see engine.ts), checking
+ * Registers the default export of each file of actors/, by file name (see engine.ts), checking
  * each: an actor class, with no update().
  */
 export function registerActors(found: Record<string, unknown>) {
   for (const [name, Type] of Object.entries(found)) {
     if (typeof Type !== 'function' || !(Type.prototype instanceof Actor)) {
-      throw new Error(`actors/${name}.ts must end with \`export default class … extends Actor\` (or a class extending one).`)
+      throw new Error(`${name}.ts, in actors/, must end with \`export default class … extends Actor\` (or a class extending one).`)
     }
     classes.set(name, Type as typeof Actor)
     names.set(Type, name)
@@ -834,7 +834,7 @@ function checkActorClass(Type: Function) {
   checked.add(Type)
 }
 
-/** The classes of actors/*.ts, by name: what maps place. */
+/** The classes of actors/, by name: what maps place. */
 export function actorClasses(): ReadonlyMap<string, typeof Actor> {
   return classes
 }

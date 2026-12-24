@@ -22,7 +22,7 @@ import type { MapData } from '../runtime/maps'
 const songData = { tempo: 120, time: '4/4' as const, instruments: [] }
 const beep = () => {
   const s = emptySound()
-  s.pitch[0] = 12
+  s.instruments = [{ instrument: 'soft', pitch: [12] }]
   return s
 }
 const font = { name: 'm5x7', sheet: {} as CanvasImageSource, width: 8 * FONT_COLUMNS, height: 8 * FONT_ROWS, ink: (x: number) => x % 8 < 4 }

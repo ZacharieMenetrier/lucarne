@@ -61,6 +61,10 @@ const SHAPES: Record<string, string> = {
   // A circle's outline, and a filled one: the Ellipse tool, and its outline or filled.
   ellipse: '<circle cx="480" cy="-480" r="330" fill="none" stroke="currentColor" stroke-width="60"/>',
   ellipseFill: '<circle cx="480" cy="-480" r="360" fill="currentColor"/>',
+  // A cube: what is placed on the maps, actors and sprites.
+  cube: '<path d="M480-840 790-662V-298L480-120 170-298V-662ZM170-662 480-484 790-662M480-484V-120" fill="none" stroke="currentColor" stroke-width="56" stroke-linejoin="round"/>',
+  // The corners of a frame around a dot: the view goes to what is selected.
+  focus: '<path d="M150-620V-810H340M620-810H810V-620M810-340V-150H620M340-150H150V-340" fill="none" stroke="currentColor" stroke-width="60"/><circle cx="480" cy="-480" r="110" fill="currentColor"/>',
   // A dashed axis between a shape and its mirror image.
   symmetry: '<path d="M480-880V-80" fill="none" stroke="currentColor" stroke-width="50" stroke-dasharray="90 70"/><path d="M370-720 130-260h240Z M590-720 830-260H590Z" fill="none" stroke="currentColor" stroke-width="50" stroke-linejoin="round"/>',
   // A die: a random sound.

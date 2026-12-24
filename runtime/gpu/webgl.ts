@@ -349,7 +349,7 @@ function programOf(gl: GL, s: GpuState, name: string): Program {
   const { fragment, values, inputs } = assemble(name, source)
   const program = link(gl, fragment)
   const error = programError(gl, program)
-  if (error && !gl.isContextLost()) throw new Error(`shaders/${name}.glsl does not compile:\n${compileErrors(error).map((e) => `shaders/${name}.glsl:${e.line}:${e.col} ${e.message}`).join('\n')}`)
+  if (error && !gl.isContextLost()) throw new Error(`${name}.glsl does not compile:\n${compileErrors(error).map((e) => `${name}.glsl:${e.line}:${e.col} ${e.message}`).join('\n')}`)
   const defaults = new Float32Array(16)
   for (const v of values) defaults.set(v.value, v.at)
   const p = { program, values, defaults, inputs, uniforms: new Map() }
@@ -438,13 +438,12 @@ export function shaderErrors(shaders: readonly ShaderData[]): { file: string; li
   try {
     gl = new OffscreenCanvas(1, 1).getContext('webgl2')
   } catch {}
-  for (const { name, source } of shaders) {
-    const file = `shaders/${name}.glsl`
+  for (const { name, source, file = `shaders/${name}.glsl` } of shaders) {
     let fragment: string
     try {
       fragment = assemble(name, source).fragment
     } catch (err) {
-      const m = /^shaders\/[^:]+:(\d+):(\d+) ([\s\S]*)$/.exec((err as Error).message)
+      const m = /^[^:]+\.glsl:(\d+):(\d+) ([\s\S]*)$/.exec((err as Error).message)
       errors.push({ file, line: m ? Number(m[1]) : 1, col: m ? Number(m[2]) : 1, message: m ? m[3] : (err as Error).message })
       continue
     }

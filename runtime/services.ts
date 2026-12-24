@@ -11,7 +11,7 @@
 //   // anywhere else
 //   use(Inventory).add(1)
 //
-// A service is services/<name>.ts, its default export extending Service. It has no position
+// A service is services/<name>.ts (in any folders inside), its default export extending Service. It has no position
 // and is not in the world: `find` and `actorsIn` never see one. What it does over time is a
 // script it starts. A service is never frozen: its scripts run while actors are
 // (`game.frozen`), so a menu goes on behind which the world waits.
@@ -75,7 +75,7 @@ export abstract class Service {
 
 type ServiceType = abstract new (...a: any) => Service
 
-/** The classes of services/*.ts, by name, in file-name order. */
+/** The classes of services/, by name, in file-name order. */
 let classes = new Map<string, ServiceType>()
 let names = new WeakMap<Function, string>()
 /** The one instance of each, once built. */
@@ -100,20 +100,20 @@ export function resetPictureServices() {
 }
 
 /**
- * Registers the default export of each services/*.ts, by file name (see engine.ts), checking
+ * Registers the default export of each file of services/, by file name (see engine.ts), checking
  * each: a service class, with no update(), and draw() and ui() only on `game`.
  */
 export function registerServices(found: Record<string, unknown>) {
   for (const name of Object.keys(found).sort()) {
     const Type = found[name]
     if (typeof Type !== 'function' || !(Type.prototype instanceof Service)) {
-      throw new Error(`services/${name}.ts must end with \`export default class … extends Service\`.`)
+      throw new Error(`${name}.ts, in services/, must end with \`export default class … extends Service\`.`)
     }
     if ('update' in Type.prototype) {
-      throw new Error(`services/${name}.ts: Services have no update(): start a script in create() (a loop with yield wait() runs every update).`)
+      throw new Error(`${name}.ts: Services have no update(): start a script in create() (a loop with yield wait() runs every update).`)
     }
     if (name !== 'game' && ('draw' in Type.prototype || 'ui' in Type.prototype)) {
-      throw new Error(`services/${name}.ts: only services/game.ts draws: add this to its ui(), as a method of ${Type.name} that ui() calls.`)
+      throw new Error(`${name}.ts: only services/game.ts draws: add this to its ui(), as a method of ${Type.name} that ui() calls.`)
     }
     classes.set(name, Type as ServiceType)
     names.set(Type, name)
@@ -151,7 +151,7 @@ export function use<T extends Service>(Type: abstract new (...a: any) => T): T {
 
 function build(Type: ServiceType, name: string, pool: Map<Function, Service>): Service {
   if (building.includes(Type)) {
-    const cycle = [...building.slice(building.indexOf(Type)), Type].map((t) => `services/${names.get(t)}.ts`)
+    const cycle = [...building.slice(building.indexOf(Type)), Type].map((t) => `${names.get(t)}.ts`)
     throw new Error(`${[...new Set(cycle)].join(' and ')} use each other while being constructed: call use() inside a method.`)
   }
   const s = new ServiceState(name)

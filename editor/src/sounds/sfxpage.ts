@@ -1,53 +1,51 @@
-// The Sounds page (#sounds), after Music: the game's sound effects, drawn. Like the other
-// pages, the tools on the left, the sound in the middle with Play under it, and on the right
-// the sound's settings and the list of sounds.
+// The Sounds page (#sounds), after Music: the game's sound effects, drawn. Laid out as the Music
+// page: the game's sounds on the left, the sound in the middle under one bar with the tools and
+// what plays it, and on the right the sound open (its tempo, echo and volume), then the samples to
+// draw it with.
 //
-// A sound is drawn on a grid of 24 columns (time) by 24 rows (pitch, a lighter row at every
-// C): one pixel per column at most. The volume tool sets how loud each column is, as bars. A
-// pixel is heard as it is placed; a setting changed plays the sound. Loop, next to Play, plays
-// it over and over, as a game can: it goes on as the sound is changed, to hear it change. It is
-// how the editor plays, not part of the sound. Each texture has its own
-// color, so a sound's look tells its texture: its pixels and thumbnails take it, never the
-// settings' controls, which are the rest of the editor's (the sunken tabs, the switch).
+// A sound is drawn on a grid, time from left to right and pitch from bottom to top, each color a
+// sample, and each column's volume a bar under it (soundgrid.ts). It fills the page and goes on to
+// the right, as a song's. A pixel is heard as it is placed; a setting
+// changed plays the sound. Loop, next to Play, plays it over and over, as a game can: it goes on
+// as the sound is changed, to hear it change. It is how the editor plays, not part of the sound.
 //
-// The settings, top down: what the sound is made of (Texture, then Grit and Glide, which
-// change its grain and line), then how it unfolds (Speed, Echo, Ring, Volume), each a slider
-// of its few steps. Random and Clear act on the whole drawing, so they are icons in the
-// panel's head, as the palette's Edit.
+// The samples are a palette, all there to be tried: a press plays one and takes it in hand. They
+// are the songs' instruments too (music/instruments.ts), and a game adds its own, from a file or
+// the microphone. In the bar, the die makes a variation of the sound, and the broom clears it.
 
 import type { Session } from '../session'
 import { renderOnChange } from '../model'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
-import { askName, confirmDialog, fillSlider, h, openDialog, textField, toast } from '../dialog'
+import { fillSlider, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
-import { dockNew } from '../listnew'
-import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
+import { GroupList } from '../grouplist'
+import { createEditorSwitch, createMenu, currentPage, goTo, onPage, openMenuAt, openWhenThere } from '../menu'
+import { soundFile, type Instruments, type Recorded } from '../music/instruments'
 import { isPlaying } from '../play/play'
+import { sheet } from '../sheet'
 import { soundBase, type Project } from '../project'
-import { SoundEditor, randomSound, type Setting, type SoundTool } from './sfx'
-import { nameError, uniqueName } from '../../../server/names.mjs'
-import { RATE } from '../../../runtime/sound/sound'
+import { SoundEditor, vary, type Setting, type SoundTool } from './sfx'
+import { SoundGrid } from './soundgrid'
+import { recordSample } from './recorddialog'
+import { sampleColor, sampleGroups } from './samples'
+import { RATE, type Instrument } from '../../../runtime/sound/sound'
 import { audioContext, bufferOf, renewAudio } from '../../../runtime/sound/audio'
 import {
-  COLUMNS,
   ECHOES,
-  GRITS,
   LOUDEST,
-  RINGS,
+  MAX_TEMPO,
+  MIN_TEMPO,
   ROWS,
-  SPEEDS,
-  SPEED_SECONDS,
-  TEXTURES,
   drawnSeconds,
   emptySound,
   lastColumn,
   parseSound,
-  renderDry,
   renderLoop,
+  renderPixel,
   renderSound,
-  volumeGain,
+  rowOf,
+  volumeAt,
   type Sound,
-  type Texture,
 } from '../../../runtime/sound/sfx'
 
 const PRESET_FILES = import.meta.glob('../../sounds/*.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
@@ -60,33 +58,8 @@ const PRESETS = new Map(Object.entries(PRESET_FILES).map(([path, text]) => [path
 
 const TOOLS: { id: SoundTool; label: string; key: string; icon: string }[] = [
   { id: 'pencil', label: 'Pencil', key: 'B', icon: 'pencil' },
-  { id: 'volume', label: 'Volume', key: 'V', icon: 'volume' },
   { id: 'eraser', label: 'Eraser', key: 'E', icon: 'eraser' },
 ]
-
-/** Each texture's color: the grid's pixels and the thumbnails take it. */
-const COLORS: Record<Texture, string> = {
-  soft: '#6fe3b2',
-  pluck: '#ff9f5a',
-  glass: '#6cc6ff',
-  retro: '#ffd23f',
-  noise: '#ff7aa8',
-  wood: '#c98a52',
-  water: '#22c3d6',
-  metal: '#a9b6c8',
-  click: '#c4a6ff',
-  buzz: '#d6f53c',
-  voice: '#ff5c5c',
-  twang: '#e2c46b',
-  slime: '#8be04a',
-  bird: '#ff8de0',
-  sparkle: '#b77dff',
-  stream: '#4a7dff',
-  creak: '#8c6b52',
-  wind: '#e4eef5',
-  fire: '#ff6a1f',
-  rustle: '#a8a05a',
-}
 
 const words = (s: string) => s[0].toUpperCase() + s.slice(1).replace(/-/g, ' ')
 
@@ -96,51 +69,62 @@ const levelName = (v: number) => (v === LOUDEST ? 'Loudest' : `−${Math.round((
 /** A pixel's opacity for its volume: a quiet one is faint, never invisible. */
 const opacity = (v: number) => 0.3 + (0.7 * v) / LOUDEST
 
-/** A sound drawn small, for the list. */
-function thumbnail(s: Sound): string {
-  let r = ''
-  for (let c = 0; c < COLUMNS; c++) {
-    const p = s.pitch[c]
-    if (p !== null) r += `<rect x="${c}" y="${ROWS - 1 - p}" width="1" height="1" fill="${COLORS[s.texture]}" opacity="${opacity(s.volume[c])}"/>`
+/** A sound drawn small: only the part of the grid it takes, at least `columns` by `rows` of it, so
+ *  that a short sound is seen as well as a long one. */
+function thumbnail(s: Sound, columns = 8, rows = 8): string {
+  const drawn = s.instruments.flatMap((p) => p.pitch.flatMap((r, c) => (r === null ? [] : [{ x: c, y: ROWS - 1 - r }])))
+  const span = (at: number[], least: number) => {
+    if (!at.length) return { from: 0, size: least }
+    const low = Math.min(...at), size = Math.max(least, Math.max(...at) - low + 1)
+    return { from: low - (size - (Math.max(...at) - low + 1)) / 2, size }
   }
-  return `<svg class="sound-thumb" viewBox="0 0 ${COLUMNS} ${ROWS}" aria-hidden="true">${r}</svg>`
+  const x = span(drawn.map((p) => p.x), columns), y = span(drawn.map((p) => p.y), rows)
+  const pixels = s.instruments.flatMap((p) => p.pitch.map((r, c) =>
+    r === null ? '' : `<rect x="${c}" y="${ROWS - 1 - r}" width="1" height="1" fill="${sampleColor(p.instrument)}" opacity="${opacity(volumeAt(s, c))}"/>`))
+  return `<svg class="sound-thumb" viewBox="${x.from} ${y.from} ${x.size} ${y.size}" preserveAspectRatio="none" aria-hidden="true">${pixels.join('')}</svg>`
 }
 
 export class SoundsPage {
   readonly editor = new SoundEditor()
   /** The game's sounds (sounds/). */
-  private readonly own = new Map<string, Sound>()
+  readonly own = new Map<string, Sound>()
   private readonly root: HTMLElement
-  private readonly grid: HTMLElement
-  private readonly cells: HTMLElement[] = []
-  private readonly playhead: HTMLElement
+  private readonly stage: HTMLElement
+  private readonly grid: SoundGrid
   private readonly empty: HTMLElement
-  private readonly settings: HTMLElement
-  private readonly list: HTMLElement
+  private readonly list: GroupList
   private readonly status: HTMLElement
+  private readonly tools: HTMLElement
+  /** The sound open, over the samples: its name and length, its settings. */
+  private readonly card: HTMLElement
+  private readonly cardTitle: HTMLElement
   private readonly length: HTMLElement
+  private readonly tempo: HTMLInputElement
+  private readonly palette: HTMLElement
+  private readonly samples: HTMLElement
+  private samplesKey = ''
   private readonly playButton: HTMLButtonElement
   private readonly loopButton: HTMLButtonElement
+  private readonly whole: HTMLButtonElement[]
   /** Play loops the sound (the Loop button): how the editor plays, not saved. */
   private looping = false
   /** When the loop playing started its first time round (audio time). */
   private loopStarted = 0
   /** The sliders: each shows its step of the open sound (`at`) and names it. */
-  private readonly sliders: { input: HTMLInputElement; value: HTMLElement; at: (s: Sound) => number; name: (i: number) => string }[] = []
-  private readonly segments = new Map<'texture' | 'grit', HTMLButtonElement[]>()
-  private readonly glide: HTMLInputElement
+  private readonly sliders: { input: HTMLInputElement; at: (s: Sound) => number; name: (i: number) => string }[] = []
   /** Saves the sounds, by name. */
   private readonly autosave: Autosave
   private source: AudioBufferSourceNode | null = null
   private frame = 0
   private lastBlip = 0
-  private listKey = ''
-  /** Each row's thumbnail, by name: the open sound's is drawn again as it changes. */
+  private listKey: string | null = null
+  /** Each row's thumbnail, by name: drawn again as its sound changes. */
   private readonly thumbs = new Map<string, HTMLElement>()
 
   constructor(
     private readonly project: Project,
     private readonly session: Session,
+    readonly instruments: Instruments,
   ) {
     this.autosave = new Autosave({
       save: (name) => {
@@ -159,22 +143,16 @@ export class SoundsPage {
       const file = project.kindOf(path)
       if (file?.kind === 'sound') this.autosave.changed(file.name)
     })
-    this.editor.onPlace = (row, volume) => this.blip(row, volume)
+    this.editor.onPlace = (instrument, row, volume) => this.blip(instrument, row, volume)
     renderOnChange(this.editor, () => this.render())
+    // The samples came, or one was added or changed.
+    instruments.onChange(() => this.render())
 
-    this.grid = h('div', { className: 'sound-grid', role: 'img', 'aria-label': 'The sound: time from left to right, pitch from bottom to top' })
-    for (let i = 0; i < COLUMNS * ROWS; i++) {
-      const cell = h('i', {})
-      // A lighter row at every C (5 rows an octave).
-      if ((ROWS - 1 - Math.floor(i / COLUMNS)) % 5 === 0) cell.className = 'octave'
-      this.cells.push(cell)
-      this.grid.append(cell)
-    }
-    this.playhead = h('div', { className: 'sound-playhead', hidden: true })
-    this.grid.append(this.playhead)
-    this.empty = h('div', { className: 'music-empty' }, h('p', {}, 'No sound open.'))
+    this.grid = new SoundGrid(this.editor, (row) => this.blip(this.editor.instrument, row, LOUDEST))
+    this.empty = h('div', { className: 'music-empty' },
+      h('p', {}, 'No sounds yet.'),
+      h('button', { type: 'button', className: 'primary', onclick: () => void this.newSound('') }, 'New sound'))
     this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
-    this.length = h('span', { className: 'music-length' })
     this.playButton = h('button', { type: 'button', className: 'small icon-btn music-play', title: 'Play (Space)', 'aria-label': 'Play', html: icon('play'), onclick: () => {
       this.playOrStop()
       this.playButton.blur()
@@ -183,55 +161,89 @@ export class SoundsPage {
       this.toggleLoop()
       this.loopButton.blur()
     } })
-
-    const segment = (key: 'texture' | 'grit', values: readonly string[], columns: number) => {
-      const buttons = values.map((v) => h('button', { type: 'button', 'data-value': v, onclick: () => this.setting(key, v as never) }, words(v)))
-      this.segments.set(key, buttons)
-      return h('div', { className: 'sound-segment', role: 'group', 'aria-label': words(key), style: `grid-template-columns: repeat(${columns}, minmax(0, 1fr))` }, ...buttons)
+    const wholeButton = (iconName: string, label: string, title: string, run: () => void) => {
+      const button: HTMLButtonElement = h('button', { type: 'button', className: 'small icon-btn', title, 'aria-label': label, html: icon(iconName), onclick: () => {
+        run()
+        button.blur()
+      } })
+      return button
     }
-    const field = (label: string, control: HTMLElement) => h('div', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label), control)
+    this.whole = [
+      wholeButton('dice', 'Variation', 'Another one like it (R)', () => this.vary()),
+      wholeButton('sweep', 'Clear', 'Take every pixel away', () => this.editor.clear()),
+    ]
+
     /**
-     * A setting of a few steps, as a slider. Its value is named over it as it moves; the sound
-     * changes (and plays) when it is let go.
+     * A setting, as a slider of its steps. Its value is said as it moves; the sound changes (and
+     * plays) when it is let go.
      */
-    const slider = <K extends Setting>(label: string, key: K, values: readonly Sound[K][], name: (i: number) => string) => {
-      const value = h('span', { className: 'sound-value' })
+    const slider = <K extends Setting>(label: string, title: string, key: K, last: number, value: (i: number) => Sound[K], at: (s: Sound) => number, name: (i: number) => string) => {
       // A few steps are notches on the track (style.css).
-      const few = values.length <= 6
+      const few = last < 6
       const input = h('input', {
-        type: 'range', min: 0, max: values.length - 1, step: 1, 'aria-label': label,
+        type: 'range', min: 0, max: last, step: 1, 'aria-label': label,
         className: few ? 'notched' : undefined,
-        style: few ? `--steps: ${values.length - 1}` : undefined,
+        style: few ? `--steps: ${last}` : undefined,
         oninput: () => {
-          value.textContent = name(+input.value)
           fillSlider(input)
+          said.textContent = name(+input.value)
         },
-        onchange: () => this.setting(key, values[+input.value]),
+        onchange: () => {
+          said.textContent = label
+          this.setting(key, value(+input.value))
+        },
+        // Let go where it was, nothing changed.
+        onpointerup: () => (said.textContent = label),
+        onblur: () => (said.textContent = label),
       })
-      this.sliders.push({ input, value, name, at: (s) => values.indexOf(s[key]) })
-      return h('label', { className: 'sound-field' }, h('span', { className: 'sound-key' }, label, value), input)
+      // While it moves, its value is said where its name is: nothing more to read the rest of the time.
+      const said = h('span', { className: 'card-prop-name' }, label)
+      this.sliders.push({ input, at, name })
+      return h('label', { className: 'card-prop sound-prop', title }, said, input)
     }
-    const levels = Array.from({ length: LOUDEST + 1 }, (_, i) => i)
-    this.glide = h('input', { type: 'checkbox', className: 'switch', onchange: () => this.setting('glide', this.glide.checked) })
-    const headButton = (iconName: string, label: string, title: string, run: () => void) =>
-      h('button', { type: 'button', className: 'small icon-btn', title, 'aria-label': label, html: icon(iconName), onclick: run })
-    this.settings = h('section', { className: 'sound-settings' },
-      h('div', { className: 'panel-head' },
-        h('h2', {}, 'Sound'),
-        h('div', { className: 'panel-actions' },
-          headButton('dice', 'Random', 'Random: make one up', () => this.random()),
-          headButton('sweep', 'Clear', 'Clear: take every pixel away', () => this.editor.clear()))),
-      field('Texture', segment('texture', TEXTURES, 4)),
-      field('Grit', segment('grit', GRITS, 3)),
-      h('label', { className: 'sound-check', title: 'Pitch slides between neighbouring pixels' }, h('span', { className: 'sound-key' }, 'Glide'), this.glide),
-      h('div', { className: 'sound-sliders' },
-        slider('Speed', 'speed', SPEEDS, (i) => words(SPEEDS[i])),
-        slider('Echo', 'echo', ECHOES, (i) => words(ECHOES[i])),
-        slider('Ring', 'ring', RINGS, (i) => words(RINGS[i])),
-        slider('Volume', 'level', levels, levelName)))
-    this.list = h('div', { className: 'world-list' })
+    this.tempo = h('input', {
+      type: 'number',
+      min: MIN_TEMPO,
+      max: MAX_TEMPO,
+      step: 1,
+      inputMode: 'numeric',
+      'aria-label': 'Tempo, in columns a second',
+      onchange: () => this.setTempo(),
+      onkeydown: (e: KeyboardEvent) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') this.tempo.blur()
+      },
+    })
+    const card = sheet({ className: 'world-card song-card' }, null,
+      h('div', { className: 'card-section' },
+        h('label', { className: 'card-prop', title: 'Tempo: columns a second' },
+          h('span', { className: 'card-prop-name' }, 'Tempo'),
+          h('span', { className: 'music-tempo' }, this.tempo, h('span', {}, '/ s'))),
+        slider('Echo', 'The room around the sound', 'echo', ECHOES.length - 1, (i) => ECHOES[i], (s) => ECHOES.indexOf(s.echo), (i) => words(ECHOES[i])),
+        slider('Volume', 'How loud the whole sound is', 'level', LOUDEST, (i) => i, (s) => s.level, levelName)))
+    this.card = card.card
+    this.cardTitle = card.name
+    this.length = card.aside
+    this.list = new GroupList(h('aside', { className: 'side-list', 'aria-label': 'Sounds' }), project, {
+      title: 'Sounds',
+      kind: 'sound',
+      example: 'jump',
+      empty: 'No sounds yet.',
+      base: soundBase,
+      names: () => this.own.keys(),
+      item: (name) => ({ picture: () => this.thumbOf(name) }),
+      open: (name) => {
+        this.openSound(name)
+        if (lastColumn(this.own.get(name)!) >= 0) this.play()
+      },
+      // A sound starts from another, chosen by listening: a dialog.
+      makeIn: (group) => void this.newSound(group),
+      rename: (from, to) => this.rename(from, to),
+      duplicate: (from, to) => this.duplicate(from, to),
+      remove: (name) => this.remove(name),
+      flush: () => this.flush(),
+    })
 
-    const newSound = h('button', { type: 'button', className: 'list-new', html: `${icon('add')}<span>New sound</span>`, onclick: () => void this.newSound() })
     this.root = h('div', { id: 'sounds-page' },
       h('header', { className: 'page-bar' },
         createMenu(),
@@ -240,30 +252,36 @@ export class SoundsPage {
         this.status,
         ...this.session.barEnd()),
       h('div', { className: 'music-body' },
-        h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
-          ...TOOLS.map((t) => h('button', {
-            className: 'tool',
-            title: `${t.label} (${t.key})`,
-            'aria-label': t.label,
-            'data-sound-tool': t.id,
-            html: icon(t.icon),
-            onclick: () => this.editor.setTool(t.id),
-          }))),
-        h('main', { className: 'music-stage sound-stage' }, this.grid, this.empty),
-        h('div', { className: 'music-transport' },
-          h('div', { className: 'bar-side' }),
+        this.list.root,
+        this.stage = h('main', { className: 'music-stage' }, this.grid.canvas, this.grid.laneName, this.empty),
+        h('div', { className: 'song-bar' },
+          this.tools = h('nav', { className: 'world-tools', 'aria-label': 'Tools' },
+            ...TOOLS.map((t) => h('button', {
+              className: 'tool',
+              title: `${t.label} (${t.key})`,
+              'aria-label': t.label,
+              'data-sound-tool': t.id,
+              html: icon(t.icon),
+              onclick: () => this.editor.setTool(t.id),
+            }))),
           h('div', { className: 'music-buttons' }, this.playButton, this.loopButton),
-          h('div', { className: 'bar-side end' }, this.length)),
-        h('aside', { className: 'world-side' },
-          this.settings,
-          h('section', { className: 'music-songs' },
-            h('div', { className: 'panel-head' }, h('h2', {}, 'Sounds')),
-            this.list,
-            newSound))))
+          h('div', { className: 'music-buttons end' }, ...this.whole)),
+        h('aside', { className: 'world-side', 'aria-label': 'Sound' },
+          this.card,
+          this.palette = h('section', { className: 'music-instruments sound-samples' },
+            h('div', { className: 'panel-head' },
+              h('h2', {}, 'Samples'),
+              h('button', { type: 'button', className: 'small icon-btn', title: 'Add a sample', 'aria-label': 'Add a sample', html: icon('add'), onclick: (e: Event) => {
+                const button = e.currentTarget as HTMLElement
+                openMenuAt(button, [
+                  { label: 'Record…', run: () => void this.addSample(recordSample(audioContext())) },
+                  { label: 'Import a File…', run: () => void this.addSample(soundFile(audioContext)) },
+                ], () => button.focus())
+              } })),
+            this.samples = h('div', { className: 'world-list sample-list' })))))
     document.body.append(this.root)
-    dockNew(newSound, () => this.list)
 
-    this.bindPointer()
+    new ResizeObserver(() => this.grid.fit()).observe(this.stage)
     this.bindKeys()
     session.onSave(async () => {
       this.stop()
@@ -286,6 +304,7 @@ export class SoundsPage {
         this.stop()
         return void this.flush()
       }
+      void this.instruments.load()
       if (!this.editor.sound) this.openSound(this.lastSound ?? this.names()[0] ?? null)
     })
   }
@@ -325,44 +344,43 @@ export class SoundsPage {
 
   private openSound(name: string | null) {
     this.stop()
+    if (name !== this.editor.name) this.grid.home()
     this.editor.open(name, name ? this.soundOf(name) : null)
     try {
       if (name) localStorage.setItem(this.lastKey, name)
     } catch {}
   }
 
-  private unique(base: string) {
-    return uniqueName(base, (n) => this.has(n))
-  }
-
-  private nameError(name: string, current?: string) {
-    return nameError(name, 'sound', 'jump', (n) => this.own.has(n), current)
-  }
-
-
   /** A sound drawn small, as in the list. */
   picture(sound: Sound) {
     return h('span', { className: 'sound-thumb-box', html: thumbnail(sound) })
   }
 
-  private async add(name: string, sound: Sound) {
+  /** A sound drawn larger, for the search (⌘P). */
+  closeUp(sound: Sound) {
+    return h('span', { className: 'sound-thumb-box', html: thumbnail(sound, 16, 10) })
+  }
+
+  private async add(name: string, sound: Sound): Promise<boolean> {
     try {
       await this.project.saveSound(name, sound)
     } catch (err) {
-      return toast(`Could not save: ${(err as Error).message}`)
+      toast(`Could not save: ${(err as Error).message}`)
+      return false
     }
     this.own.set(name, sound)
     this.openSound(name)
+    return true
   }
 
   /**
-   * Asks for a name and what the sound starts from: empty, or a copy of a preset. Pressing a
+   * A new sound, in a group ("" for none): asks for a name and what the sound starts from: empty, or a copy of a preset. Pressing a
    * preset plays it and selects it, as many times as wanted, and names the sound after it
    * unless a name was typed.
    */
-  private async newSound() {
+  private async newSound(group: string) {
     let chosen: string | null = null
-    let auto = this.unique('sound')
+    let auto = this.list.unique('sound')
     const input = textField({ value: auto })
     const items: HTMLButtonElement[] = []
     const item = (preset: string | null) => {
@@ -372,8 +390,8 @@ export class SoundsPage {
         onclick: () => {
           chosen = preset
           for (const i of items) i.classList.toggle('active', i === b)
-          if (input.value.trim() === auto) input.value = auto = this.unique(preset ?? 'sound')
-          if (preset) this.listen(PRESETS.get(preset)!)
+          if (input.value.trim() === auto) input.value = auto = this.list.unique(preset ?? 'sound')
+          if (preset) void this.hear(PRESETS.get(preset)!)
           else this.stop()
         },
       },
@@ -390,16 +408,29 @@ export class SoundsPage {
     const res = await openDialog('New sound', body, [
       { label: 'Cancel', value: 'cancel' },
       { label: 'Create', value: 'ok', kind: 'primary' },
-    ], () => this.nameError(input.value.trim()), 'instrument-dialog')
+    ], () => this.list.nameError(input.value.trim()), 'instrument-dialog')
     this.stop()
     if (res !== 'ok') return
-    await this.add(input.value.trim(), chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
+    const name = input.value.trim()
+    this.project.putIn(soundBase(name), group)
+    await this.add(name, chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
-  /** Hear a preset or rendered samples at RATE. `ended` is called when playback finishes. */
-  listen(sound: Sound | Float32Array, ended?: () => void) {
-    const data = sound instanceof Float32Array ? sound : renderSound(sound)
-    if (!data) return ended?.()
+  /** The samples, once read: a sound is made of them. In the press: Safari lets sound start only there. */
+  private async ready(): Promise<(name: string) => Instrument | undefined> {
+    audioContext()
+    await this.instruments.load()
+    return (name) => this.instruments.get(name)
+  }
+
+  /** Hear a sound that is not open (a preset, a sound of the store, with the samples it brings). */
+  async hear(sound: Sound, own: ReadonlyMap<string, Instrument> = new Map(), ended?: () => void) {
+    const from = await this.ready()
+    this.listen(renderSound(sound, (n) => own.get(n) ?? from(n)) ?? new Float32Array(1), ended)
+  }
+
+  /** Hear rendered samples at RATE. `ended` is called when playback finishes. */
+  listen(data: Float32Array, ended?: () => void) {
     this.stop()
     const source = this.start(data, 1)
     this.source = source
@@ -416,50 +447,52 @@ export class SoundsPage {
     this.stop()
   }
 
-  private async duplicate(from: string) {
+  private async duplicate(from: string, to: string): Promise<boolean> {
     await this.flush()
     const s = this.soundOf(from)
-    if (!s) return
-    const to = this.unique(`${from}-copy`)
+    if (!s) return false
     try {
       await this.project.copyLicense(soundBase(from), soundBase(to))
     } catch (err) {
-      return toast(`Could not duplicate: ${(err as Error).message}`)
+      toast(`Could not duplicate: ${(err as Error).message}`)
+      return false
     }
-    await this.add(to, structuredClone(s))
+    return this.add(to, structuredClone(s))
   }
 
-  private async rename(from: string) {
-    const to = await askName('Rename sound', from, 'Rename', (n) => this.nameError(n, from))
-    if (!to || to === from) return
+  private async rename(from: string, to: string): Promise<boolean> {
     await this.flush()
-    const sound = this.own.get(from)!
+    const sound = this.own.get(from)
+    if (!sound) return false
     try {
       await this.project.saveSound(to, sound)
       await this.project.copyLicense(soundBase(from), soundBase(to))
       await this.project.deleteSound(from)
     } catch (err) {
-      return toast(`Could not rename: ${(err as Error).message}`)
+      toast(`Could not rename: ${(err as Error).message}`)
+      return false
     }
     this.own.delete(from)
     this.own.set(to, sound)
     this.editor.renamed(from, to)
     if (this.editor.name === to) this.openSound(to)
     else this.render()
+    return true
   }
 
-  private async remove(name: string) {
-    if (!(await confirmDialog('Delete sound', `“${name}” (sounds/${name}.json) will be deleted from the game folder. Git keeps the history of versions already committed.`, 'Delete', true))) return
+  private async remove(name: string): Promise<boolean> {
     this.autosave.drop(name)
     try {
       await this.project.deleteSound(name)
     } catch (err) {
-      return toast(`Could not delete: ${(err as Error).message}`)
+      toast(`Could not delete: ${(err as Error).message}`)
+      return false
     }
     this.own.delete(name)
     this.editor.forget(name)
     if (this.editor.name === name) this.openSound(this.names()[0] ?? null)
     else this.render()
+    return true
   }
 
   // --- Saving -----------------------------------------------------------------
@@ -484,9 +517,12 @@ export class SoundsPage {
         this.editor.forget(name)
         if (this.editor.name === name) this.openSound(this.names()[0] ?? null)
       }
-    } else if (own) this.editor.reloaded(name, own, sound)
-    else this.own.set(name, sound)
+    } else if (own) {
+      this.editor.reloaded(name, own, sound)
+      if (this.editor.name === name && this.loopPlaying) this.play(true)
+    } else this.own.set(name, sound)
     loaded.hold()
+    this.thumbOf(name)
     if (refused && !(sound instanceof Error)) toast(`The sound “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
     this.render()
     return true
@@ -506,42 +542,49 @@ export class SoundsPage {
     if (!this.loopPlaying) this.play()
   }
 
-  private random() {
-    if (!this.editor.sound) return
-    this.editor.replace(randomSound())
+  /** The number typed, or stepped with the arrows; one it cannot be goes back to what it was. */
+  private setTempo() {
+    const s = this.editor.sound
+    if (!s) return
+    const v = Math.round(Number(this.tempo.value))
+    if (v >= MIN_TEMPO && v <= MAX_TEMPO) this.setting('tempo', v)
+    else toast(`Tempo: between ${MIN_TEMPO} and ${MAX_TEMPO} columns a second.`)
+    this.tempo.value = String(s.tempo)
+  }
+
+  private vary() {
+    const s = this.editor.sound
+    if (!s) return
+    this.editor.replace(vary(s))
     if (!this.loopPlaying) this.play()
   }
 
-  private cellAt(e: PointerEvent): [number, number] {
-    const b = this.grid.getBoundingClientRect()
-    const col = Math.max(0, Math.min(COLUMNS - 1, Math.floor(((e.clientX - b.left) / b.width) * COLUMNS)))
-    const row = ROWS - 1 - Math.max(0, Math.min(ROWS - 1, Math.floor(((e.clientY - b.top) / b.height) * ROWS)))
-    return [col, row]
+  /** A sample recorded or read from a file: named, saved in the game, and taken in hand. */
+  private async addSample(from: Promise<Recorded | null>) {
+    this.stop()
+    const recorded = await from
+    if (!recorded) return
+    await this.instruments.load()
+    const name = await this.instruments.addSample(recorded, (i) => this.sampleHeard(i))
+    if (name) this.take(name)
   }
 
-  private bindPointer() {
-    const g = this.grid
-    g.addEventListener('contextmenu', (e) => e.preventDefault())
-    g.addEventListener('pointerdown', (e) => {
-      if (!this.editor.sound || (e.button !== 0 && e.button !== 2)) return
-      e.preventDefault()
-      audioContext()
-      g.setPointerCapture(e.pointerId)
-      const [c, r] = this.cellAt(e)
-      this.editor.down(c, r, e.button === 2)
-    })
-    g.addEventListener('pointermove', (e) => {
-      if (!g.hasPointerCapture(e.pointerId)) return
-      const [c, r] = this.cellAt(e)
-      this.editor.move(c, r)
-    })
-    for (const type of ['pointerup', 'pointercancel'] as const) g.addEventListener(type, () => this.editor.up())
+  /** Takes a sample in hand, and plays it as it was recorded. */
+  private take(name: string) {
+    this.editor.pick(name)
+    const i = this.instruments.get(name)
+    if (i) this.sampleHeard(i)
+  }
+
+  private sampleHeard(i: Instrument) {
+    const data = renderPixel(i, rowOf(i.note), LOUDEST - 3, 0.7)
+    if (data) this.listen(data)
   }
 
   private bindKeys() {
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement
-      if (currentPage() !== 'sounds' || isPlaying() || target.closest('input, select, textarea, dialog')) return
+      if (e.defaultPrevented || currentPage() !== 'sounds' || isPlaying() || target.closest('input, select, textarea, dialog')) return
       const ed = this.editor
       const k = e.key.toLowerCase()
       if (e.metaKey || e.ctrlKey) {
@@ -553,8 +596,8 @@ export class SoundsPage {
       else if (e.key === ' ' || e.key === 'Enter') this.playOrStop()
       else if (k === 'l') this.toggleLoop()
       else if (k === 'b') ed.setTool('pencil')
-      else if (k === 'v') ed.setTool('volume')
       else if (k === 'e') ed.setTool('eraser')
+      else if (k === 'r') this.vary()
       else if (e.key === 'Escape') {
         if (this.source) this.stop()
         else goTo('editor')
@@ -587,8 +630,11 @@ export class SoundsPage {
   private play(goOn = false) {
     const s = this.editor.sound
     if (!s) return
+    // Just opened: the samples are on their way, and it plays once they are there.
+    if (!this.instruments.list().length) return void this.ready().then(() => this.editor.sound === s && this.instruments.list().length && this.play(goOn))
+    const from = (name: string) => this.instruments.get(name)
     if (this.looping) return this.playLoop(s, goOn)
-    const data = renderSound(s)
+    const data = renderSound(s, from)
     if (!data) return toast('Draw at least one pixel first.')
     this.stop()
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
@@ -601,14 +647,10 @@ export class SoundsPage {
     source.onended = () => {
       if (this.source === source) this.stop()
     }
-    const d = SPEED_SECONDS[s.speed], last = lastColumn(s) + 1
+    // Past its last pixel too, for as long as it rings: it is still heard.
+    const { tempo } = s
     const step = () => {
-      const col = Math.floor((ctx.currentTime - t0) / d)
-      if (col >= last) return void (this.playhead.hidden = true)
-      if (col >= 0) {
-        this.playhead.hidden = false
-        this.playhead.style.left = `${(col * 100) / COLUMNS}%`
-      }
+      this.grid.play(Math.max(0, ctx.currentTime - t0) * tempo)
       this.frame = requestAnimationFrame(step)
     }
     this.frame = requestAnimationFrame(step)
@@ -619,7 +661,7 @@ export class SoundsPage {
    * changed under it, and goes on changed. The playhead goes round its columns.
    */
   private playLoop(s: Sound, goOn: boolean) {
-    const loop = renderLoop(s)
+    const loop = renderLoop(s, (name) => this.instruments.get(name))
     if (!loop) {
       this.stop()
       return void toast('Draw at least one pixel first.')
@@ -639,11 +681,9 @@ export class SoundsPage {
     source.start(0, offset)
     this.playButton.innerHTML = icon('stop')
     this.playButton.title = 'Stop (Space)'
-    const d = SPEED_SECONDS[s.speed], length = lastColumn(s) + 1
+    const { tempo } = s, length = lastColumn(s) + 1
     const step = () => {
-      const col = Math.floor((ctx.currentTime - this.loopStarted) / d) % length
-      this.playhead.hidden = false
-      this.playhead.style.left = `${(col * 100) / COLUMNS}%`
+      this.grid.play((Math.max(0, ctx.currentTime - this.loopStarted) * tempo) % length)
       this.frame = requestAnimationFrame(step)
     }
     this.frame = requestAnimationFrame(step)
@@ -662,7 +702,7 @@ export class SoundsPage {
 
   private stop() {
     cancelAnimationFrame(this.frame)
-    this.playhead.hidden = true
+    this.grid.play(null)
     this.playButton.innerHTML = icon('play')
     this.playButton.title = 'Play (Space)'
     const s = this.source
@@ -672,17 +712,15 @@ export class SoundsPage {
     } catch {}
   }
 
-  /** One pixel, heard as it is placed: the sound's texture, at that pixel's volume. */
-  private blip(row: number, volume: number) {
+  /** One pixel, heard as it is placed: its sample at that row, as loud as its column. */
+  private blip(instrument: string, row: number, volume: number) {
     const now = performance.now()
-    if (now - this.lastBlip < 45) return
+    const i = this.instruments.get(instrument)
+    if (!i || now - this.lastBlip < 45) return
     this.lastBlip = now
-    const s = this.editor.sound!
-    const one = emptySound()
-    Object.assign(one, { texture: s.texture, grit: s.grit, ring: s.ring, level: s.level, speed: 'slow' })
-    one.pitch[0] = row
-    const data = renderDry(one)
-    if (data) this.start(data, 0.75 * volumeGain(volume) + 0.03).start()
+    // Never silent: a volume dragged to the bottom is heard going down there.
+    const data = renderPixel(i, row, Math.max(2, volume - 3))
+    if (data) this.start(data, 1).start()
   }
 
   // --- Rendering ------------------------------------------------------------------
@@ -690,72 +728,74 @@ export class SoundsPage {
   private render() {
     const ed = this.editor
     const s = ed.sound
-    this.grid.hidden = !s
-    this.settings.hidden = !s
+    for (const el of [this.grid.canvas, this.grid.laneName, this.tools, this.card, this.palette]) el.hidden = !s
     this.empty.hidden = !!s
-    this.playButton.disabled = !s
-    for (const el of this.root.querySelectorAll<HTMLElement>('[data-sound-tool]')) el.classList.toggle('active', el.dataset.soundTool === ed.tool)
+    for (const b of [this.playButton, this.loopButton, ...this.whole]) b.disabled = !s
+    for (const el of this.tools.querySelectorAll<HTMLElement>('[data-sound-tool]')) el.classList.toggle('active', el.dataset.soundTool === ed.tool)
     this.renderList()
-    if (!s) return void (this.length.textContent = '')
-    this.root.style.setProperty('--tc', COLORS[s.texture])
-    const last = lastColumn(s)
-    const volume = ed.tool === 'volume'
-    this.grid.classList.toggle('volume', volume)
-    for (let i = 0; i < this.cells.length; i++) {
-      const c = i % COLUMNS, r = ROWS - 1 - Math.floor(i / COLUMNS), el = this.cells[i]
-      const on = s.pitch[c] === r
-      const bar = volume && !on && r <= s.volume[c]
-      el.classList.toggle('on', on)
-      el.classList.toggle('bar', bar)
-      el.classList.toggle('empty-bar', bar && s.pitch[c] === null)
-      el.classList.toggle('after', !on && !bar && c > last)
-      el.style.opacity = on && !volume ? String(opacity(s.volume[c])) : ''
-    }
-    for (const [key, buttons] of this.segments) for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.value === s[key]))
-    this.glide.checked = s.glide
-    for (const { input, value, at, name } of this.sliders) {
+    if (!s) return
+    this.grid.draw()
+    this.renderSamples(s)
+    for (const { input, at, name } of this.sliders) {
       const i = at(s)
       input.value = String(i)
-      value.textContent = name(i)
+      input.setAttribute('aria-valuetext', name(i))
+      input.title = name(i)
       fillSlider(input)
     }
-    const n = last + 1
-    this.length.textContent = n ? `${n} column${n > 1 ? 's' : ''} · ${Math.round(drawnSeconds(s) * 1000)} ms` : 'Empty'
+    this.cardTitle.textContent = this.cardTitle.title = ed.name ?? ''
+    // Not under what is being typed.
+    if (document.activeElement !== this.tempo) this.tempo.value = String(s.tempo)
+    this.length.textContent = lastColumn(s) >= 0 ? `${drawnSeconds(s).toFixed(2)} s` : ''
+  }
+
+  /** The samples, built again only when something they show changes: the one in hand, and those the sound uses. */
+  private renderSamples(s: Sound) {
+    const list = this.instruments.list(), used = new Set(s.instruments.map((p) => p.instrument)), inHand = this.editor.instrument
+    const key = JSON.stringify([list.map((i) => [i.name, i.own]), [...used], inHand])
+    if (key === this.samplesKey) return
+    this.samplesKey = key
+    const missing = list.length ? [...used].filter((n) => !this.instruments.has(n)) : []
+    const item = (name: string, gone = false) => h('button', {
+      type: 'button',
+      className: 'sample-item' + (name === inHand ? ' active' : '') + (used.has(name) ? ' used' : '') + (gone ? ' missing' : ''),
+      title: gone ? `${name}: no such sample, it is silent` : name,
+      'aria-pressed': String(name === inHand),
+      onclick: (e: Event) => {
+        this.take(name)
+        ;(e.currentTarget as HTMLElement).blur()
+      },
+    }, h('span', { className: 'instrument-swatch', style: `--c: ${sampleColor(name)}` }), h('span', { className: 'sample-name' }, words(name)))
+    const at = this.samples.scrollTop
+    const groups = sampleGroups(list)
+    this.samples.replaceChildren(
+      ...(missing.length ? [h('div', { className: 'sample-grid' }, ...missing.map((n) => item(n, true)))] : []),
+      ...groups.flatMap((g) => [
+        ...(g.title === 'Sounds' && g === groups[0] ? [] : [h('h3', { className: 'sample-title' }, g.title)]),
+        h('div', { className: 'sample-grid' }, ...g.names.map((n) => item(n))),
+      ]))
+    this.samples.scrollTop = at
   }
 
   /** The list, built again only when its sounds change; the open sound's thumbnail follows it. */
   private renderList() {
-    const ed = this.editor
-    const key = JSON.stringify([ed.name, this.names()])
-    if (key === this.listKey) {
-      const thumb = ed.name && ed.sound ? this.thumbs.get(ed.name) : null
-      if (thumb) thumb.innerHTML = thumbnail(ed.sound!)
-      return
-    }
-    this.listKey = key
-    this.list.replaceChildren()
-    this.thumbs.clear()
-    if (!this.own.size) this.list.append(h('p', { className: 'muted' }, 'Add a sound: + next to Sounds.'))
-    for (const name of this.names()) {
-      const s = name === ed.name && ed.sound ? ed.sound : this.own.get(name)!
-      const menu = createActionsMenu(`Options for ${name}`, [
-        { label: 'Rename', run: () => void this.rename(name) },
-        { label: 'Duplicate', run: () => void this.duplicate(name) },
-        { label: 'Delete', run: () => void this.remove(name), danger: true },
-      ])
-      this.list.append(
-        h('div', { className: 'sprite-row' },
-          h('button', {
-            className: 'sprite-item' + (name === ed.name ? ' active' : ''),
-            title: `${name} (sounds/${name}.json)`,
-            onclick: () => {
-              this.openSound(name)
-              this.play()
-            },
-          },
-          this.thumbs.set(name, h('span', { className: 'sound-thumb-box', html: thumbnail(s) })).get(name),
-          h('span', { className: 'sprite-label' }, name)),
-          menu.el))
-    }
+    const { name } = this.editor
+    const key = this.names().join()
+    if (key !== this.listKey) {
+      this.listKey = key
+      for (const n of this.thumbs.keys()) if (!this.has(n)) this.thumbs.delete(n)
+      this.list.show()
+    } else if (name) this.thumbOf(name)
+    this.list.mark(name ? [name] : [])
+  }
+
+  /** A row's thumbnail, as its sound is now. */
+  private thumbOf(name: string): HTMLElement {
+    const { editor, own, thumbs } = this
+    const sound = name === editor.name && editor.sound ? editor.sound : own.get(name)
+    let thumb = thumbs.get(name)
+    if (!thumb) thumbs.set(name, (thumb = h('span', { className: 'sound-thumb-box' })))
+    thumb.innerHTML = thumbnail(sound ?? emptySound())
+    return thumb
   }
 }

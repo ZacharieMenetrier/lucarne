@@ -3,7 +3,7 @@
 ## Services
 
 A service is a singleton of the game: its global state and behavior (an inventory, the
-dialogue, the title screen, the save points). One file each, `services/<name>.ts`, its
+dialogue, the title screen, the save points). One file each, `services/<name>.ts` (in folders if you like), its
 default export extending `Service`, reached by class with `use()`: typed, never null, the
 same instance everywhere.
 
@@ -66,8 +66,8 @@ screen.panel(sprite('frame'), x, y, size.width + 8, size.height + 8)
 screen.text(name, x + 4, y + 4, '#f4f4f4')     // 4 pixels around the capitals
 ```
 
-A font is only its image, `fonts/<name>.png`, and it sits on the board with the sprites, in
-the **Fonts** tab of the list. Every font has the same characters in the same cells:
+A font is only its image, `fonts/<name>.png`, and it sits on the board with the
+sprites. Every font has the same characters in the same cells:
 ASCII, Latin-1 (French accents among them) and a few more (`Œ œ € … ' " – ← ↑ → ↓ ♥`), 16
 to a row. An empty cell shows faintly which character it is for; under the font being
 edited, a line is written with it. Draw a character in its cell, in any color (text takes

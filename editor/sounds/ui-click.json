@@ -1,7 +1,8 @@
 {
-  "texture": "glass",
-  "speed": "blink",
+  "tempo": 60,
   "echo": "some",
-  "pitch": [20],
+  "instruments": {
+    "glass": [20]
+  },
   "volume": [17]
 }

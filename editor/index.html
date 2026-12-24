@@ -23,12 +23,14 @@
         <span id="save-status" class="save-status" data-status="saved">Saved</span>
       </header>
 
-      <!-- The tools, docked down the left, as on every page. -->
-      <nav id="tools" class="world-tools" aria-label="Tools"></nav>
+      <!-- What the game has: everything on the board, by group (pixels/spritelist.ts). -->
+      <aside id="images-panel" class="side-list" aria-label="Sprites"></aside>
 
       <main id="stage">
         <canvas id="canvas"></canvas>
-        <!-- What the tool in hand can be set to, at the top left of the board: only what applies to it. -->
+        <!-- The tools, floating on the board at its left. -->
+        <nav id="tools" class="world-tools" aria-label="Tools"></nav>
+        <!-- What the tool in hand can be set to, beside the tools: only what applies to it. -->
         <div id="tool-options" class="tool-options" role="toolbar" aria-label="Tool options" hidden></div>
         <div id="selbar" hidden></div>
         <!-- How the board is shown: on the canvas, since they only change the canvas. -->
@@ -59,7 +61,8 @@
         <div id="frame-strip"></div>
       </section>
 
-      <aside id="side">
+      <!-- What the open image is worked on with: the colors, then its card (pixels/app.ts). -->
+      <aside id="side" aria-label="Palette and image">
         <section id="palette-panel">
           <div class="panel-head">
             <h2>Palette</h2>
@@ -67,19 +70,6 @@
           </div>
           <div id="palette-grid"></div>
           <p id="palette-warning" class="warning" hidden></p>
-        </section>
-        <!-- The images on the board, by kind: one list at a time, under its tab. The button
-             at the end of the list (under it once it scrolls) makes one of the kind shown. -->
-        <section id="images-panel">
-          <div class="tabs" role="tablist" aria-label="Images">
-            <button type="button" role="tab" data-image-tab="sprite">Sprites</button>
-            <button type="button" role="tab" data-image-tab="tileset">Tilesets</button>
-            <button type="button" role="tab" data-image-tab="font">Fonts</button>
-          </div>
-          <div id="sprite-list" class="image-list"></div>
-          <div id="tileset-list" class="image-list" hidden></div>
-          <div id="font-list" class="image-list" hidden></div>
-          <button id="images-new" type="button" class="list-new"></button>
         </section>
       </aside>
     </div>
