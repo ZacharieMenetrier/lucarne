@@ -32,9 +32,13 @@ vec2 size;
 /** How many colors the palette has. */
 int paletteSize;
 
-/** An input (`uniform sampler2D name;` in a shader): a sprite given as a value, or another target in a pass. */
+/**
+ * An input (`uniform sampler2D name;` in a shader): a sprite given as a value, or another target in a pass.
+ * `image` is its number among the shader's inputs, never the sampler itself: some Android phones
+ * do not compile a struct holding a sampler given to a function.
+ */
 struct Input {
-  sampler2D image;
+  int image;
   vec2 origin;
   vec2 size;
   float density;
@@ -69,12 +73,15 @@ vec4 picture(vec2 at) {
   return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }
 
+/** The pixel `at` of input number `image`: written by the engine after this file, from the shader's inputs. */
+vec4 lucarne_read(int image, ivec2 at);
+
 /** An input at `at`, in its game pixels: transparent outside it. */
 vec4 picture(Input from, vec2 at) {
   if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, from.size))) return vec4(0.0);
   vec2 p = floor(at * from.density);
   if (from.mirrored) p.x = from.size.x * from.density - 1.0 - p.x;
-  vec4 c = texelFetch(from.image, ivec2(from.origin) + ivec2(p), 0);
+  vec4 c = lucarne_read(from.image, ivec2(from.origin) + ivec2(p));
   if (!from.premultiplied) return c;
   return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }

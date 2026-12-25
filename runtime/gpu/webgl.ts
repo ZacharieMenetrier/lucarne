@@ -257,17 +257,7 @@ function makePainter(canvas: HTMLCanvasElement): Painter {
       gl.enable(gl.BLEND)
       BLENDS.normal(gl)
       use(s, shader, at, 'all')
-      inputs.forEach((i, k) => {
-        // Unit 0 is the art, 1 the palette.
-        gl.activeTexture(gl.TEXTURE2 + k)
-        gl.bindTexture(gl.TEXTURE_2D, (i.from as TargetTexture).texture)
-        gl.uniform1i(uniform(gl, p, `${i.name}.image`), 2 + k)
-        gl.uniform2f(uniform(gl, p, `${i.name}.origin`), 0, 0)
-        gl.uniform2f(uniform(gl, p, `${i.name}.size`), i.width, i.height)
-        gl.uniform1f(uniform(gl, p, `${i.name}.density`), i.density)
-        gl.uniform1i(uniform(gl, p, `${i.name}.premultiplied`), 1)
-        gl.uniform1i(uniform(gl, p, `${i.name}.mirrored`), 0)
-      })
+      for (const i of inputs) bindInput(gl, p, i.name, (i.from as TargetTexture).texture, 0, 0, i.width, i.height, i.density, false)
       // A pass has no art: unit 0 may still hold a target just made, perhaps this one, which
       // WebGL refuses to read while drawing into it (the pass would draw nothing).
       gl.activeTexture(gl.TEXTURE0)
@@ -369,23 +359,33 @@ export function quadValues(p: { values: readonly Value[]; defaults: Float32Array
 }
 
 /**
- * Binds the sprites a run's shader is given as inputs (units 2 and up: 0 is the art, 1 the
- * palette), each its frame on the atlas; an input not given reads as nothing.
+ * Binds an input of a program: its texture (units 2 and up: 0 is the art, 1 the palette), read
+ * by its number among the shader's inputs (`readInputs` in glsl.ts), and where it is there.
+ */
+function bindInput(gl: GL, p: Program, name: string, texture: WebGLTexture | null, x: number, y: number, width: number, height: number, density: number, mirrored: boolean) {
+  const k = p.inputs.indexOf(name)
+  gl.activeTexture(gl.TEXTURE2 + k)
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  gl.uniform1i(uniform(gl, p, `lucarne_input${k}`), 2 + k)
+  gl.uniform1i(uniform(gl, p, `${name}.image`), k)
+  gl.uniform2f(uniform(gl, p, `${name}.origin`), x, y)
+  gl.uniform2f(uniform(gl, p, `${name}.size`), width, height)
+  gl.uniform1f(uniform(gl, p, `${name}.density`), density)
+  gl.uniform1i(uniform(gl, p, `${name}.premultiplied`), 1)
+  gl.uniform1i(uniform(gl, p, `${name}.mirrored`), mirrored ? 1 : 0)
+}
+
+/**
+ * Binds the sprites a run's shader is given as inputs, each its frame on the atlas; an input
+ * not given reads as nothing.
  */
 function bindSprites(gl: GL, s: GpuState, p: Program, look: Quad['look']) {
   const given = look ? spriteInputs(look) : []
-  p.inputs.forEach((name, k) => {
+  for (const name of p.inputs) {
     const sprite = given.find(([n]) => n === name)?.[1]
     const slot = sprite ? slotOf(gl, s, sprite.art.sheet) : null
-    gl.activeTexture(gl.TEXTURE2 + k)
-    gl.bindTexture(gl.TEXTURE_2D, slot?.texture.texture ?? null)
-    gl.uniform1i(uniform(gl, p, `${name}.image`), 2 + k)
-    gl.uniform2f(uniform(gl, p, `${name}.origin`), (slot?.x ?? 0) + (sprite ? sprite.frame * sprite.width : 0), slot?.y ?? 0)
-    gl.uniform2f(uniform(gl, p, `${name}.size`), sprite?.width ?? 0, sprite?.height ?? 0)
-    gl.uniform1f(uniform(gl, p, `${name}.density`), 1)
-    gl.uniform1i(uniform(gl, p, `${name}.premultiplied`), 1)
-    gl.uniform1i(uniform(gl, p, `${name}.mirrored`), sprite?.flipX ? 1 : 0)
-  })
+    bindInput(gl, p, name, slot?.texture.texture ?? null, (slot?.x ?? 0) + (sprite ? sprite.frame * sprite.width : 0), slot?.y ?? 0, sprite?.width ?? 0, sprite?.height ?? 0, 1, sprite?.flipX ?? false)
+  }
 }
 
 /** A program of the engine's vertex shader and a fragment shader, compiled and linked: see `programError`. */
