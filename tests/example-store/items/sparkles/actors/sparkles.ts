@@ -1,4 +1,4 @@
-import { Actor, number, random, screen, text, time, wait, type Script } from 'lucarne'
+import { Actor, number, random, screen, string, time, wait, type Script } from 'lucarne'
 
 interface Spark {
   born: number
@@ -11,7 +11,7 @@ interface Spark {
  * burst that ends by itself.
  */
 export default class Sparkles extends Actor.with({
-  color: text('#ffcd75'),
+  color: string('#ffcd75'),
   // How long it makes sparks, in updates; 0: always.
   updates: number(0),
   // How long a spark lives, in seconds.

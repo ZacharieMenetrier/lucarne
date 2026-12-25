@@ -54,14 +54,13 @@ describe('lucarne.d.ts', () => {
   it("types the game's texts and languages from texts.json", async () => {
     const d = await folder({
       'texts.json': '{ "languages": ["en", "sv"], "texts": { "Title": { "hi": { "en": "Hi $&" } }, "Shop": { "coins": { "about": "In the */ shop.", "en": "{n} coins" } } } }',
-      'services/game.ts': `import { Service, languages, screen, type Language } from 'lucarne'
+      'services/game.ts': `import { Service, languages, screen, type Language, type TextName, type Texts } from 'lucarne'
 export default class Game extends Service {
   chosen: Language | null = languages[0]
   ui() {
     const player = screen.viewer
     player.text('hi')
     player.text('coins', { n: 3 })
-    player.line('Halt!')
     // @ts-expect-error: no such text
     player.text('coin')
     // @ts-expect-error: its value is missing
@@ -70,6 +69,10 @@ export default class Game extends Service {
     player.text('coins', { m: 3 })
     // @ts-expect-error: it takes none
     player.text('hi', { n: 3 })
+    const any: keyof Texts = 'hi' as keyof Texts
+    // @ts-expect-error: one of them takes values
+    player.text(any)
+    player.text('hi' as TextName)
     // @ts-expect-error: not one of the game's languages
     player.language = 'de'
   }
@@ -82,15 +85,17 @@ export default class Game extends Service {
   it('types every declaration, and refuses what a header may not declare', async () => {
     // Each @ts-expect-error must meet an error: tsc reports one that does not.
     const d = await folder({
+      'texts.json': '{ "texts": { "Talk": { "bob": { "en": "Bob" }, "coins": { "en": "{n} coins" } } } }',
       'actors/door.ts': "import { Actor } from 'lucarne'\nexport default class Door extends Actor {}\n",
-      'actors/guard.ts': `import { Actor, flag, lines, link, number, oneOf, place, spawn, sprite, text, wait, type Place, type Script, type Sprite } from 'lucarne'
+      'actors/guard.ts': `import { Actor, flag, link, number, oneOf, place, spawn, players, sprite, string, text, wait, type Place, type Script, type Sprite, type TextName } from 'lucarne'
 import Door from './door'
 
 export default class Guard extends Actor.with({
   speed: number(0.5),
-  name: text('Bob'),
+  name: text('bob'),
+  label: string('Any words'),
   shy: flag(),
-  says: lines('Halt!'),
+  says: text(),
   post: place(),
   mode: oneOf('idle', 'patrol'),
   door: link(Door),
@@ -98,15 +103,16 @@ export default class Guard extends Actor.with({
 }) {
   check() {
     const n: number = this.speed
-    const s: string = this.name
+    const s: string = players[0].text(this.name)
     const b: boolean = this.shy
-    const l: string[] = this.says
+    const w: string = this.label
+    const l: TextName | null = this.says
     const p: Place | null = this.post
     const m: 'idle' | 'patrol' = this.mode
     const o: Door | null = this.door
     const f: Sprite = this.face
     // @ts-expect-error: a oneOf compared with a value outside it
-    if (this.mode === 'run') return [n, s, b, l, p, m, o, f]
+    if (this.mode === 'run') return [n, s, w, b, l, p, m, o, f]
   }
 
   *go(): Script {
@@ -117,6 +123,10 @@ export default class Guard extends Actor.with({
 
   spawnOne() {
     spawn(Guard, { speed: 2, mode: 'patrol', x: 3 })
+    // @ts-expect-error: no such text
+    spawn(Guard, { says: 'nope' })
+    // @ts-expect-error: an actor cannot give a text its values
+    spawn(Guard, { says: 'coins' })
     // @ts-expect-error: spawn sets only what the header declares
     spawn(Guard, { gold: 2 })
   }

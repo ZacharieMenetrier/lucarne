@@ -14,9 +14,6 @@
 //       "Shop": {
 //         "coins": { "en": { "one": "{n} coin", "other": "{n} coins" }, "sv": "{n} mynt" }
 //       }
-//     },
-//     "lines": {
-//       "Halt!": { "sv": "Stopp där!" }
 //     }
 //   }
 //
@@ -27,7 +24,8 @@
 // - `about`: when the text shows, for whoever writes it. The game never shows it.
 // - `{n}` is a value the code gives. A text that changes with a number has a form for each case of
 //   its language, chosen by `{n}` (Intl.PluralRules: one, few, many, other).
-// - `lines`: what is written on the maps and in the actors' headers, by its text in the first language.
+//
+// The maps hold the names of the texts their actors say, never words.
 //
 // A text without a translation is no mistake (it is being translated); one the game could not write
 // right is, and blocks Play with its line, as a type error does (`textErrors`).
@@ -38,7 +36,7 @@ import { NAME_RE, NAME_RULE } from './names.mjs'
 export const FORMS = ['zero', 'one', 'two', 'few', 'many', 'other']
 
 /** A game without texts.json: written in English, nothing in it. */
-export const NO_TEXTS = { languages: ['en'], sections: [], texts: {}, about: {}, lines: {} }
+export const NO_TEXTS = { languages: ['en'], sections: [], texts: {}, about: {} }
 
 /** Is it a language tag, as devices say it ('en', 'pt-BR')? "english" passes for one of a language
  * of seven letters: there is none. */
@@ -76,13 +74,12 @@ class Misshapen extends Error {
   }
 }
 
-/** The words of a text or of a line, checked. */
+/** The words of a text, checked. */
 function readWords(name, words, languages, keys) {
   if (!isObject(words)) throw new Misshapen(`"${name}" gives its text in each language: { "${languages[0]}": "…" }`, ...keys)
-  const forms = keys[0] === 'texts'
   for (const [tag, said] of Object.entries(words)) {
-    const ok = typeof said === 'string' || (forms && isObject(said) && Object.keys(said).length > 0 && Object.entries(said).every(([f, v]) => FORMS.includes(f) && typeof v === 'string'))
-    if (!ok) throw new Misshapen(`"${name}" in "${tag}" is a text${forms ? ', or its forms by number: { "one": "{n} coin", "other": "{n} coins" }' : ''}`, ...keys)
+    const ok = typeof said === 'string' || (isObject(said) && Object.keys(said).length > 0 && Object.entries(said).every(([f, v]) => FORMS.includes(f) && typeof v === 'string'))
+    if (!ok) throw new Misshapen(`"${name}" in "${tag}" is a text, or its forms by number: { "one": "{n} coin", "other": "{n} coins" }`, ...keys)
   }
   return words
 }
@@ -91,12 +88,11 @@ function readWords(name, words, languages, keys) {
 export function parseTexts(text) {
   const raw = JSON.parse(text)
   if (!isObject(raw)) throw new Error('it must be { "languages": […], "texts": { … } }')
-  const { version, languages = NO_TEXTS.languages, texts: written = {}, lines = {} } = raw
+  const { version, languages = NO_TEXTS.languages, texts: written = {} } = raw
   if (!Array.isArray(languages) || !languages.length) throw new Error('"languages" is a list of language tags: ["en", "sv"]')
   for (const tag of languages) if (!isLanguage(tag)) throw new Error(`"languages": ${JSON.stringify(tag)} is not a language tag ("en", "sv", "pt-BR")`)
   if (new Set(languages).size !== languages.length) throw new Error('"languages" lists a language twice')
   if (!isObject(written)) throw new Error('"texts" is an object: { "Title screen": { "new-game": { "en": "…" } } }')
-  if (!isObject(lines)) throw new Error('"lines" is an object: { "Halt!": { "sv": "…" } }')
   // The first version had no sections.
   const parts = version === 1 ? (Object.keys(written).length ? { Texts: written } : {}) : written
   const sections = []
@@ -114,12 +110,11 @@ export function parseTexts(text) {
     }
     sections.push({ title, names: Object.keys(held) })
   }
-  for (const [line, words] of Object.entries(lines)) readWords(line, words, languages, ['lines', line])
-  return { languages, sections, texts, about, lines }
+  return { languages, sections, texts, about }
 }
 
 /** texts.json, a text on each line, its languages in the game's order. */
-export function serializeTexts({ languages, sections, texts, about, lines }) {
+export function serializeTexts({ languages, sections, texts, about }) {
   const inline = (v) => (typeof v === 'string' ? JSON.stringify(v) : `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${inline(x)}`).join(', ')} }`)
   const row = (name, words, said) => {
     const tags = [...languages.filter((l) => l in words), ...Object.keys(words).filter((l) => !languages.includes(l))]
@@ -128,8 +123,7 @@ export function serializeTexts({ languages, sections, texts, about, lines }) {
   }
   const block = (key, rows, indent) => `${indent}${JSON.stringify(key)}: ${rows.length ? `{\n${rows.join(',\n')}\n${indent}}` : '{}'}`
   return `{\n  "version": 2,\n  "languages": [${languages.map((l) => JSON.stringify(l)).join(', ')}],\n${
-    block('texts', sections.map(({ title, names }) => block(title, names.map((n) => `      ${row(n, texts[n], about[n])}`), '    ')), '  ')},\n${
-    block('lines', Object.entries(lines).map(([line, words]) => `    ${row(line, words)}`), '  ')}\n}\n`
+    block('texts', sections.map(({ title, names }) => block(title, names.map((n) => `      ${row(n, texts[n], about[n])}`), '    ')), '  ')}\n}\n`
 }
 
 /** Where the last of `keys` is in the file, each looked for after the one before: line and column, from 1. */

@@ -3,8 +3,8 @@
 // name the code calls it by, then its words, written in place. One language shows at a time; in
 // another than the first, each text has the original over it.
 //
-// What is written on the maps comes last in the list, once the game has a second language: it is
-// written on the World page, and only translated here.
+// The actors on the maps say texts by their names: the World page shows their words and sends here
+// to write them (`forMaps`). A text renamed is renamed on the maps; one said there is not deleted.
 //
 // texts.ts holds the texts and what changes them; this file shows them and wires the fields. The
 // document is built again only when what is in it changes: writing keeps the field in hand.
@@ -24,15 +24,13 @@ import { openSearch } from '../search/searchwindow'
 import type { Session } from '../session'
 import { fontName, isFont } from '../sprite'
 import { DELETE_KEY, MAC, RENAME_KEY, Tree } from '../tree'
+import type { MapTexts } from '../world/inspector'
 import type { WorldPage } from '../world/worldpage'
 import { TextsEditor, commonLanguages, formIn, languageFrom, languageName } from './texts'
 
 const KEY = 'texts'
 /** How long after the last key what is typed is taken: then it is one step of undo, and saved. */
 const TYPED_MS = 400
-/** The row of what is written on the maps: no section's title starts with a space. */
-const MAPS = ' maps'
-const MAPS_TITLE = 'On the maps'
 const NEW_TEXT_KEY = MAC ? '⌘⏎' : 'Ctrl+Enter'
 
 export class TextsPage {
@@ -46,7 +44,7 @@ export class TextsPage {
   private readonly fonts = h('div', { className: 'texts-fonts' })
   private readonly doc = h('div', { className: 'texts-doc' })
   private readonly scroll = h('div', { className: 'texts-scroll' }, this.doc)
-  /** The section open, or MAPS; null while there is none. */
+  /** The section open; null while there is none. */
   private section: string | null = null
   private language = ''
   /** The language this page gave Play, until it is left. */
@@ -55,7 +53,6 @@ export class TextsPage {
   private shape = ''
   /** A name is being typed in the document, which waits for it. */
   private naming: { stop(accept: boolean): void } | null = null
-  private linesAt = -1
   /** What each part of the document shows again when the texts change. */
   private refresh: (() => void)[] = []
 
@@ -78,10 +75,10 @@ export class TextsPage {
       if (project.kindOf(path)?.kind === 'texts') this.autosave.changed(KEY)
     })
     renderOnChange(this.editor, () => this.render())
-    // The lines of the maps come from the World page, as they change there or on disk.
-    renderOnChange(world.world, () => {
-      if (currentPage() === 'texts') this.takeLines()
-    })
+    this.editor.onRenamed = (from, to) => world.renameText(from, to)
+    world.useTexts(this.forMaps())
+    renderOnChange(this.editor, () => world.textsChanged())
+    // Which values of the actors are texts is in the code.
     project.onCodeChange(() => {
       if (currentPage() === 'texts') void world.readActors()
     })
@@ -97,7 +94,7 @@ export class TextsPage {
         this.show(key)
         if (go) this.fields()[0]?.focus()
       },
-      menu: (key) => (key === MAPS ? [] : key === null ? this.makes() : this.sectionMenu(key)),
+      menu: (key) => (key === null ? this.makes() : this.sectionMenu(key)),
       rename: (key) => this.renameSection(key),
       remove: (keys) => this.removeSections(keys),
       undo: (again) => (again ? this.editor.redo() : this.editor.undo()),
@@ -142,7 +139,6 @@ export class TextsPage {
         this.commit()
         return this.playShown(false)
       }
-      this.takeLines()
       this.render()
       void this.world.readActors()
     })
@@ -155,17 +151,41 @@ export class TextsPage {
     // A file that cannot be read keeps the editor's version, which its next save writes.
     if (loaded.value instanceof Error) toast(`${loaded.value.message} The editor keeps its version.`)
     else {
-      this.editor.reload(loaded.value ?? { languages: ['en'], sections: [], texts: {}, about: {}, lines: {} })
+      this.editor.reload(loaded.value ?? { languages: ['en'], sections: [], texts: {}, about: {} })
       if (refused) toast('The texts changed on disk: they are shown as they are there. Undo brings yours back.')
     }
     loaded.hold()
     return true
   }
 
-  private takeLines() {
-    if (this.linesAt === this.world.world.revision) return
-    this.linesAt = this.world.world.revision
-    this.editor.setLines(this.world.linesWritten())
+  // --- For the World page -----------------------------------------------------------
+
+  /** What the actors on the maps say, for the World page to show, pick and start. */
+  private forMaps(): MapTexts {
+    const { editor } = this
+    return {
+      said: (name) => (editor.sectionOf(name) === null ? '' : editor.saidBy(name).first),
+      problem: (name) => editor.problem(name),
+      choices: (typed) => editor.choices(typed),
+      nameError: (name) => editor.nameError(name),
+      open: (name) => this.showText(name),
+      add: (name) => {
+        editor.addFromMap(name, this.section)
+        this.showText(name)
+      },
+      file: () => editor.file,
+    }
+  }
+
+  /** Are some of these texts said on the maps? Then they cannot be deleted, and it says where. */
+  private saidOnMaps(names: readonly string[]): boolean {
+    for (const name of names) {
+      const maps = this.world.mapsSaying(name)
+      if (!maps.length) continue
+      toast(`${name} is said on ${maps.slice(0, 3).join(', ')}${maps.length > 3 ? '…' : ''}: pick another text there first.`)
+      return true
+    }
+    return false
   }
 
   /** Takes what is typed in the field in hand, as leaving it does. */
@@ -232,27 +252,22 @@ export class TextsPage {
     const { editor } = this
     const { languages, sections } = editor
     if (!languages.includes(this.language)) this.language = this.first
-    const maps = languages.length > 1 && editor.allLines.length > 0
-    if (this.section === null || (this.section === MAPS ? !maps : !editor.section(this.section))) this.section = sections[0]?.title ?? (maps ? MAPS : null)
+    if (this.section === null || !editor.section(this.section)) this.section = sections[0]?.title ?? null
     this.playShown(true)
 
-    const missing = editor.missing(this.language)
-    const none = new Set(missing.texts)
-    const row = (key: string, name: string, n: number, menu = true) => ({
-      key,
-      name,
-      menu,
+    const none = new Set(editor.missing(this.language))
+    const row = (title: string, n: number) => ({
+      key: title,
+      name: title,
+      menu: true,
       says: String(n),
       after: () => (n ? [h('span', { className: 'tree-count texts-count', title: this.leftIn(n) }, String(n))] : []),
     })
-    this.list.show([
-      ...sections.map(({ title, names }) => row(title, title, names.filter((name) => none.has(name)).length)),
-      ...(maps ? [row(MAPS, MAPS_TITLE, missing.lines.length, false)] : []),
-    ])
+    this.list.show(sections.map(({ title, names }) => row(title, names.filter((name) => none.has(name)).length)))
     if (this.section !== null && !this.list.selected.includes(this.section)) this.list.select([this.section])
 
-    this.title.textContent = this.section === MAPS ? MAPS_TITLE : (this.section ?? '')
-    const n = none.size + missing.lines.length
+    this.title.textContent = this.section ?? ''
+    const n = none.size
     this.left.hidden = n === 0
     this.left.textContent = this.leftIn(n)
     this.languageButton.replaceChildren(languageName(this.language), h('span', { className: 'texts-arrow', html: icon('expand') }))
@@ -268,14 +283,12 @@ export class TextsPage {
     if (this.naming) return
     const { editor, section, language } = this
     const names = (section !== null && editor.section(section)?.names) || []
-    const lines = section === MAPS ? editor.allLines : []
-    const shape = JSON.stringify([section, language, this.first, names.map((n) => [n, editor.forms(n, language).length]), lines.map((l) => [l, editor.lines.get(l) ?? null, editor.isKept(l)])])
+    const shape = JSON.stringify([section, language, this.first, names.map((n) => [n, editor.forms(n, language).length])])
     if (shape !== this.shape) {
       this.shape = shape
       this.keepingHand(() => {
         this.refresh = []
         this.doc.replaceChildren(...(section === null ? [this.empty()]
-          : section === MAPS ? lines.map((line) => this.lineEntry(line))
           : [...names.map((name) => this.textEntry(name)), this.addButton()]))
       })
     }
@@ -370,42 +383,11 @@ export class TextsPage {
       { label: 'New Text Below…', key: NEW_TEXT_KEY, run: () => this.newText(name) },
       { label: 'Rename…', separated: true, run: () => this.rename(name, called) },
       { label: 'Delete', danger: true, run: () => {
+        if (this.saidOnMaps([name])) return
         this.editor.removeText(name)
         this.undoable(`${name} is deleted`)
       } },
     ]
-  }
-
-  // --- A line of the maps ----------------------------------------------------------
-
-  private lineEntry(line: string) {
-    const { editor, language } = this
-    const actors = editor.lines.get(line)
-    const kept = editor.isKept(line)
-    const menu = createActionsMenu(`Options for ${line}`, actors
-      ? [{ label: kept ? 'Translate' : 'Same in Every Language', run: () => editor.keepLine(line, !kept) }]
-      : [{ label: 'Delete', danger: true, run: () => {
-        editor.removeLine(line)
-        this.undoable('The line is deleted')
-      } }])
-    return h('section', { className: 'texts-entry', 'aria-label': line },
-      h('div', { className: 'texts-head' }, h('p', { className: 'texts-where' }, actors ? actors.join(', ') : 'On no map any more'), menu.el),
-      h('p', { className: this.translating ? 'texts-original' : 'texts-original texts-only', title: 'Written on the World page', lang: this.first }, line),
-      !this.translating ? null
-        : kept ? h('p', { className: 'texts-same' }, 'Same in every language')
-        : this.textarea({
-          key: `line ${line}`,
-          label: `${line}, ${languageName(language)}`,
-          className: 'texts-words',
-          language,
-          read: () => {
-            const words = editor.file.lines[line]?.[language]
-            return typeof words === 'string' ? words : ''
-          },
-          write: (said) => editor.writeLine(line, language, said),
-          placeholder: () => this.nothingYet,
-          missing: () => editor.lineMissing(line, language),
-        }))
   }
 
   // --- The fields ------------------------------------------------------------------
@@ -497,23 +479,17 @@ export class TextsPage {
   private nextMissing() {
     this.commit()
     const { editor } = this
-    const { texts, lines } = editor.missing(this.language)
-    const order = [...editor.names.map((n) => `t${n}`), ...editor.allLines.map((l) => `l${l}`)]
-    const wanted = [...texts.map((n) => `t${n}`), ...lines.map((l) => `l${l}`)]
+    const wanted = editor.missing(this.language)
+    const order = editor.names
     // Each press goes on from the last one, or from the top of a section opened since, and starts
     // again after the end.
-    const here = this.section === MAPS ? editor.allLines.map((l) => `l${l}`) : (editor.section(this.section ?? '')?.names ?? []).map((n) => `t${n}`)
+    const here = editor.section(this.section ?? '')?.names ?? []
     const from = this.at !== null && here.includes(this.at) ? order.indexOf(this.at) : order.indexOf(here[0]) - 1
     const next = wanted.find((w) => order.indexOf(w) > from) ?? wanted[0]
     if (next === undefined) return
     this.at = next
-    const name = next.slice(1)
-    if (next[0] === 't') {
-      this.show(editor.sectionOf(name)!)
-      return this.focus(name)
-    }
-    this.show(MAPS)
-    this.goToField(this.fields().find((f) => f.dataset.key === `line ${name}`))
+    this.show(editor.sectionOf(next)!)
+    this.focus(next)
   }
 
   /** The text `nextMissing` last went to. */
@@ -572,7 +548,7 @@ export class TextsPage {
   /** Types the name of a new text where it will be: under `after`, or last in the section. */
   private newText(after: string | null = null) {
     this.commit()
-    const section = this.section === MAPS ? null : this.section
+    const { section } = this
     if (section === null) return this.newSection()
     const { editor } = this
     const { names } = editor.section(section)!
@@ -616,12 +592,12 @@ export class TextsPage {
   private makes(): MenuAction[] {
     return [
       { label: 'New Section…', run: () => this.newSection() },
-      ...(this.section !== null && this.section !== MAPS ? [{ label: 'New Text…', key: NEW_TEXT_KEY, run: () => this.newText() }] : []),
+      ...(this.section !== null ? [{ label: 'New Text…', key: NEW_TEXT_KEY, run: () => this.newText() }] : []),
     ]
   }
 
   private sectionMenu(key: string): MenuAction[] {
-    const keys = this.list.actedOn(key).filter((k) => k !== MAPS)
+    const keys = this.list.actedOn(key)
     const remove = { key: DELETE_KEY, danger: true, run: () => this.removeSections(keys) }
     if (keys.length > 1) return [{ label: `Delete ${keys.length} Sections`, ...remove }]
     return [{ label: 'Rename…', key: RENAME_KEY, run: () => this.renameSection(key) }, { label: 'Delete', ...remove }]
@@ -643,7 +619,6 @@ export class TextsPage {
   }
 
   private renameSection(key: string) {
-    if (key === MAPS) return
     this.commit()
     this.list.rename(key, {
       label: `New title of ${key}`,
@@ -658,9 +633,8 @@ export class TextsPage {
     })
   }
 
-  private removeSections(keys: string[]) {
-    const titles = keys.filter((k) => k !== MAPS)
-    if (!titles.length) return
+  private removeSections(titles: string[]) {
+    if (!titles.length || this.saidOnMaps(titles.flatMap((title) => this.editor.section(title)!.names))) return
     const texts = titles.reduce((n, title) => n + this.editor.section(title)!.names.length, 0)
     this.editor.removeSections(titles)
     this.undoable(`${titles.length > 1 ? `${titles.length} sections are` : `${titles[0]} is`} deleted${texts ? `, with ${texts} text${texts > 1 ? 's' : ''}` : ''}`)
@@ -675,8 +649,8 @@ export class TextsPage {
   /** Drags a section to another place in the list. */
   private dragSection(list: HTMLElement, e: PointerEvent) {
     const key = (e.target as Element).closest<HTMLElement>('.tree-item')?.dataset.key
-    if (key === undefined || key === MAPS || e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.metaKey || e.ctrlKey) return
-    const place = new Place(() => [...list.querySelectorAll<HTMLElement>('.tree-row')].filter((r) => r.querySelector<HTMLElement>('.tree-item')?.dataset.key !== MAPS))
+    if (key === undefined || e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.metaKey || e.ctrlKey) return
+    const place = new Place(() => [...list.querySelectorAll<HTMLElement>('.tree-row')])
     dragRows(list, e, {
       ghost: () => [key],
       aim: (el, y) => place.aim(!!el && list.contains(el), y),
@@ -696,7 +670,7 @@ export class TextsPage {
         into?.classList.remove('drop-into')
         const row = this.list.root.contains(el) ? el!.closest<HTMLElement>('.tree-row') : null
         const title = row?.querySelector<HTMLElement>('.tree-item')?.dataset.key
-        into = title !== undefined && title !== MAPS && title !== this.section ? row : null
+        into = title !== undefined && title !== this.section ? row : null
         into?.classList.add('drop-into')
         return place.aim(!into && this.scroll.contains(el), y) || !!into
       },
@@ -717,10 +691,7 @@ export class TextsPage {
 
   private openLanguages() {
     const { editor, language, first } = this
-    const count = (l: string) => {
-      const { texts, lines } = editor.missing(l)
-      return texts.length + lines.length
-    }
+    const count = (l: string) => editor.missing(l).length
     openMenuAt(this.languageButton, [
       ...editor.languages.map((l): MenuAction => ({ label: languageName(l), current: l === language, ...(l !== language && count(l) ? { key: String(count(l)) } : {}), run: () => this.showLanguage(l) })),
       { label: 'Add Language…', separated: true, run: () => void this.addLanguage() },

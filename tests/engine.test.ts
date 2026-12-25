@@ -21,7 +21,7 @@ import { time } from '../runtime/time'
 import { animation } from '../runtime/animation'
 import { MemoryStore, allSaves, openSaves, saves } from '../runtime/saves'
 import { random, seedRandom } from '../runtime/random'
-import { flag, lines, link, number, oneOf, place, text } from '../runtime/values'
+import { flag, link, number, oneOf, place, string, text } from '../runtime/values'
 import { Actor, actorsIn, addMap, byId, camera, find, pictureActor, placeActors, registerActors, schemaOf, showWorld, spawn, worldActors } from '../runtime/world'
 
 const sheet = {} as CanvasImageSource
@@ -69,7 +69,7 @@ describe('declarations', () => {
   })
 
   it('refuse what is no declaration, and a key declared again as another kind', () => {
-    expect(() => Actor.with({ speed: 3 } as never)).toThrow('"speed" in the header of a class extending Actor is not a declaration: use number(), text(), flag(), lines(), place(), oneOf(), link() or sprite().')
+    expect(() => Actor.with({ speed: 3 } as never)).toThrow('"speed" in the header of a class extending Actor is not a declaration: use number(), string(), text(), flag(), place(), oneOf(), link() or sprite().')
     class Guard extends Actor.with({ speed: number(1) }) {}
     expect(() => Guard.with({ speed: text('fast') })).toThrow('speed is a number in Guard: a class extending it declares it again only as a number')
   })
@@ -83,11 +83,25 @@ describe('declarations', () => {
     expect(() => placeActors()).toThrow('maps/room.json sets "gold", but the guard declares nothing named so')
   })
 
-  it('give each actor its own copy of a default: two never share a list', () => {
-    class Sign extends Actor.with({ says: lines('Hello!') }) {}
-    const a = spawn(Sign)
-    a.says.push('again')
-    expect(spawn(Sign).says).toEqual(['Hello!'])
+  it('hold a text by its name; a map names one the game has, without values', () => {
+    class Sign extends Actor.with({ says: text('hello'), then: text() }) {}
+    const start = (values: Record<string, unknown>) => {
+      loadGame({ texts: { languages: ['en'], sections: [], texts: { hello: { en: 'Hello' }, coins: { en: '{n} coins' } }, about: {} } })
+      registerActors({ sign: Sign })
+      setMaps(16, [], [room([{ actor: 'sign', id: 'aaaaaaaa', x: 8, y: 16, values }])])
+      placeActors()
+      return find(Sign)!
+    }
+    const sign = start({ then: 'hello' })
+    expect([sign.says, sign.then, spawn(Sign).then]).toEqual(['hello', 'hello', null])
+    // A string is any: nothing is looked up.
+    class Note extends Actor.with({ label: string('Hello!') }) {}
+    expect([spawn(Note).label, spawn(Note, { label: 'bye' }).label]).toEqual(['Hello!', 'bye'])
+    expect(() => spawn(Note, { label: 3 as never })).toThrow('"label" is declared as string')
+    expect(() => start({ says: 'bye' })).toThrow('maps/room.json: "says" of the sign is the text "bye": there is none with this name.')
+    expect(() => start({ says: 'coins' })).toThrow('it takes values (n)')
+    expect(() => start({ says: ['Hello!'] })).toThrow('"says" of the sign must be the name of a text, not ["Hello!"]')
+    expect(() => spawn(Sign, { says: null as never })).toThrow('"says" is declared as text')
   })
 
   it('refuse a plain field that hides a declared value', () => {
@@ -228,7 +242,7 @@ describe('spawn and remove', () => {
 describe('scripts', () => {
   it('wake in the order they started waiting', () => {
     const log: string[] = []
-    class Talker extends Actor.with({ name: text() }) {
+    class Talker extends Actor.with({ name: string() }) {
       create() {
         this.start(this.talk())
       }

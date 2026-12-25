@@ -102,9 +102,9 @@ export default class Hero extends Actor.with({ box: sprite('hero').box('solid'),
   draw() { screen.sprite(sprite('hero')) }
 }
 `,
-  villager: `import { Actor, lines, number, screen, sprite, time, wait, type Script } from 'lucarne'
+  villager: `import { Actor, number, screen, sprite, text, time, wait, type Script } from 'lucarne'
 
-export default class Villager extends Actor.with({ box: sprite('villager').box('solid'), speed: number(0.5), lines: lines('Hello!') }) {
+export default class Villager extends Actor.with({ box: sprite('villager').box('solid'), speed: number(0.5), says: text() }) {
   #turn = 0
 
   create() { this.start(this.wander()) }

@@ -54,9 +54,6 @@ A text on each line, in its section, its languages side by side:
       "coins": { "en": { "one": "{n} coin", "other": "{n} coins" }, "sv": "{n} mynt" },
       "greeting": { "about": "When you come in.", "en": "Hello, {name}!", "sv": "Hej, {name}!" }
     }
-  },
-  "lines": {
-    "Nice weather today.": { "sv": "Fint väder i dag." }
   }
 }
 ```
@@ -74,32 +71,40 @@ A text on each line, in its section, its languages side by side:
 - **A text that changes with a number** has a form for each case of its language, chosen by `{n}`:
   `one` and `other` in English; `one`, `few` and `many` in Polish and Russian. One plain text does
   for every number (`"{n} mynt"`).
-- **`lines`** translates what is written on the maps, by what it says there (below).
 
-## What is written on the maps
+## What the actors say
 
-An actor's `text('…')` and `lines('…')` ([Actors](actors.md)) are written on the World page in the
-game's first language. Once the game has a second one, they are listed after the sections, under
-**On the maps**, with only the translation to fill in. The actor shows them through the player who
-looks:
+An actor points to a text, as it does to a sprite: its header declares one
+([Actors](actors.md#declarations-the-code-declares-the-editor-sets)), each one placed on a map may
+have another, and those with the same text say the same thing.
 
 ```ts
-draw() {
-  screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
+export default class Guard extends Actor.with({ says: text('guard-halt') }) {
+  draw() {
+    screen.text(screen.viewer.text(this.says), 0, -24, '#f4f4f4')
+  }
 }
 ```
 
-A line with no translation shows as it was written. A line changed on its map is a new one: the
-translation of the old one stays at the end of the list, to copy or delete. A line written as a name is
-(`desert-chest`: lowercase, no space) is one the code goes by, and is not listed. For another that
-is not translated, such as a person's name, **Same in Every Language** in its menu stops asking
-(`"Bob": {}` in `lines`).
+The World page shows the words of the actor selected. **Click them** to write them, here, on the
+Texts page. **The arrow beside them** lists the texts, to find one by its name or by what it says;
+type a name no text has, and **New text** makes it and opens it. It goes in the section its name
+starts with, or in the one last open.
+
+- Prefer this to words typed in a `string()`, which only their map holds and nothing translates.
+- A text renamed on the Texts page is renamed on every map. One said on a map is not deleted: pick
+  another there first.
+- A text that takes a value (`{n} coins`) is not in that list: only the code can give the value.
+- A map that names a text the game does not have stops the game with an error naming the actor.
 
 ## In the code
 
-- `player.text(name, values)` and `player.line(line)` give the words. Ask for them where they are
-  drawn, in `ui()` or `draw()`, with `screen.viewer`: a dialogue keeps which line it shows, not its
-  words, so that two players online each read their own.
+- `player.text(name, values)` gives the words. Ask for them where they are drawn, in `ui()` or
+  `draw()`, with `screen.viewer`: a dialogue keeps which text it shows, not its words, so that two
+  players online each read their own.
+- A dialogue is given names, `say(text: TextName)`: a misspelled one is a type error there too. How
+  a long text is cut into boxes is the game's: one for each of its lines, for instance (the dialogue
+  of [the UI](services.md#the-ui)).
 - `player.language` is the language a player reads: the one that fits their device best, until the
   game sets another. A language menu is the game's own, as every menu: `languages` lists what the
   game is in, and `player.language = 'sv'` chooses. Keep the choice in the [saves](game.md), and

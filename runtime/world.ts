@@ -340,7 +340,7 @@ export class Actor {
    * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
    * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`, and `layer`
    * the layer it is drawn on (`layer: 'sky'`, see `layer`). Every other key is a declaration
-   * made with `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a
+   * made with `number()`, `string()`, `text()`, `flag()`, `place()`, `oneOf()`, `link()`, or a
    * sprite.
    */
   static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | Layer | null>>(
@@ -715,7 +715,7 @@ export type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared
  * Creates an actor in the world: its declared defaults, then `values`, then its `create()`.
  * Returns it once `create()` is done (the scripts it started have run to their first `yield`).
  *
- *   spawn(Villager, { x: 40, y: 96, lines: ['Nice weather.'] })
+ *   spawn(Villager, { x: 40, y: 96, says: 'nice-weather' })
  */
 export function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T {
   checkChange('spawn()')

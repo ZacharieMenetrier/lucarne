@@ -84,7 +84,7 @@ const data: GameData = {
   fonts: [font],
   sounds: [{ name: 'beep', sound: beep() }],
   songs: [{ name: 'forest', song: { tempo: 120, time: '4/4', instruments: [] } }],
-  texts: { languages: ['en', 'sv'], sections: [], texts: {}, about: {}, lines: {} },
+  texts: { languages: ['en', 'sv'], sections: [], texts: {}, about: {} },
 }
 
 describe('the meeting point, open to anyone', () => {

@@ -83,10 +83,12 @@ of the world page.
   into view. The number
   in the corner of a picture says how many are placed; a click on it selects them all.
 - What is selected, on the right, shows what the header
-  of the actors selected declares, one line each (lines of text, places and links under
+  of the actors selected declares, one line each (texts, places and links under
   their name), to set for them alone (several of the same kind at once; a value they do not
   share shows as `—`): a field, a switch, a dropdown for a `oneOf`, a picker of the game's
-  sprites for a sprite. ↺ clears a value: the actor takes its header's default again. On the
+  sprites for a sprite. A text shows its words: a click on them opens it on the Texts page, where
+  they are written, and its arrow lists the game's texts, to say another one or, by typing a name no
+  text has, to start a new one ([Texts](texts.md)). ↺ clears a value: the actor takes its header's default again. On the
   Mac, **Code** opens their file.
 - Picking one gives it to the pencil: a press puts one down, the pointer holding it by
   the middle of its sprite, and dragging before letting go puts it where it goes. It is
@@ -128,7 +130,7 @@ then the values set for this one alone, by name:
 ```json
   "actors": [
     { "actor": "villager", "id": "k3f9a2x1", "x": 40, "y": 96 },
-    { "actor": "villager", "id": "p0q7m2c9", "x": 72, "y": 96, "lines": ["Nice weather."] }
+    { "actor": "villager", "id": "p0q7m2c9", "x": 72, "y": 96, "says": "nice-weather" }
   ]
 ```
 

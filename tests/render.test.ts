@@ -24,7 +24,7 @@ import { screen } from '../runtime/screen'
 import { shader } from '../runtime/shader'
 import { sprite } from '../runtime/sprites'
 import { Actor, camera, find, spawn } from '../runtime/world'
-import { flag, lines, number, oneOf } from '../runtime/values'
+import { flag, number, oneOf, text } from '../runtime/values'
 import type { Quad } from '../runtime/paint'
 
 const sheet = { width: 8, height: 8 } as unknown as CanvasImageSource
@@ -437,14 +437,14 @@ describe('screen.set: values for render.ts', () => {
     expect(blameOf(caught)).toBe('render.ts')
   })
 
-  it('are numbers, flags, text or a oneOf, declared once per game', async () => {
+  it('are numbers, strings, flags or a oneOf, declared once per game', async () => {
     let caught: unknown = null
     try {
-      await valuedGame([], { names: lines('a') })
+      await valuedGame([], { names: text('a') })
     } catch (err) {
       caught = err
     }
-    expect(String(caught)).toContain('values.names in render.ts: a value for render.ts is a number(), flag(), text() or oneOf()')
+    expect(String(caught)).toContain('values.names in render.ts: a value for render.ts is a number(), string(), flag() or oneOf()')
     expect(blameOf(caught)).toBe('render.ts')
     // Another game starts without them.
     loadGame()

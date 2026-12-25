@@ -572,6 +572,22 @@ describe('actors on maps', () => {
     expect(back[0].values.lines).toEqual(['Hello.'])
   })
 
+  it('follow a text renamed, in the undo too, where they say it and nowhere else', () => {
+    const w = world()
+    w.textVariables = (actor) => (actor === 'guard' ? ['says'] : [])
+    w.addMap(newMap('a', 0, 0, 4, 2))
+    const guard = { actor: 'guard', x: 24, y: 16, values: { says: 'halt', mode: 'halt' } }
+    w.maps.get('a')!.actors.push(guard, { actor: 'chest', x: 8, y: 16, values: { says: 'halt' } })
+    w.setMode('objects')
+    w.selection = new Set([guard])
+    w.setValue('says', 'bye')
+    expect([w.mapsSaying('bye'), w.mapsSaying('halt')]).toEqual([['a'], []])
+    expect(w.renameText('halt', 'stop')).toEqual([])
+    w.undo()
+    expect(w.maps.get('a')!.actors.map((t) => t.values)).toEqual([{ says: 'stop', mode: 'halt' }, { says: 'halt' }])
+    expect(w.renameText('stop', 'halt')).toEqual(['a'])
+  })
+
   it('stay in place in the world when a map is reframed, and the ones left outside go', () => {
     const m = newMap('a', 0, 0, 4, 2)
     m.actors.push({ actor: 'A', x: 40, y: 16, values: {} }, { actor: 'B', x: 8, y: 16, values: {} })

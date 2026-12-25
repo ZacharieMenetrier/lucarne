@@ -191,7 +191,7 @@ know, `draw()` tells it with [values](#values), or a shader's value carries.
 A pipeline knows a thing only by where it is. What else it needs (a depth to sort by, which
 things glow, how dark the night is) the game's code says where it draws, with `screen.set`,
 and `render.ts` reads. `render.ts` declares its values, each with its default, as an actor's
-header does: a `number()`, `flag()`, `text()` or `oneOf()`.
+header does: a `number()`, `string()`, `flag()` or `oneOf()`.
 
 ```ts
 // render.ts

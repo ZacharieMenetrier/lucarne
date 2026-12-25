@@ -329,8 +329,32 @@ export declare function sprite(name: string, frame?: number): Sprite;
  * game's own (see server/gametypes.mjs): `'water' | 'main' | 'roofs'`.
  */
 type Layer = string;
+/**
+ * One of the game's languages. In a game folder, lucarne.d.ts lists the game's own (see
+ * server/gametypes.mjs): `'en' | 'sv'`.
+ */
+type Language = string;
+/**
+ * The game's texts, by name, each with the values it takes. In a game folder, lucarne.d.ts
+ * lists the game's own (see server/gametypes.mjs): `'coins': { n: number }`.
+ */
+type Texts = Record<string, Record<string, string | number>>;
+/** The texts among `K` that take values (none of them is the note a game without texts has). */
+type WithValues<K extends keyof Texts> = { [P in K]: {} extends Texts[P] ? never : P; }[K];
+/** The values a text takes: none to give when it has none. */
+type TextValues<K extends keyof Texts> = [WithValues<K>] extends [never] ? [values?: Texts[K]] : [values: Texts[K]];
+/**
+ * The name of a text that takes no values: what an actor's `text()` holds, and what a game's own
+ * dialogue is given to say (`say(...texts: TextName[])`), for `player.text()` to read.
+ */
+type TextName = { [K in keyof Texts]: {} extends Texts[K] ? K : [Texts[K]] extends [never] ? K : never; }[keyof Texts];
+/**
+ * The game's languages, in the order the Texts page has them: the first is the one it is written
+ * in. For a language menu (`player.language = languages[i]`).
+ */
+export declare const languages: readonly Language[];
 /** What a declaration holds, which says how the editor edits it. */
-type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite';
+type Kind = 'number' | 'string' | 'text' | 'flag' | 'place' | 'oneOf' | 'link' | 'sprite';
 /**
  * A place in the world: a map, and a point in it. In a map file (and in the editor) the
  * point is in game pixels from the map's top left corner, as a placed actor's feet are, so
@@ -350,12 +374,26 @@ interface Decl<T> {
 }
 /** A number: a field in the editor, a number in the map file. */
 export declare function number(value?: number): Decl<number>;
-/** Text: a field in the editor, a string in the map file. */
-export declare function text(value?: string): Decl<string>;
+/**
+ * Any string: a field in the editor, a string in the map file. The game does what it wants with
+ * it. For words a player reads, prefer `text()`: they are written with all the others, and translated.
+ */
+export declare function string(value?: string): Decl<string>;
+/**
+ * A text of the game, by its name on the Texts page (texts.json): what a sign or a villager says.
+ * Picked in the editor, a name in the map file; actors with the same one say the same thing.
+ * `player.text()` gives its words:
+ *
+ *   says: text('guard-halt')                        // in the header
+ *   screen.text(screen.viewer.text(this.says), 0, -24, '#f4f4f4')
+ *
+ * `text()` is null until a map picks one: an actor that may say nothing. A text that takes values
+ * (`{n} coins`) is the code's to give, never an actor's.
+ */
+export declare function text(): Decl<TextName | null>;
+export declare function text(name: TextName): Decl<TextName>;
 /** True or false: a switch in the editor. (`switch` is a word JavaScript keeps, hence `flag`.) */
 export declare function flag(value?: boolean): Decl<boolean>;
-/** Lines of text (a sign, a villager's talk): the default is the lines given, maybe none. */
-export declare function lines(...value: string[]): Decl<string[]>;
 /**
  * A place in the world, set on the World page by dragging an arrow from the placed actor to
  * where it leads (a door, a respawn point, a patrol's stop). In the game it is `{ map, x, y }`,
@@ -406,7 +444,7 @@ export declare class Actor {
    * `spawn` on each spawned one. Extend it: `class Guard extends Actor.with({ speed: number(1) })`.
    * `box` is the engine's box (not editable): `box: sprite('hero').box('solid')`, and `layer`
    * the layer it is drawn on (`layer: 'sky'`, see `layer`). Every other key is a declaration
-   * made with `number()`, `text()`, `flag()`, `lines()`, `place()`, `oneOf()`, `link()`, or a
+   * made with `number()`, `string()`, `text()`, `flag()`, `place()`, `oneOf()`, `link()`, or a
    * sprite.
    */
   static with<C extends abstract new (...a: any) => Actor, const S extends Record<string, Decl<unknown> | Sprite | Box | BoxInit | Layer | null>>(this: C, header: S): C & (abstract new (...a: any) => InstanceType<C> & ValuesOf<S> & {
@@ -535,7 +573,7 @@ type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
  * Creates an actor in the world: its declared defaults, then `values`, then its `create()`.
  * Returns it once `create()` is done (the scripts it started have run to their first `yield`).
  *
- *   spawn(Villager, { x: 40, y: 96, lines: ['Nice weather.'] })
+ *   spawn(Villager, { x: 40, y: 96, says: 'nice-weather' })
  */
 export declare function spawn<T extends Actor>(Type: abstract new (...a: any) => T, values?: SpawnValues<T>): T;
 /**
@@ -640,23 +678,6 @@ interface Area {
 export declare function actorsIn(area: Area): Actor[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[];
 export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[];
-/**
- * One of the game's languages. In a game folder, lucarne.d.ts lists the game's own (see
- * server/gametypes.mjs): `'en' | 'sv'`.
- */
-type Language = string;
-/**
- * The game's texts, by name, each with the values it takes. In a game folder, lucarne.d.ts
- * lists the game's own (see server/gametypes.mjs): `'coins': { n: number }`.
- */
-type Texts = Record<string, Record<string, string | number>>;
-/** The values a text takes: none to give when it has none. */
-type TextValues<K extends keyof Texts> = {} extends Texts[K] ? [values?: Texts[K]] : [values: Texts[K]];
-/**
- * The game's languages, in the order the Texts page has them: the first is the one it is written
- * in. For a language menu (`player.language = languages[i]`).
- */
-export declare const languages: readonly Language[];
 /** One of the game's songs (songs/<name>.json): what `player.music` takes. */
 declare class Song {
   readonly name: string;
@@ -747,13 +768,6 @@ declare class Player {
    * `{n}` chooses the form of a text that changes with a number (1 coin, 2 coins).
    */
   text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string;
-  /**
-   * A line written on a map or in an actor's header (`text()`, `lines()`), in the language this
-   * player reads: translated on the Texts page, as it was written while it is not.
-   *
-   *   screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
-   */
-  line(written: string): string;
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
   play(s: Sound): void;
   /** Waits until this player presses the button (as `press()` does for player 1). */
@@ -1171,4 +1185,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

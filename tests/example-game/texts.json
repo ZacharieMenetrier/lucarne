@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "languages": ["en"],
+  "texts": {
+    "Title": {
+      "title-new-game": { "en": "New game" },
+      "title-continue": { "en": "Continue" }
+    },
+    "On screen": {
+      "coins": { "about": "Top left.", "en": { "one": "{n} coin", "other": "{n} coins" } }
+    },
+    "Guard": {
+      "guard-halt": { "about": "A box for each line.", "en": "Halt!\nThe chest is yours, traveler.\nYour progress is saved." }
+    }
+  }
+}

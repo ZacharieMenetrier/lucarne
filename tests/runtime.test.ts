@@ -17,7 +17,7 @@ import { setSounds, sound } from '../runtime/sound/sounds'
 import { heardSounds } from '../runtime/sound/hearing'
 import { emptySound } from '../runtime/sound/sfx'
 import { wait, type Script } from '../runtime/scripts'
-import { text } from '../runtime/values'
+import { string } from '../runtime/values'
 import { Actor, actorsIn, camera, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
 import { drawWorld } from '../runtime/pictures'
 
@@ -212,7 +212,7 @@ describe('screen', () => {
 })
 
 /** An actor that draws a 1×1 rectangle where it is, in its color. */
-class Dot extends Actor.with({ name: text('#f4f4f4') }) {
+class Dot extends Actor.with({ name: string('#f4f4f4') }) {
   draw() {
     screen.rect(0, 0, 1, 1, this.name)
   }

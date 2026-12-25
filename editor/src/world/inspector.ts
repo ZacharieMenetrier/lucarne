@@ -8,10 +8,12 @@
 // field of it: the row being worked on, lit softly across the panel (fainter on hover).
 // Escape leaves it. Nothing is selected at first.
 //
-// Each kind has its control (see runtime/values.ts): a number or a text is a field, a flag a
-// switch at the right of its name, lines a box of text under it, a oneOf a dropdown of its
-// options, a sprite a picker of the game's sprites. ↺ follows the name it clears, so the
-// controls alone keep the right edge, lined up from row to row.
+// Each kind has its control (see runtime/values.ts): a number or a string is a field, a flag a switch at the
+// right of its name, a oneOf a dropdown of its options, a sprite a picker of the game's sprites.
+// ↺ follows the name it clears, so the controls alone keep the right edge, lined up from row to row.
+//
+// A text shows its words, only to read: a click on them opens it on the Texts page, where they are
+// written. Its arrow lists the game's texts, to say another one or to name a new one.
 //
 // A place and a link are set on the maps: the row says where it leads (`house · 40, 32`, or
 // the target `door · house`), with ↗ to show it and Pick to set it with a click on the maps.
@@ -22,7 +24,8 @@
 // struck through, for ↺ to remove.
 
 import { isFileValue, isPlace, type Declaration, type Place } from '../../../runtime/values'
-import { h } from '../dialog'
+import type { TextsFile } from '../../../server/texts.mjs'
+import { h, textField } from '../dialog'
 import { icon } from '../icons'
 
 /** Where a link leads, as the world page finds it: the target's name, its map, its feet. */
@@ -30,6 +33,22 @@ export interface LinkTarget {
   actor: string
   map: string
   at: Place
+}
+
+/** The game's texts, as the Texts page has them, for what the actors on the maps say. */
+export interface MapTexts {
+  /** What a text says, in the game's first language; '' while it says nothing. */
+  said(name: string): string
+  /** Why an actor cannot say it, or null. */
+  problem(name: string): string | null
+  /** The texts an actor can say, by their names or by what they say. */
+  choices(typed: string): { name: string; first: string }[]
+  nameError(name: string): string | null
+  /** Opens it on the Texts page. */
+  open(name: string): void
+  /** Makes one with that name, and opens it there to be written. */
+  add(name: string): void
+  file(): TextsFile
 }
 
 export interface Row {
@@ -45,8 +64,6 @@ export interface Row {
   /** What is wrong with the value, though of the right kind (a place in a map that is gone). */
   problem?: string | null
 }
-
-type Field = HTMLInputElement | HTMLTextAreaElement
 
 interface RowView {
   root: HTMLElement
@@ -68,6 +85,8 @@ export class Inspector {
   onGo: (place: Place) => void = () => {}
   /** The game's sprites, for a sprite's picker: each name with its thumbnail. */
   sprites: () => { name: string; thumb: () => HTMLElement }[] = () => []
+  /** The game's texts, for what an actor says; null until the Texts page has read them. */
+  texts: MapTexts | null = null
   /** The place variable being picked, if any: its Pick button is lit. */
   aiming: string | null = null
   /** The row worked on, if any. */
@@ -144,6 +163,7 @@ export class Inspector {
     label.id = `${id}-name`
     if (kind === 'place' || kind === 'link') return this.buildPlace(variable, root, label, reset)
     if (kind === 'sprite') return this.buildSprite(name, head, root, label, reset)
+    if (kind === 'text') return this.buildText(variable, root, label, reset)
     if (kind === 'oneOf') {
       const select = h('select', { id, className: 'card-select', 'aria-labelledby': label.id, onchange: () => this.onSet(name, select.value) },
         ...variable.options!.map((o) => h('option', { value: o }, o)))
@@ -154,45 +174,103 @@ export class Inspector {
       }
       return { root, label, reset, fill }
     }
-    let field: Field
-    const commit = () => {
-      const v = readField(field, kind)
-      if (v !== undefined) this.onSet(name, v)
-      // Not a value (letters in a number): the field shows the value again, once left.
-      else setTimeout(() => this.show(this.rows, this.stale))
-    }
-    if (kind === 'lines') {
-      field = h('textarea', { id, rows: 3, spellcheck: false, 'aria-labelledby': label.id, onchange: commit })
-    } else {
-      field = h('input', {
-        id,
-        'aria-labelledby': label.id,
-        // A number is typed as text: a number field follows the system's language (a comma
-        // in French) and empties itself on a dot. A touch screen still shows a number pad.
-        type: kind === 'flag' ? 'checkbox' : 'text',
-        className: kind === 'flag' ? 'switch' : undefined,
-        inputMode: kind === 'number' ? 'decimal' : undefined,
-        autocomplete: 'off',
-        spellcheck: false,
-        onchange: commit,
-        onkeydown: (e: KeyboardEvent) => {
-          if (e.key === 'Enter') (e.target as HTMLElement).blur()
-        },
-      })
-    }
-    // Lines go under their name; any other field sits on its name's line, at the right.
-    if (kind === 'lines') root.append(field)
-    else head.append(field)
+    const field = h('input', {
+      id,
+      'aria-labelledby': label.id,
+      // A number is typed as text: a number field follows the system's language (a comma
+      // in French) and empties itself on a dot. A touch screen still shows a number pad.
+      type: kind === 'flag' ? 'checkbox' : 'text',
+      className: kind === 'flag' ? 'switch' : undefined,
+      inputMode: kind === 'number' ? 'decimal' : undefined,
+      autocomplete: 'off',
+      spellcheck: false,
+      onchange: () => {
+        const v = readField(field, kind)
+        if (v !== undefined) this.onSet(name, v)
+        // Not a value (letters in a number): the field shows the value again, once left.
+        else setTimeout(() => this.show(this.rows, this.stale))
+      },
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter') (e.target as HTMLElement).blur()
+      },
+    })
+    head.append(field)
     const fill = (r: Row) => {
       if (document.activeElement === field) return
-      if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+      if (field.type === 'checkbox') {
         field.checked = r.value === true
         field.indeterminate = !!r.mixed
       } else {
-        field.value = r.mixed ? '' : kind === 'lines' && Array.isArray(r.value) ? r.value.join('\n') : String(r.value)
+        field.value = r.mixed ? '' : String(r.value)
         field.placeholder = r.mixed ? '—' : ''
-        if (field instanceof HTMLTextAreaElement) field.rows = Math.max(2, Math.min(8, field.value.split('\n').length + 1))
       }
+    }
+    return { root, label, reset, fill }
+  }
+
+  /** A text's row: its words, which open it on the Texts page, and the list to say another. */
+  private buildText(variable: Declaration, root: HTMLElement, label: HTMLLabelElement, reset: HTMLButtonElement): RowView {
+    const { name } = variable
+    /** The text said, when there is one to open. */
+    let said: string | null = null
+    const words = h('button', { type: 'button', className: 'text-said', 'aria-labelledby': label.id, onclick: () => (said === null ? open() : this.texts?.open(said)) })
+    const find = textField({ placeholder: 'Find a text, or name a new one', 'aria-label': `Find a text for ${name}` })
+    const list = h('div', { className: 'text-choices-list' })
+    const choices = h('div', { className: 'text-choices', hidden: true }, find, list)
+    const pick = h('button', {
+      type: 'button',
+      className: 'icon',
+      title: 'Say another text',
+      'aria-label': `Pick the text of ${name}`,
+      'aria-expanded': 'false',
+      html: icon('expand'),
+      onclick: () => (choices.hidden ? open() : close()),
+    })
+    const close = () => {
+      choices.hidden = true
+      pick.setAttribute('aria-expanded', 'false')
+    }
+    const open = () => {
+      choices.hidden = false
+      pick.setAttribute('aria-expanded', 'true')
+      find.value = ''
+      fillList()
+      find.focus()
+    }
+    const fillList = () => {
+      const { texts } = this
+      if (!texts) return
+      const row = (className: string, run: () => void, ...what: (string | Node)[]) => h('button', { type: 'button', className, onclick: () => {
+        close()
+        run()
+      } }, ...what)
+      // Typed as words, it is a name all the same (as on the Texts page).
+      const typed = find.value.trim().toLowerCase().replace(/\s+/g, '-')
+      list.replaceChildren(
+        ...texts.choices(find.value).map((t) => row(`text-choice${t.name === said ? ' active' : ''}`, () => this.onSet(name, t.name), h('span', { className: 'text-choice-said' }, t.first || 'Not written yet'), h('span', { className: 'text-choice-name' }, t.name))),
+        ...(typed && !texts.nameError(typed) ? [row('text-choice text-new', () => {
+          this.onSet(name, typed)
+          texts.add(typed)
+        }, `New text “${typed}”`)] : []))
+    }
+    find.addEventListener('input', fillList)
+    find.addEventListener('keydown', (e) => {
+      if (e.isComposing) return
+      if (e.key === 'Enter') list.querySelector('button')?.click()
+      else if (e.key === 'Escape') {
+        close()
+        pick.focus()
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    root.append(h('div', { className: 'place-field' }, words, pick), choices)
+    const fill = (r: Row) => {
+      said = !r.mixed && typeof r.value === 'string' && !r.problem ? r.value : null
+      const shown = said === null ? '' : (this.texts?.said(said) ?? '')
+      words.textContent = r.mixed ? '—' : shown || (typeof r.value === 'string' ? r.value : 'nothing')
+      words.classList.toggle('muted', !shown)
+      words.title = said === null ? 'Pick a text' : `${said}: write it on the Texts page`
     }
     return { root, label, reset, fill }
   }
@@ -290,15 +368,11 @@ export class Inspector {
   }
 }
 
-/** A field's value as its variable's kind, or undefined when it holds none (not a number).
- * A number takes a dot or a comma. A list of lines has one line of text per line of the field. */
-function readField(f: Field, kind: Declaration['kind']): unknown {
-  if (f instanceof HTMLInputElement && f.type === 'checkbox') return f.checked
-  if (kind === 'number') {
-    const text = f.value.trim().replace(',', '.')
-    const n = text === '' ? NaN : Number(text)
-    return Number.isFinite(n) ? n : undefined
-  }
-  if (kind === 'lines') return f.value === '' ? [] : f.value.split('\n')
-  return f.value
+/** A field's value as its variable's kind, or undefined when it holds none (not a number). A number takes a dot or a comma. */
+function readField(f: HTMLInputElement, kind: Declaration['kind']): number | string | boolean | undefined {
+  if (f.type === 'checkbox') return f.checked
+  if (kind === 'string') return f.value
+  const text = f.value.trim().replace(',', '.')
+  const n = text === '' ? NaN : Number(text)
+  return Number.isFinite(n) ? n : undefined
 }

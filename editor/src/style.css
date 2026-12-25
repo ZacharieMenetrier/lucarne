@@ -1936,6 +1936,64 @@ body[data-page='world'] #world-page {
   width: 14px;
   height: 14px;
 }
+/* A text an actor says: its words, which open it where they are written, and the list to say
+   another one. */
+.place-field > .text-said {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text-said:hover {
+  text-decoration: underline;
+}
+.text-choices:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+.text-choices > input {
+  width: 100%;
+  font-size: 12px;
+}
+.text-choices-list {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.text-choice {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: none;
+  font-size: 12px;
+  line-height: 17px;
+  text-align: left;
+}
+.text-choice.active {
+  border-color: transparent;
+  background: var(--line);
+}
+.text-choice > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text-choice-name {
+  font-size: 11px;
+  color: var(--muted);
+}
 /* A switch: on is the light accent, its knob dark and to the right, as the light buttons'
    dark text (button.primary). */
 input[type='checkbox'].switch {
@@ -5408,8 +5466,7 @@ body[data-page='texts'] #texts-page {
   opacity: 0.7;
 }
 .texts-words,
-.texts-original,
-.texts-same {
+.texts-original {
   margin: 4px 0 0;
   padding-right: 8px;
   font-size: 16px;
@@ -5427,15 +5484,6 @@ body[data-page='texts'] #texts-page {
 .texts-words > textarea.missing::placeholder {
   color: #ffcd75;
   opacity: 0.55;
-}
-.texts-original.texts-only {
-  font-size: 16px;
-  line-height: 25px;
-  color: var(--text);
-}
-.texts-same {
-  font-size: 13px;
-  color: var(--muted);
 }
 /* A text by number: the numbers each form is for, as a small chip before it. */
 .texts-form {

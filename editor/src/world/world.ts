@@ -244,6 +244,8 @@ export class World extends Model {
   placeVariables: (actor: string) => readonly string[] = () => []
   /** The links each actor declares, and for each the actors it may lead to (set by the page). */
   linkVariables: (actor: string) => readonly { name: string; targets: readonly string[] }[] = () => []
+  /** The names of an actor's values that are texts it says (set by the page). */
+  textVariables: (actor: string) => readonly string[] = () => []
   /** The sprite the pencil places in the Objects mode, by name, and how it is turned. */
   sprite: string | null = null
   spriteTurn: Turn = 0
@@ -692,6 +694,39 @@ export class World extends Model {
     this.actorsChanged()
     this.emit()
     return changed
+  }
+
+  /**
+   * A text took another name on the Texts page: every actor that says it follows, in the history
+   * too, as a sprite renamed. Returns the maps changed, to save.
+   */
+  renameText(from: string, to: string): string[] {
+    const rename = (m: GameMap) => {
+      let changed = false
+      for (const t of m.actors) {
+        for (const v of this.textVariables(t.actor)) {
+          if (t.values[v] !== from) continue
+          t.values[v] = to
+          changed = true
+        }
+      }
+      return changed
+    }
+    const changed = [...this.maps.values()].filter(rename).map((m) => m.name)
+    this.history.rewrite((c) => {
+      for (const m of c.maps) {
+        rename(m.before)
+        rename(m.after)
+      }
+      return c
+    })
+    this.emit()
+    return changed
+  }
+
+  /** The maps where an actor says a text (it cannot be deleted then). */
+  mapsSaying(text: string): string[] {
+    return [...this.maps.values()].filter((m) => m.actors.some((t) => this.textVariables(t.actor).some((v) => t.values[v] === text))).map((m) => m.name).sort()
   }
 
   /** How many times each actor is placed, by name. */

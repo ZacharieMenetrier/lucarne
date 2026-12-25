@@ -101,7 +101,7 @@ by pixel. A font that is not made of pixels comes out as it can, to be fixed by 
 
 ## Texts
 
-What the game says is in `texts.json`, in each of its languages, and is drawn by its name:
+What the game says is in `texts.json`, in each of its languages, rather than in the code, and is drawn by its name:
 `screen.text(screen.viewer.text('new-game'), 8, 8, '#f4f4f4')`. See [Texts](texts.md).
 
 ## The UI
@@ -120,37 +120,40 @@ every game wants them differently. It gives what a game cannot write itself:
 
 ```ts
 // services/dialogue.ts: the game's dialogue, as it wants it
-import { Service, game, press, screen, sprite, wait, type Script, type ScriptHandle } from 'lucarne'
+import { Service, game, players, press, screen, sprite, wait, type Script, type ScriptHandle, type TextName } from 'lucarne'
 
 export default class Dialogue extends Service {
-  text = ''
+  says: TextName | null = null
+  box = 0                                          // a box for each line of the text
   shown = 0
 
-  say(...lines: string[]): ScriptHandle { return this.start(this.show(lines)) }
+  say(text: TextName): ScriptHandle { return this.start(this.show(text)) }
 
-  *show(lines: string[]): Script {
+  *show(text: TextName): Script {
+    const boxes = players[0].text(text).split('\n')
     game.frozen = true                             // the world waits for the whole conversation
     try {
-      for (const line of lines) {
-        this.text = line
-        for (this.shown = 0; this.shown < line.length; this.shown += 0.5) yield wait()
+      this.says = text
+      for (this.box = 0; this.box < boxes.length; this.box++) {
+        for (this.shown = 0; this.shown < boxes[this.box].length; this.shown += 0.5) yield wait()
         yield press('south')
       }
     } finally {
-      this.text = ''
+      this.says = null
       game.frozen = false
     }
   }
 
   render() {                                       // called by the game service's ui()
-    if (!this.text) return
+    if (!this.says) return
+    const words = screen.viewer.text(this.says).split('\n')[this.box] ?? ''
     screen.panel(sprite('panel'), 4, 120, 312, 52)
-    screen.text(this.text.slice(0, this.shown), 12, 128, '#f4f4f4', { width: 296 })
+    screen.text(words.slice(0, this.shown), 12, 128, '#f4f4f4', { width: 296 })
   }
 }
 
 // actors/villager.ts
 *talk(): Script {
-  yield use(Dialogue).say('Want a sword?', 'Here.')   // the villager freezes; the dialogue runs
+  yield use(Dialogue).say(this.says)   // says: text('smith-hello') in its header
 }
 ```

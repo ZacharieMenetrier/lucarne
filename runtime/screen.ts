@@ -88,11 +88,11 @@ let defaults: Readonly<RenderValues> = Object.freeze({})
 let labelled = new WeakMap<readonly Call[], Readonly<RenderValues>>()
 
 /** The kinds a value for render.ts may be: what a pipeline compares, sorts or gives a shader. */
-const VALUE_KINDS = new Set(['number', 'flag', 'text', 'oneOf'])
+const VALUE_KINDS = new Set(['number', 'string', 'flag', 'oneOf'])
 
 /**
  * Called by `loadGame` (undefined: no values) and when a game's own render.ts is imported, with
- * its `values` export. Throws on what is not a number(), flag(), text() or oneOf().
+ * its `values` export. Throws on what is not a number(), string(), flag() or oneOf().
  */
 export function declareValues(header: unknown) {
   declared = null
@@ -104,7 +104,7 @@ export function declareValues(header: unknown) {
   const fallback: RenderValues = {}
   for (const [name, d] of Object.entries(header)) {
     const made = declarationOf(name, d)
-    if (!made || !VALUE_KINDS.has(made.kind)) throw new Error(`values.${name} in render.ts: a value for render.ts is a number(), flag(), text() or oneOf(), with its default: { ${name}: number(0) }.`)
+    if (!made || !VALUE_KINDS.has(made.kind)) throw new Error(`values.${name} in render.ts: a value for render.ts is a number(), string(), flag() or oneOf(), with its default: { ${name}: number(0) }.`)
     map.set(name, made)
     fallback[name] = made.value as number | string | boolean
   }

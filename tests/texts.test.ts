@@ -6,7 +6,7 @@ import { TextsEditor, formsOf, languageFrom } from '../editor/src/texts/texts'
 import { loadGame } from '../runtime/engine'
 import { inPhase } from '../runtime/phase'
 import { players, resetSeats, setLocalPlayer } from '../runtime/players'
-import { languages, lineIn, setTexts, textIn } from '../runtime/texts'
+import { languages, setTexts, textIn } from '../runtime/texts'
 import { parseTexts, serializeTexts, textErrors, textsTypes } from '../server/texts.mjs'
 
 const FILE = `{
@@ -22,9 +22,6 @@ const FILE = `{
       "later": {}
     },
     "The end": {}
-  },
-  "lines": {
-    "Halt!": { "sv": "Stopp där!" }
   }
 }
 `
@@ -35,7 +32,7 @@ describe('texts.json', () => {
   })
 
   it('may leave out what it has none of', () => {
-    expect(parseTexts('{ "texts": { "Talk": { "hi": { "en": "Hi" } } } }')).toEqual({ languages: ['en'], sections: [{ title: 'Talk', names: ['hi'] }], texts: { hi: { en: 'Hi' } }, about: {}, lines: {} })
+    expect(parseTexts('{ "texts": { "Talk": { "hi": { "en": "Hi" } } } }')).toEqual({ languages: ['en'], sections: [{ title: 'Talk', names: ['hi'] }], texts: { hi: { en: 'Hi' } }, about: {} })
   })
 
   it('reads the first version, which had no sections, as one section', () => {
@@ -87,19 +84,15 @@ describe('what a player reads', () => {
     expect(() => textIn('sv', 'toString')).toThrow('No text named')
   })
 
-  it('is a line of a map as it was written until it is translated', () => {
-    expect([lineIn('sv', 'Halt!'), lineIn('pl', 'Halt!'), lineIn('sv', 'Hello')]).toEqual(['Stopp där!', 'Halt!', 'Hello'])
-  })
-
   it('follows their device, or the language the game sets', () => {
     setLocalPlayer('me', ['sv-SE'])
     loadGame({ texts: parseTexts(FILE) })
     const [player] = players
-    const reads = () => inPhase('ui', () => [player.language, player.text('coins', { n: 2 }), player.line('Halt!')])
+    const reads = () => inPhase('ui', () => [player.language, player.text('coins', { n: 2 })])
     expect(languages).toEqual(['en', 'sv', 'pl'])
-    expect(reads()).toEqual(['sv', '2 mynt', 'Stopp där!'])
+    expect(reads()).toEqual(['sv', '2 mynt'])
     inPhase('update', () => (player.language = 'en'))
-    expect(reads()).toEqual(['en', '2 coins', 'Halt!'])
+    expect(reads()).toEqual(['en', '2 coins'])
     expect(() => inPhase('update', () => (player.language = 'de'))).toThrow("one of the game's languages (en, sv, pl)")
     inPhase('update', () => (player.language = null))
     expect(reads()[0]).toBe('sv')
@@ -115,7 +108,6 @@ describe('the Texts page', () => {
   const open = () => {
     const ed = new TextsEditor()
     ed.open(parseTexts(FILE))
-    ed.setLines(new Map([['Halt!', ['guard']], ['Hello', ['guard', 'sign']]]))
     return ed
   }
 
@@ -143,21 +135,10 @@ describe('the Texts page', () => {
     expect('sv' in ed.file.texts.coins).toBe(false)
   })
 
-  it('counts what is missing: the texts, and the lines on the maps now', () => {
+  it('counts what is missing in a language', () => {
     const ed = open()
-    expect(ed.missing('en')).toEqual({ texts: ['later'], lines: [] })
-    expect(ed.missing('sv')).toEqual({ texts: ['by', 'later'], lines: ['Hello'] })
-    ed.writeLine('Hello', 'sv', 'Hej')
-    expect(ed.missing('sv').lines).toEqual([])
-    // A name is kept as it is, until it is translated after all; removing a language leaves it so.
-    ed.setLines(new Map([['Bob', ['guard']], ['desert-chest', ['guard']]]))
-    ed.keepLine('Bob', true)
-    ed.removeLanguage('pl')
-    expect([ed.missing('sv').lines, ed.file.lines.Bob]).toEqual([[], {}])
-    ed.keepLine('Bob', false)
-    expect(ed.missing('sv').lines).toEqual(['Bob'])
-    ed.setLines(new Map())
-    expect(ed.allLines).toEqual(['Halt!', 'Hello'])
+    expect(ed.missing('en')).toEqual(['later'])
+    expect(ed.missing('sv')).toEqual(['by', 'later'])
   })
 
   it('adds, changes and removes a language and a text, each one step of undo', () => {
@@ -172,7 +153,6 @@ describe('the Texts page', () => {
     ed.removeLanguage('sv')
     ed.removeLanguage('fi')
     expect(ed.languages).toEqual(['fi', 'pl', 'de'])
-    expect(ed.file.lines).toEqual({})
     ed.renameText('by', 'author')
     expect(ed.names).toEqual(['new-game', 'author', 'coins', 'later'])
     for (let i = 0; i < 4; i++) ed.undo()
@@ -222,11 +202,38 @@ describe('the Texts page', () => {
     expect(ed.nameError('coins')).toContain('already')
   })
 
-  it('leaves out the lines of the maps that are names the code goes by', () => {
+  it('gives the maps the texts an actor can say, by name or by words, and says why not another', () => {
     const ed = open()
-    ed.setLines(new Map([['Hi!', ['guard']], ['desert-chest', ['chest']], ['ok', ['guard']]]))
-    expect(ed.missing('sv').lines).toEqual(['Hi!'])
-    ed.writeLine('ok', 'sv', 'okej')
-    expect([...ed.lines.keys()]).toEqual(['Hi!', 'ok'])
+    expect(ed.choices('').map((t) => t.name)).toEqual(['new-game', 'later'])
+    expect(ed.choices('NYTT').map((t) => t.name)).toEqual(['new-game'])
+    expect(ed.choices('new game')).toEqual([{ name: 'new-game', first: 'New game' }])
+    expect(ed.problem('new-game')).toBe(null)
+    expect(ed.problem('nope')).toContain('There is no text')
+    expect(ed.problem('coins')).toContain('takes values')
+  })
+
+  it('puts a text named from a map in the section its name starts with, else in the one open', () => {
+    const ed = open()
+    ed.addFromMap('shop-hello', 'Title screen')
+    ed.addFromMap('halt', 'The end')
+    ed.addFromMap('bye', null)
+    expect(['shop-hello', 'halt', 'bye'].map((n) => ed.sectionOf(n))).toEqual(['Shop', 'The end', 'Title screen'])
+    const empty = new TextsEditor()
+    empty.addFromMap('halt', null)
+    expect(empty.sections).toEqual([{ title: 'Texts', names: ['halt'] }])
+    empty.undo()
+    expect(empty.sections).toEqual([])
+  })
+
+  it('tells the maps when a text takes another name, and when undo gives the old one back', () => {
+    const ed = open()
+    const renamed: string[][] = []
+    ed.onRenamed = (...names) => renamed.push(names)
+    ed.renameText('by', 'author')
+    ed.addSection('Village')
+    ed.undo()
+    ed.undo()
+    ed.redo()
+    expect(renamed).toEqual([['by', 'author'], ['author', 'by'], ['by', 'author']])
   })
 })

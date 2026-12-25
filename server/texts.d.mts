@@ -9,8 +9,6 @@ export interface TextsFile {
   texts: Record<string, Record<string, Words>>
   /** When a text shows, by its name; none for one that does not say. */
   about: Record<string, string>
-  /** What the maps and headers say, by its text in the first language. */
-  lines: Record<string, Record<string, Words>>
 }
 export const FORMS: string[]
 export const NO_TEXTS: Readonly<TextsFile>

@@ -11,8 +11,8 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
 - A game is **actors**, the things in the world (`actors/<name>.ts`), and **services**, its
   singletons (`services/<name>.ts`, reached with `use()`). Each file's default export is a
   class named after the file in PascalCase (`big-slime.ts`: `BigSlime`).
-- An actor's header, `Actor.with({ … })`, declares what the editor can set (`number`, `text`,
-  `flag`, `lines`, `place`, `oneOf`, `link`, a sprite) and its box. Its plain fields are its own
+- An actor's header, `Actor.with({ … })`, declares what the editor can set (`number`, `string`,
+  `text`, `flag`, `place`, `oneOf`, `link`, a sprite) and its box. Its plain fields are its own
   state, never shown. A value is the header's default, then the map's, then `spawn`'s: the last
   set wins. So a default in the header may not be what the game uses: check the maps, or
   `lucarne.actors()`, before reasoning from it.
@@ -35,6 +35,11 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   occupied by its scripts every update.
 - Actors come from the maps or from `spawn(Hero, { x, y })`, never `new`. Reuse goes through
   `extends` and plain functions in `code/`; there are no components and no module state.
+- Prefer `texts.json` for the words a player reads, even in a game with one language, over strings
+  in the code or on a map: they are written in one place, and translated there. Add the text first,
+  then draw it by its name:
+  `screen.viewer.text('new-game')`. An actor's header points to one: `says: text('guard-halt')`
+  ([Texts](texts.md)).
 - `log()` shows values in Play's Log and to `lucarne.step()` ([Logging](testing.md#logging)).
 - Game code has no `async`, no `Math.random` (`random()` is seeded), no timers and no DOM.
   Misuse fails loudly: at build time when it can, otherwise at the line that did it, saying

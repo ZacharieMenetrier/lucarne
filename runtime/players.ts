@@ -25,7 +25,7 @@ import { checkChange, checkWorld } from './phase'
 import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
 import { Song } from './sound/music'
 import { checkLooping, type Sound } from './sound/sounds'
-import { languages, lineIn, textIn, type Language, type TextValues, type Texts } from './texts'
+import { languages, textIn, type Language, type TextValues, type Texts } from './texts'
 import { Camera, addCamera, camera, dropCamera } from './world'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
@@ -187,16 +187,6 @@ export class Player {
    */
   text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string {
     return textIn(this.language, name, values[0])
-  }
-
-  /**
-   * A line written on a map or in an actor's header (`text()`, `lines()`), in the language this
-   * player reads: translated on the Texts page, as it was written while it is not.
-   *
-   *   screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
-   */
-  line(written: string): string {
-    return lineIn(this.language, written)
   }
 
   /** @internal Their device's languages changed (the AI handle's `language`). */

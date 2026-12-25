@@ -17,6 +17,7 @@ import { Runner } from '../runtime/runner.ts'
 import { writtenText } from '../runtime/frame.ts'
 import { describeActors, describeServices } from '../editor/src/play/handle.ts'
 import { parseMap } from '../editor/src/map.ts'
+import { parseTexts } from '../server/texts.mjs'
 import { gameBuilder } from '../server/build.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 
@@ -37,7 +38,7 @@ function gameData() {
   const maps = fs.readdirSync(path.join(dir, 'maps')).map((f) => parseMap(f.slice(0, -5), fs.readFileSync(path.join(dir, 'maps', f), 'utf8')))
   // Every cell inked half: enough to write with (what is written is what the test reads).
   const font = { name: 'm5x7', sheet, width: 8 * FONT_COLUMNS, height: 8 * FONT_ROWS, ink: (x) => x % 8 < 4 }
-  return { settings: JSON.parse(fs.readFileSync(path.join(dir, 'game.json'), 'utf8')), sprites, maps, fonts: [font] }
+  return { settings: JSON.parse(fs.readFileSync(path.join(dir, 'game.json'), 'utf8')), texts: parseTexts(fs.readFileSync(path.join(dir, 'texts.json'), 'utf8')), sprites, maps, fonts: [font] }
 }
 
 /** `lucarne.play({ seed })`: the game from scratch, its code imported anew. */
@@ -80,7 +81,7 @@ describe('the example game', () => {
     // 1. The title: the world waits behind its menu.
     await play(1)
     await stepUntil(() => engine.game.frozen && describeServices().menus.options.length === 2)
-    expect(describeServices().menus.options).toEqual(['New game', 'Continue'])
+    expect(describeServices().menus.options).toEqual(['title-new-game', 'title-continue'])
 
     // 2. New game: the next update, the world runs.
     await step(1, ['south'])
@@ -99,15 +100,15 @@ describe('the example game', () => {
     expect(describeServices().inventory.items).toEqual(['key'])
     expect(actor('chest')).toMatchObject({ id: 'chest001', isOpen: true })
 
-    // 4. To the guard (around the chest), and talk: three lines, each a press.
+    // 4. To the guard (around the chest), and talk: three boxes, each a press.
     await stepUntil(() => actor('hero').y >= 112, ['down'])
     await stepUntil(() => actor('hero').x >= 200, ['right'])
     await step(20, ['up'])
     await step(1)
     await step(1, ['south'])
     expect(engine.game.frozen).toBe(true)
-    for (const line of ['Halt!', 'The chest is yours, traveler.', 'Your progress is saved.']) {
-      await stepUntil(() => describeServices().dialogue.text === line && describeServices().dialogue.shown >= line.length)
+    for (const [box, line] of ['Halt!', 'The chest is yours, traveler.', 'Your progress is saved.'].entries()) {
+      await stepUntil(() => describeServices().dialogue.box === box && describeServices().dialogue.shown >= line.length)
       expect(writtenText().map((t) => t.text)).toContain(line)
       await step(1)
       await step(1, ['south'])

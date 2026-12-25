@@ -11,6 +11,7 @@
 //     speed: number(0.5),
 //     mode: oneOf('idle', 'patrol'),   // 'idle' | 'patrol', a dropdown in the editor
 //     post: place(),                   // Place | null
+//     says: text('guard-halt'),        // a text of the Texts page, by its name
 //   }) {
 //     #facing = 1                      // a plain field: the actor's own state, never shown
 //   }
@@ -26,9 +27,10 @@ import { Box, type Rect } from './collision'
 import { Sprite, findSprite } from './sprites'
 import { layerIndex } from './layers'
 import { tagSlot, type Tag } from './tags'
+import { textProblem, type TextName } from './texts'
 
 /** What a declaration holds, which says how the editor edits it. */
-export type Kind = 'number' | 'text' | 'flag' | 'lines' | 'place' | 'oneOf' | 'link' | 'sprite'
+export type Kind = 'number' | 'string' | 'text' | 'flag' | 'place' | 'oneOf' | 'link' | 'sprite'
 
 /**
  * A place in the world: a map, and a point in it. In a map file (and in the editor) the
@@ -53,7 +55,7 @@ export interface Decl<T> {
 class Declaring<T> implements Decl<T> {
   constructor(
     readonly declares: Kind,
-    /** The default: a number, text, true/false, lines, null (place, link), or a Sprite. */
+    /** The default: a number, a string, a text's name, true/false, null (place, link, no text), or a Sprite. */
     readonly fallback: unknown,
     /** A oneOf's options, in order. */
     readonly options: readonly string[] | null = null,
@@ -68,22 +70,37 @@ export function number(value = 0): Decl<number> {
   return new Declaring('number', value)
 }
 
-/** Text: a field in the editor, a string in the map file. */
-export function text(value = ''): Decl<string> {
-  if (typeof value !== 'string') throw new Error(`text(${JSON.stringify(value)}): the default is text.`)
-  return new Declaring('text', value)
+/**
+ * Any string: a field in the editor, a string in the map file. The game does what it wants with
+ * it. For words a player reads, prefer `text()`: they are written with all the others, and translated.
+ */
+export function string(value = ''): Decl<string> {
+  if (typeof value !== 'string') throw new Error(`string(${JSON.stringify(value)}): the default is a string.`)
+  return new Declaring('string', value)
+}
+
+/**
+ * A text of the game, by its name on the Texts page (texts.json): what a sign or a villager says.
+ * Picked in the editor, a name in the map file; actors with the same one say the same thing.
+ * `player.text()` gives its words:
+ *
+ *   says: text('guard-halt')                        // in the header
+ *   screen.text(screen.viewer.text(this.says), 0, -24, '#f4f4f4')
+ *
+ * `text()` is null until a map picks one: an actor that may say nothing. A text that takes values
+ * (`{n} coins`) is the code's to give, never an actor's.
+ */
+export function text(): Decl<TextName | null>
+export function text(name: TextName): Decl<TextName>
+export function text(name: TextName | null = null): Decl<TextName | null> {
+  if (name !== null && typeof name !== 'string') throw new Error(`text(${JSON.stringify(name)}): the default is the name of a text: text('guard-halt').`)
+  return new Declaring('text', name)
 }
 
 /** True or false: a switch in the editor. (`switch` is a word JavaScript keeps, hence `flag`.) */
 export function flag(value = false): Decl<boolean> {
   if (typeof value !== 'boolean') throw new Error(`flag(${JSON.stringify(value)}): the default is true or false.`)
   return new Declaring('flag', value)
-}
-
-/** Lines of text (a sign, a villager's talk): the default is the lines given, maybe none. */
-export function lines(...value: string[]): Decl<string[]> {
-  if (!value.every((v) => typeof v === 'string')) throw new Error('lines(…) takes lines of text.')
-  return new Declaring('lines', value)
 }
 
 /**
@@ -129,7 +146,7 @@ export function declarationOf(name: string, d: unknown): Declaration | null {
 export interface Declaration {
   name: string
   kind: Kind
-  /** Its default, as data: a sprite's name for a sprite, null for a place or a link. */
+  /** Its default, as data: a sprite's name for a sprite, null for a place, a link or no text. */
   value: unknown
   /** A oneOf's options. */
   options?: readonly string[]
@@ -151,9 +168,9 @@ export const EMPTY_SCHEMA: Schema = { declarations: [], defaults: new Map(), box
 
 const KIND_WORDS: Record<Kind, string> = {
   number: 'a number',
+  string: 'a string',
   text: 'a text',
   flag: 'a flag',
-  lines: 'lines',
   place: 'a place',
   oneOf: 'a oneOf',
   link: 'a link',
@@ -187,12 +204,12 @@ export function extendSchema(parent: Schema, header: Record<string, unknown>, pa
       made = { name, kind: 'sprite', value: d.name }
       fallback = d
     } else if (d instanceof Declaring) {
-      made = { name, kind: d.declares, value: d.declares === 'lines' ? [...(d.fallback as string[])] : d.fallback }
+      made = { name, kind: d.declares, value: d.fallback }
       if (d.options) made.options = d.options
       if (d.target) made.target = d.target
       fallback = d.fallback
     } else {
-      throw new Error(`"${name}" in the header of a class extending ${parentName} is not a declaration: use number(), text(), flag(), lines(), place(), oneOf(), link() or sprite().`)
+      throw new Error(`"${name}" in the header of a class extending ${parentName} is not a declaration: use number(), string(), text(), flag(), place(), oneOf(), link() or sprite().`)
     }
     const i = declarations.findIndex((x) => x.name === name)
     if (i >= 0) {
@@ -234,13 +251,13 @@ export function isFileValue(d: Declaration, v: unknown): boolean {
   switch (d.kind) {
     case 'number':
       return typeof v === 'number' && Number.isFinite(v)
-    case 'text':
+    case 'string':
       return typeof v === 'string'
+    case 'text':
+      // None only where the header has none: `text('hi')` is never null in the code.
+      return typeof v === 'string' || (v === null && d.value === null)
     case 'flag':
       return typeof v === 'boolean'
-    case 'lines':
-      // A value set may be an empty list: a sign that says nothing.
-      return Array.isArray(v) && v.every((x) => typeof x === 'string')
     case 'place':
       return v === null || isPlace(v)
     case 'oneOf':
@@ -257,12 +274,12 @@ export function shapeOf(d: Declaration): string {
   switch (d.kind) {
     case 'number':
       return 'a number'
+    case 'string':
+      return 'a string'
     case 'text':
-      return 'text'
+      return `the name of a text${d.value === null ? ', or null' : ''}`
     case 'flag':
       return 'true or false'
-    case 'lines':
-      return 'a list of lines of text'
     case 'place':
       return 'a place, { "map": …, "x": …, "y": … }, or null'
     case 'oneOf':
@@ -274,9 +291,8 @@ export function shapeOf(d: Declaration): string {
   }
 }
 
-/** A copy that shares nothing: two actors never share a list, or a place. */
+/** A copy that shares nothing: two actors never share a place. */
 export function copyValue<T>(v: T): T {
-  if (Array.isArray(v)) return [...v] as T
   return (v && typeof v === 'object' && !(v instanceof Sprite) ? { ...v } : v) as T
 }
 
@@ -299,6 +315,10 @@ export function checkValues(values: Record<string, unknown>, schema: Schema, fil
       const s = findSprite(v as string)
       if (!s) throw new Error(`${file}: "${name}" of the ${actor} is the sprite "${v}", and there is no sprites/${v}.png. Pick another in the editor.`)
       out[name] = s
+    } else if (d.kind === 'text' && v !== null) {
+      const wrong = textProblem(v as string)
+      if (wrong) throw new Error(`${file}: "${name}" of the ${actor} is the text "${v}": ${wrong}`)
+      out[name] = v
     } else out[name] = copyValue(v)
   }
   return out

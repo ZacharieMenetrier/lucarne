@@ -120,8 +120,8 @@ is reversible.
   `export const values = { night: number(0) }`, typed in `lucarne.d.ts`; only a game that owns
   `render.ts` has any. Recorded each update like drawing: not set, the default; per viewer;
   the last update's value, never interpolated (smooth motion is `time` in the shader).
-  Decided while building (values), reversible: a value is a `number()`, `flag()`, `text()` or
-  `oneOf()` (what a pipeline compares, sorts or gives a shader), checked when render.ts is
+  Decided while building (values), reversible: a value is a `number()`, `string()`,
+  `flag()` or `oneOf()` (what a pipeline compares, sorts or gives a shader), checked when render.ts is
   imported and at each `screen.set`; `frame.values` is the game service's `draw()` then its
   `ui()`, and a placed sprite and a layer's tiles hold the defaults; online a value travels
   exactly, not with a shader's six digits, since things may be sorted by it; `lucarne.d.ts`

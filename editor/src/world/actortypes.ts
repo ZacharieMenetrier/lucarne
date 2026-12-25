@@ -15,6 +15,8 @@ import { checkValues, type Declaration } from '../../../runtime/values'
 import { emptyWorld, importGame as importModule } from '../../../runtime/engine'
 import { inPhase } from '../../../runtime/phase'
 import { resetPictureServices } from '../../../runtime/services'
+import { setTexts } from '../../../runtime/texts'
+import type { TextsFile } from '../../../server/texts.mjs'
 import { Actor, actorClasses, pictureActor, schemaOf } from '../../../runtime/world'
 import { drawActorOn } from '../../../runtime/pictures'
 import type { Rect } from '../bitmap'
@@ -129,15 +131,28 @@ export function placedPicture(kind: ActorKind, values: Record<string, unknown>, 
   if (known !== undefined) return known
   if (isPlaying()) return kind.picture
   let p: ActorPicture | null | Error
+  let checked: Record<string, unknown> | null = null
   try {
-    const checked = checkValues(values, schemaOf(kind.type), 'the map', kind.name)
+    checked = checkValues(values, schemaOf(kind.type), 'the map', kind.name)
     p = pictureOf(kind.type, checked, id ?? null)
   } catch (err) {
-    p = new Error(pictureError(err))
+    // A value the map may not set says so by itself; `draw()` never ran.
+    p = new Error(checked ? pictureError(err) : (err as Error).message)
     p.stack = (err as Error)?.stack
   }
   placedPictures.set(key, p)
   return p
+}
+
+/**
+ * The texts the placed actors are drawn with from now on, as the Texts page has them (one just made
+ * is not in the files yet). False while a game plays: the engine is the game's.
+ */
+export function pictureTexts(texts: TextsFile): boolean {
+  if (isPlaying()) return false
+  setTexts(texts)
+  placedPictures.clear()
+  return true
 }
 
 /** Builds an actor out of the world (in the picture phase), draws it by itself and keeps the pixels it drew. */

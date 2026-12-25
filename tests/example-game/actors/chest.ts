@@ -1,8 +1,8 @@
-import { Actor, screen, sprite, text, use } from 'lucarne'
+import { Actor, oneOf, screen, sprite, use } from 'lucarne'
 import Inventory from '../services/inventory'
 import Progress from '../services/progress'
 
-export default class Chest extends Actor.with({ box: sprite('chest').box('solid'), item: text('key') }) {
+export default class Chest extends Actor.with({ box: sprite('chest').box('solid'), item: oneOf('key', 'sword') }) {
   isOpen = false
 
   open() {

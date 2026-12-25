@@ -1,10 +1,10 @@
-import { Service, input, screen, wait, type Script } from 'lucarne'
+import { Service, input, screen, wait, type Script, type TextName } from 'lucarne'
 
 export default class Menus extends Service {
-  options: string[] = []
+  options: TextName[] = []
   pick = 0;                                       // the ; keeps `0 * choose()` from being read
 
-  *choose(options: string[]): Script<number> {
+  *choose(options: TextName[]): Script<number> {
     this.options = options
     this.pick = 0
     try {
@@ -20,6 +20,6 @@ export default class Menus extends Service {
   }
 
   render() {
-    this.options.forEach((o, i) => screen.text(`${i === this.pick ? '>' : ' '} ${o}`, 120, 80 + i * 12, '#f4f4f4'))
+    this.options.forEach((o, i) => screen.text(`${i === this.pick ? '>' : ' '} ${screen.viewer.text(o)}`, 120, 80 + i * 12, '#f4f4f4'))
   }
 }

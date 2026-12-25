@@ -17,7 +17,7 @@ import { renderOnChange } from '../model'
 import { sameValue, staleNames } from '../actors'
 import { isPlace } from '../../../runtime/values'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
-import { Inspector, type Row } from './inspector'
+import { Inspector, type MapTexts, type Row } from './inspector'
 import { h, toast } from '../dialog'
 import { sheet } from '../sheet'
 import { icon } from '../icons'
@@ -31,7 +31,7 @@ import { createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../me
 import { mapBase, type Project } from '../project'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
-import { actorThumb, loadActorKinds, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
+import { actorThumb, loadActorKinds, pictureTexts, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
 import { sectionsOf, type Section } from './objects'
 import { MODES, World, type Thing, type WorldMode, type WorldTool } from './world'
 import { drawTurned } from '../../../runtime/canvas'
@@ -356,6 +356,7 @@ export class WorldPage {
     }
     this.world.placeVariables = (actor) => this.places.get(actor) ?? []
     this.world.linkVariables = (actor) => this.linkDecls.get(actor) ?? []
+    this.world.textVariables = (actor) => (this.byName.get(actor)?.declarations ?? []).filter((d) => d.kind === 'text').map((d) => d.name)
     this.inspector.sprites = () => this.spriteChoices()
     this.autosave = new Autosave({
       save: (name) => () => {
@@ -453,6 +454,29 @@ export class WorldPage {
     for (const name of this.world.renameActor(from, to)) this.autosave.edited(name)
   }
 
+  /** The Texts page's texts, which the actors on the maps say. */
+  useTexts(texts: MapTexts) {
+    this.inspector.texts = texts
+    this.textsChanged()
+  }
+
+  /** The actors that draw what they say are drawn with the texts as they are now, saved or not. */
+  textsChanged() {
+    const { texts } = this.inspector
+    if (!texts || currentPage() !== 'world' || !pictureTexts(texts.file())) return
+    this.world.emit()
+  }
+
+  /** A text took another name: every actor that says it follows, saved. */
+  renameText(from: string, to: string) {
+    for (const name of this.world.renameText(from, to)) this.autosave.edited(name)
+  }
+
+  /** The maps where an actor says a text (it cannot be deleted then). */
+  mapsSaying(text: string) {
+    return this.world.mapsSaying(text)
+  }
+
   /** How many times an actor is placed on the maps. */
   placedCount(actor: string) {
     return this.world.placedCount(actor)
@@ -530,6 +554,7 @@ export class WorldPage {
       this.linkDecls = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((v) => v.kind === 'link').map((v) => ({ name: v.name, targets: k.targets[v.name] ?? [] }))]))
       // The list of maps shows their pictures: built again with them.
       this.drawn++
+      this.textsChanged()
       this.renderActors()
       this.world.actorsChanged()
       this.world.emit()
@@ -574,6 +599,7 @@ export class WorldPage {
       this.takeLayers()
       this.view.invalidate()
       this.spritesKey = null
+      this.textsChanged()
       this.renderPickers()
       this.world.actorsChanged()
       this.world.emit()
@@ -596,29 +622,6 @@ export class WorldPage {
     this.world.active = name
     this.renderMaps()
     requestAnimationFrame(() => this.view.focus(name))
-  }
-
-  /**
-   * Every line of text written on the maps and in the actors' headers (`text()`, `lines()`), with
-   * the actors that say it: what the Texts page translates. What a placed actor sets
-   * replaces its header's, which stays: another one may be spawned with it.
-   */
-  linesWritten(): Map<string, string[]> {
-    const out = new Map<string, string[]>()
-    const add = (value: unknown, actor: string) => {
-      for (const line of Array.isArray(value) ? value : [value]) {
-        if (typeof line !== 'string' || !line.trim()) continue
-        const actors = out.get(line)
-        if (!actors) out.set(line, [actor])
-        else if (!actors.includes(actor)) actors.push(actor)
-      }
-    }
-    const texts = new Map([...this.byName].map(([name, k]) => [name, k.declarations.filter((d) => d.kind === 'text' || d.kind === 'lines')]))
-    for (const [name, declared] of texts) for (const d of declared) add(d.value, name)
-    for (const map of this.world.maps.values()) {
-      for (const t of map.actors) for (const d of texts.get(t.actor) ?? []) add(t.values[d.name], t.actor)
-    }
-    return out
   }
 
   /** Every map's size, in game pixels (the resolution cannot grow beyond the smallest). */
@@ -1171,15 +1174,16 @@ export class WorldPage {
     const kind = this.byName.get(name)
     if (kinds.size > 1 || sprites.length) return info('Select actors of one kind to set their values.')
     if (!kind) return info(`The game has no actors/${name}.ts.`)
-    // A picture that failed with this actor's own values says so, with where.
-    const own = actors.length === 1 && Object.keys(actors[0].values).length ? placedPicture(kind, actors[0].values, actors[0].id) : null
-    if (kind.error || own instanceof Error) {
-      info(kind.error ?? (own as Error).message)
-      return void this.linkError(kind.errorStack ?? (own as Error).stack)
+    if (kind.error) {
+      info(kind.error)
+      return void this.linkError(kind.errorStack)
     }
     const declarations = kind.declarations
     const stale = [...new Set(actors.flatMap((t) => staleNames(t.values, kind.declarations)))].sort()
-    this.cardInfo.textContent = ''
+    // A picture that failed with this actor's own values says so, with where, over the values to fix.
+    const own = actors.length === 1 && Object.keys(actors[0].values).length ? placedPicture(kind, actors[0].values, actors[0].id) : null
+    this.cardInfo.textContent = own instanceof Error ? own.message : ''
+    if (own instanceof Error) void this.linkError(own.stack)
     this.inspector.aiming = w.aiming
     this.inspector.show(declarations.map((variable): Row => {
       const each = actors.map((t) => (variable.name in t.values ? t.values[variable.name] : variable.value))
@@ -1194,6 +1198,7 @@ export class WorldPage {
           : variable.kind === 'link' && each[0] !== null && !target ? `It links to ${String(each[0])}, an actor deleted since: pick another, or clear it.`
           : variable.kind === 'link' && target && !kind.targets[variable.name]?.includes(target.actor) ? `It links to a ${target.actor}: pick another.`
           : variable.kind === 'sprite' && typeof each[0] === 'string' && !this.spriteBitmap(each[0]) ? `There is no sprite “${each[0]}”: pick another.`
+          : variable.kind === 'text' && typeof each[0] === 'string' ? (this.inspector.texts?.problem(each[0]) ?? null)
           : null,
       }
     }), stale)

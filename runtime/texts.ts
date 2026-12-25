@@ -1,8 +1,8 @@
 // The game's texts in each of its languages (texts.json, see server/texts.mjs), and what a player
-// reads of them: `player.text('new-game')`, `player.line(this.says)` (players.ts). The texts are
+// reads of them: `player.text('new-game')` (players.ts). The texts are
 // data, written on the editor's Texts page or by hand; the code names them.
 
-import { NO_TEXTS, isWritten, type TextsFile, type Words } from '../server/texts.mjs'
+import { NO_TEXTS, isWritten, valuesIn, type TextsFile, type Words } from '../server/texts.mjs'
 
 /**
  * One of the game's languages. In a game folder, lucarne.d.ts lists the game's own (see
@@ -16,8 +16,17 @@ export type Language = string
  */
 export type Texts = Record<string, Record<string, string | number>>
 
+/** The texts among `K` that take values (none of them is the note a game without texts has). */
+type WithValues<K extends keyof Texts> = { [P in K]: {} extends Texts[P] ? never : P }[K]
+
 /** The values a text takes: none to give when it has none. */
-export type TextValues<K extends keyof Texts> = {} extends Texts[K] ? [values?: Texts[K]] : [values: Texts[K]]
+export type TextValues<K extends keyof Texts> = [WithValues<K>] extends [never] ? [values?: Texts[K]] : [values: Texts[K]]
+
+/**
+ * The name of a text that takes no values: what an actor's `text()` holds, and what a game's own
+ * dialogue is given to say (`say(...texts: TextName[])`), for `player.text()` to read.
+ */
+export type TextName = { [K in keyof Texts]: {} extends Texts[K] ? K : [Texts[K]] extends [never] ? K : never }[keyof Texts]
 
 let file: TextsFile = NO_TEXTS
 
@@ -62,8 +71,9 @@ export function textIn(language: string, name: string, values: Record<string, st
   return text.replace(/\{([A-Za-z]\w*)\}/g, (all, v: string) => (Object.hasOwn(values, v) ? String(values[v]) : all))
 }
 
-/** @internal A line of a map or a header in a language: as it was written while it has no translation. */
-export function lineIn(language: string, line: string): string {
-  const words = Object.hasOwn(file.lines, line) ? file.lines[line][language] : undefined
-  return typeof words === 'string' && words !== '' ? words : line
+/** @internal Why an actor cannot say the text `name`, or null. */
+export function textProblem(name: string): string | null {
+  if (!Object.hasOwn(file.texts, name)) return 'there is none with this name. Pick another in the editor.'
+  const takes = [...new Set(Object.values(file.texts[name]).flatMap(valuesIn))]
+  return takes.length ? `it takes values (${takes.join(', ')}), which only the code can give. Pick another in the editor.` : null
 }

@@ -104,7 +104,7 @@ depending on how often it is drawn, at the line that does it:
 | `screen.rect`, `sprite`, `panel`, `text`, `clear` | in `draw()` and `ui()` | throws (in `render.ts`: draw it in `draw()`) |
 | `screen.set` | in an actor's `draw()`, the game service's `draw()` and `ui()`, with the game's own `render.ts` | throws ([Rendering](rendering.md#values)) |
 | `find`, `byId`, `actorsIn`, `use`, `map`, `mapAt`, `tileAt` | everywhere but `render.ts` | throws in `render.ts`, which sees the frame only ([Rendering](rendering.md#owning-the-pipeline)) |
-| `player.language`, `player.text()`, `player.line()` | everywhere but `render.ts` | throws in `render.ts` |
+| `player.language`, `player.text()` | everywhere but `render.ts` | throws in `render.ts` |
 | `game.restart()` | in a script, once the game has started | throws |
 | `wait()`, `press()`, `until()` | in a script | throws |
 | `random()` | everywhere but `draw()`, `ui()`, `until` conditions, the `look` of `camera.follow`, `render.ts` | throws |

@@ -89,6 +89,7 @@ export default class Guard extends Actor.with({
   mode: oneOf('idle', 'patrol'),   // typed 'idle' | 'patrol', a dropdown in the editor
   post: place(),                   // Place | null
   door: link(Door),                // Door | null: another placed actor
+  says: text('guard-halt'),        // a text of the Texts page, by its name
 }) {
   body = animation(this.face)      // a plain field: sees the declared values already
   #facing = 1                      // its own state, never shown
@@ -98,13 +99,19 @@ export default class Guard extends Actor.with({
 | Helper | In the code | In the editor | In the map file |
 | --- | --- | --- | --- |
 | `number(d)` | `number` | a field | a number |
-| `text(d)` | `string` | a field | a string |
+| `string(d)` | `string` | a field | a string |
+| `text('name')` | the text's name | its words, and a list of the game's texts | a text's name |
 | `flag(d)` | `boolean` | a switch | true or false |
-| `lines(...d)` | `string[]` | lines of text | a list of strings |
 | `place()` | `Place \| null` | an arrow, and Pick | `{ "map", "x", "y" }` |
 | `oneOf('a', 'b')` | `'a' \| 'b'` | a dropdown | one of them (the default is the first) |
 | `link(Type)` | `Type \| null` | Pick on the maps | the target's id |
 | `sprite('name')` | `Sprite` | a sprite picker | a sprite's name |
+
+**What an actor says** is a text of the game: the header and the map hold its name, and
+`screen.viewer.text(this.says)` gives its words ([Texts](texts.md)). `text()` with no name is null
+until a map picks one, for an actor that may say nothing. `string()` is any string, to use as the
+game wants, on the screen too (`screen.text(this.label, …)`); for words a player reads, prefer
+`text()`. One of a few words is better a `oneOf`, and a picture a `sprite`: they cannot be misspelled.
 
 A class that extends another inherits its header and adds to it, the parent's first:
 `class Boss extends Guard.with({ phase: number(1) })`. It may declare a parent's key again,

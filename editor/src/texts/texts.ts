@@ -1,9 +1,10 @@
 // The game's texts (texts.json, see server/texts.mjs) as the Texts page edits them: sections, the
-// texts in each, and the lines of the maps, in one language at a time. Every change is one step of
-// undo, kept as the file's text before and after. No DOM here: textspage.ts shows it.
+// texts in each, in one language at a time. Every change is one step of undo, kept as the file's
+// text before and after. No DOM here: textspage.ts shows it. The actors on the maps say texts by
+// their names, which the World page picks here (`choices`) and which follow a text renamed (`onRenamed`).
 
 import { FORMS, NO_TEXTS, isLanguage, isWritten, parseTexts, serializeTexts, valuesIn, type TextsFile, type Words } from '../../../server/texts.mjs'
-import { NAME_RE, nameError, nameFromFile, uniqueName } from '../../../server/names.mjs'
+import { nameError, nameFromFile, uniqueName } from '../../../server/names.mjs'
 import { History, type TextChange } from '../history'
 import { Model } from '../model'
 
@@ -58,16 +59,18 @@ export function formIn(words: Words | undefined, language: string, form: string)
   return words[form] ?? (form === main ? (words.other ?? '') : '')
 }
 
-/** What a line of the maps is written on: the actors that say it. */
-export type Lines = ReadonlyMap<string, readonly string[]>
+/** A change of the file, and the text it renames: undoing it gives the maps its old name back. */
+interface Change extends TextChange {
+  renamed?: readonly [from: string, to: string]
+}
 
 export class TextsEditor extends Model {
   file: TextsFile = structuredClone(NO_TEXTS)
-  /** The lines written on the maps and in the actors' headers now. */
-  private written: Lines = new Map()
   /** Called after every change made here. */
   onEdit: () => void = () => {}
-  private readonly history = new History<TextChange>((c) => (c.before.length + c.after.length) * 2)
+  /** Called when a text takes another name, by a rename or its undo: the maps follow. */
+  onRenamed: (from: string, to: string) => void = () => {}
+  private readonly history = new History<Change>((c) => (c.before.length + c.after.length) * 2)
 
   get languages() {
     return this.file.languages
@@ -92,25 +95,13 @@ export class TextsEditor extends Model {
     return serializeTexts(this.file)
   }
 
-  setLines(lines: Lines) {
-    this.written = lines
-    this.emit()
-  }
-
-  /**
-   * The lines of the maps to translate. What reads as a name (`desert-chest`) is one the code goes
-   * by, not something said: it is left out, unless texts.json has it.
-   */
-  get lines(): Lines {
-    return new Map([...this.written].filter(([line]) => !NAME_RE.test(line) || Object.hasOwn(this.file.lines, line)))
-  }
-
-  private change(fn: (file: TextsFile) => void) {
+  private change(fn: (file: TextsFile) => void, renamed?: Change['renamed']) {
     const before = this.text
     fn(this.file)
     const after = this.text
     if (after === before) return
-    this.history.push({ before, after })
+    this.history.push({ before, after, renamed })
+    if (renamed) this.onRenamed(...renamed)
     this.edited()
   }
 
@@ -123,6 +114,7 @@ export class TextsEditor extends Model {
     const c = this.history.undo()
     if (!c) return
     this.file = parseTexts(c.before)
+    if (c.renamed) this.onRenamed(c.renamed[1], c.renamed[0])
     this.edited()
   }
 
@@ -130,6 +122,7 @@ export class TextsEditor extends Model {
     const c = this.history.redo()
     if (!c) return
     this.file = parseTexts(c.after)
+    if (c.renamed) this.onRenamed(...c.renamed)
     this.edited()
   }
 
@@ -150,7 +143,7 @@ export class TextsEditor extends Model {
   changeLanguage(from: string, to: string) {
     this.change((f) => {
       f.languages[f.languages.indexOf(from)] = to
-      for (const words of [...Object.values(f.texts), ...Object.values(f.lines)]) {
+      for (const words of Object.values(f.texts)) {
         if (!(from in words)) continue
         words[to] = words[from]
         delete words[from]
@@ -164,12 +157,6 @@ export class TextsEditor extends Model {
     this.change((f) => {
       f.languages.splice(f.languages.indexOf(tag), 1)
       for (const words of Object.values(f.texts)) delete words[tag]
-      for (const [line, words] of Object.entries(f.lines)) {
-        if (!(tag in words)) continue
-        delete words[tag]
-        // Left with none, it is to be translated, not kept as it is (see `keepLine`).
-        if (!Object.keys(words).length) delete f.lines[line]
-      }
     })
   }
 
@@ -262,7 +249,7 @@ export class TextsEditor extends Model {
       forget(f, from)
       const { names } = f.sections.find((s) => s.names.includes(from))!
       names[names.indexOf(from)] = to
-    })
+    }, [from, to])
   }
 
   removeText(name: string) {
@@ -318,53 +305,51 @@ export class TextsEditor extends Model {
     })
   }
 
-  // --- Lines ---------------------------------------------------------------------
+  // --- On the maps ---------------------------------------------------------------
 
-  /** The lines shown: those of the maps, then the translated ones no map has (any more). */
-  get allLines(): string[] {
-    const { lines } = this
-    return [...lines.keys(), ...Object.keys(this.file.lines).filter((l) => !lines.has(l))]
+  /** Why an actor cannot say a text, or null (runtime/texts.ts stops the game for the same). */
+  problem(name: string): string | null {
+    if (!Object.hasOwn(this.file.texts, name)) return `There is no text “${name}”: pick another.`
+    return this.takesValues(name) ? `“${name}” takes values, which only the code can give: pick another.` : null
   }
 
-  writeLine(line: string, language: string, said: string) {
-    this.change((f) => {
-      const words = Object.hasOwn(f.lines, line) ? f.lines[line] : {}
-      if (said) words[language] = said
-      else delete words[language]
-      if (Object.keys(words).length) f.lines[line] = words
-      else delete f.lines[line]
+  private takesValues(name: string) {
+    return Object.values(this.file.texts[name]).some((words) => valuesIn(words).length > 0)
+  }
+
+  /** The texts an actor can say, those with every word typed in their name or in what they say. */
+  choices(typed: string): { name: string; first: string }[] {
+    const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+    return this.names.filter((name) => !this.takesValues(name)).flatMap((name) => {
+      const { said, first } = this.saidBy(name)
+      const all = `${name} ${said}`.toLowerCase()
+      return words.every((w) => all.includes(w)) ? [{ name, first }] : []
     })
   }
 
-  /** Is that line the same in every language (a name, a word only the code reads)? It is in the file with no translation. */
-  isKept(line: string) {
-    return Object.hasOwn(this.file.lines, line) && Object.keys(this.file.lines[line]).length === 0
+  /** The section a text named from a map goes in: the one its name starts with, else `open`, else the first. */
+  sectionFor(name: string, open: string | null): string | null {
+    const titles = this.sections.map((s) => s.title)
+    const starts = titles.filter((title) => this.nameStart(title) && name.startsWith(this.nameStart(title)))
+    const longest = starts.sort((a, b) => this.nameStart(b).length - this.nameStart(a).length)[0]
+    return longest ?? (open !== null && titles.includes(open) ? open : (titles[0] ?? null))
   }
 
-  keepLine(line: string, keep: boolean) {
+  /** Adds a text named from a map; a game with no section gets its first. */
+  addFromMap(name: string, open: string | null) {
+    const section = this.sectionFor(name, open)
     this.change((f) => {
-      if (keep) f.lines[line] = {}
-      else delete f.lines[line]
+      if (section === null) f.sections.push({ title: 'Texts', names: [] })
+      f.texts[name] = {}
+      f.sections.find((s) => s.title === (section ?? 'Texts'))!.names.push(name)
     })
-  }
-
-  removeLine(line: string) {
-    this.change((f) => void delete f.lines[line])
   }
 
   // --- What is left --------------------------------------------------------------
 
-  /** What has no words in a language yet, in the order written: texts, then lines of the maps. */
-  missing(language: string): { texts: string[]; lines: string[] } {
-    return {
-      texts: this.names.filter((n) => !isWritten(this.file.texts[n][language])),
-      lines: language === this.languages[0] ? [] : [...this.lines.keys()].filter((l) => this.lineMissing(l, language)),
-    }
-  }
-
-  lineMissing(line: string, language: string) {
-    if (!this.lines.has(line) || this.isKept(line)) return false
-    return !Object.hasOwn(this.file.lines, line) || !isWritten(this.file.lines[line][language])
+  /** The texts with no words in a language yet, in the order written. */
+  missing(language: string): string[] {
+    return this.names.filter((n) => !isWritten(this.file.texts[n][language]))
   }
 
   /** A text as ⌘P finds it: by all it says, in every language, and when it shows. */
@@ -377,7 +362,7 @@ export class TextsEditor extends Model {
   /** Everything written, in every language: what the fonts need characters for. */
   get everything(): string {
     const said = (words: Record<string, Words>) => Object.values(words).flatMap((w) => (typeof w === 'string' ? [w] : Object.values(w)))
-    return [...Object.values(this.file.texts).flatMap(said), ...Object.values(this.file.lines).flatMap(said), ...this.written.keys()].join('\n')
+    return Object.values(this.file.texts).flatMap(said).join('\n')
   }
 }
 

@@ -8,7 +8,7 @@ export default class Title extends Service {
   *menu(): Script {
     game.frozen = true                            // the world waits behind the title
     try {
-      const pick = yield* use(Menus).choose(['New game', 'Continue'])
+      const pick = yield* use(Menus).choose(['title-new-game', 'title-continue'])
       if (pick === 1) use(Progress).load()
     } finally {
       game.frozen = false

@@ -44,12 +44,24 @@ The engine gives a game what it cannot write itself, and nothing more (2026-11-2
   - **Play is in the language shown, from this page**: rejected, a "Play in" menu (one more control,
     for what the page already says).
   - **⌘P finds a text by its words**; rejected, a field to filter the page, a second search.
-  - A map's line that is shaped as a name (`desert-chest`) is one the code goes by: it is not listed.
   - A missing translation does not block Play: it shows in the first language, and the page counts it.
   - One file, a text on each line with its languages side by side: an AI adds a text or a
     language with one edit. Rejected: a file for each language (a text is then in several places).
-  - The lines of the maps are found by what they say, with no name to give them. Rejected: names on
-    the maps, which would hide what an actor says on the World page.
+  - **An actor points to a text, as it does to a sprite** (decided with the user, 2026-12-25): the map
+    and the header hold its name, the World page shows its words and a click opens them on the Texts
+    page. Words are written in one place, and actors with the same text say the same thing. Before,
+    what an actor said was written on its map, with no name, and translated by what it said: a second
+    way to do everything (`player.line()`, `lines()`, a list "On the maps"), translations lost when a
+    line was corrected, and a guess at which strings were ids. Rejected: writing the words on the
+    World page (which text would it change, for two guards with the same one?); a copied actor with a
+    copy of its text.
+  - **A plain string is a `string()`** (decided with the user, 2026-12-25): a field on the map, for
+    the game to use as it wants, on the screen too. The guide prefers `text()` for what a player
+    reads, and nothing enforces it. Rejected: no plain string at all (the engine deciding for the
+    game: most uses are better a `oneOf` or a `sprite`, not all); `text()` taking either a text's
+    name or words (a misspelled name would show on the screen, and nothing would say so).
+  - **The guide says where words go; no rule of the build does**: the code cannot tell a word a player
+    reads from any other string, and a quick try should run.
   - Rejected: a language menu or setting (the game's own, as every menu); remembering the choice (the
     game's saves do); a larger fixed set of characters in fonts (it would move every font's cells,
     and no set fits Japanese): a font's own come after the fixed ones (`fonts/<name>.json`).
