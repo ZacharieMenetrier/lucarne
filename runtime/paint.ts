@@ -10,7 +10,7 @@
 // sprite's pixels are always whole squares of `density` pixels. Each rounding is `px`, from an
 // origin in the target's pixels (`setOrigin`): where (0, 0) of what is expanded lands.
 
-import { MIRRORED, turnedAround, type Turn } from './maps'
+import { MIRRORED, turnedAround, type Turn } from './tilecodes'
 import type { Call, Paint } from './screen'
 import type { Shader } from './shader'
 import type { Rgba } from './colors'
@@ -42,7 +42,7 @@ export interface Quad {
   dy: number
   dw: number
   dh: number
-  /** Mirrored and turned, as tiles are (see `Turn` in maps.ts): around the middle of where it goes. */
+  /** Mirrored and turned, as tiles are (see `Turn` in tilecodes.ts): around the middle of where it goes. */
   turn: Turn
   /** A base fill's or text's color, as the game wrote it ('' otherwise). */
   color: string
@@ -279,7 +279,7 @@ function expandPanel(s: Sprite, frame: number, x: number, y: number, width: numb
 
 /**
  * Expands a sprite with its origin pixel on the origin, turned around that pixel (see
- * `turnedAround` in maps.ts), playing its animation: a sprite placed on a map.
+ * `turnedAround` in tilecodes.ts), playing its animation: a sprite placed on a map.
  */
 export function expandPlaced(s: Sprite, turn: Turn, ms: number) {
   if (!out) return
@@ -298,7 +298,7 @@ export function expandPlaced(s: Sprite, turn: Turn, ms: number) {
 
 /**
  * Expands a square of `size` pixels of `sheet`, taken at (sx, sy), with its top left on (x, y)
- * in game pixels, turned (see `Turn` in maps.ts): a map's tile. Whole positions land on
+ * in game pixels, turned (see `Turn` in tilecodes.ts): a map's tile. Whole positions land on
  * whole pixels, so tiles side by side never leave a seam.
  */
 export function drawTile(sheet: CanvasImageSource, sx: number, sy: number, size: number, x: number, y: number, turn: Turn = 0) {

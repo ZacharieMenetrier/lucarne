@@ -3,6 +3,7 @@
 // there are and what deleting asks. What sits on the board has its groups in pixels/groups.ts.
 
 import { nameError } from '../../server/names.mjs'
+import { keepJson, readKeptList } from './kept'
 
 /** A group among the names of what it holds: "#" is in no name (server/names.mjs). */
 export const groupKey = (group: string) => `#${group}`
@@ -69,19 +70,12 @@ export class Groups {
   }
 
   private read(): string[] {
-    try {
-      const kept: unknown = JSON.parse(localStorage.getItem(this.kept) ?? '[]')
-      return Array.isArray(kept) ? kept.filter((g) => typeof g === 'string' && !groupNameError(g)) : []
-    } catch {
-      return []
-    }
+    return readKeptList(this.kept).filter((g) => !groupNameError(g))
   }
 
   private write(change: () => void) {
     change()
-    try {
-      localStorage.setItem(this.kept, JSON.stringify([...this.empty]))
-    } catch {}
+    keepJson(this.kept, [...this.empty])
   }
 }
 

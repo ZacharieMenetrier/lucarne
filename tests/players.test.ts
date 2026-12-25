@@ -17,7 +17,8 @@ import { hearLoops, quietSounds, sound, stopSounds } from '../runtime/sound/soun
 import { screen, type Call } from '../runtime/screen'
 import { Service, use } from '../runtime/services'
 import { waitingScripts, type Script } from '../runtime/scripts'
-import { Actor, camera, spawn } from '../runtime/world'
+import { camera } from '../runtime/camera'
+import { Actor, spawn } from '../runtime/world'
 import type { MapData } from '../runtime/maps'
 
 const songData = { tempo: 120, time: '4/4' as const, instruments: [] }

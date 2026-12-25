@@ -125,3 +125,19 @@ export function toast(message: string, actions: readonly { label: string; run: (
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(hide, actions.length ? 8000 : 2200)
 }
+
+/** Does something to a file, and says so when it fails ("Could not rename: …"). Returns whether it was done. */
+export async function attempt(what: string, run: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await run()
+    return true
+  } catch (err) {
+    toast(`Could not ${what}: ${(err as Error).message}`)
+    return false
+  }
+}
+
+/** "1 error", "3 errors". */
+export function counted(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}

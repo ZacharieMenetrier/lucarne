@@ -11,6 +11,7 @@ import type { FontData } from '../../../runtime/fonts'
 import type { SpriteData } from '../../../runtime/sprites'
 import type { Bitmap } from '../bitmap'
 import { TRANSPARENT } from '../color'
+import { keep, readKept } from '../kept'
 import { toImageData } from '../png'
 import type { Project, SpriteFiles } from '../project'
 import { Instruments } from '../music/instruments'
@@ -22,7 +23,7 @@ const describe = (err: unknown) => describeGameError(err)
  * sound, tileset and map, as saved, before its code runs. */
 export async function gameDataFrom(project: Project): Promise<GameData> {
   // Read as the files are now, and held by no page: the game shows none of them to edit.
-  const [{ value: settings }, board, sounds, songs, maps, instruments, shaders, texts] = await Promise.all([project.loadSettings(), project.readBoard(), project.loadSounds(), project.loadSongs(), project.loadMaps(), instrumentsOf(project), project.loadShaders(), project.loadTexts()])
+  const [{ value: settings }, board, sounds, songs, maps, instruments, shaders, texts] = await Promise.all([project.loadSettings(), project.readBoard(), project.sounds.loadAll(), project.songs.loadAll(), project.maps.loadAll(), instrumentsOf(project), project.loadShaders(), project.loadTexts()])
   if (project.twice) throw new Error(project.twice)
   const items = (keep: (name: string) => boolean) => [...board].filter(([name]) => keep(name)).map(([name, files]) => [name, files.value] as [string, SpriteFiles])
   const [sprites, fonts, tilesets] = await Promise.all([
@@ -231,15 +232,10 @@ export async function importGame(code: string): Promise<GameModule> {
  */
 export function localPlayerId(): string {
   const key = 'lucarne-player-id'
-  let id: string | null = null
-  try {
-    id = localStorage.getItem(key)
-  } catch {}
+  let id = readKept(key)
   if (!id) {
     id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
-    try {
-      localStorage.setItem(key, id)
-    } catch {}
+    keep(key, id)
   }
   return id
 }

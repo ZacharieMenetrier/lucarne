@@ -21,7 +21,8 @@
 
 import { Bitmap, blit, extract } from './bitmap'
 import { readFormat, type AutotileFormat } from '../../runtime/autotiles'
-import { TILESET_COLUMNS, type TileAnimation, type TileBox, type TileCell, type TileLayer } from '../../runtime/maps'
+import { type TileAnimation, type TileBox, type TileCell, type TileLayer } from '../../runtime/maps'
+import { TILESET_COLUMNS } from '../../runtime/tilecodes'
 import type { BoxData } from '../../runtime/sprites'
 import { isLayerName } from '../../runtime/layers'
 import { TAG_SLOTS } from '../../runtime/tags'

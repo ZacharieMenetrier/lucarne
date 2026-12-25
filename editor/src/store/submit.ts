@@ -56,7 +56,7 @@ export function enableSubmit(project: Project, session: Session, app: App, sound
     const dirs = ITEM_FOLDERS.filter((d) => !CODE_FOLDERS.includes(d))
     const [lists, effects] = await Promise.all([
       Promise.all(dirs.map(async (dir) => (await project.storage.list(dir)).map((f) => `${dir}/${f}`))),
-      project.loadSounds(),
+      project.sounds.loadAll(),
     ])
     // An item has no groups and no folders: its files go by their paths without them.
     const at = new Map(lists.flat().reverse().map((path) => [withoutGroup(path), path]))

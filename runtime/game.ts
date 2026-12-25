@@ -116,6 +116,3 @@ export function serializeSettings(s: GameSettings): string {
   const list = (names: string[]) => JSON.stringify(names).replace(/","/g, '", "')
   return `{\n  "columns": ${s.columns},\n  "rows": ${s.rows},\n  "tileSize": ${s.tileSize},\n  "tags": ${list(s.tags)},\n  "collide": [${pairs}],\n  "layers": ${list(s.layers)},\n  "defaultLayer": ${JSON.stringify(s.defaultLayer)}\n}\n`
 }
-
-/** Updates per second. */
-export const TICK_RATE = 60

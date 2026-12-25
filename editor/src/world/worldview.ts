@@ -4,7 +4,7 @@
 // them, among the actors by y, the block of tiles, the sprite or the actor about to be placed, the frame of one screen of the game, and the links: an arrow
 // from an actor to where its place variable leads (see `Link` in world.ts).
 
-import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/maps'
+import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/tilecodes'
 import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
 import { drawTurned } from '../../../runtime/canvas'
 import type { Bitmap } from '../bitmap'

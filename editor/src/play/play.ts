@@ -30,9 +30,10 @@ import { readLanguages } from '../../../runtime/language'
 import { netStats, resetNet, setNetwork } from '../../../runtime/net/net'
 import { WebNetwork } from '../../../runtime/net/webrtc'
 import { time } from '../../../runtime/time'
-import { camera, gameFrozen, worldBoxes } from '../../../runtime/world'
+import { camera } from '../../../runtime/camera'
+import { gameFrozen, worldBoxes } from '../../../runtime/world'
 import { pictureOf } from '../../../runtime/pictures'
-import { h, toast } from '../dialog'
+import { counted, h, toast } from '../dialog'
 import { icon } from '../icons'
 import { tagColor, tagFill } from '../tagcolors'
 import { currentPage, dropdown } from '../menu'
@@ -309,7 +310,7 @@ export class Player {
   /** Says what blocks Play: type errors, and mistakes in the shaders. */
   private sayErrors() {
     const n = this.typeErrors.length
-    this.say(`The game has ${n} error${n === 1 ? '' : 's'} to fix (its code's types, its texts, its shaders): it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
+    this.say(`The game has ${counted(n, 'error')} to fix (its code's types, its texts, its shaders): it plays once there are none.\n\n${formatTypeErrors(this.typeErrors)}`, true)
   }
 
   /** The game has no code yet: says so, and how to start one. */
@@ -424,7 +425,7 @@ export class Player {
     }
     const net = netStats()
     this.online.hidden = net.role === null
-    if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${net.guests} guest${net.guests === 1 ? '' : 's'} · ${net.bytes} B/update`
+    if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${counted(net.guests, 'guest')} · ${net.bytes} B/update`
     else if (net.role === 'guest') this.online.textContent = `Guest · ${net.delay} ms delay · ${net.behind} ms buffered · ${net.bytes} B/update`
     const t = this.runner?.timings
     if (!t || this.runner?.paused) return
@@ -580,7 +581,7 @@ export class Player {
     }
     const n = this.typeErrors.length
     this.errorsLabel.hidden = n === 0 && !this.saveFailure
-    this.errorsLabel.textContent = n ? `${n} type error${n === 1 ? '' : 's'}` : (this.saveFailure ? 'A save was not kept' : '')
+    this.errorsLabel.textContent = n ? counted(n, 'type error') : (this.saveFailure ? 'A save was not kept' : '')
     this.errorsLabel.title = n ? formatTypeErrors(this.typeErrors) : (this.saveFailure ?? '')
   }
 

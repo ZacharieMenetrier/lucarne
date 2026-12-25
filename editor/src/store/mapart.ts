@@ -8,7 +8,8 @@ import { originOf, tileLayerName, type Sprite } from '../sprite'
 import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
 import { drawTurned } from '../../../runtime/canvas'
 import type { LayerSettings } from '../../../runtime/layers'
-import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn, holdsAutoIn, turnedAround } from '../../../runtime/maps'
+import { holdsAutoIn } from '../../../runtime/maps'
+import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn, turnedAround } from '../../../runtime/tilecodes'
 
 /** The map's picture, at most `size` pixels wide on screen. `art`: its tilesets and sprites, by board name. */
 export function mapPicture(map: GameMap, art: ReadonlyMap<string, Sprite>, tileSize: number, layers: LayerSettings, size: number): HTMLCanvasElement {

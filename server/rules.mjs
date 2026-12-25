@@ -21,6 +21,8 @@ import { parseAst } from 'rolldown/parseAst'
 import { ACTORS_DIR, CODE_DIR, CODE_ROOTS, ENGINE_RENDER_FILE, RENDER_FILE, SERVICES_DIR, TEXT_EXTENSION, classFile } from './layout.mjs'
 import { className } from './names.mjs'
 
+const NO_ASYNC = 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.'
+
 /** Names a game's code may not reach (unless the file declares its own): what each is instead. */
 const FOREIGN = new Map([
   ['Date', 'time'],
@@ -47,21 +49,21 @@ const TYPE_ONLY = new Set(['TSInterfaceDeclaration', 'TSTypeAliasDeclaration', '
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
 const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement'])
 
-/** The files with an ending in a folder of the game, and in its subfolders, relative to the game ("code/a/b.ts"). */
-function filesIn(gameDir, dir, ending) {
-  const out = []
-  const walk = (rel) => {
-    const abs = path.join(gameDir, rel)
-    if (!fs.existsSync(abs)) return
-    for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
-      if (e.name.startsWith('.')) continue
-      const r = `${rel}/${e.name}`
-      if (e.isDirectory()) walk(r)
-      else if (e.name.endsWith(ending) && !e.name.endsWith('.d.ts')) out.push(r)
-    }
+/** What is in a folder of the game, at any depth, hidden entries left out: `{ rel, folder }` each, `rel` relative to the game ("code/a/b.ts"). */
+function* entriesIn(gameDir, dir) {
+  const abs = path.join(gameDir, dir)
+  if (!fs.existsSync(abs)) return
+  for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue
+    const rel = `${dir}/${e.name}`, folder = e.isDirectory()
+    yield { rel, folder }
+    if (folder) yield* entriesIn(gameDir, rel)
   }
-  walk(dir)
-  return out.sort()
+}
+
+/** The files with an ending in a folder of the game, at any depth. */
+function filesIn(gameDir, dir, ending) {
+  return [...entriesIn(gameDir, dir)].filter(({ rel, folder }) => !folder && rel.endsWith(ending) && !rel.endsWith('.d.ts')).map(({ rel }) => rel).sort()
 }
 
 /** Every source file the rules read: actors/, services/ and code/, then render.ts when the game has its own pipeline. */
@@ -73,18 +75,7 @@ export function gameSources(gameDir) {
 
 /** The folders inside actors/, services/, code/ and shaders/, empty ones too ("actors/enemies"), sorted. */
 export function codeFolders(gameDir) {
-  const out = []
-  const walk = (rel) => {
-    const abs = path.join(gameDir, rel)
-    if (!fs.existsSync(abs)) return
-    for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
-      if (!e.isDirectory() || e.name.startsWith('.')) continue
-      out.push(`${rel}/${e.name}`)
-      walk(`${rel}/${e.name}`)
-    }
-  }
-  for (const dir of CODE_ROOTS) walk(dir)
-  return out.sort()
+  return CODE_ROOTS.flatMap((dir) => [...entriesIn(gameDir, dir)]).filter((e) => e.folder).map((e) => e.rel).sort()
 }
 
 /** Every text the game's code may import: the .txt files of code/. */
@@ -124,7 +115,7 @@ export function checkRules(gameDir) {
     if (!found) continue
     const { kind, name } = found
     const cls = defaultClass(ast)
-    if (!/^[a-z]/.test(name)) report(0, `${file}: the file name of an ${kind === 'actor' ? 'actor' : 'service'} starts with a letter (it is the name of its class, in PascalCase).`)
+    if (!/^[a-z]/.test(name)) report(0, `${file}: the file name of ${kind === 'actor' ? 'an actor' : 'a service'} starts with a letter (it is the name of its class, in PascalCase).`)
     if (!cls) {
       report(0, kind === 'actor'
         ? `${file} must end with \`export default class ${className(name)} extends Actor\` (or a class extending one). A helper goes in code/.`
@@ -176,13 +167,13 @@ function checkFile(ast, gameDir, file, report) {
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':
         // A method is reported where it is named: its function starts at its parameters.
-        if (node.async) report(key === 'value' && parent && (parent.type === 'MethodDefinition' || parent.type === 'Property') ? parent.start : node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.')
+        if (node.async) report(key === 'value' && parent && (parent.type === 'MethodDefinition' || parent.type === 'Property') ? parent.start : node.start, NO_ASYNC)
         break
       case 'AwaitExpression':
-        report(node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.')
+        report(node.start, NO_ASYNC)
         break
       case 'ForOfStatement':
-        if (node.await) report(node.start, 'Game code has no async: use a script (function*) and yield wait(), press(), tap(), until() or a signal.')
+        if (node.await) report(node.start, NO_ASYNC)
         break
       case 'ClassDeclaration':
       case 'ClassExpression':

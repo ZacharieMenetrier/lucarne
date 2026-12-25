@@ -20,7 +20,7 @@ export interface GroupListHost {
   example: string
   /** Said when there is none. */
   empty: string
-  /** What the files of one are known by (`mapBase`…). */
+  /** What the files of one are known by (`ThingFiles.base`). */
   base(name: string): string
   names(): Iterable<string>
   /** More about a row than its name. */

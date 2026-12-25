@@ -17,6 +17,7 @@
 
 import { h, textField } from './dialog'
 import { icon } from './icons'
+import { keepJson, readKeptList } from './kept'
 import { openMenuAt, type MenuAction } from './menu'
 import { Picked } from './picked'
 import { dragRows } from './rowdrag'
@@ -369,18 +370,11 @@ export class Tree {
   }
 
   private keptFolders(): Set<string> {
-    try {
-      const kept: unknown = JSON.parse(localStorage.getItem(this.options.kept) ?? '[]')
-      return new Set(Array.isArray(kept) ? kept.filter((key) => typeof key === 'string') : [])
-    } catch {
-      return new Set()
-    }
+    return new Set(readKeptList(this.options.kept))
   }
 
   private keepFolders() {
-    try {
-      localStorage.setItem(this.options.kept, JSON.stringify([...this.turned]))
-    } catch {}
+    keepJson(this.options.kept, [...this.turned])
   }
 
   // --- Selecting ----------------------------------------------------------------

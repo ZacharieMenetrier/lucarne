@@ -32,7 +32,7 @@
 // says so: there is no 2D fallback (decisions/drawing.md).
 
 import { colorOf, type Rgba } from '../colors'
-import { MIRRORED } from '../maps'
+import { MIRRORED } from '../tilecodes'
 import { oklab } from '../palette'
 import { packedValues, spriteInputs, type Shader } from '../shader'
 import { artGeneration, gamePalette, type Blend, type Keep, type PassInput, type Painter, type Quad, type Surface } from '../paint'

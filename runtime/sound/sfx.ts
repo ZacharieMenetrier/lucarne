@@ -159,10 +159,10 @@ interface Run {
   rows: number[]
 }
 
-function runsOf(part: SoundPart, instrument: Instrument): Run[] {
+function runsOf(instrument: Instrument, pitch: SoundPart['pitch']): Run[] {
   const runs: Run[] = []
   let run: Run | null = null
-  part.pitch.forEach((row, c) => {
+  pitch.forEach((row, c) => {
     if (row === null) return void (run = null)
     if (!run) runs.push((run = { instrument, from: c, rows: [] }))
     run.rows.push(row)
@@ -220,8 +220,11 @@ function addRun(out: Float32Array, { instrument, from, rows }: Run, column: numb
   }
 }
 
-/** The drawing as it sounds before its echo, `passes` times in a row as if it was drawn so; null
- *  when nothing is heard. */
+/**
+ * The drawing as it sounds before its echo, `passes` times in a row; null when nothing is heard.
+ * A sample that lasts goes on from one time round to the next, when it is drawn from the first
+ * column to the last; one that rings is struck again.
+ */
 function play(s: Sound, instruments: Instruments, random: () => number, passes = 1): Float32Array | null {
   const length = lastColumn(s) + 1
   if (!length) return null
@@ -231,37 +234,34 @@ function play(s: Sound, instruments: Instruments, random: () => number, passes =
     return v ? volumeGain(v) : 0
   }
   const drift = (random() * 2 - 1) * DRIFT
-  const runs = s.instruments.flatMap((p) => {
-    const instrument = instruments(p.instrument)
+  /** What lasts, over all the passes; what rings, over the first. */
+  const runs = s.instruments.flatMap(({ instrument: name, pitch }) => {
+    const instrument = instruments(name)
     if (!instrument) return []
-    const pitch = passes === 1 ? p.pitch : Array.from({ length: length * passes }, (_, c) => p.pitch[c % length] ?? null)
-    return runsOf({ instrument: p.instrument, pitch }, instrument)
+    const all = instrument.held && passes > 1 ? Array.from({ length: length * passes }, (_, c) => pitch[c % length] ?? null) : pitch
+    return runsOf(instrument, all)
   })
   if (!runs.length) return null
-  const ids = [...new Set(runs.map((r) => r.instrument))]
   // Room for the longest ring: a low note reads its recording slower.
   const tail = Math.max(...runs.map(({ instrument: i, from, rows }) => {
     if (i.held) return from * column + rows.length * column + GOES * 7 * RATE
-    const lowest = Math.min(...rows.map(rowNote))
-    return from * column + Math.min(LONGEST * RATE + rows.length * column, i.data.length / 2 ** ((lowest - 1 - (i.note ?? NO_NOTE)) / 12))
+    const lowest = Math.min(...rows.map(rowNote)), last = (passes - 1) * length + from
+    return last * column + Math.min(LONGEST * RATE + rows.length * column, i.data.length / 2 ** ((lowest - 1 - (i.note ?? NO_NOTE)) / 12))
   }))
   const out = new Float32Array(Math.ceil(Math.max(tail, length * passes * column)))
-  // Each time round, a note that rings is the same one: made once, and added wherever it comes.
-  const rings = new Map<string, Float32Array>()
   for (const r of runs) {
     if (passes === 1 || r.instrument.held) {
       addRun(out, r, column, gain, drift, random)
       continue
     }
-    const from = r.from % length, start = Math.round(r.from * column)
-    const key = `${ids.indexOf(r.instrument)} ${from} ${r.rows.join()}`
-    let ring = rings.get(key)
-    if (!ring) {
-      const room = new Float32Array(Math.ceil((from + r.rows.length) * column + LONGEST * RATE))
-      addRun(room, { ...r, from }, column, gain, drift, random)
-      rings.set(key, (ring = room.subarray(Math.round(from * column))))
+    // Each time round, it is the same one: made once, and added wherever it comes.
+    const ring = new Float32Array(Math.ceil((r.from + r.rows.length) * column + LONGEST * RATE))
+    addRun(ring, r, column, gain, drift, random)
+    const first = Math.round(r.from * column)
+    for (let pass = 0; pass < passes; pass++) {
+      const start = Math.round((pass * length + r.from) * column)
+      for (let i = 0, n = Math.min(ring.length - first, out.length - start); i < n; i++) out[start + i] += ring[first + i]
     }
-    for (let i = 0, n = Math.min(ring.length, out.length - start); i < n; i++) out[start + i] += ring[i]
   }
   return out
 }
@@ -288,7 +288,8 @@ const CROSSING = 0.03
 /**
  * The sound over and over, without a seam: played from its start, then from `start` to its end
  * again and again. What rings past the drawing's end (its samples, its echo) goes on into the
- * next time round, as in a room. A line drawn from the first column to the last never stops.
+ * next time round, as in a room. A sample that lasts, drawn from the first column to the last,
+ * never stops.
  */
 export function renderLoop(s: Sound, instruments: Instruments, random = Math.random): { data: Float32Array; start: number } | null {
   const length = lastColumn(s) + 1

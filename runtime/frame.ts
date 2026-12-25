@@ -22,18 +22,18 @@
 // handle's `ui()`), and paints nothing.
 
 import { colorOf } from './colors'
-import { TICK_RATE } from './game'
 import { layerCount, layerName } from './layers'
 import { drawMaps } from './maps'
 import { Quads, expandCalls, expandInto, expandPlaced, setOrigin, type Blend, type Keep, type Painter, type Surface } from './paint'
 import { render } from './render'
 import { screen as gameScreen, valuesOf, type Call, type RenderValues } from './screen'
+import { TICK_RATE } from './time'
 import { sceneryNear, type Scenery } from './world'
 import { webglPainter } from './gpu/webgl'
 import { Shader, type Shaders } from './shader'
 import { Sprite } from './sprites'
 import { blame, inPhase } from './phase'
-import type { Turn } from './maps'
+import type { Turn } from './tilecodes'
 import type { Picture } from './pictures'
 
 /**

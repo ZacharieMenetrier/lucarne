@@ -1,4 +1,4 @@
-// The world: the game's actors, the camera, and the order in which they are drawn.
+// The world: the game's actors, and the order in which they are drawn.
 //
 //   export default class Hero extends Actor.with({ box: sprite('hero').box('solid'), speed: number(1.25) }) {
 //     create() {                                       // once, in the world, its values set
@@ -29,10 +29,10 @@
 
 import { clearLine, collide, type Box, type Rect, type Rects } from './collision'
 import { Grid, type Listed } from './grid'
-import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, turnedAround, type Home, type MapRect, type Placement, type Turn } from './maps'
-import { blame, checkChange, checkWorld, currentPhase, inPhase } from './phase'
-import { screen } from './screen'
-import { Signal, asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
+import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, type Home, type MapRect, type Placement } from './maps'
+import { turnedAround, type Turn } from './tilecodes'
+import { blame, checkChange, checkWorld, currentPhase } from './phase'
+import { asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { checkLooping, type Sound } from './sound/sounds'
 import { Sprite, findSprite } from './sprites'
 import { artLayer, defaultLayer, layerIndex, layerName, type Layer } from './layers'
@@ -612,7 +612,6 @@ export class Actor {
     removedClasses.add(this.constructor)
     anyRemoved = true
     if (k.id !== null && ids.get(k.id) === this) ids.delete(k.id)
-    for (const c of cameras) if (c.target === this) c.target = null
     stopScripts(k)
   }
 
@@ -699,7 +698,7 @@ function boxReach(b: Box | null): Box | null {
 }
 
 /** An actor's name, for an error: `guard k3f9a2x1`, `guard (spawned)`. */
-function nameOf(actor: Actor) {
+export function nameOf(actor: Actor) {
   return actor[track].label()
 }
 
@@ -1110,158 +1109,6 @@ const NO_BOX: Rect = Object.freeze({ x: 0, y: 0, width: 0, height: 0 })
 /** The actors the grid found near a move (kept, not to allocate). */
 const nearMove: Track[] = []
 
-/** A point of the world, as a camera's follow function gives it. */
-export interface Point {
-  x: number
-  y: number
-}
-
-/**
- * What part of the world a player's screen shows: (x, y) is the world position at the top
- * left of the screen. It stays at (0, 0) unless the game moves it or makes it follow an actor.
- * Each player has one (`player.camera`); `camera` is player 1's.
- */
-export class Camera {
-  x = 0
-  y = 0
-  /**
-   * Moves the picture of the world, in pixels, after the camera followed and stopped at its
-   * map's edges: a shake, a jolt, a sway. It may show past the map's edge, and only the world
-   * moves (`ui()` stays). `x` and `y` keep where the camera looks.
-   *
-   *   camera.offset = { x: Math.round(Math.sin(time.ticks * 2.3) * shake), y: 0 }
-   */
-  offset: Point = { x: 0, y: 0 }
-  /** @internal The actor it follows. */
-  target: Actor | null = null
-  /** @internal Where to look instead of at its actor, read after every script (see `follow`). */
-  aim: (() => Point) | null = null
-  /** @internal Where it was before the last update (see "Motion"). */
-  fromX = 0
-  /** @internal */
-  fromY = 0
-  /** @internal Whether it jumped in the last update: drawn where it is, not between. */
-  jumped = true
-  /** @internal The map the followed actor is in: the camera stays inside it. */
-  inMap: string | null = null
-  /** @internal The map it was in at the end of the last update (see `moved`). */
-  lastMap: string | null = null
-  /** @internal */
-  readonly movedSignal = new Signal()
-
-  /**
-   * The name of the map the camera is in: the map of the actor it follows, so the room the
-   * player is in. Null when it follows nothing, or its actor is outside every map.
-   */
-  get map(): string | null {
-    return this.inMap
-  }
-
-  /** Emitted when `map` changes (not when a game starts): the player went into another room. */
-  get moved(): Signal {
-    return this.movedSignal
-  }
-
-  /**
-   * Keeps an actor in the middle of the screen (or stops following, with null). The camera
-   * moves after every actor has updated, so it always shows where the actor ended up.
-   *
-   * It stays inside the map the actor is in, stopping at its edges. When the actor goes
-   * into another map, the camera snaps to it at once: maps are never smaller than the
-   * screen, so the maps around the one shown never appear.
-   *
-   * With `look`, it keeps the point `look` gives in the middle instead, still inside the
-   * actor's map: a camera that looks ahead, eases, or frames two players. `look` is called
-   * after every script of the update, so it sees where every actor ended up, and only reads.
-   *
-   *   camera.follow(hero, () => ({ x: hero.x + hero.facing * 24, y: hero.y - 8 }))
-   */
-  follow(actor: Actor | null, look?: () => Point) {
-    if (actor && actor.removed) throw new Error(`camera.follow(${nameOf(actor)}): it was removed.`)
-    if (look !== undefined && typeof look !== 'function') throw new Error('camera.follow(actor, look): look is a function giving { x, y }, where to look.')
-    this.target = actor
-    this.aim = actor ? (look ?? null) : null
-    this.jumped = true
-    centerOn(this, actor)
-  }
-
-  /** @internal Back to (0, 0), following nothing. */
-  reset() {
-    this.x = this.y = this.fromX = this.fromY = 0
-    this.offset = { x: 0, y: 0 }
-    this.target = null
-    this.aim = null
-    this.jumped = true
-    this.inMap = this.lastMap = null
-  }
-}
-
-/** Player 1's camera: what the screen of the machine running the game shows. */
-export const camera = new Camera()
-/** Every player's camera, player 1's first. */
-let cameras: Camera[] = [camera]
-
-/** @internal A camera for another player (see players.ts). */
-export function addCamera(): Camera {
-  const c = new Camera()
-  cameras.push(c)
-  return c
-}
-
-/** @internal A player left: their camera no longer follows anything. */
-export function dropCamera(c: Camera) {
-  cameras = cameras.filter((x) => x !== c)
-  c.target = null
-  c.aim = null
-}
-
-/** Where a follow function says to look: it only reads, and gives a point. */
-function aimOf(aim: () => Point): Point {
-  let p: Point
-  try {
-    p = inPhase('camera', aim)
-  } catch (err) {
-    throw blame(err, 'camera.follow(), its look')
-  }
-  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
-    throw new Error(`camera.follow(actor, look): look gives where to look, { x, y } in the world; it gave ${JSON.stringify(p)}.`)
-  }
-  return p
-}
-
-/** Where a camera shows the world: where it looks, moved by its offset. Throws for an offset that is no number. */
-export function shownAt(c: Camera): Point {
-  const o = c.offset
-  if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y)) {
-    throw new Error(`camera.offset is { x, y } in pixels; it is ${JSON.stringify(o)}.`)
-  }
-  return { x: c.x + o.x, y: c.y + o.y }
-}
-
-/**
- * Centers a camera on its actor, or where its `look` says, inside the actor's map. Returns
- * whether it changed map.
- */
-function centerOn(c: Camera, actor: Actor | null) {
-  if (!actor) return false
-  const at = c.aim ? aimOf(c.aim) : actor
-  c.x = at.x - screen.width / 2
-  c.y = at.y - screen.height / 2
-  const m = mapAt(actor.x, actor.y)
-  if (m) {
-    c.x = within(c.x, m.x, m.x + m.width - screen.width)
-    c.y = within(c.y, m.y, m.y + m.height - screen.height)
-  }
-  const changed = (m?.name ?? null) !== c.inMap
-  c.inMap = m?.name ?? null
-  return changed
-}
-
-/** Between lo and hi; lo when the map is smaller than the screen (a hand-edited file). */
-function within(v: number, lo: number, hi: number) {
-  return Math.max(lo, Math.min(v, Math.max(lo, hi)))
-}
-
 /** Empties the world: called by `loadGame`, before a game's code runs. */
 export function resetWorld() {
   actors = []
@@ -1281,9 +1128,6 @@ export function resetWorld() {
   created = 0
   anyRemoved = false
   removedClasses.clear()
-  camera.reset()
-  ;(camera as { movedSignal: Signal }).movedSignal = new Signal()
-  cameras = [camera]
 }
 
 /** The actors with a loop: the only ones looked at when the sounds are mixed (see sound/hearing.ts). */
@@ -1395,30 +1239,14 @@ export function startUpdate() {
   beginUpdate()
   snapshotAreas()
   moved.length = 0
-  for (const c of cameras) {
-    c.fromX = c.x
-    c.fromY = c.y
-    c.jumped = false
-  }
 }
 
 /**
- * Ends the update (steps 4 and 5): the camera follows its actor, and says when it went into
- * another map (`camera.moved`); then how far actors moved is noted for the frames until the
- * next update, and the removed actors leave the lists.
+ * Ends the update, once the cameras followed: how far actors moved is noted for the frames until
+ * the next update, and the removed actors leave the lists.
  */
 export function endWorldUpdate() {
   const updates = currentUpdate()
-  for (const c of cameras) {
-    const t = c.target
-    if (t && !t[track].removed) {
-      if (centerOn(c, t) || t[track].jumpedAt === updates) c.jumped = true
-    }
-    if (c.inMap !== c.lastMap) {
-      c.lastMap = c.inMap
-      c.movedSignal.emit()
-    }
-  }
   // How far the actors moved: the frames drawn until the next update show them on the way.
   lastStep = 0
   for (const k of moved) {
@@ -1435,11 +1263,6 @@ export function endWorldUpdate() {
     anyRemoved = false
   }
   endUpdate()
-}
-
-/** The game has started (its first frame is next): `camera.moved` counts from here. */
-export function settleCamera() {
-  for (const c of cameras) c.lastMap = c.inMap
 }
 
 // --- Areas ------------------------------------------------------------------

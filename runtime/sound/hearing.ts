@@ -15,13 +15,12 @@
 //   how loud it is: ten torches are no louder than one, and nothing jumps from ear to ear.
 
 import { hearVolumes } from './audio'
-import { TICK_RATE } from '../game'
 import { mapAt } from '../maps'
 import { players, type Player } from '../players'
 import { screen } from '../screen'
 import { hearLoops, isQuiet, takePlayed, type HeardLoop, type Sound, type Where } from './sounds'
 import { hearMusic } from './music'
-import { currentUpdate } from '../time'
+import { TICK_RATE, currentUpdate } from '../time'
 import { loopingActors } from '../world'
 
 /** How far to one side a sound can go (1 would be one ear alone). */

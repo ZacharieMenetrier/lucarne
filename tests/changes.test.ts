@@ -55,60 +55,60 @@ describe('the project', () => {
   it('saves over the version a page holds, and refuses to once another app changed the file', async () => {
     const storage = new MemoryStorage({ 'maps/town.json': townText })
     const project = new Project(storage)
-    const loaded = await project.loadMap('town')
+    const loaded = await project.maps.load('town')
     expect(loaded.same).toBe(false)
     loaded.hold()
     expect(loaded.same).toBe(true)
     const map = loaded.value as GameMap
-    await project.saveMap(map)
+    await project.maps.save('town', map)
 
     storage.outside('maps/town.json', townByHand)
     map.x = 8
-    await expect(project.saveMap(map)).rejects.toBeInstanceOf(ChangedOnDisk)
+    await expect(project.maps.save('town', map)).rejects.toBeInstanceOf(ChangedOnDisk)
     expect(storage.file('maps/town.json')).toBe(townByHand)
 
     // Read again and held: saving works again.
-    const again = await project.loadMap('town')
+    const again = await project.maps.load('town')
     expect(again.same).toBe(false)
     again.hold()
-    await project.saveMap(again.value as GameMap)
+    await project.maps.save('town', again.value as GameMap)
     expect((parseMap('town', storage.file('maps/town.json')!)).actors).toHaveLength(1)
   })
 
   it('writes a file twice in a row, the second over the first (two layers added at once)', async () => {
     const storage = new MemoryStorage({ 'maps/town.json': townText })
     const project = new Project(storage)
-    const loaded = await project.loadMap('town')
+    const loaded = await project.maps.load('town')
     loaded.hold()
     const map = loaded.value as GameMap
-    const first = project.saveMap({ ...map, x: 8 })
-    const second = project.saveMap({ ...map, x: 16 })
+    const first = project.maps.save('town', { ...map, x: 8 })
+    const second = project.maps.save('town', { ...map, x: 16 })
     await Promise.all([first, second])
     expect(parseMap('town', storage.file('maps/town.json')!).x).toBe(16)
     // Another app's change is still refused, after the queue as before it.
     storage.outside('maps/town.json', townByHand)
-    await expect(project.saveMap(map)).rejects.toBeInstanceOf(ChangedOnDisk)
+    await expect(project.maps.save('town', map)).rejects.toBeInstanceOf(ChangedOnDisk)
   })
 
   it('holds nothing by reading alone: what plays does not let a page write over a change', async () => {
     const storage = new MemoryStorage({ 'maps/town.json': townText })
     const project = new Project(storage)
-    const loaded = await project.loadMap('town')
+    const loaded = await project.maps.load('town')
     loaded.hold()
     storage.outside('maps/town.json', townByHand)
-    await project.loadMaps()
-    await expect(project.saveMap(loaded.value as GameMap)).rejects.toBeInstanceOf(ChangedOnDisk)
+    await project.maps.loadAll()
+    await expect(project.maps.save('town', loaded.value as GameMap)).rejects.toBeInstanceOf(ChangedOnDisk)
   })
 
   it('writes a file no page read (a new one) whatever is there, and removes one only as it was read', async () => {
     const storage = new MemoryStorage({ 'maps/house.json': 'not seen', 'maps/town.json': townText })
     const project = new Project(storage)
-    await project.saveMap(newMap('house', 8, 0, 4, 2))
+    await project.maps.save('house', newMap('house', 8, 0, 4, 2))
     expect(storage.file('maps/house.json')).not.toBe('not seen')
 
-    ;(await project.loadMap('town')).hold()
+    ;(await project.maps.load('town')).hold()
     storage.outside('maps/town.json', townByHand)
-    await expect(project.deleteMap('town')).rejects.toBeInstanceOf(ChangedOnDisk)
+    await expect(project.maps.delete('town')).rejects.toBeInstanceOf(ChangedOnDisk)
     expect(storage.file('maps/town.json')).toBe(townByHand)
   })
 
@@ -117,9 +117,9 @@ describe('the project', () => {
     const project = new Project(storage)
     const heard: string[] = []
     project.onChange((path) => heard.push(path))
-    const loaded = await project.loadMap('town')
+    const loaded = await project.maps.load('town')
     loaded.hold()
-    await project.saveMap({ ...(loaded.value as GameMap), x: 8 })
+    await project.maps.save('town', { ...(loaded.value as GameMap), x: 8 })
     await new Promise((r) => setTimeout(r, 5))
     expect(heard).toEqual([])
     storage.outside('maps/town.json', townByHand)
@@ -132,7 +132,7 @@ describe('the project', () => {
   it("hears of each file it holds in a group's folder that goes whole", async () => {
     const storage = new MemoryStorage({ 'maps/caves/deep.json': townText, 'maps/caves/lake.json': townText, 'maps/town.json': townText })
     const project = new Project(storage)
-    for (const map of (await project.loadMaps()).values()) map.hold()
+    for (const map of (await project.maps.loadAll()).values()) map.hold()
     const heard: string[] = []
     project.onChange((path) => heard.push(path))
     // Moved to the trash: the server says the folder's path, and nothing of what was in it.
@@ -140,7 +140,7 @@ describe('the project', () => {
     storage.outside('maps/caves', null)
     await new Promise((r) => setTimeout(r, 5))
     expect(heard).toEqual(['maps/caves/deep.json', 'maps/caves/lake.json', 'maps/caves'])
-    expect((await project.loadMap('deep')).value).toBeNull()
+    expect((await project.maps.load('deep')).value).toBeNull()
     expect(project.groupAt('maps/deep')).toBe('')
   })
 
@@ -149,11 +149,11 @@ describe('the project', () => {
     const project = new Project(storage)
     let heard = 0
     project.onCodeChange(() => heard++)
-    const loaded = await project.loadMap('town')
+    const loaded = await project.maps.load('town')
     loaded.hold()
-    await project.saveMap({ ...(loaded.value as GameMap), x: 8 })
+    await project.maps.save('town', { ...(loaded.value as GameMap), x: 8 })
     expect(project.codeRevision).toBe(0)
-    await project.saveSound('jump', emptySound())
+    await project.sounds.save('jump', emptySound())
     expect(project.codeRevision).toBe(1)
     storage.outside('actors/hero.ts', 'export default 1')
     storage.outside('game.js', '')
@@ -204,9 +204,9 @@ describe('the autosave', () => {
     const applied: { name: string; refused: boolean }[] = []
     let busy = false
     const autosave = new Autosave({
-      save: (name) => () => project.saveMap(maps.get(name)!),
+      save: (name) => () => project.maps.save('town', maps.get(name)!),
       reload: async (name, refused) => {
-        const loaded = await project.loadMap(name)
+        const loaded = await project.maps.load(name)
         if (busy || (!refused && autosave.waiting(name))) return false
         if (loaded.same) return true
         const map = loaded.value
@@ -222,7 +222,7 @@ describe('the autosave', () => {
       const file = project.kindOf(path)
       if (file?.kind === 'map') autosave.changed(file.name)
     })
-    for (const [name, map] of await project.loadMaps()) {
+    for (const [name, map] of await project.maps.loadAll()) {
       maps.set(name, map.value as GameMap)
       map.hold()
     }

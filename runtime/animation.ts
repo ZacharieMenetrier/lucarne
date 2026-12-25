@@ -17,10 +17,9 @@
 // still while that actor is frozen (see `frozen` in world.ts); a service's always plays.
 
 import { currentPhase } from './phase'
-import { TICK_RATE } from './game'
 import { Waiting, ownerState, type OwnerState, type Task, type Waitable } from './scripts'
 import { Sprite, type Art } from './sprites'
-import { currentUpdate, time } from './time'
+import { TICK_RATE, currentUpdate, time } from './time'
 
 export interface AnimationOptions {
   /** 1 normal, 2 twice as fast, 0 holds the frame. */

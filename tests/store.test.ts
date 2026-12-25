@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Bitmap } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
 import { parseMap } from '../editor/src/map'
-import { Project, boardBase, soundBase } from '../editor/src/project'
+import { Project, boardBase } from '../editor/src/project'
 import { defaultMeta, serializeMeta, type Sprite } from '../editor/src/sprite'
 import { cameFrom, fitItem, isGameFound, parseGames, parseNews, sortItems, topAuthors, fitLayers, fitSprite, fitTags, freeNames, isFound, isFromStore, itemFiles, licenseText, matchColors, parseIndex, readItem, recolored, isOnlyCode, storeLine, submissionBases, withNeeds, withoutCode, type FitGame, type StoreItem } from '../editor/src/store/store'
 import { DEFAULT_SETTINGS, parseSettings, type GameSettings } from '../runtime/game'
@@ -371,11 +371,11 @@ describe('the license', () => {
   it('goes with the file copied, and goes away with it', async () => {
     const storage = new MemoryStorage({ 'sounds/hop.json': serializeSound(emptySound()) })
     const project = new Project(storage)
-    await project.saveLicense(soundBase('hop'), 'by Ana')
+    await project.saveLicense(project.sounds.base('hop'), 'by Ana')
     await project.saveLicense(boardBase('slime'), 'by Ana')
     await project.copyLicense(boardBase('slime'), boardBase('slime-copy'))
     await project.copyLicense(boardBase('none'), boardBase('none-copy'))
-    await project.deleteSound('hop')
+    await project.sounds.delete('hop')
     await project.deleteSprite('slime')
     expect(storage.text()).toEqual({ 'sprites/slime-copy.license.txt': 'by Ana' })
   })

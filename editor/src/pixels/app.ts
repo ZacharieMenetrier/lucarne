@@ -6,11 +6,12 @@ import { BOARD_GAP, shelfLayout } from '../board'
 import { BRUSH_SIZES, brushOffsets } from '../bitmap'
 import { BOARD_FILE, ICON_SPRITE, PALETTE_FILE, SETTINGS_FILE } from '../../../server/layout.mjs'
 import { colorToCss, hexToColor, isHex } from '../color'
-import { h, openDialog, textField, toast } from '../dialog'
+import { counted, h, openDialog, textField, toast } from '../dialog'
 import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { FramesPanel } from './frames'
 import { icon } from '../icons'
+import { keep, readKept, readKeptJson } from '../kept'
 import { createEditorSwitch, createMenu, currentPage, goTo, openWhenThere } from '../menu'
 import { attachInput } from './input'
 import { PalettePanel } from './palettepanel'
@@ -222,14 +223,12 @@ export class App {
     this.editor.layers = [...project.settings.layers]
     this.editor.defaultLayer = project.settings.defaultLayer
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
-    try {
-      this.onion = localStorage.getItem(ONION_KEY) === '1'
-      const brush = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as Record<string, unknown> | null
-      for (const t of ['pencil', 'eraser'] as const) {
-        const size = brush?.[t]
-        if (typeof size === 'number' && (BRUSH_SIZES as readonly number[]).includes(size)) this.editor.brush[t] = size
-      }
-    } catch {}
+    this.onion = readKept(ONION_KEY) === '1'
+    const brush = readKeptJson(BRUSH_KEY) as Record<string, unknown> | null
+    for (const t of ['pencil', 'eraser'] as const) {
+      const size = brush?.[t]
+      if (typeof size === 'number' && (BRUSH_SIZES as readonly number[]).includes(size)) this.editor.brush[t] = size
+    }
     this.saver = new Autosave({
       save: (key) => {
         // Taken now: the editor's frames go on changing while it is written.
@@ -494,20 +493,11 @@ export class App {
   }
 
   private get lastSprite(): string | null {
-    try {
-      return localStorage.getItem(this.lastKey)
-    } catch {
-      return null
-    }
+    return readKept(this.lastKey)
   }
 
   private set lastSprite(name: string | null) {
-    try {
-      if (name) localStorage.setItem(this.lastKey, name)
-      else localStorage.removeItem(this.lastKey)
-    } catch {
-      // Storage unavailable: not important.
-    }
+    keep(this.lastKey, name || null)
   }
 
   /** Makes a sprite, a tileset or a font active and brings it into view on this page, as the
@@ -722,9 +712,7 @@ export class App {
 
   private toggleOnion() {
     this.onion = !this.onion
-    try {
-      localStorage.setItem(ONION_KEY, this.onion ? '1' : '')
-    } catch {}
+    keep(ONION_KEY, this.onion ? '1' : '')
     // N with the panel closed: it opens, as onion skin shows only there.
     if (this.onion && !this.frames.opened) this.frames.toggle()
     this.render()
@@ -816,9 +804,7 @@ export class App {
     const kept = JSON.stringify(ed.brush)
     if (kept !== this.keptBrush) {
       this.keptBrush = kept
-      try {
-        localStorage.setItem(BRUSH_KEY, kept)
-      } catch {}
+      keep(BRUSH_KEY, kept)
     }
   }
 
@@ -928,7 +914,7 @@ export class App {
       id: a.name,
       marker: 'anim',
       name: a.name,
-      value: `${a.frames.length} frame${a.frames.length === 1 ? '' : 's'}`,
+      value: counted(a.frames.length, 'frame'),
       on: a.name === chosen,
       title: a.name === chosen ? 'Double-click to rename it, on every map' : `Add frames to ${a.name}: click tiles, in turn`,
       choose: () => {

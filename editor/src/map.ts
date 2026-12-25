@@ -23,13 +23,13 @@
 //
 // A tile is [tileset, column, row]: the tileset by its place in "tilesets", then the tile
 // by its column and row in that tileset, and a 4th number when the tile is turned (see
-// `Turn` in runtime/maps.ts; left out when it is not). An animation of a tileset is
+// `Turn` in runtime/tilecodes.ts; left out when it is not). An animation of a tileset is
 // [tileset, "name"], and its turn after when it has one. An autotile tileset's autotile is
 // [tileset] alone: its pieces are worked out as it is drawn (see runtime/autotiles.ts). A cell is its tile, a list of its
 // tiles when it holds more than one (one per layer: grass, a flower over it), or null when
 // it is empty. Each tile is drawn on the layer its tileset gives it (see runtime/layers.ts).
 // "tilesets" lists only the tilesets the map uses. In memory, a tile is a number (see
-// `tileCode` in runtime/maps.ts), a cell's tiles are on the map's planes, and a map's
+// `tileCode` in runtime/tilecodes.ts), a cell's tiles are on the map's planes, and a map's
 // `tilesets` may list more than it uses: the file is written with only those.
 //
 // An actor is its name (actors/<name>.ts), its permanent id, where its feet are, in game
@@ -48,11 +48,12 @@
 //
 // A sprite placed on the map is its name (sprites/<name>.png), where its origin is, in game
 // pixels from the map's top left corner, like an actor's feet, and how it is turned around
-// it when it is (the same numbers as a tile's, see `turnedAround` in runtime/maps.ts): a
+// it when it is (the same numbers as a tile's, see `turnedAround` in runtime/tilecodes.ts): a
 // table, a tree, with no code (see "Placed sprites" in runtime/world.ts). A map without any
 // has no "sprites".
 
-import { ANIMATION, AUTO, TILESET_COLUMNS, animationCode, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, type MapData, type Placement, type SpritePlacement, type Tile } from '../../runtime/maps'
+import { type MapData, type Placement, type SpritePlacement } from '../../runtime/maps'
+import { ANIMATION, AUTO, TILESET_COLUMNS, animationCode, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, type Tile } from '../../runtime/tilecodes'
 import { inlineJson } from './actors'
 import type { Point } from './bitmap'
 

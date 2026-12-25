@@ -22,11 +22,11 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseScreenSettings, readSettings } from '../runtime/screen-settings.mjs'
 import { editBundleManifest, signBundle } from './aab.mjs'
 import { editManifest, newKey, signApk } from './apk.mjs'
+import { readOrNull } from './files.mjs'
+import { screenSettings } from './gamefiles.mjs'
 import { iconFrame, iconPicture } from './icon.mjs'
-import { SETTINGS_FILE } from './layout.mjs'
 import { encodePng } from './png.mjs'
 import { unzip, zipOf } from './zip.mjs'
 
@@ -61,7 +61,7 @@ export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
   const id = appId(name)
   const now = new Date()
   const icon = await gameIcon(gameDir)
-  const { columns, rows } = parseScreenSettings(readSettings((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? null))
+  const { columns, rows } = await screenSettings(gameDir)
   const values = {
     texts: { [PLAYER_ID]: id, [PLAYER_LABEL]: name, [PLAYER_VERSION]: now.toISOString().slice(0, 16).replace('T', ' ') },
     versionCode: Math.floor((now.getTime() - FIRST_DAY) / 60000),
@@ -98,7 +98,7 @@ export function keyPath(gameDir, keys = KEYS_DIR) {
 
 /** The game's key, in the file `file`: made the first time, and never written over. */
 async function gameKey(file, name) {
-  const key = await read(file)
+  const key = await readOrNull(file)
   if (key) return key.toString('utf8')
   const made = newKey(name)
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -119,12 +119,4 @@ async function gameIcon(gameDir) {
     'icon.png': encodePng(iconPicture(frame, big * Math.max(1, Math.floor(ICON_SIZE / big)))),
     'icon_back.png': encodePng({ width: 1, height: 1, data: Buffer.from([0, 0, 0, 255]) }),
   }
-}
-
-/** A file's bytes, or null when there is none. */
-function read(file) {
-  return fs.readFile(file).catch((err) => {
-    if (err.code === 'ENOENT') return null
-    throw err
-  })
 }

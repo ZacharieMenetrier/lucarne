@@ -15,7 +15,6 @@
 
 import type { Session } from '../session'
 import { renderOnChange } from '../model'
-import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { fillSlider, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { GroupList } from '../grouplist'
@@ -23,7 +22,8 @@ import { createEditorSwitch, createMenu, currentPage, goTo, onPage, openMenuAt, 
 import { soundFile, type Instruments, type Recorded } from '../music/instruments'
 import { isPlaying } from '../play/play'
 import { sheet } from '../sheet'
-import { soundBase, type Project } from '../project'
+import { PageThings } from '../pagethings'
+import type { Project } from '../project'
 import { SoundEditor, vary, type Setting, type SoundTool } from './sfx'
 import { SoundGrid } from './soundgrid'
 import { recordSample } from './recorddialog'
@@ -87,7 +87,7 @@ function thumbnail(s: Sound, columns = 8, rows = 8): string {
 export class SoundsPage {
   readonly editor = new SoundEditor()
   /** The game's sounds (sounds/). */
-  readonly own = new Map<string, Sound>()
+  readonly things: PageThings<Sound>
   private readonly root: HTMLElement
   private readonly stage: HTMLElement
   private readonly grid: SoundGrid
@@ -112,8 +112,6 @@ export class SoundsPage {
   private loopStarted = 0
   /** The sliders: each shows its step of the open sound (`at`) and names it. */
   private readonly sliders: { input: HTMLInputElement; at: (s: Sound) => number; name: (i: number) => string }[] = []
-  /** Saves the sounds, by name. */
-  private readonly autosave: Autosave
   private source: AudioBufferSourceNode | null = null
   private frame = 0
   private lastBlip = 0
@@ -126,23 +124,21 @@ export class SoundsPage {
     private readonly session: Session,
     readonly instruments: Instruments,
   ) {
-    this.autosave = new Autosave({
-      save: (name) => {
-        const sound = this.own.get(name)
-        return sound ? () => this.project.saveSound(name, sound) : null
+    this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
+    this.things = new PageThings(project, project.sounds, this.editor, this.status, {
+      open: (name) => this.openSound(name),
+      openFirst: () => this.openSound(this.names()[0] ?? null),
+      show: () => this.render(),
+      reread: (name) => {
+        if (this.editor.name === name && this.loopPlaying) this.play(true)
+        this.thumbOf(name)
       },
-      reload: (name, refused) => this.reloadSound(name, refused),
-      status: (s) => this.setStatus(s),
     })
     this.editor.onEdit = (name) => {
-      this.autosave.edited(name)
+      this.things.edited(name)
       // A loop playing goes on with the sound as it is now.
       if (this.loopPlaying) this.play(true)
     }
-    project.onChange((path) => {
-      const file = project.kindOf(path)
-      if (file?.kind === 'sound') this.autosave.changed(file.name)
-    })
     this.editor.onPlace = (instrument, row, volume) => this.blip(instrument, row, volume)
     renderOnChange(this.editor, () => this.render())
     // The samples came, or one was added or changed.
@@ -152,7 +148,6 @@ export class SoundsPage {
     this.empty = h('div', { className: 'music-empty' },
       h('p', {}, 'No sounds yet.'),
       h('button', { type: 'button', className: 'primary', onclick: () => void this.newSound('') }, 'New sound'))
-    this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
     this.playButton = h('button', { type: 'button', className: 'small icon-btn music-play', title: 'Play (Space)', 'aria-label': 'Play', html: icon('play'), onclick: () => {
       this.playOrStop()
       this.playButton.blur()
@@ -225,23 +220,17 @@ export class SoundsPage {
     this.cardTitle = card.name
     this.length = card.aside
     this.list = new GroupList(h('aside', { className: 'side-list', 'aria-label': 'Sounds' }), project, {
+      ...this.things.inList,
       title: 'Sounds',
-      kind: 'sound',
       example: 'jump',
       empty: 'No sounds yet.',
-      base: soundBase,
-      names: () => this.own.keys(),
       item: (name) => ({ picture: () => this.thumbOf(name) }),
       open: (name) => {
         this.openSound(name)
-        if (lastColumn(this.own.get(name)!) >= 0) this.play()
+        if (lastColumn(this.things.all.get(name)!) >= 0) this.play()
       },
       // A sound starts from another, chosen by listening: a dialog.
       makeIn: (group) => void this.newSound(group),
-      rename: (from, to) => this.rename(from, to),
-      duplicate: (from, to) => this.duplicate(from, to),
-      remove: (name) => this.remove(name),
-      flush: () => this.flush(),
     })
 
     this.root = h('div', { id: 'sounds-page' },
@@ -291,21 +280,14 @@ export class SoundsPage {
 
   /** Reads the game's sounds, then follows the page. */
   async load() {
-    for (const [name, sound] of await this.project.loadSounds()) {
-      if (sound.value instanceof Error) toast(sound.value.message)
-      else {
-        this.own.set(name, sound.value)
-        sound.hold()
-      }
-    }
-    this.autosave.start()
+    await this.things.load()
     onPage((page) => {
       if (page !== 'sounds') {
         this.stop()
         return void this.flush()
       }
       void this.instruments.load()
-      if (!this.editor.sound) this.openSound(this.lastSound ?? this.names()[0] ?? null)
+      if (!this.editor.sound) this.openSound(this.things.last ?? this.names()[0] ?? null)
     })
   }
 
@@ -314,41 +296,18 @@ export class SoundsPage {
   /** Opens a sound on this page, as the Community page's Show does with what it added. */
   showSound(name: string) {
     goTo('sounds')
-    openWhenThere(() => this.has(name), () => this.openSound(name))
+    openWhenThere(() => this.things.all.has(name), () => this.openSound(name))
   }
 
   private names() {
-    return [...this.own.keys()].sort()
-  }
-
-  private has(name: string) {
-    return this.own.has(name)
-  }
-
-  private soundOf(name: string): Sound | null {
-    return this.own.get(name) ?? null
-  }
-
-  private get lastKey() {
-    return `lucarne:last-sound:${this.project.name}`
-  }
-
-  private get lastSound(): string | null {
-    try {
-      const name = localStorage.getItem(this.lastKey)
-      return name && this.has(name) ? name : null
-    } catch {
-      return null
-    }
+    return [...this.things.all.keys()].sort()
   }
 
   private openSound(name: string | null) {
     this.stop()
     if (name !== this.editor.name) this.grid.home()
-    this.editor.open(name, name ? this.soundOf(name) : null)
-    try {
-      if (name) localStorage.setItem(this.lastKey, name)
-    } catch {}
+    this.editor.open(name, name ? (this.things.all.get(name) ?? null) : null)
+    this.things.opened(name)
   }
 
   /** A sound drawn small, as in the list. */
@@ -359,18 +318,6 @@ export class SoundsPage {
   /** A sound drawn larger, for the search (⌘P). */
   closeUp(sound: Sound) {
     return h('span', { className: 'sound-thumb-box', html: thumbnail(sound, 16, 10) })
-  }
-
-  private async add(name: string, sound: Sound): Promise<boolean> {
-    try {
-      await this.project.saveSound(name, sound)
-    } catch (err) {
-      toast(`Could not save: ${(err as Error).message}`)
-      return false
-    }
-    this.own.set(name, sound)
-    this.openSound(name)
-    return true
   }
 
   /**
@@ -412,8 +359,8 @@ export class SoundsPage {
     this.stop()
     if (res !== 'ok') return
     const name = input.value.trim()
-    this.project.putIn(soundBase(name), group)
-    await this.add(name, chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
+    this.project.putIn(this.project.sounds.base(name), group)
+    await this.things.add(name, chosen ? structuredClone(PRESETS.get(chosen)!) : emptySound())
   }
 
   /** The samples, once read: a sound is made of them. In the press: Safari lets sound start only there. */
@@ -432,7 +379,7 @@ export class SoundsPage {
   /** Hear rendered samples at RATE. `ended` is called when playback finishes. */
   listen(data: Float32Array, ended?: () => void) {
     this.stop()
-    const source = this.start(data, 1)
+    const source = this.sourceOf(data)
     this.source = source
     source.onended = () => {
       if (this.source !== source) return
@@ -442,94 +389,9 @@ export class SoundsPage {
     source.start()
   }
 
-  /** Stops what `listen` plays. */
-  silence() {
-    this.stop()
-  }
-
-  private async duplicate(from: string, to: string): Promise<boolean> {
-    await this.flush()
-    const s = this.soundOf(from)
-    if (!s) return false
-    try {
-      await this.project.copyLicense(soundBase(from), soundBase(to))
-    } catch (err) {
-      toast(`Could not duplicate: ${(err as Error).message}`)
-      return false
-    }
-    return this.add(to, structuredClone(s))
-  }
-
-  private async rename(from: string, to: string): Promise<boolean> {
-    await this.flush()
-    const sound = this.own.get(from)
-    if (!sound) return false
-    try {
-      await this.project.saveSound(to, sound)
-      await this.project.copyLicense(soundBase(from), soundBase(to))
-      await this.project.deleteSound(from)
-    } catch (err) {
-      toast(`Could not rename: ${(err as Error).message}`)
-      return false
-    }
-    this.own.delete(from)
-    this.own.set(to, sound)
-    this.editor.renamed(from, to)
-    if (this.editor.name === to) this.openSound(to)
-    else this.render()
-    return true
-  }
-
-  private async remove(name: string): Promise<boolean> {
-    this.autosave.drop(name)
-    try {
-      await this.project.deleteSound(name)
-    } catch (err) {
-      toast(`Could not delete: ${(err as Error).message}`)
-      return false
-    }
-    this.own.delete(name)
-    this.editor.forget(name)
-    if (this.editor.name === name) this.openSound(this.names()[0] ?? null)
-    else this.render()
-    return true
-  }
-
-  // --- Saving -----------------------------------------------------------------
-
   /** Saves the sounds changed, right away. */
   flush() {
-    return this.autosave.flush()
-  }
-
-  /** Reads a sound again (see `Saving.reload`): it may have come, gone, or changed. */
-  private async reloadSound(name: string, refused: boolean) {
-    const loaded = await this.project.loadSound(name)
-    if (this.editor.busy || (!refused && this.autosave.waiting(name))) return false
-    if (loaded.same) return true
-    const sound = loaded.value
-    const own = this.own.get(name)
-    // A file that cannot be read keeps the editor's version, which its next save writes.
-    if (sound instanceof Error) toast(`${sound.message} The editor keeps its version.`)
-    else if (sound === null) {
-      if (own) {
-        this.own.delete(name)
-        this.editor.forget(name)
-        if (this.editor.name === name) this.openSound(this.names()[0] ?? null)
-      }
-    } else if (own) {
-      this.editor.reloaded(name, own, sound)
-      if (this.editor.name === name && this.loopPlaying) this.play(true)
-    } else this.own.set(name, sound)
-    loaded.hold()
-    this.thumbOf(name)
-    if (refused && !(sound instanceof Error)) toast(`The sound “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
-    this.render()
-    return true
-  }
-
-  private setStatus(s: SaveStatus) {
-    showSaveStatus(this.status, s)
+    return this.things.flush()
   }
 
   // --- Editing ------------------------------------------------------------------
@@ -640,7 +502,7 @@ export class SoundsPage {
     // A new audio context: if Safari's sound died since the last one, it plays again (audio.ts).
     renewAudio()
     const ctx = audioContext()
-    const source = this.start(data, 1)
+    const source = this.sourceOf(data)
     this.source = source
     const t0 = ctx.currentTime
     source.start()
@@ -649,11 +511,7 @@ export class SoundsPage {
     }
     // Past its last pixel too, for as long as it rings: it is still heard.
     const { tempo } = s
-    const step = () => {
-      this.grid.play(Math.max(0, ctx.currentTime - t0) * tempo)
-      this.frame = requestAnimationFrame(step)
-    }
-    this.frame = requestAnimationFrame(step)
+    this.follow(() => Math.max(0, ctx.currentTime - t0) * tempo)
   }
 
   /**
@@ -671,7 +529,7 @@ export class SoundsPage {
     if (!goOn) renewAudio()
     const ctx = audioContext()
     const first = loop.start / RATE, round = (loop.data.length - loop.start) / RATE
-    const source = this.start(loop.data, 1)
+    const source = this.sourceOf(loop.data)
     source.loop = true
     source.loopStart = first
     source.loopEnd = loop.data.length / RATE
@@ -682,25 +540,29 @@ export class SoundsPage {
     this.playButton.innerHTML = icon('stop')
     this.playButton.title = 'Stop (Space)'
     const { tempo } = s, length = lastColumn(s) + 1
+    this.follow(() => (Math.max(0, ctx.currentTime - this.loopStarted) * tempo) % length)
+  }
+
+  /** A sound at RATE, ready to start. */
+  private sourceOf(data: Float32Array) {
+    const ctx = audioContext()
+    const source = ctx.createBufferSource()
+    source.buffer = bufferOf(data, RATE)
+    source.connect(ctx.destination)
+    return source
+  }
+
+  /** The playhead goes with what plays, at the column `at` says, until it stops. */
+  private follow(at: () => number) {
     const step = () => {
-      this.grid.play((Math.max(0, ctx.currentTime - this.loopStarted) * tempo) % length)
+      this.grid.play(at())
       this.frame = requestAnimationFrame(step)
     }
     this.frame = requestAnimationFrame(step)
   }
 
-  /** A sound at RATE, ready to start. */
-  private start(data: Float32Array, gain: number) {
-    const ctx = audioContext()
-    const source = ctx.createBufferSource()
-    source.buffer = bufferOf(data, RATE)
-    const g = ctx.createGain()
-    g.gain.value = gain
-    source.connect(g).connect(ctx.destination)
-    return source
-  }
-
-  private stop() {
+  /** Stops what is playing, from here or from the store (`listen`). */
+  stop() {
     cancelAnimationFrame(this.frame)
     this.grid.play(null)
     this.playButton.innerHTML = icon('play')
@@ -720,7 +582,7 @@ export class SoundsPage {
     this.lastBlip = now
     // Never silent: a volume dragged to the bottom is heard going down there.
     const data = renderPixel(i, row, Math.max(2, volume - 3))
-    if (data) this.start(data, 1).start()
+    if (data) this.sourceOf(data).start()
   }
 
   // --- Rendering ------------------------------------------------------------------
@@ -783,7 +645,7 @@ export class SoundsPage {
     const key = this.names().join()
     if (key !== this.listKey) {
       this.listKey = key
-      for (const n of this.thumbs.keys()) if (!this.has(n)) this.thumbs.delete(n)
+      for (const n of this.thumbs.keys()) if (!this.things.all.has(n)) this.thumbs.delete(n)
       this.list.show()
     } else if (name) this.thumbOf(name)
     this.list.mark(name ? [name] : [])
@@ -791,8 +653,8 @@ export class SoundsPage {
 
   /** A row's thumbnail, as its sound is now. */
   private thumbOf(name: string): HTMLElement {
-    const { editor, own, thumbs } = this
-    const sound = name === editor.name && editor.sound ? editor.sound : own.get(name)
+    const { editor, thumbs } = this
+    const sound = name === editor.name && editor.sound ? editor.sound : this.things.all.get(name)
     let thumb = thumbs.get(name)
     if (!thumb) thumbs.set(name, (thumb = h('span', { className: 'sound-thumb-box' })))
     thumb.innerHTML = thumbnail(sound ?? emptySound())

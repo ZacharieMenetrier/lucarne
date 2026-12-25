@@ -187,7 +187,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
       const file = classFile(path)
       if (file) there.add(`${file.kind === 'actor' ? ACTORS_DIR : SERVICES_DIR}/${file.name}`)
     }
-    const maps = [...(await project.loadMaps()).values()].map((m) => {
+    const maps = [...(await project.maps.loadAll()).values()].map((m) => {
       if (m.value instanceof Error) throw m.value
       return m.value
     })
@@ -249,7 +249,7 @@ export function buildStorePage(url: string, project: Project, session: Session, 
   }
   const stop = () => {
     player.stop()
-    sounds.silence()
+    sounds.stop()
     if (playing) showPlaying(playing, false)
     playing = null
   }

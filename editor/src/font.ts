@@ -41,9 +41,11 @@ export function presetFonts(): Promise<PresetFont[]> {
   return presets
 }
 
-/** A line written with a font, stamped from its pixels as the game does, in the page's text color. */
-export function fontSample(sheet: Bitmap, characters = '') {
-  const text = 'The quick brown fox, déjà vu ! 0123'
+/**
+ * A line written with a font, stamped from its pixels as the game does, in the page's text color.
+ * `characters`: those only it has.
+ */
+export function fontSample(sheet: Bitmap, characters = '', text = 'The quick brown fox, déjà vu ! 0123') {
   const src = document.createElement('canvas')
   src.width = sheet.width
   src.height = sheet.height

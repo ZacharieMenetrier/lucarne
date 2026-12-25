@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { codesAt, eraseCell, holdsAnimation, newMap, paintCell, parseMap, reframe, renameAnimation, repairIds, serializeMap, tileOf, tilesAt, type GameMap, type Tile } from '../editor/src/map'
-import { tileCode } from '../runtime/maps'
+import { tileCode } from '../runtime/tilecodes'
 import { UNDO_BYTES } from '../editor/src/history'
 import { openedZoom } from '../editor/src/viewport'
 import { World } from '../editor/src/world/world'

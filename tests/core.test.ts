@@ -596,12 +596,12 @@ describe('reading a whole folder', () => {
       'maps/broken.json': '{',
       'sounds/jump.json': '{"texture":"square","pitch":[40],"volume":[8]}',
     }))
-    const maps = await project.loadMaps()
+    const maps = await project.maps.loadAll()
     expect([...maps.keys()]).toEqual(['broken', 'town'])
     expect(maps.get('broken')!.value).toBeInstanceOf(Error)
     expect((maps.get('broken')!.value as Error).message).toContain('The map "broken" could not be read')
     expect(maps.get('town')!.value).not.toBeInstanceOf(Error)
-    expect([...(await project.loadSounds()).keys()]).toEqual(['jump'])
+    expect([...(await project.sounds.loadAll()).keys()]).toEqual(['jump'])
   })
 })
 

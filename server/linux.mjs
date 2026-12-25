@@ -22,13 +22,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
-import { parseScreenSettings, readSettings, screenSize } from '../runtime/screen-settings.mjs'
+import { screenSize } from '../runtime/screen-settings.mjs'
 import { appId } from './android.mjs'
+import { readOrNull, writeWhole } from './files.mjs'
+import { screenSettings } from './gamefiles.mjs'
 import { iconFrame, iconPicture } from './icon.mjs'
-import { SETTINGS_FILE } from './layout.mjs'
 import { withGame } from './packed.mjs'
 import { encodePng } from './png.mjs'
-import { replaceFile } from './replace.mjs'
 import { TAR_END, tarOf } from './tar.mjs'
 import { unzip } from './zip.mjs'
 
@@ -55,8 +55,7 @@ const ICON_SIZE = 256
 /** The game's program: `webFiles` are its web build's, [path, bytes]. Electron is read from `players`, or downloaded there. */
 export async function linuxApp(gameDir, webFiles, players = PLAYERS_DIR) {
   const name = path.basename(gameDir)
-  const settings = readSettings((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? null)
-  const { width, height } = screenSize(parseScreenSettings(settings))
+  const { width, height } = screenSize(await screenSettings(gameDir))
   const frame = await iconFrame(gameDir)
   const icon = frame ? encodePng(iconPicture(frame, ICON_SIZE)) : await fs.readFile(path.join(here, '../editor/public/icon-192.png'))
 
@@ -81,17 +80,14 @@ async function ownFiles() {
  */
 async function electron(players) {
   const file = path.join(players, ELECTRON_FILE)
-  const kept = await read(file)
+  const kept = await readOrNull(file)
   if (kept) return kept
   const zip = await download()
   const entries = unzip(zip)
     .filter(([name]) => !name.endsWith('/') && name !== 'chrome-sandbox' && name !== 'resources/default_app.asar' && (!name.startsWith('locales/') || name === 'locales/en-US.pak'))
     .map(([name, data]) => [name === 'electron' ? PROGRAM : name, data, data.toString('latin1', 0, 4) === '\x7fELF'])
   const packed = await gzip(tarOf(entries), { level: 9 })
-  await fs.mkdir(players, { recursive: true })
-  const tmp = `${file}.${process.pid}.tmp`
-  await fs.writeFile(tmp, packed)
-  await replaceFile(tmp, file)
+  await writeWhole(file, packed)
   return packed
 }
 
@@ -142,12 +138,4 @@ exec "$player/${PROGRAM}" --ozone-platform=x11 $sandbox
   const out = Buffer.alloc(SCRIPT_SIZE, '\n')
   if (out.write(text, 'utf8') !== Buffer.byteLength(text)) throw new Error('The Linux script is longer than its place.')
   return out
-}
-
-/** A file's bytes, or null when there is none. */
-function read(file) {
-  return fs.readFile(file).catch((err) => {
-    if (err.code === 'ENOENT') return null
-    throw err
-  })
 }

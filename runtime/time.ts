@@ -9,7 +9,8 @@
 // starts before the scripts it wakes, so what a script does (a move, a door) belongs to that
 // update, drawn the same way (see "Motion" in world.ts).
 
-import { TICK_RATE } from './game'
+/** Updates per second. */
+export const TICK_RATE = 60
 
 /** The update under way, or the last one done: 0 before the first. */
 let update = 0

@@ -25,6 +25,7 @@
 // `emptyWorld` takes the actors out and keeps the rest: the World page runs the game's code to
 // draw its actors, then lets them go (a large game's thousands).
 
+import { followCameras, resetCameras, settleCameras, startCameras } from './camera'
 import { DEFAULT_SETTINGS, screenSize, type GameSettings } from './game'
 import { setFonts, type FontData } from './fonts'
 import { setTexts } from './texts'
@@ -49,7 +50,7 @@ import { setSprites, type SpriteData } from './sprites'
 import { setTags } from './tags'
 import { resetScripts, wakeScripts } from './scripts'
 import { resetTime } from './time'
-import { endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, settleCamera, startUpdate } from './world'
+import { endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, startUpdate } from './world'
 
 /** Everything a game is besides its code, as the editor reads it from the game folder. */
 export interface GameData {
@@ -96,6 +97,7 @@ export function loadGame(data: GameData = {}, seed = 0) {
   setPhase('idle')
   resetScripts()
   resetWorld()
+  resetCameras()
   resetActorClasses()
   resetServices()
   resetTime()
@@ -153,7 +155,7 @@ export function startGame() {
     createServices()
     placeActors()
   })
-  settleCamera()
+  settleCameras()
   recordGame()
 }
 
@@ -175,8 +177,10 @@ export async function playGame(data: GameData, load: () => Promise<GameModule>, 
 /** One update (see the top of this file). Returns false when `game.restart()` ended it. */
 export function updateGame(): boolean {
   startUpdate()
+  startCameras()
   const ok = inPhase('update', () => {
     if (!wakeScripts()) return false
+    followCameras()
     endWorldUpdate()
     return true
   })
@@ -195,6 +199,7 @@ export function drawGame(alpha: number) {
 export function emptyWorld() {
   resetScripts()
   resetWorld()
+  resetCameras()
   resetPictures()
 }
 

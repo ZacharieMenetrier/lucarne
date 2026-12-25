@@ -35,15 +35,14 @@
 // game with a type error never plays (see build.mjs).
 
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { listFiles } from './gamefiles.mjs'
-import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, SHADERS_DIR, TEXTS_FILE, TEXT_EXTENSION, TEXT_TYPES_FILE, TILES_DIR, TSCONFIG_FILE, TYPES_FILE, shaderIn } from './layout.mjs'
-import { replaceFile } from './replace.mjs'
+import { writeWhole } from './files.mjs'
+import { shaderFiles, tilesetNames } from './gamefiles.mjs'
+import { ENGINE_AGENTS_FILE, ENGINE_RENDER_FILE, RENDER_FILE, ENGINE_SHADERS_DIR, GAME_AGENTS_FILE, GAME_CLAUDE_FILE, GUIDE_DIR, SETTINGS_FILE, TEXTS_FILE, TEXT_EXTENSION, TEXT_TYPES_FILE, TSCONFIG_FILE, TYPES_FILE, shaderIn } from './layout.mjs'
 import { NO_TEXTS, parseTexts, textErrors, textsTypes } from './texts.mjs'
 import { PRELUDE, parseShader, replacingErrors, shadersType } from './shaders.mjs'
 
@@ -131,12 +130,6 @@ function namesOf(raw, key, max, fallback) {
   return names.length ? [...new Set(names)] : [fallback]
 }
 
-/** The game's tilesets, sorted: tiles/<name>.png, in a group or not. */
-async function tilesetsOf(gameDir) {
-  const names = (await listFiles(gameDir, TILES_DIR)).map((n) => path.posix.basename(n))
-  return names.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)).filter((n) => !n.includes("'")).sort()
-}
-
 /** The engine's own .glsl files, [name, text], sorted by name. */
 async function engineShaders() {
   const names = (await fsp.readdir(ENGINE_SHADERS)).filter((n) => n.endsWith('.glsl')).sort()
@@ -145,8 +138,7 @@ async function engineShaders() {
 
 /** The game's, in any folders of shaders/, [name, text, file], those in none first. */
 async function ownShaders(gameDir) {
-  const files = (await listFiles(gameDir, SHADERS_DIR)).filter((n) => n.endsWith('.glsl')).map((n) => `${SHADERS_DIR}/${n}`)
-  return Promise.all(files.map(async (file) => [shaderIn(file), await fsp.readFile(path.join(gameDir, file), 'utf8'), file]))
+  return Promise.all((await shaderFiles(gameDir)).map(async (file) => [shaderIn(file), await fsp.readFile(path.join(gameDir, file), 'utf8'), file]))
 }
 
 /**
@@ -214,7 +206,7 @@ export async function gameTypes(gameDir) {
     .replace(TAG_TYPE, `type Tag = ${union(namesOf(raw, 'tags', 32, 'solid'))};`)
     .replace(LAYER_TYPE, `type Layer = ${union(namesOf(raw, 'layers', 16, 'main'))};`)
     // A game with no tileset has no tile to set.
-    .replace(TILESET_TYPE, `type Tileset = ${union(await tilesetsOf(gameDir)) || 'never'};`)
+    .replace(TILESET_TYPE, `type Tileset = ${union(await tilesetNames(gameDir)) || 'never'};`)
     .replace(SHADERS_TYPE, shadersType(await gameShaders(gameDir)))
     .replace(RENDER_VALUES_TYPE, renderValuesType(fs.existsSync(path.join(gameDir, RENDER_FILE))))
 }
@@ -281,20 +273,12 @@ async function seedGameFile(gameDir, name, text) {
   }
 }
 
-/** Writes each [path, text] into the game folder when it differs, whole (a temporary file renamed). */
+/** Writes each [path, text] into the game folder when it differs. */
 async function writeFiles(gameDir, files) {
   for (const [name, text] of files) {
     const file = path.join(gameDir, name)
     const before = await fsp.readFile(file, 'utf8').catch(() => null)
-    if (before === text) continue
-    await fsp.mkdir(path.dirname(file), { recursive: true })
-    const tmp = path.join(path.dirname(file), `.${path.basename(name)}.${randomUUID()}.tmp`)
-    try {
-      await fsp.writeFile(tmp, text)
-      await replaceFile(tmp, file)
-    } finally {
-      await fsp.rm(tmp, { force: true })
-    }
+    if (before !== text) await writeWhole(file, text)
   }
 }
 

@@ -44,10 +44,44 @@ const FADE = 0.005
 /** Seconds over which a loop fades out: it is cut anywhere, not where it is quiet. */
 const LOOP_FADE = 0.1
 
-interface Playing {
-  source: AudioBufferSourceNode
-  gain: GainNode
-  pan: StereoPannerNode
+/** Seconds a sound takes to glide to a new place: over an update, so that one following a running actor does. */
+const GLIDE = 0.016
+
+/** A sound this machine hears now, at a volume (0 to 1) and a place left or right (-1 to 1). */
+class Playing {
+  readonly source: AudioBufferSourceNode
+  private readonly gain: GainNode
+  private readonly panner: StereoPannerNode
+
+  /** Starts it; `loopStart`, in seconds: over and over, from there to its end. */
+  constructor(buffer: AudioBuffer, volume: number, pan: number, loopStart?: number) {
+    const ctx = audioContext()
+    this.source = ctx.createBufferSource()
+    this.source.buffer = buffer
+    if (loopStart !== undefined) {
+      this.source.loop = true
+      this.source.loopStart = loopStart
+      this.source.loopEnd = buffer.duration
+    }
+    this.gain = ctx.createGain()
+    this.gain.gain.value = volume
+    this.panner = ctx.createStereoPanner()
+    this.panner.pan.value = pan
+    this.source.connect(this.gain).connect(this.panner).connect(soundsChannel())
+    this.source.start()
+  }
+
+  move(volume: number, pan: number) {
+    const t = this.gain.context.currentTime
+    this.gain.gain.setTargetAtTime(volume, t, GLIDE)
+    this.panner.pan.setTargetAtTime(pan, t, GLIDE)
+  }
+
+  /** Fades it out from its volume as it is (a sound far off is quiet), never from full. */
+  end(seconds: number) {
+    fade(this.gain, 0, seconds)
+    this.source.stop(this.gain.context.currentTime + seconds)
+  }
 }
 
 /** A loop as a machine hears it: the sound's name, its volume (0 to 1) and its place (-1 to 1). */
@@ -141,20 +175,11 @@ export class Sound {
   sound(volume: number, pan: number) {
     this.make()
     if (!this.takes.length) return
-    const ctx = audioContext()
     this.stop()
     const i = this.pick()
-    const source = ctx.createBufferSource()
-    source.buffer = this.buffers[i] ??= bufferOf(this.takes[i], RATE)
-    const gain = ctx.createGain()
-    gain.gain.value = volume
-    const panner = ctx.createStereoPanner()
-    panner.pan.value = pan
-    source.connect(gain).connect(panner).connect(soundsChannel())
-    source.start()
-    const p: Playing = { source, gain, pan: panner }
+    const p = new Playing((this.buffers[i] ??= bufferOf(this.takes[i], RATE)), volume, pan)
     // Only if it is still this take: one cut short ends after the take that replaced it began.
-    source.onended = () => {
+    p.source.onended = () => {
       if (this.playing === p) this.playing = null
     }
     this.playing = p
@@ -162,12 +187,7 @@ export class Sound {
 
   /** @internal It rings on, somewhere else (an actor it follows moved). */
   move(volume: number, pan: number) {
-    const p = this.playing
-    if (!p) return
-    const t = p.gain.context.currentTime
-    // Over an update, so that a sound following a running actor glides.
-    p.gain.gain.setTargetAtTime(volume, t, 0.016)
-    p.pan.pan.setTargetAtTime(pan, t, 0.016)
+    this.playing?.move(volume, pan)
   }
 
   /** @internal This machine hears it over and over from now on, or goes on hearing it, from there. */
@@ -176,9 +196,7 @@ export class Sound {
     this.loopHeard = { volume, pan }
     if (this.loopPlaying) {
       if (was && was.volume === volume && was.pan === pan) return
-      const t = this.loopPlaying.gain.context.currentTime
-      this.loopPlaying.gain.gain.setTargetAtTime(volume, t, 0.016)
-      this.loopPlaying.pan.pan.setTargetAtTime(pan, t, 0.016)
+      this.loopPlaying.move(volume, pan)
     } else if (this.loopMade) this.startLoop(this.loopMade)
     else if (this.loopMade === undefined) makeLoop(this)
   }
@@ -191,39 +209,20 @@ export class Sound {
 
   private startLoop({ buffer, start }: { buffer: AudioBuffer; start: number }) {
     const { volume, pan } = this.loopHeard!
-    const ctx = audioContext()
-    const source = ctx.createBufferSource()
-    source.buffer = buffer
-    source.loop = true
-    source.loopStart = start
-    source.loopEnd = buffer.duration
-    const gain = ctx.createGain()
-    gain.gain.value = volume
-    const panner = ctx.createStereoPanner()
-    panner.pan.value = pan
-    source.connect(gain).connect(panner).connect(soundsChannel())
-    source.start()
-    this.loopPlaying = { source, gain, pan: panner }
+    this.loopPlaying = new Playing(buffer, volume, pan, start)
   }
 
   /** @internal Its loop is not heard any more. */
   endLoop() {
     this.loopHeard = null
-    const p = this.loopPlaying
-    if (!p) return
+    this.loopPlaying?.end(LOOP_FADE)
     this.loopPlaying = null
-    fade(p.gain, 0, LOOP_FADE)
-    p.source.stop(p.gain.context.currentTime + LOOP_FADE)
   }
 
   /** @internal Stops it if it is playing. */
   stop() {
-    const p = this.playing
-    if (!p) return
+    this.playing?.end(FADE)
     this.playing = null
-    // From its volume as it is (a sound far off is quiet), never from full.
-    fade(p.gain, 0, FADE)
-    p.source.stop(p.gain.context.currentTime + FADE)
   }
 
   /** Any take but the last one played. */

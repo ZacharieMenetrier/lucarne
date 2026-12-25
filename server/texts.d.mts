@@ -13,6 +13,7 @@ export interface TextsFile {
 export const FORMS: string[]
 export const NO_TEXTS: Readonly<TextsFile>
 export function isLanguage(tag: unknown): boolean
+export function saidIn(words: Words): string[]
 export function valuesIn(words: Words): string[]
 export function isWritten(words: Words | undefined): boolean
 export function parseTexts(text: string): TextsFile

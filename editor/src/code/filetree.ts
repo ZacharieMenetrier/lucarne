@@ -3,7 +3,7 @@
 // typed with "/" are made. What happens to the files is the page's (FileTreeHost).
 
 import { CODE_DIR, RENDER_FILE, isInCode } from '../../../server/layout.mjs'
-import { h } from '../dialog'
+import { counted, h } from '../dialog'
 import type { MenuAction } from '../menu'
 import { DELETE_KEY, RENAME_KEY, Tree, type TreeItem } from '../tree'
 import { codeTree, droppedIn, outermost, parentOf, pathError, takenOver, typedPath, type CodeFile, type CodeFolder } from './code'
@@ -99,7 +99,7 @@ export class FileTree {
       says: `${base} ${errors}`,
       after: () => [
         ...(base ? [h('span', { className: 'code-base' }, 'base')] : []),
-        ...(errors ? [h('span', { className: 'code-count', title: `${errors} error${errors === 1 ? '' : 's'}` }, String(errors))] : []),
+        ...(errors ? [h('span', { className: 'code-count', title: counted(errors, 'error') }, String(errors))] : []),
       ],
     }
   }

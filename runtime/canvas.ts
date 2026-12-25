@@ -7,7 +7,7 @@
 // those need WebGL2.
 
 import type { Rgba } from './colors'
-import { MIRRORED, type Turn } from './maps'
+import { MIRRORED, type Turn } from './tilecodes'
 import type { Blend, Keep, Painter, Quad, Surface } from './paint'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -109,7 +109,7 @@ const COS = [1, 0, -1, 0]
 const SIN = [0, 1, 0, -1]
 
 /**
- * Draws a part of a picture on a canvas, turned (see `Turn` in maps.ts) inside the rectangle
+ * Draws a part of a picture on a canvas, turned (see `Turn` in tilecodes.ts) inside the rectangle
  * it goes to: a sprite is only ever mirrored, a tile also turned (it is square, so it stays in
  * its cell). The editor draws maps with it too.
  */

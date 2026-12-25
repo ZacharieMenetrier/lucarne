@@ -46,18 +46,13 @@ export function enablePages(server: boolean, found: Plugin[]) {
   document.body.dataset.page = currentPage()
 }
 
+/** The pages there are only with the server of `lucarne dev`. */
+const SERVER_PAGES: readonly Page[] = ['code', 'build', 'plugins', 'plugin']
+
 export function currentPage(): Page {
-  if (location.hash === PAGES.settings) return 'settings'
-  if (location.hash === PAGES.world) return 'world'
-  if (location.hash === PAGES.music) return 'music'
-  if (location.hash === PAGES.sounds) return 'sounds'
-  if (location.hash === PAGES.texts) return 'texts'
-  if (location.hash === PAGES.code && serverPages) return 'code'
-  if (location.hash === PAGES.store) return 'store'
-  if (location.hash === PAGES.build && serverPages) return 'build'
-  if (location.hash === PAGES.plugins && serverPages) return 'plugins'
-  if (location.hash.startsWith(PAGES.plugin) && serverPages) return currentPlugin() ? 'plugin' : 'plugins'
-  return 'editor'
+  if (serverPages && location.hash.startsWith(PAGES.plugin)) return currentPlugin() ? 'plugin' : 'plugins'
+  const page = (Object.keys(PAGES) as Page[]).find((p) => location.hash === PAGES[p]) ?? 'editor'
+  return serverPages || !SERVER_PAGES.includes(page) ? page : 'editor'
 }
 
 /** The name of the plugin shown, or null. */

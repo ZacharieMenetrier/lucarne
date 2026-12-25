@@ -18,7 +18,6 @@
 
 import type { Session } from '../session'
 import { renderOnChange } from '../model'
-import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { confirmDialog, h, openDialog, toast } from '../dialog'
 import { icon } from '../icons'
 import { GroupList } from '../grouplist'
@@ -30,7 +29,8 @@ import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, o
 import { isPlaying } from '../play/play'
 import { sheet } from '../sheet'
 import { singTake } from './singdialog'
-import { songBase, type Project } from '../project'
+import { PageThings } from '../pagethings'
+import type { Project } from '../project'
 import {
   MAX_TEMPO,
   MIN_TEMPO,
@@ -77,16 +77,14 @@ export class MusicPage {
   private readonly selbar: HTMLElement
   private singing = false
   /** The game's songs (songs/). */
-  readonly songs = new Map<string, Song>()
-  /** Saves the songs, by name. */
-  private readonly autosave: Autosave
+  readonly things: PageThings<Song>
   private renderTimer = 0
   private frame = 0
   private listKey = ''
   private songsKey: string | null = null
 
   constructor(
-    private readonly project: Project,
+    project: Project,
     private readonly session: Session,
   ) {
     this.instruments = new Instruments(project)
@@ -95,24 +93,23 @@ export class MusicPage {
       this.refreshSound()
     })
     this.editor.isDrum = (name) => this.instruments.isDrum(name)
-    this.autosave = new Autosave({
-      save: (name) => {
-        const song = this.songs.get(name)
-        return song ? () => this.project.saveSong(name, song) : null
+    this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
+    this.things = new PageThings(project, project.songs, this.editor, this.status, {
+      open: (name) => this.openSong(name),
+      openFirst: () => this.openSong(this.firstSong),
+      show: () => this.renderLists(),
+      reread: (name) => {
+        if (this.editor.name === name) this.refreshSound()
       },
-      reload: (name, refused) => this.reloadSong(name, refused),
-      status: (s) => this.setStatus(s),
     })
     this.editor.onEdit = (name) => {
-      this.autosave.edited(name)
+      this.things.edited(name)
       this.refreshSound()
     }
     let instrumentsTimer = 0
     project.onChange((path) => {
-      const file = project.kindOf(path)
-      if (file?.kind === 'song') this.autosave.changed(file.name)
       // The recordings are read once the page has shown (see `load`): then again, in one go.
-      else if (file?.kind === 'instrument' && this.instruments.wanted) {
+      if (project.kindOf(path)?.kind === 'instrument' && this.instruments.wanted) {
         clearTimeout(instrumentsTimer)
         instrumentsTimer = window.setTimeout(() => void this.instruments.loadOwn(), 100)
       }
@@ -120,21 +117,15 @@ export class MusicPage {
     renderOnChange(this.editor, () => this.render())
 
     this.grid = new SongGrid(this)
-    this.status = h('span', { className: 'save-status', 'data-status': 'saved' }, 'Saved')
     this.instrumentList = h('div', { className: 'world-list' })
     this.songList = new GroupList(h('aside', { className: 'side-list song-list', 'aria-label': 'Songs' }), project, {
+      ...this.things.inList,
       title: 'Songs',
-      kind: 'song',
       example: 'town',
       empty: 'A song is notes played by instruments, in a loop.',
-      base: songBase,
-      names: () => this.songs.keys(),
       open: (name) => this.openSong(name),
-      make: (name) => this.newSong(name),
-      rename: (from, to) => this.renameSong(from, to),
-      duplicate: (from, to) => this.duplicateSong(from, to),
-      remove: (name) => this.deleteSong(name),
-      flush: () => this.flush(),
+      // A first instrument, to paint notes right away.
+      make: (name) => this.things.add(name, { tempo: 120, time: DEFAULT_TIME, instruments: [{ instrument: 'flute', notes: [] }] }),
     })
     this.empty = h('div', { className: 'music-empty' },
       h('p', {}, 'No songs yet.'),
@@ -229,21 +220,14 @@ export class MusicPage {
 
   /** Reads the songs and the instruments, then follows the page. */
   async load() {
-    for (const [name, song] of await this.project.loadSongs()) {
-      if (song.value instanceof Error) toast(song.value.message)
-      else {
-        this.songs.set(name, song.value)
-        song.hold()
-      }
-    }
-    this.autosave.start()
+    await this.things.load()
     onPage((page) => {
       if (page !== 'music') {
         this.stop()
         return void this.flush()
       }
       void this.readInstruments()
-      if (!this.editor.song) this.openSong(this.lastSong ?? [...this.songs.keys()][0] ?? null)
+      if (!this.editor.song) this.openSong(this.things.last ?? this.firstSong)
       this.grid.fit()
     })
   }
@@ -253,7 +237,7 @@ export class MusicPage {
   /** Opens a song on this page, as the Community page's Show does with what it added. */
   showSong(name: string) {
     goTo('music')
-    openWhenThere(() => this.songs.has(name), () => this.openSong(name))
+    openWhenThere(() => this.things.all.has(name), () => this.openSong(name))
   }
 
   /** Shows one of the game's instruments, for the search (⌘P): heard, and selected in the song
@@ -262,7 +246,7 @@ export class MusicPage {
     goTo('music')
     const at = (song: Song | null | undefined) => song?.instruments.findIndex((p) => p.instrument === name) ?? -1
     if (at(this.editor.song) < 0) {
-      const found = [...this.songs].find(([, song]) => at(song) >= 0)
+      const found = [...this.things.all].find(([, song]) => at(song) >= 0)
       if (found) this.openSong(found[0])
     }
     this.editor.select(at(this.editor.song))
@@ -270,25 +254,14 @@ export class MusicPage {
     this.listen(name)
   }
 
-  private get lastKey() {
-    return `lucarne:last-song:${this.project.name}`
-  }
-
-  private get lastSong(): string | null {
-    try {
-      const name = localStorage.getItem(this.lastKey)
-      return name && this.songs.has(name) ? name : null
-    } catch {
-      return null
-    }
+  private get firstSong(): string | null {
+    return [...this.things.all.keys()][0] ?? null
   }
 
   private openSong(name: string | null) {
     this.stop()
-    this.editor.open(name, name ? (this.songs.get(name) ?? null) : null)
-    try {
-      if (name) localStorage.setItem(this.lastKey, name)
-    } catch {}
+    this.editor.open(name, name ? (this.things.all.get(name) ?? null) : null)
+    this.things.opened(name)
     this.grid.sx = 0
     this.renderLists()
     // Shown first (a first song): the canvas has its size to center in.
@@ -297,103 +270,9 @@ export class MusicPage {
     this.grid.draw()
   }
 
-  private async newSong(name: string) {
-    // A first instrument, to paint notes right away.
-    const song: Song = { tempo: 120, time: DEFAULT_TIME, instruments: [{ instrument: 'flute', notes: [] }] }
-    try {
-      await this.project.saveSong(name, song)
-    } catch (err) {
-      return toast(`Could not create: ${(err as Error).message}`)
-    }
-    this.songs.set(name, song)
-    this.openSong(name)
-  }
-
-  private async renameSong(from: string, to: string): Promise<boolean> {
-    await this.flush()
-    const song = this.songs.get(from)
-    if (!song) return false
-    try {
-      await this.project.saveSong(to, song)
-      await this.project.copyLicense(songBase(from), songBase(to))
-      await this.project.deleteSong(from)
-    } catch (err) {
-      toast(`Could not rename: ${(err as Error).message}`)
-      return false
-    }
-    this.songs.delete(from)
-    this.songs.set(to, song)
-    this.editor.renamed(from, to)
-    if (this.editor.name === to) this.openSong(to)
-    else this.renderLists()
-    return true
-  }
-
-  private async duplicateSong(from: string, name: string): Promise<boolean> {
-    await this.flush()
-    const song = structuredClone(this.songs.get(from))
-    if (!song) return false
-    try {
-      await this.project.saveSong(name, song)
-      await this.project.copyLicense(songBase(from), songBase(name))
-    } catch (err) {
-      toast(`Could not duplicate: ${(err as Error).message}`)
-      return false
-    }
-    this.songs.set(name, song)
-    this.openSong(name)
-    return true
-  }
-
-  private async deleteSong(name: string): Promise<boolean> {
-    this.autosave.drop(name)
-    try {
-      await this.project.deleteSong(name)
-    } catch (err) {
-      toast(`Could not delete: ${(err as Error).message}`)
-      return false
-    }
-    this.songs.delete(name)
-    this.editor.forget(name)
-    if (this.editor.name === name) this.openSong([...this.songs.keys()][0] ?? null)
-    else this.renderLists()
-    return true
-  }
-
-  // --- Saving -----------------------------------------------------------------
-
   /** Saves the songs changed, right away. */
   flush() {
-    return this.autosave.flush()
-  }
-
-  /** Reads a song again (see `Saving.reload`): it may have come, gone, or changed. */
-  private async reloadSong(name: string, refused: boolean) {
-    const loaded = await this.project.loadSong(name)
-    if (this.editor.busy || (!refused && this.autosave.waiting(name))) return false
-    if (loaded.same) return true
-    const song = loaded.value
-    const own = this.songs.get(name)
-    // A file that cannot be read keeps the editor's version, which its next save writes.
-    if (song instanceof Error) toast(`${song.message} The editor keeps its version.`)
-    else if (song === null) {
-      if (own) {
-        this.songs.delete(name)
-        this.editor.forget(name)
-        if (this.editor.name === name) this.openSong([...this.songs.keys()][0] ?? null)
-      }
-    } else if (own) {
-      this.editor.reloaded(name, own, song)
-      if (this.editor.name === name) this.refreshSound()
-    } else this.songs.set(name, song)
-    loaded.hold()
-    if (refused && !(song instanceof Error)) toast(`The song “${name}” changed on disk while you edited it: it is as on disk now. Undo (⌘Z) to bring your change back.`)
-    this.renderLists()
-    return true
-  }
-
-  private setStatus(s: SaveStatus) {
-    showSaveStatus(this.status, s)
+    return this.things.flush()
   }
 
   // --- Instruments -------------------------------------------------------------
@@ -673,7 +552,7 @@ export class MusicPage {
   private render() {
     const ed = this.editor
     const hasSong = !!ed.song
-    this.empty.hidden = this.songs.size > 0
+    this.empty.hidden = this.things.all.size > 0
     this.grid.canvas.hidden = !hasSong
     this.tools.hidden = !hasSong
     this.card.hidden = !hasSong
@@ -746,7 +625,7 @@ export class MusicPage {
   private renderLists() {
     const ed = this.editor
     const song = ed.song
-    const songs = [...this.songs.keys()].sort().join()
+    const songs = [...this.things.all.keys()].sort().join()
     if (songs !== this.songsKey) {
       this.songsKey = songs
       this.songList.show()

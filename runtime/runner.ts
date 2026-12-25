@@ -12,11 +12,11 @@
 // restart (`game.restart()`): between two updates, the runner starts the game again, which
 // imports its code anew.
 
-import { TICK_RATE } from './game'
 import { drawGame, emptyWorld, updateGame } from './engine'
 import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net/net'
 import { attachScreen, paintPicture, painterOf } from './frame'
 import type { Painter } from './paint'
+import { TICK_RATE } from './time'
 import { placeSprites, showWorld } from './world'
 import { resetMaps } from './maps'
 import { LETTER_BUTTONS, checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'

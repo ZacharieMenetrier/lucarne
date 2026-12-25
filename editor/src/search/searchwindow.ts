@@ -10,10 +10,11 @@ import type { CodePage } from '../code/codepage'
 import { h, textField } from '../dialog'
 import { fontSample } from '../font'
 import { icon } from '../icons'
+import { keepJson, readKeptList } from '../kept'
 import { currentPage } from '../menu'
 import type { MusicPage } from '../music/musicpage'
 import type { App } from '../pixels/app'
-import { boardBase, mapBase, songBase, soundBase, type Project } from '../project'
+import { boardBase, type Project } from '../project'
 import type { SoundsPage } from '../sounds/sfxpage'
 import type { TextsPage } from '../texts/textspage'
 import { fontKey, tilesetKey, type Sprite } from '../sprite'
@@ -51,9 +52,9 @@ export function enableSearch(project: Project, pages: Pages) {
   /** Everything in the game the pages hold now, by file. */
   const files = () => [
     ...[...app.editor.sprites.keys()].map((name) => `${boardBase(name)}.png`),
-    ...[...world.world.maps.keys()].map((name) => `${mapBase(name)}.json`),
-    ...[...music.songs.keys()].map((name) => `${songBase(name)}.json`),
-    ...[...sounds.own.keys()].map((name) => `${soundBase(name)}.json`),
+    ...[...world.world.maps.keys()].map((name) => `${project.maps.base(name)}.json`),
+    ...[...music.things.all.keys()].map((name) => `${project.songs.base(name)}.json`),
+    ...[...sounds.things.all.keys()].map((name) => `${project.sounds.base(name)}.json`),
     ...(code?.paths() ?? []),
   ]
 
@@ -62,9 +63,9 @@ export function enableSearch(project: Project, pages: Pages) {
     const at = (base: (name: string) => string, name: string | null, ending: string) => name && `${base(name)}.${ending}`
     switch (currentPage()) {
       case 'editor': return at(boardBase, app.editor.active, 'png')
-      case 'world': return at(mapBase, world.world.active, 'json')
-      case 'music': return at(songBase, music.editor.name, 'json')
-      case 'sounds': return at(soundBase, sounds.editor.name, 'json')
+      case 'world': return at(project.maps.base, world.world.active, 'json')
+      case 'music': return at(project.songs.base, music.editor.name, 'json')
+      case 'sounds': return at(project.sounds.base, sounds.editor.name, 'json')
       case 'code': return code?.shownPath ?? null
       default: return null
     }
@@ -103,7 +104,7 @@ export function enableSearch(project: Project, pages: Pages) {
       case 'font': {
         const sprite = app.editor.sprites.get(boardName(thing))?.sprite
         if (!sprite) return null
-        if (thing.kind === 'font') return fitted(fontSample(sprite.frames[0], 'Aa'))
+        if (thing.kind === 'font') return fitted(fontSample(sprite.frames[0], sprite.meta.characters, 'Aa'))
         return thing.kind === 'tileset' ? tilesetPreview(sprite) : spritePreview(sprite)
       }
       case 'map': {
@@ -113,11 +114,11 @@ export function enableSearch(project: Project, pages: Pages) {
         return mapPreview(map, art, project.settings.tileSize, project.settings)
       }
       case 'song': {
-        const song = music.songs.get(thing.name)
+        const song = music.things.all.get(thing.name)
         return song ? songPreview(song) : null
       }
       case 'sound': {
-        const sound = sounds.own.get(thing.name)
+        const sound = sounds.things.all.get(thing.name)
         return sound ? sounds.closeUp(sound) : null
       }
       case 'words': return textPreview(texts.texts.get(thing.name)?.first ?? '')
@@ -149,19 +150,8 @@ export function enableSearch(project: Project, pages: Pages) {
   }
 
   const recentKey = `lucarne:recent:${project.name}`
-  const readRecent = (): string[] => {
-    try {
-      const kept: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]')
-      return Array.isArray(kept) ? kept.filter((path) => typeof path === 'string') : []
-    } catch {
-      return []
-    }
-  }
-  const remember = (path: string) => {
-    try {
-      localStorage.setItem(recentKey, JSON.stringify(opened(readRecent(), path)))
-    } catch {}
-  }
+  const readRecent = () => readKeptList(recentKey)
+  const remember = (path: string) => keepJson(recentKey, opened(readRecent(), path))
 
   openSearch = () => {
     const now = openNow()

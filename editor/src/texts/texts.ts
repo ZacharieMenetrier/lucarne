@@ -3,7 +3,7 @@
 // text before and after. No DOM here: textspage.ts shows it. The actors on the maps say texts by
 // their names, which the World page picks here (`choices`) and which follow a text renamed (`onRenamed`).
 
-import { FORMS, NO_TEXTS, isLanguage, isWritten, parseTexts, serializeTexts, valuesIn, type TextsFile, type Words } from '../../../server/texts.mjs'
+import { FORMS, NO_TEXTS, isLanguage, isWritten, parseTexts, saidIn, serializeTexts, valuesIn, type TextsFile, type Words } from '../../../server/texts.mjs'
 import { nameError, nameFromFile, uniqueName } from '../../../server/names.mjs'
 import { History, type TextChange } from '../history'
 import { Model } from '../model'
@@ -187,7 +187,7 @@ export class TextsEditor extends Model {
   }
 
   renameSection(from: string, to: string) {
-    this.change((f) => void (f.sections.find((s) => s.title === from)!.title = to))
+    this.change((f) => void (titled(f, from).title = to))
   }
 
   /** Sections go with the texts in them. */
@@ -236,7 +236,7 @@ export class TextsEditor extends Model {
   addText(name: string, section: string, before: string | null = null) {
     this.change((f) => {
       f.texts[name] = {}
-      const { names } = f.sections.find((s) => s.title === section)!
+      const { names } = titled(f, section)
       names.splice(placeIn(names, before), 0, name)
     })
   }
@@ -247,7 +247,7 @@ export class TextsEditor extends Model {
       f.texts[to] = f.texts[from]
       if (f.about[from]) f.about[to] = f.about[from]
       forget(f, from)
-      const { names } = f.sections.find((s) => s.names.includes(from))!
+      const names = namesWith(f, from)
       names[names.indexOf(from)] = to
     }, [from, to])
   }
@@ -255,7 +255,7 @@ export class TextsEditor extends Model {
   removeText(name: string) {
     this.change((f) => {
       forget(f, name)
-      const { names } = f.sections.find((s) => s.names.includes(name))!
+      const names = namesWith(f, name)
       names.splice(names.indexOf(name), 1)
     })
   }
@@ -264,9 +264,9 @@ export class TextsEditor extends Model {
   moveText(name: string, section: string, before: string | null = null) {
     if (name === before) return
     this.change((f) => {
-      const from = f.sections.find((s) => s.names.includes(name))!.names
+      const from = namesWith(f, name)
       from.splice(from.indexOf(name), 1)
-      const to = f.sections.find((s) => s.title === section)!.names
+      const to = titled(f, section).names
       to.splice(placeIn(to, before), 0, name)
     })
   }
@@ -341,7 +341,7 @@ export class TextsEditor extends Model {
     this.change((f) => {
       if (section === null) f.sections.push({ title: 'Texts', names: [] })
       f.texts[name] = {}
-      f.sections.find((s) => s.title === (section ?? 'Texts'))!.names.push(name)
+      titled(f, section ?? 'Texts').names.push(name)
     })
   }
 
@@ -355,19 +355,24 @@ export class TextsEditor extends Model {
   /** A text as ⌘P finds it: by all it says, in every language, and when it shows. */
   saidBy(name: string): { said: string; first: string } {
     const words = this.file.texts[name]
-    const all = [...this.languages.filter((l) => isWritten(words[l])).flatMap((l) => (typeof words[l] === 'string' ? [words[l]] : Object.values(words[l])))]
+    const all = this.languages.filter((l) => isWritten(words[l])).flatMap((l) => saidIn(words[l]))
     return { said: [...all, this.about(name)].join(' '), first: all[0] ?? this.about(name) }
   }
 
   /** Everything written, in every language: what the fonts need characters for. */
   get everything(): string {
-    const said = (words: Record<string, Words>) => Object.values(words).flatMap((w) => (typeof w === 'string' ? [w] : Object.values(w)))
-    return Object.values(this.file.texts).flatMap(said).join('\n')
+    return Object.values(this.file.texts).flatMap((words) => Object.values(words).flatMap(saidIn)).join('\n')
   }
 }
 
 /** Where to put something before `before` in a list: at its end for null. */
 const placeIn = (list: readonly string[], before: string | null) => (before !== null && list.includes(before) ? list.indexOf(before) : list.length)
+
+/** The section with this title. */
+const titled = (file: TextsFile, title: string) => file.sections.find((s) => s.title === title)!
+
+/** The names of the section a text is in, this one among them. */
+const namesWith = (file: TextsFile, name: string) => file.sections.find((s) => s.names.includes(name))!.names
 
 function forget(file: TextsFile, name: string) {
   delete file.texts[name]

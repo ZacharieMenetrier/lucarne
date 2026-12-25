@@ -9,6 +9,7 @@
 
 import { h } from './dialog'
 import { icon } from './icons'
+import { keep, readKept } from './kept'
 
 export interface Sheet {
   card: HTMLElement
@@ -28,18 +29,13 @@ export function sheet(props: Record<string, unknown>, key: string | null, ...sec
   const make = (...head: Node[]) =>
     h('section', { ...props, className: `float-card sheet ${key === null ? 'docked ' : ''}${String(props.className ?? '')}`.trim() }, h('h2', { className: 'sheet-head' }, ...head), ...sections)
   if (key === null) return { card: make(h('span', { className: 'sheet-fold' }, name, aside)), name, aside }
-  let folded = false
-  try {
-    folded = localStorage.getItem(key) === '1'
-  } catch {}
+  let folded = readKept(key) === '1'
   const fold = h('button', {
     type: 'button',
     className: 'sheet-fold',
     onclick: () => {
       folded = !folded
-      try {
-        localStorage.setItem(key, folded ? '1' : '')
-      } catch {}
+      keep(key, folded ? '1' : '')
       show()
     },
   }, name, aside)

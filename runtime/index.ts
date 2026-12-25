@@ -16,7 +16,8 @@
 //   }
 
 export { game, type Game } from './game'
-export { Actor, actorsIn, byId, camera, find, spawn, type Area, type Camera, type SpawnValues, type ValuesOf } from './world'
+export { camera, type Camera } from './camera'
+export { Actor, actorsIn, byId, find, spawn, type Area, type SpawnValues, type ValuesOf } from './world'
 export { languages, type Language, type TextName, type Texts } from './texts'
 export { joined, left, players, type Player, type Volume } from './players'
 export { net, type Ended } from './net/net'

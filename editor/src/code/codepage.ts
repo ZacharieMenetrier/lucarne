@@ -22,15 +22,14 @@
 // changed on disk since it was read: the file on disk wins, and ⌘Z brings back what was typed.
 // A file changed by another app (an AI, git) reloads in place, keeping the cursor and scroll.
 
-import { Decoration, EditorView, ViewPlugin, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import { Annotation, EditorState, StateEffect, StateField, type Extension, type Text } from '@codemirror/state'
+import { EditorView, keymap } from '@codemirror/view'
+import { Annotation, EditorState, type Extension, type Text } from '@codemirror/state'
 import { basicSetup } from 'codemirror'
 import { javascript } from '@codemirror/lang-javascript'
-import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { indentWithTab, toggleComment } from '@codemirror/commands'
-import { linter, type Diagnostic } from '@codemirror/lint'
-import { LSPClient, LSPPlugin, Workspace, jumpToDefinition, languageServerExtensions, type Transport, type WorkspaceFile } from '@codemirror/lsp-client'
+import { LSPClient, LSPPlugin, Workspace, languageServerExtensions, type WorkspaceFile } from '@codemirror/lsp-client'
 import { className } from '../../../server/names.mjs'
 import { classFile, isInCode } from '../../../server/layout.mjs'
 import { versionOf } from '../../../server/version.mjs'
@@ -38,58 +37,23 @@ import { actorOfFile, codeTree, copyOf, engineFile, filesOf, fileUri, foldersOf,
 import { setActorFolders, setOpenCode } from './codelinks'
 import { FileTree } from './filetree'
 import { glsl } from './glsl'
-import { confirmDialog, h, toast } from '../dialog'
+import { clickToDefinition, jumpable } from './jump'
+import { applyEdits, editsByUri, positionAt, pullDiagnostics, SocketTransport, type WorkspaceEdit } from './lsp'
+import { confirmDialog, counted, h, toast } from '../dialog'
 import { createEditorSwitch, createMenu, goTo, onPage } from '../menu'
 import type { TypeError as GameError } from '../play/play'
 import { foldersOfActors } from '../world/objects'
 import type { Project } from '../project'
+import { isTileset } from '../sprite'
 import type { Session } from '../session'
 import { ChangedOnDisk, readText, type Storage } from '../storage'
 import type { WorldPage } from '../world/worldpage'
 
 /** How long after the last keystroke a file is saved, as everything else (see autosave.ts). */
 const SAVE_MS = 400
-const LSP_EVENT = 'lucarne:lsp'
 /** A folder of the code came, went or changed on disk (server/fs-plugin.mjs). */
 const FOLDER_EVENT = 'lucarne:folder'
 const encoder = new TextEncoder()
-
-/** The language server, over Vite's websocket (see server/lsp.mjs). */
-class SocketTransport implements Transport {
-  private readonly handlers = new Set<(value: string) => void>()
-  onRestart: () => void = () => {}
-  onUnavailable: () => void = () => {}
-
-  constructor() {
-    import.meta.hot?.on(LSP_EVENT, (data: { type: string; message?: string }) => {
-      if (data.type === 'message') {
-        // TypeScript registers what it watches whatever the client says it supports, and the
-        // client refuses every request from a server: agreed to here, as nothing comes of it.
-        const m = JSON.parse(data.message!) as { id?: unknown; method?: string }
-        if (m.id !== undefined && m.method === 'client/registerCapability') return this.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: null }))
-        for (const h of this.handlers) h(data.message!)
-      } else if (data.type === 'restart') this.onRestart()
-      else if (data.type === 'unavailable') this.onUnavailable()
-    })
-  }
-
-  open() {
-    import.meta.hot?.send(LSP_EVENT, { type: 'open' })
-  }
-
-  send(message: string) {
-    if (!import.meta.hot) throw new Error('No connection to the server.')
-    import.meta.hot.send(LSP_EVENT, { type: 'message', message })
-  }
-
-  subscribe(handler: (value: string) => void) {
-    this.handlers.add(handler)
-  }
-
-  unsubscribe(handler: (value: string) => void) {
-    this.handlers.delete(handler)
-  }
-}
 
 /** The files open in the page, for the language server: one view, a state per file. */
 class Files extends Workspace {
@@ -151,6 +115,8 @@ interface Known {
   dirty: boolean
   timer: number
 }
+
+const unread = (path: string): Known => ({ path, base: null, state: null, dirty: false, timer: 0 })
 
 /** A folder made (`from` null), deleted (`to` null; only once empty), or moved with all it holds. */
 interface FolderStep {
@@ -233,7 +199,8 @@ export class CodePage {
     })
     session.onSave(() => this.flush())
     project.onChange((path) => {
-      if (isCodeFile(path)) void this.changedOnDisk(path)
+      if (isCodeFile(path) || this.files.has(path)) void this.changedOnDisk(path)
+      else if (this.checkedWith(path)) void this.rebuild()
     })
     import.meta.hot?.on(FOLDER_EVENT, () => void this.foldersOnDisk())
     // ⌘S keeps the browser's save dialog away.
@@ -255,10 +222,11 @@ export class CodePage {
     const info = (await (await fetch('/__lucarne/info')).json()) as { root: string }
     this.rootPath = info.root
     await this.refreshList()
-    void this.rebuild()
     onPage((page) => {
       if (page !== 'code') return void this.flush()
       this.connect()
+      // The other pages may have changed what the code is checked with (see `checkedWith`).
+      void this.rebuild()
       if (!this.shown) {
         // The first of the game's files in sight: the folders closed stay so.
         const first = this.tree.inSight().find(isCodeFile)
@@ -334,7 +302,7 @@ export class CodePage {
     const { files: paths, folders } = res.ok ? ((await res.json()) as { files: string[]; folders: string[] }) : { files: [], folders: [] }
     if (!latest()) return false
     this.folders = new Set(folders)
-    for (const p of paths) if (!this.files.has(p)) this.files.set(p, { path: p, base: null, state: null, dirty: false, timer: 0 })
+    for (const p of paths) if (!this.files.has(p)) this.files.set(p, unread(p))
     // The engine's files, read only, are not among them.
     for (const p of [...this.files.keys()]) if (isCodeFile(p) && !paths.includes(p) && !this.files.get(p)!.dirty) await this.forget(p)
     this.renderList()
@@ -403,17 +371,19 @@ export class CodePage {
     const readOnly = !isCodeFile(path)
     let known = this.files.get(path)
     if (!known) {
-      known = { path, base: null, state: null, dirty: false, timer: 0 }
+      known = unread(path)
       if (!readOnly) this.files.set(path, known)
     }
-    if (!known.state) {
+    // One only read may have been saved by its own page since (texts.json).
+    if (!known.state || readOnly) {
       const bytes = await this.storage.read(path)
       if (!bytes) {
         toast(`${path} is not in the game folder.`)
         return
       }
+      if (known.state) this.reload(known, bytes)
       known.base = versionOf(bytes)
-      known.state = EditorState.create({ doc: new TextDecoder().decode(bytes), extensions: this.extensionsFor(path, readOnly) })
+      known.state ??= EditorState.create({ doc: new TextDecoder().decode(bytes), extensions: this.extensionsFor(path, readOnly) })
       if (readOnly) this.files.set(path, known)
     }
     // The file shown keeps its state (its undo, its cursor) for when it comes back.
@@ -440,29 +410,16 @@ export class CodePage {
     const shader = path.endsWith('.glsl')
     const text = isTextFile(path)
     if (!shader && !text) this.connect()
-    // A text is prose: long lines wrap, and nothing is colored, completed or closed for it.
-    const out: Extension[] = text ? [
+    const play = { key: 'Mod-Enter', run: () => (this.session.play(), true) }
+    const codeKeys = keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, play])
+    const out: Extension[] = [
       basicSetup,
-      EditorState.languageData.of(() => [{ closeBrackets: { brackets: [] } }]),
-      keymap.of([{ key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
-      EditorView.lineWrapping,
+      // A text is prose: long lines wrap, and nothing is colored, completed or closed for it.
+      text ? [EditorState.languageData.of(() => [{ closeBrackets: { brackets: [] } }]), keymap.of([play]), EditorView.lineWrapping]
+        : shader ? [glsl, codeKeys]
+        : [javascript({ typescript: true }), codeKeys, clickToDefinition, jumpable, this.client!.plugin(this.uriOf(path), 'typescript'), pullDiagnostics],
       EditorView.theme({}, { dark: true }),
-    ] : shader ? [
-      basicSetup,
-      glsl,
-      keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
-      EditorView.theme({}, { dark: true }),
-      syntaxHighlighting(DARK_CODE),
-    ] : [
-      basicSetup,
-      javascript({ typescript: true }),
-      keymap.of([indentWithTab, { key: 'Mod-/', run: toggleComment }, { key: 'Mod-Enter', run: () => (this.session.play(), true) }]),
-      clickToDefinition,
-      jumpable,
-      this.client!.plugin(this.uriOf(path), 'typescript'),
-      pullDiagnostics,
-      EditorView.theme({}, { dark: true }),
-      syntaxHighlighting(DARK_CODE),
+      text ? [] : syntaxHighlighting(DARK_CODE),
     ]
     if (readOnly) out.push(EditorState.readOnly.of(true), EditorView.editable.of(false))
     else out.push(EditorView.updateListener.of((u) => {
@@ -482,8 +439,12 @@ export class CodePage {
 
   private textOf(path: string): string | null {
     const k = this.files.get(path)
-    if (!k?.state) return null
-    return (path === this.shown && this.view ? this.view.state : k.state).doc.toString()
+    return (k && this.stateOf(k)?.doc.toString()) ?? null
+  }
+
+  /** A file's editor state now, once opened: the view's when it is the file shown. */
+  private stateOf(k: Known): EditorState | null {
+    return k.state && k.path === this.shown && this.view ? this.view.state : k.state
   }
 
   /** Saves a file, over the version it was read at only. */
@@ -501,7 +462,7 @@ export class CodePage {
         const now = await this.storage.read(path)
         if (now) {
           toast(`${path} changed on disk while you typed: it is as on disk now. Undo (⌘Z) to bring your text back.`)
-          this.reload(path, now)
+          this.reload(k, now)
         } else {
           toast(`${path} was deleted on disk while you typed. Undo (⌘Z in the list) brings it back, with your text.`)
           this.steps.push({ label: `Delete ${path}`, before: new Map([[path, text]]), after: new Map([[path, null]]) })
@@ -529,40 +490,43 @@ export class CodePage {
   /** A code file changed on disk (anyone's write, the page's own too). */
   private async changedOnDisk(path: string) {
     const k = this.files.get(path)
-    if (!k) {
-      await this.refreshList()
-      void this.rebuild()
-      return
-    }
-    const bytes = await this.storage.read(path)
-    if (bytes === null) {
-      if (!k.dirty) await this.refreshList()
-      return
-    }
-    if (versionOf(bytes) === k.base) return
-    if (k.dirty) return
-    this.reload(path, bytes)
+    const bytes = k ? await this.storage.read(path) : null
+    // What is typed in it is saved in a moment, which says what became of the file.
+    if (k?.dirty) return
+    if (!k || !bytes) await this.refreshList()
+    else if (versionOf(bytes) === k.base) return
+    else this.reload(k, bytes)
     void this.rebuild()
   }
 
-  /**
-   * Shows a file as it is on disk now, in place: only what changed is replaced, so the cursor,
-   * the selection and the scroll stay. One step of the file's undo: ⌘Z brings back what was there.
-   */
-  private reload(path: string, bytes: Uint8Array) {
-    const k = this.files.get(path)
-    if (!k) return
+  /** Shows a file as it is on disk now. */
+  private reload(k: Known, bytes: Uint8Array) {
     k.base = versionOf(bytes)
-    const text = new TextDecoder().decode(bytes)
-    const state = path === this.shown && this.view ? this.view.state : k.state
-    if (!state) return
-    const change = minimalChange(state.doc, text)
-    if (!change) return
-    if (path === this.shown && this.view) this.view.dispatch({ changes: change, annotations: fromDisk.of(true) })
-    else k.state = state.update({ changes: change, annotations: fromDisk.of(true) }).state
+    this.show(k, new TextDecoder().decode(bytes))
+  }
+
+  /**
+   * Shows a file, once opened, with this text, in place: only what changed is replaced, so the
+   * cursor, the selection and the scroll stay. One step of the file's undo: ⌘Z brings back what
+   * was there.
+   */
+  private show(k: Known, text: string) {
+    const state = this.stateOf(k)
+    const changes = state && minimalChange(state.doc, text)
+    if (!changes) return
+    const update = state.update({ changes, annotations: fromDisk.of(true) })
+    if (state === this.view?.state) this.view.dispatch(update)
+    else k.state = update.state
   }
 
   // --- The build and its errors ------------------------------------------------------
+
+  /** Is the code checked with this file, though it is none (server/build.mjs)? The texts, the tags
+   * and the layers of game.json, and the names of the tilesets are in its types. */
+  private checkedWith(path: string): boolean {
+    const file = this.project.kindOf(path)
+    return file?.kind === 'texts' || file?.kind === 'settings' || (file?.kind === 'item' && isTileset(file.name))
+  }
 
   /** Builds and type-checks the game (as ▶ does), and shows its errors. */
   private async rebuild() {
@@ -590,7 +554,7 @@ export class CodePage {
     })
     const all = [...fromBuild, ...this.errors]
     this.problems = all
-    this.status.textContent = all.length ? `${all.length} error${all.length === 1 ? '' : 's'}` : 'Saved'
+    this.status.textContent = all.length ? counted(all.length, 'error') : 'Saved'
     this.status.dataset.status = all.length ? 'error' : 'saved'
     this.errorsPanel.hidden = all.length === 0
     this.errorsPanel.replaceChildren(...all.map((e) => h('button', {
@@ -654,7 +618,11 @@ export class CodePage {
       // The class's uses everywhere, as the language server finds them (on the files as saved).
       const position = positionAt(texts.get(from)!, m.index + m[0].length - m[1].length)
       const edit = await this.client!.request<unknown, WorkspaceEdit | null>('textDocument/rename', { textDocument: { uri: this.uriOf(from) }, position, newName: className(name!) })
-      this.collect(edit, edits, texts)
+      for (const [uri, list] of editsByUri(edit)) {
+        const p = this.pathOf(uri)
+        const text = p && texts.get(p)
+        if (p && typeof text === 'string') edits.set(p, applyEdits(text, list))
+      }
     } catch (err) {
       toast(`The language server could not rename: ${(err as Error).message ?? err}. The class ${m[1]} keeps its name.`)
     }
@@ -695,19 +663,6 @@ export class CodePage {
     this.tree.focus()
   }
 
-  /** Applies a language server's WorkspaceEdit to these texts: those it changes go in `edits`. */
-  private collect(edit: WorkspaceEdit | null, edits: Map<string, string>, texts: ReadonlyMap<string, string>) {
-    if (!edit) return
-    const byUri = new Map<string, TextEdit[]>()
-    for (const [uri, list] of Object.entries(edit.changes ?? {})) byUri.set(uri, [...(byUri.get(uri) ?? []), ...list])
-    for (const d of edit.documentChanges ?? []) if ('textDocument' in d) byUri.set(d.textDocument.uri, [...(byUri.get(d.textDocument.uri) ?? []), ...d.edits])
-    for (const [uri, list] of byUri) {
-      const p = this.pathOf(uri)
-      const text = p && texts.get(p)
-      if (p && typeof text === 'string') edits.set(p, applyEdits(text, list))
-    }
-  }
-
   /** Deletes files, and folders with the files in them, asked first; actors still placed say how
    * many times (their places show red). */
   private async remove(paths: string[]) {
@@ -718,8 +673,8 @@ export class CodePage {
     const held = files.filter(inside).length
     const d = paths.length === 1 ? takenOver(path) : undefined
     const message = [
-      held && `${held} file${held === 1 ? '' : 's'} in ${paths.length === 1 ? 'it' : 'them'} ${held === 1 ? 'is' : 'are'} deleted too.`,
-      placed && `${files.length === 1 ? 'It is' : 'The actors are'} placed ${placed} time${placed === 1 ? '' : 's'} on the maps: those places show as red frames until removed.`,
+      held && `${counted(held, 'file')} in ${paths.length === 1 ? 'it' : 'them'} ${held === 1 ? 'is' : 'are'} deleted too.`,
+      placed && `${files.length === 1 ? 'It is' : 'The actors are'} placed ${counted(placed, 'time')} on the maps: those places show as red frames until removed.`,
       'Undo (⌘Z in the list) brings everything back.',
     ].filter(Boolean).join(' ')
     // Empty folders hold nothing to lose.
@@ -802,16 +757,10 @@ export class CodePage {
     }
     const bytes = encoder.encode(text)
     await this.storage.write(path, bytes)
-    const known = this.files.get(path) ?? { path, base: null, state: null, dirty: false, timer: 0 }
+    const known = this.files.get(path) ?? unread(path)
     known.base = versionOf(bytes)
     known.dirty = false
-    if (known.state) {
-      const change = minimalChange((path === this.shown && this.view ? this.view.state : known.state).doc, text)
-      if (change) {
-        if (path === this.shown && this.view) this.view.dispatch({ changes: change, annotations: fromDisk.of(true) })
-        else known.state = known.state.update({ changes: change, annotations: fromDisk.of(true) }).state
-      }
-    }
+    this.show(known, text)
     this.files.set(path, known)
     await this.showInUse()
   }
@@ -877,110 +826,6 @@ const DARK_CODE = HighlightStyle.define([
   { tag: [t.operator, t.punctuation, t.bracket], color: '#94b0c2' },
 ])
 
-/** ⌘-click on a name jumps to where it is declared, as F12 does (in place of CodeMirror's extra cursor). */
-const clickToDefinition = EditorView.domEventHandlers({
-  mousedown(e, view) {
-    if (!(e.metaKey || e.ctrlKey) || e.button !== 0) return false
-    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-    if (pos === null) return false
-    e.preventDefault()
-    view.dispatch({ selection: { anchor: pos } })
-    jumpToDefinition(view)
-    return true
-  },
-})
-
-/**
- * With ⌘ held, the name under the pointer is underlined, with a pointer cursor, when the
- * language server knows where it is declared: what a ⌘-click would jump to.
- */
-const setJumpable = StateEffect.define<{ from: number; to: number } | null>()
-const JUMPABLE = Decoration.mark({ class: 'cm-jumpable' })
-
-const jumpableMark = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(marks, tr) {
-    for (const e of tr.effects) if (e.is(setJumpable)) return e.value ? Decoration.set([JUMPABLE.range(e.value.from, e.value.to)]) : Decoration.none
-    return tr.docChanged ? Decoration.none : marks
-  },
-  provide: (f) => EditorView.decorations.from(f),
-})
-
-const jumpable: Extension = [
-  jumpableMark,
-  ViewPlugin.fromClass(class {
-    /** The name asked about last (its start), so moving over it asks once. */
-    private asked = -1
-    private readonly onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Meta' || e.key === 'Control') this.check(this.last, e.type === 'keydown')
-    }
-    /** The last pointer move over the code: ⌘ pressed without moving still asks about it. */
-    last: MouseEvent | null = null
-
-    constructor(private readonly view: EditorView) {
-      window.addEventListener('keydown', this.onKey)
-      window.addEventListener('keyup', this.onKey)
-    }
-
-    update(u: ViewUpdate) {
-      if (u.docChanged) this.asked = -1
-    }
-
-    /** Called on every pointer move over the code, and when ⌘ goes down or up. */
-    check(e: MouseEvent | null, held: boolean) {
-      const word = e && held ? this.wordAt(e) : null
-      if (!word) {
-        this.asked = -1
-        if (this.view.state.field(jumpableMark).size) this.view.dispatch({ effects: setJumpable.of(null) })
-        return
-      }
-      if (word.from === this.asked) return
-      this.asked = word.from
-      this.view.dispatch({ effects: setJumpable.of(null) })
-      const plugin = LSPPlugin.get(this.view)
-      if (!plugin) return
-      plugin.client.sync()
-      plugin.client
-        .request<unknown, unknown>('textDocument/definition', { textDocument: { uri: plugin.uri }, position: plugin.toPosition(word.from) })
-        .then((found) => {
-          const known = Array.isArray(found) ? found.length > 0 : !!found
-          // Still the name under the pointer, ⌘ still held.
-          if (known && this.asked === word.from) this.view.dispatch({ effects: setJumpable.of(word) })
-        })
-        .catch(() => {})
-    }
-
-    /** The name under the pointer (a variable, a property, a type: never a keyword), or null. */
-    private wordAt(e: MouseEvent) {
-      const pos = this.view.posAtCoords({ x: e.clientX, y: e.clientY })
-      if (pos === null) return null
-      const node = syntaxTree(this.view.state).resolveInner(pos, 1)
-      if (!/(Name|Definition)$/.test(node.name)) return null
-      return { from: node.from, to: node.to }
-    }
-
-    move(e: MouseEvent) {
-      this.last = e
-      this.check(e, e.metaKey || e.ctrlKey)
-    }
-
-    destroy() {
-      window.removeEventListener('keydown', this.onKey)
-      window.removeEventListener('keyup', this.onKey)
-    }
-  }, {
-    eventHandlers: {
-      mousemove(e) {
-        this.move(e)
-      },
-      mouseleave() {
-        this.last = null
-        this.check(null, false)
-      },
-    },
-  }),
-]
-
 /** A transaction that came from disk (another app, or a file step): not an edit to save. */
 const fromDisk = Annotation.define<boolean>()
 
@@ -993,54 +838,4 @@ function minimalChange(doc: Text, text: string): { from: number; to: number; ins
   let end = 0
   while (end < old.length - start && end < text.length - start && old[old.length - 1 - end] === text[text.length - 1 - end]) end++
   return { from: start, to: old.length - end, insert: text.slice(start, text.length - end) }
-}
-
-/** Diagnostics pulled from the language server (TypeScript 7 answers `textDocument/diagnostic`). */
-const pullDiagnostics = linter(async (view) => {
-  const plugin = LSPPlugin.get(view)
-  if (!plugin || view.state.readOnly) return []
-  plugin.client.sync()
-  try {
-    const result = await plugin.client.request<unknown, { items?: { range: { start: Pos; end: Pos }; severity?: number; message: string }[] }>('textDocument/diagnostic', { textDocument: { uri: plugin.uri } })
-    const doc = view.state.doc
-    return (result?.items ?? []).map((d): Diagnostic => {
-      const from = Math.min(doc.length, plugin.fromPosition(d.range.start, doc))
-      return { from, to: Math.max(from, Math.min(doc.length, plugin.fromPosition(d.range.end, doc))), severity: d.severity === 1 || !d.severity ? 'error' : d.severity === 2 ? 'warning' : 'info', message: d.message }
-    })
-  } catch {
-    return []
-  }
-}, { delay: 300 })
-
-interface Pos {
-  line: number
-  character: number
-}
-interface TextEdit {
-  range: { start: Pos; end: Pos }
-  newText: string
-}
-interface WorkspaceEdit {
-  changes?: Record<string, TextEdit[]>
-  documentChanges?: ({ textDocument: { uri: string }; edits: TextEdit[] } | { kind: string })[]
-}
-
-/** The LSP position (line, UTF-16 character, from 0) of an offset. */
-function positionAt(text: string, offset: number): Pos {
-  const before = text.slice(0, offset).split('\n')
-  return { line: before.length - 1, character: before[before.length - 1].length }
-}
-
-/** Applies LSP text edits to a text (from the last to the first, so offsets stay right). */
-export function applyEdits(text: string, edits: readonly TextEdit[]): string {
-  const lines = text.split('\n')
-  const offset = (p: Pos) => {
-    let o = 0
-    for (let i = 0; i < p.line && i < lines.length; i++) o += lines[i].length + 1
-    return o + p.character
-  }
-  const sorted = [...edits].map((e) => ({ from: offset(e.range.start), to: offset(e.range.end), text: e.newText })).sort((a, b) => b.from - a.from || b.to - a.to)
-  let out = text
-  for (const e of sorted) out = out.slice(0, e.from) + e.text + out.slice(e.to)
-  return out
 }

@@ -155,33 +155,49 @@ export function boardBase(name: string) {
   return isFont(name) ? `${FONTS_DIR}/${fontName(name)}` : isTileset(name) ? `${TILES_DIR}/${tilesetName(name)}` : `${SPRITES_DIR}/${name}`
 }
 
-/** What the files of a sound are known by, as `boardBase`. */
-export function soundBase(name: string) {
-  return `${SOUNDS_DIR}/${name}`
+/**
+ * The things of the game that are a JSON file each, in a folder of their own, maybe with a license
+ * next to it: its maps, its songs or its sounds.
+ */
+export interface ThingFiles<T> {
+  readonly kind: 'map' | 'song' | 'sound'
+  /** What the files of one are known by ("maps/town"), as `boardBase`. */
+  base(name: string): string
+  /** One; null when there is none, its error when it cannot be read. */
+  load(name: string): Promise<Loaded<T | Error | null>>
+  /** Every one, by name (sorted), reading the folder in one go; one that cannot be read is its error. */
+  loadAll(): Promise<Map<string, Loaded<T | Error>>>
+  save(name: string, thing: T): Promise<void>
+  /** Saves `thing` as a copy of `from`, its license with it. */
+  copy(from: string, to: string, thing: T): Promise<void>
+  /** Saves `thing`, which was `from`, as `to`. */
+  rename(from: string, to: string, thing: T): Promise<void>
+  /** Deletes one, and its license. */
+  delete(name: string): Promise<void>
 }
 
-/** The files of a map. */
-export function mapBase(name: string) {
-  return `${MAPS_DIR}/${name}`
+/** A path without its ending: maps/town.json → maps/town. */
+const withoutEnding = (path: string) => path.replace(/\..*$/, '')
+
+/** What the things of each folder are called, on the board (their prefix) or by their kind. */
+const FOLDER_KINDS: Record<string, (name: string) => FileKind> = {
+  [SPRITES_DIR]: (name) => ({ kind: 'item', name }),
+  [TILES_DIR]: (name) => ({ kind: 'item', name: TILESET_PREFIX + name }),
+  [FONTS_DIR]: (name) => ({ kind: 'item', name: FONT_PREFIX + name }),
+  [MAPS_DIR]: (name) => ({ kind: 'map', name }),
+  [SOUNDS_DIR]: (name) => ({ kind: 'sound', name }),
+  [SONGS_DIR]: (name) => ({ kind: 'song', name }),
+  [INSTRUMENTS_DIR]: (name) => ({ kind: 'instrument', name }),
 }
 
-/** The files of a song. */
-export function songBase(name: string) {
-  return `${SONGS_DIR}/${name}`
+/** The files at the top of the folder that a page shows. */
+const FILE_KINDS: Record<string, FileKind> = {
+  [BOARD_FILE]: { kind: 'board' },
+  [PALETTE_FILE]: { kind: 'palette' },
+  [SETTINGS_FILE]: { kind: 'settings' },
+  [TEXTS_FILE]: { kind: 'texts' },
+  [GAME_CODE_FILE]: { kind: 'code' },
 }
-
-/** Reads a file of a `kind` ("map"), saying which one could not be read. */
-const reader = <T>(kind: string, parse: (name: string, text: string) => T) => (name: string, text: string): T => {
-  try {
-    return parse(name, text)
-  } catch (err) {
-    throw new Error(`The ${kind} "${name}" could not be read: ${(err as Error).message}`)
-  }
-}
-
-const mapFrom = reader('map', parseMap)
-const soundFrom = reader('sound', (_, text) => parseSound(text))
-const songFrom = reader('song', (_, text) => parseSong(text))
 
 /** A file's path in a group ("" for none): maps/town.json → maps/caves/town.json. */
 function inGroup(path: string, group: string) {
@@ -210,14 +226,14 @@ function runsWith(path: string, file: FileKind | null) {
   return kind === 'code' || kind === 'item' || kind === 'sound' || kind === 'song' || kind === 'settings'
 }
 
-/** The names of the <name>.<ext> files among `files`, sorted (a name the editor cannot use is left out). */
-function namesOf(files: Iterable<string>, ext: string): string[] {
-  const out: string[] = []
-  for (const f of files) {
-    const name = f.endsWith(`.${ext}`) ? f.slice(0, -ext.length - 1) : ''
-    if (NAME_RE.test(name)) out.push(name)
+/** The names of the files among `files` with one of these endings, sorted (a name the editor cannot use is left out). */
+function namesOf(files: Iterable<string>, ...endings: string[]): string[] {
+  const names = new Set<string>()
+  for (const file of files) {
+    const dot = file.indexOf('.')
+    if (endings.includes(file.slice(dot + 1)) && NAME_RE.test(file.slice(0, dot))) names.add(file.slice(0, dot))
   }
-  return out.sort()
+  return [...names].sort()
 }
 
 export class Project {
@@ -247,6 +263,10 @@ export class Project {
   private readonly groups = new Map<string, string>()
   private readonly groupListeners = new Set<() => void>()
   private readonly codeListeners = new Set<() => void>()
+
+  readonly maps = this.things<GameMap>('map', MAPS_DIR, parseMap, serializeMap)
+  readonly songs = this.things<Song>('song', SONGS_DIR, (_, text) => parseSong(text), serializeSong)
+  readonly sounds = this.things<Sound>('sound', SOUNDS_DIR, (_, text) => parseSound(text), serializeSound)
 
   constructor(readonly storage: Storage) {}
 
@@ -288,7 +308,7 @@ export class Project {
 
   /** Where a file is, by the path it is known by: sprites/cow.png → sprites/farm/cow.png, in a group. */
   fileOf(path: string): string {
-    return inGroup(path, this.groupAt(path.replace(/\..*$/, '')))
+    return inGroup(path, this.groupAt(withoutEnding(path)))
   }
 
   /** Where the files of a board item are. */
@@ -300,7 +320,7 @@ export class Project {
   /** A file was found at `path`: its thing is in that group. */
   private found(path: string) {
     const known = withoutGroup(path)
-    const base = known.replace(/\..*$/, '')
+    const base = withoutEnding(known)
     const before = this.fileOf(known)
     this.putIn(base, groupIn(path))
     // Moved by another app, it is still what the pages hold, unless it changed too: only its
@@ -317,7 +337,7 @@ export class Project {
     if (!GROUP_FOLDERS.includes(dir)) return false
     const moved = (await this.storage.list(dir)).map((f) => `${dir}/${f}`).find((f) => paths.includes(withoutGroup(f)))
     if (moved) this.found(moved)
-    else this.putIn(paths[0].replace(/\..*$/, ''), '')
+    else this.putIn(withoutEnding(paths[0]), '')
     return !!moved
   }
 
@@ -420,22 +440,11 @@ export class Project {
   /** What a file of the game folder is to the editor, by the name the pages know it by; null
    * for what no page shows. */
   kindOf(path: string): FileKind | null {
-    if (path === BOARD_FILE) return { kind: 'board' }
-    if (path === PALETTE_FILE) return { kind: 'palette' }
-    if (path === SETTINGS_FILE) return { kind: 'settings' }
-    if (path === TEXTS_FILE) return { kind: 'texts' }
-    if (path === GAME_CODE_FILE) return { kind: 'code' }
+    if (Object.hasOwn(FILE_KINDS, path)) return FILE_KINDS[path]
     const m = /^([a-z]+)\/(.+)\.(png|json|wav)$/.exec(withoutGroup(path))
-    if (!m || !NAME_RE.test(m[2])) return null
-    const [, dir, name, ext] = m
-    if (dir === SPRITES_DIR && ext !== 'wav') return { kind: 'item', name }
-    if (dir === TILES_DIR && ext !== 'wav') return { kind: 'item', name: TILESET_PREFIX + name }
-    if (dir === FONTS_DIR && ext !== 'wav') return { kind: 'item', name: FONT_PREFIX + name }
-    if (dir === MAPS_DIR && ext === 'json') return { kind: 'map', name }
-    if (dir === SOUNDS_DIR && ext === 'json') return { kind: 'sound', name }
-    if (dir === SONGS_DIR && ext === 'json') return { kind: 'song', name }
-    if (dir === INSTRUMENTS_DIR && ext !== 'png') return { kind: 'instrument', name }
-    return null
+    if (!m || !NAME_RE.test(m[2]) || !Object.hasOwn(FOLDER_KINDS, m[1])) return null
+    const [, dir, name, ending] = m
+    return EDITOR_FOLDERS[dir as EditorFolder].includes(ending) ? FOLDER_KINDS[dir](name) : null
   }
 
   /** What was read from these files (bytes, null: missing), to hold once shown. */
@@ -496,6 +505,13 @@ export class Project {
 
   private async readFile(path: string): Promise<[string, Uint8Array | null]> {
     return [path, await this.storage.read(path)]
+  }
+
+  /** The files of one thing, by the paths they are known by, wherever they are now: looked for in another group when none is there. */
+  private async readKnown(...paths: string[]): Promise<[string, Uint8Array | null][]> {
+    const read = () => Promise.all(paths.map((path) => this.readFile(this.fileOf(path))))
+    const files = await read()
+    return !files.some(([, data]) => data) && (await this.findAgain(paths)) ? read() : files
   }
 
   async load() {
@@ -584,45 +600,11 @@ export class Project {
     await this.putText(BOARD_FILE, serializeBoard(board))
   }
 
-  /** Sprite names (a PNG alone, without JSON, counts too). */
-  async listSprites(): Promise<string[]> {
-    const names = new Set<string>()
-    for (const file of await this.listNames(SPRITES_DIR)) {
-      const m = /^(.+)\.(png|json)$/.exec(file)
-      if (m && NAME_RE.test(m[1])) names.add(m[1])
-    }
-    return [...names].sort()
-  }
-
-  /** The files of a folder, by their names, their groups left out. */
-  private async listNames(dir: string): Promise<string[]> {
-    return (await this.storage.list(dir)).map((file) => withoutGroup(`${dir}/${file}`).slice(dir.length + 1))
-  }
-
-  /** What sits on the board: the sprites, the tilesets ("tiles/<name>"), then the fonts
-   * ("fonts/<name>"). */
-  async listBoard(): Promise<string[]> {
-    const [sprites, tiles, fonts] = await Promise.all([this.listSprites(), this.listNames(TILES_DIR), this.listNames(FONTS_DIR)])
-    const images = (files: string[], prefix: string) => namesOf(files, 'png').map((n) => prefix + n)
-    return [...sprites, ...images(tiles, TILESET_PREFIX), ...images(fonts, FONT_PREFIX)]
-  }
-
-  /** Font names: fonts/<name>.png. */
-  async listFonts(): Promise<string[]> {
-    return (await this.listBoard()).filter(isFont).map(fontName)
-  }
-
   /** A sprite's, a tileset's or a font's files, by its board name: null for none (see
    * `spriteFrom`). */
   async loadSprite(name: string): Promise<Loaded<SpriteFiles | null>> {
-    const read = () => {
-      const { png, json } = this.filesOf(name)
-      return Promise.all([this.readFile(png), this.readFile(json)])
-    }
-    let files = await read()
-    const base = boardBase(name)
-    if (!files.some(([, data]) => data) && (await this.findAgain([`${base}.png`, `${base}.json`]))) files = await read()
-    return this.spriteLoaded(name, files[0][1], files[1][1])
+    const [png, json] = await this.readKnown(`${boardBase(name)}.png`, `${boardBase(name)}.json`)
+    return this.spriteLoaded(name, png[1], json[1])
   }
 
   /** A board item's files, as `spriteFrom` takes them: none when it is not one any more (a
@@ -656,7 +638,7 @@ export class Project {
     for (const [file, data] of files) {
       const path = `${dir}/${file}`
       const known = withoutGroup(path)
-      const base = known.replace(/\..*$/, '')
+      const base = withoutEnding(known)
       const group = groupIn(path)
       if (!from.has(base) && /\.(png|json)$/.test(file)) {
         from.set(base, group)
@@ -668,7 +650,7 @@ export class Project {
   }
 
   /**
-   * The files of every sprite, tileset and font, by board name, in the order of `listBoard`:
+   * The files of every sprite, tileset ("tiles/<name>") and font ("fonts/<name>"), by board name:
    * each folder is read in one go, which is what opening the board and playing need.
    */
   async readBoard(): Promise<Map<string, Loaded<SpriteFiles>>> {
@@ -676,19 +658,14 @@ export class Project {
     const [sprites, tiles, fonts] = await Promise.all(ART_FOLDERS.map((dir) => this.readByName(dir)))
     const board = new Map<string, Loaded<SpriteFiles>>()
     // A sprite can be a JSON alone (its frames are blank); a tileset or a font is its PNG.
-    const add = (files: Map<string, Uint8Array>, prefix: string, jsonAlone: boolean) => {
-      const names = new Set<string>()
-      for (const file of files.keys()) {
-        const m = /^(.+)\.(png|json)$/.exec(file)
-        if (m && NAME_RE.test(m[1]) && (m[2] === 'png' || jsonAlone)) names.add(m[1])
-      }
-      for (const n of [...names].sort()) {
+    const add = (files: Map<string, Uint8Array>, prefix: string, ...endings: string[]) => {
+      for (const n of namesOf(files.keys(), ...endings)) {
         board.set(prefix + n, this.spriteLoaded(prefix + n, files.get(`${n}.png`) ?? null, files.get(`${n}.json`) ?? null) as Loaded<SpriteFiles>)
       }
     }
-    add(sprites, '', true)
-    add(tiles, TILESET_PREFIX, false)
-    add(fonts, FONT_PREFIX, false)
+    add(sprites, '', 'png', 'json')
+    add(tiles, TILESET_PREFIX, 'png')
+    add(fonts, FONT_PREFIX, 'png')
     return board
   }
 
@@ -829,46 +806,47 @@ export class Project {
     this.groups.delete(boardBase(name))
   }
 
-  /** Map names: maps/<name>.json. */
-  async listMaps(): Promise<string[]> {
-    return namesOf(await this.listNames(MAPS_DIR), 'json')
-  }
-
-  /** A map; null when there is none, its error when it cannot be read. */
-  async loadMap(name: string): Promise<Loaded<GameMap | Error | null>> {
-    return this.loadJson(`${MAPS_DIR}/${name}.json`, (text) => mapFrom(name, text))
-  }
-
-  /** Every map, by name, reading the folder in one go; a map that cannot be read is its error. */
-  async loadMaps(): Promise<Map<string, Loaded<GameMap | Error>>> {
-    return this.loadJsons(MAPS_DIR, mapFrom)
-  }
-
-  async saveMap(map: GameMap) {
-    await this.saveJson(mapBase(map.name), serializeMap(map))
-  }
-
-  async deleteMap(name: string) {
-    await this.deleteJson(mapBase(name))
-  }
-
-  private async saveJson(base: string, text: string) {
-    await this.moved()
-    await this.putText(this.fileOf(`${base}.json`), text)
-  }
-
-  /** Deletes a thing that is a JSON file, and its license. */
-  private async deleteJson(base: string) {
-    await this.moved()
-    await this.drop(this.fileOf(`${base}.json`))
-    await this.drop(this.fileOf(`${base}.license.txt`))
-    this.putIn(base, '')
+  /** The things of a folder that are a JSON file each (see `ThingFiles`). */
+  private things<T>(kind: ThingFiles<T>['kind'], dir: string, parse: (name: string, text: string) => T, serialize: (thing: T) => string): ThingFiles<T> {
+    const base = (name: string) => `${dir}/${name}`
+    const from = (name: string, text: string) => {
+      try {
+        return parse(name, text)
+      } catch (err) {
+        throw new Error(`The ${kind} "${name}" could not be read: ${(err as Error).message}`)
+      }
+    }
+    const files: ThingFiles<T> = {
+      kind,
+      base,
+      load: (name) => this.loadJson(`${base(name)}.json`, (text) => from(name, text)),
+      loadAll: () => this.loadJsons(dir, from),
+      save: async (name, thing) => {
+        const text = serialize(thing)
+        await this.moved()
+        await this.putText(this.fileOf(`${base(name)}.json`), text)
+      },
+      copy: async (from, to, thing) => {
+        await files.save(to, thing)
+        await this.copyLicense(base(from), base(to))
+      },
+      rename: async (from, to, thing) => {
+        await files.copy(from, to, thing)
+        await files.delete(from)
+      },
+      delete: async (name) => {
+        await this.moved()
+        await this.drop(this.fileOf(`${base(name)}.json`))
+        await this.drop(this.fileOf(`${base(name)}.license.txt`))
+        this.putIn(base(name), '')
+      },
+    }
+    return files
   }
 
   /** One JSON file made into something: null when there is none, its error when it cannot be read. */
   private async loadJson<T>(path: string, make: (text: string) => T): Promise<Loaded<T | Error | null>> {
-    let file = await this.readFile(this.fileOf(path))
-    if (!file[1] && (await this.findAgain([path]))) file = await this.readFile(this.fileOf(path))
+    const [file] = await this.readKnown(path)
     return this.loaded(file[1] && attempt(() => make(decoder.decode(file[1]!))), [file])
   }
 
@@ -940,29 +918,6 @@ export class Project {
     for (const ext of ['wav', 'json', 'license.txt']) await this.drop(`${INSTRUMENTS_DIR}/${name}.${ext}`)
   }
 
-  /** Song names: songs/<name>.json. */
-  async listSongs(): Promise<string[]> {
-    return namesOf(await this.listNames(SONGS_DIR), 'json')
-  }
-
-  /** A song; null when there is none, its error when it cannot be read. */
-  async loadSong(name: string): Promise<Loaded<Song | Error | null>> {
-    return this.loadJson(`${SONGS_DIR}/${name}.json`, (text) => songFrom(name, text))
-  }
-
-  /** Every song, by name, reading the folder in one go; a song that cannot be read is its error. */
-  async loadSongs(): Promise<Map<string, Loaded<Song | Error>>> {
-    return this.loadJsons(SONGS_DIR, songFrom)
-  }
-
-  async saveSong(name: string, song: Song) {
-    await this.saveJson(songBase(name), serializeSong(song))
-  }
-
-  async deleteSong(name: string) {
-    await this.deleteJson(songBase(name))
-  }
-
   /**
    * The game's shaders, shaders/<name>.glsl as saved (in any folders inside), sorted by name. A file named as no
    * shader may be is read too: the engine says what is wrong with it (server/shaders.mjs).
@@ -975,29 +930,6 @@ export class Project {
       // Of two of one name, the first (the build says so).
       .filter(({ name }, i, all) => all.findIndex((s) => s.name === name) === i)
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-  }
-
-  /** Sound names: sounds/<name>.json (the game's own). */
-  async listSounds(): Promise<string[]> {
-    return namesOf(await this.listNames(SOUNDS_DIR), 'json')
-  }
-
-  /** A sound; null when there is none, its error when it cannot be read. */
-  async loadSound(name: string): Promise<Loaded<Sound | Error | null>> {
-    return this.loadJson(`${SOUNDS_DIR}/${name}.json`, (text) => soundFrom(name, text))
-  }
-
-  /** Every sound, by name, reading the folder in one go; a sound that cannot be read is its error. */
-  async loadSounds(): Promise<Map<string, Loaded<Sound | Error>>> {
-    return this.loadJsons(SOUNDS_DIR, soundFrom)
-  }
-
-  async saveSound(name: string, sound: Sound) {
-    await this.saveJson(soundBase(name), serializeSound(sound))
-  }
-
-  async deleteSound(name: string) {
-    await this.deleteJson(soundBase(name))
   }
 }
 

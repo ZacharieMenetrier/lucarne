@@ -45,7 +45,8 @@ import { Layout, resizeRect, type Corner, boundsOf } from '../layout'
 import { History } from '../history'
 import { sameValue } from '../actors'
 import { isPlace, type Place } from '../../../runtime/values'
-import { MIRRORED, holdsAutoIn, turnMirrored, turnRight, turnedAround, type TileAnimation, type Turn } from '../../../runtime/maps'
+import { holdsAutoIn, type TileAnimation } from '../../../runtime/maps'
+import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../../../runtime/tilecodes'
 import type { AutotileFormat } from '../../../runtime/autotiles'
 import { cloneMap, clonePlacement, eraseCell, holdsAnimation, holdsSprite, insideMap, newActorId, paintCells, reframe, renameActor, renameAnimation, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from '../map'
 
@@ -136,7 +137,7 @@ interface PlacedIndex {
 
 /**
  * Tiles picked in a tileset, stamped as a block: its top left corner and size in the tileset,
- * in tiles, and how the block is turned on the map (see `Turn` in runtime/maps.ts): the
+ * in tiles, and how the block is turned on the map (see `Turn` in runtime/tilecodes.ts): the
  * whole block turns, each tile in it and their places.
  */
 export interface Brush {
@@ -1982,7 +1983,7 @@ function changeBytes(c: Change): number {
   return c.maps.reduce((sum, m) => sum + bytes(m.before) + bytes(m.after), 0)
 }
 
-/** A frame around an origin, turned around it (see `turnedAround` in runtime/maps.ts). */
+/** A frame around an origin, turned around it (see `turnedAround` in runtime/tilecodes.ts). */
 function turnedFrame(f: Rect, turn: Turn): Rect {
   if (!turn) return f
   const r = turnedAround({ x: f.x, y: f.y, width: f.w, height: f.h }, turn)

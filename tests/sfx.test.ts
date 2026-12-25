@@ -146,6 +146,13 @@ describe('making a sound', () => {
     expect(peak(wet, at - 40, at + 200)).toBeGreaterThan(2 * peak(wet, at - 600, at - 300))
   })
 
+  it('a loop strikes a sample that rings each time round, even drawn from its first column to its last', () => {
+    for (const [instrument, pitch] of [['pluck', [12]], ['wood', [12, 13, 14]], ['stream', [12]]] as const) {
+      const { data, start } = renderLoop({ ...emptySound(), tempo: 4, instruments: [{ instrument, pitch: [...pitch] }] }, sample)!
+      expect(data.subarray(start).reduce((peak, v) => Math.max(peak, Math.abs(v)), 0), instrument).toBeGreaterThan(0.5)
+    }
+  })
+
   it('a loop is the first time round, then the loop to repeat, without a seam', () => {
     for (const [name, pitch, echo] of [['fire', Array(20).fill(5), 'off'], ['stream', Array(12).fill(10), 'lots'], ['retro', [19, 19, null, 21], 'off'], ['metal', [10, null, null, 14], 'some']] as const) {
       const s = drawing({ [name]: [...pitch] }, { echo })

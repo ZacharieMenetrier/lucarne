@@ -6,7 +6,7 @@
 import { AUTOTILE_SIZE, type AutotileFormat } from '../../../runtime/autotiles'
 import { nameError, uniqueName } from '../../../server/names.mjs'
 import { BOARD_GAP } from '../board'
-import { confirmDialog, h, openDialog, textField, toast } from '../dialog'
+import { attempt, confirmDialog, h, openDialog, textField, toast } from '../dialog'
 import type { Editor } from './editor'
 import { blankFont, fontFromFile, fontNameFromFile, fontSample, presetFonts, type PresetFont } from '../font'
 import type { MenuAction } from '../menu'
@@ -354,11 +354,7 @@ export class SpriteList {
 
   /** Saves something new and puts it on the board, near the middle of the screen: in `group` ("" for none), or, not said, in the one shown there. */
   async create(sprite: Sprite, group?: string) {
-    try {
-      await this.host.project.saveSprite(sprite)
-    } catch (err) {
-      return toast(`Could not create: ${(err as Error).message}`)
-    }
+    if (!(await attempt('create', () => this.host.project.saveSprite(sprite)))) return
     const { width: w, height: hh } = sprite.frames[0]
     if (group === undefined) {
       const spot = this.freeSpot(w, hh)
@@ -401,12 +397,11 @@ export class SpriteList {
     const copy = this.host.editor.snapshot(from)
     if (!copy) return
     copy.name = this.uniqueName(`${from}-copy`)
-    try {
+    const copied = await attempt('duplicate', async () => {
       await this.host.project.saveSprite(copy)
       await this.host.project.copyLicense(boardBase(from), boardBase(copy.name))
-    } catch (err) {
-      return toast(`Could not duplicate: ${(err as Error).message}`)
-    }
+    })
+    if (!copied) return
     const r = this.host.editor.rectOf(from)!
     this.host.editor.addTo(copy, this.host.editor.sprites.get(from)!.group, { x: r.x + r.w + BOARD_GAP, y: r.y })
     this.host.boardChanged()
@@ -420,14 +415,12 @@ export class SpriteList {
     const snapshot = this.host.editor.snapshot(from)
     if (!snapshot) return false
     snapshot.name = to
-    try {
+    const renamed = await attempt('rename', async () => {
       await this.host.project.saveSprite(snapshot)
       await this.host.project.copyLicense(boardBase(from), boardBase(to))
       await this.host.project.deleteSprite(from)
-    } catch (err) {
-      toast(`Could not rename: ${(err as Error).message}`)
-      return false
-    }
+    })
+    if (!renamed) return false
     const on = this.tree.at === from
     this.host.editor.renameSprite(from, to)
     this.host.boardChanged()
@@ -462,12 +455,7 @@ export class SpriteList {
       // Gone meanwhile (another app, git).
       if (!editor.sprites.has(name)) continue
       this.host.forget(name)
-      try {
-        await project.deleteSprite(name)
-      } catch (err) {
-        toast(`Could not delete “${shownName(name)}”: ${(err as Error).message}`)
-        break
-      }
+      if (!(await attempt(`delete “${shownName(name)}”`, () => project.deleteSprite(name)))) break
       editor.removeSprite(name)
       this.host.boardChanged()
     }

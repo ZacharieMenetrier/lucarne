@@ -9,7 +9,7 @@
 // texts.ts holds the texts and what changes them; this file shows them and wires the fields. The
 // document is built again only when what is in it changes: writing keeps the field in hand.
 
-import { isWritten, textError, type Words } from '../../../server/texts.mjs'
+import { isWritten, saidIn, textError, type Words } from '../../../server/texts.mjs'
 import { Autosave, showSaveStatus } from '../autosave'
 import { h, openDialog, textField, toast } from '../dialog'
 import { missingCharacters } from '../font'
@@ -372,8 +372,7 @@ export class TextsPage {
     const el = h('p', { className: 'texts-original', lang: this.first, title: languageName(this.first) })
     this.refresh.push(() => {
       const said = read()
-      const all = said === undefined ? [] : typeof said === 'string' ? [said] : Object.values(said)
-      el.textContent = isWritten(said) ? all.filter(Boolean).join('\n') : `Not written in ${languageName(this.first)} yet`
+      el.textContent = said !== undefined && isWritten(said) ? saidIn(said).filter(Boolean).join('\n') : `Not written in ${languageName(this.first)} yet`
     })
     return el
   }

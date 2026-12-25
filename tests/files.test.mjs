@@ -1,9 +1,9 @@
-// replaceFile: a rename over a file that Windows refuses for a moment is tried again.
+// Files written whole. replaceFile: a rename over a file that Windows refuses for a moment is tried again.
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { replaceFile } from '../server/replace.mjs'
+import { replaceFile } from '../server/files.mjs'
 
 const platform = process.platform
 const onPlatform = (name) => Object.defineProperty(process, 'platform', { value: name })

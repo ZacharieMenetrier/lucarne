@@ -16,73 +16,6 @@ interface Game {
   restart(): never;
 }
 export declare const game: Game;
-/**
- * A tag's name, as the image card's Boxes list names it. In a game folder, lucarne.d.ts lists the
- * game's own (see server/gametypes.mjs): `'solid' | 'water' | 'hurt'`.
- */
-type Tag = string;
-/** A rectangle in the world, in game pixels. */
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-/**
- * A box: a rectangle in game pixels, (x, y) its top left relative to where it belongs (an
- * actor's feet, a sprite's origin), and its tag (see tags.ts). Drawn on the art with the Box
- * tool, it is read with `sprite.box(tag)`; an actor's `box` is one. Frozen, so that the
- * engine always knows where an actor's is: `as()` gives the same rectangle with another tag.
- *
- *   this.box = this.box!.as('flying')    // the same feet, now crossing water
- */
-declare class Box implements Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  /** Its tag. */
-  get tag(): Tag;
-  /** The same rectangle with another tag. */
-  as(tag: Tag): Box;
-}
-/**
- * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `addMap()` give it,
- * its freeze, and how to take it out of the world.
- */
-declare class MapRect {
-  /** Its name: its file's (`dungeon`), or that of a map added while the game plays (`dungeon#2`, see `addMap`). */
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  /** Was it taken out of the world? */
-  get removed(): boolean;
-  /**
-   * Freezes the actors this map placed, or lets them run again: a room asleep until the
-   * player comes, or a map that is only a pattern for `addMap`. Whoever else walks in (the
-   * hero) runs as before, and its own actors stay frozen wherever they walk. An actor runs when
-   * neither its own `frozen`, its map's nor `game.frozen` is set. It starts as the editor sets
-   * it (the map's Frozen switch); a map added with `addMap` starts with its actors running.
-   */
-  get frozen(): boolean;
-  set frozen(v: boolean);
-  /**
-   * Takes the map out of the world, now, with every actor standing in it (by its feet): the
-   * hero too, if it is still there. A map of the files as well as one added: a bridge that
-   * falls, a level left behind. A map of the files comes back only when the game starts again;
-   * `addMap` can add it again, as it is drawn. Again: nothing happens.
-   */
-  remove(): void;
-}
-/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
-export declare function mapAt(x: number, y: number): MapRect | null;
-/**
- * A map's place in the world (game pixels), by its name (its file name, without `.json`):
- * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
- */
-export declare function map(name: string): MapRect;
 type Button = 'left' | 'right' | 'up' | 'down' | 'south' | 'east' | 'west' | 'north' | 'l' | 'r' | 'select' | 'start';
 /**
  * What a player used last: the keyboard, a gamepad (by who made it, so its letters can be
@@ -251,6 +184,73 @@ declare class Signal extends Waiting {
 }
 /** A new signal: usually a field of a service or an actor. */
 export declare function signal(): Signal;
+/**
+ * A tag's name, as the image card's Boxes list names it. In a game folder, lucarne.d.ts lists the
+ * game's own (see server/gametypes.mjs): `'solid' | 'water' | 'hurt'`.
+ */
+type Tag = string;
+/** A rectangle in the world, in game pixels. */
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/**
+ * A box: a rectangle in game pixels, (x, y) its top left relative to where it belongs (an
+ * actor's feet, a sprite's origin), and its tag (see tags.ts). Drawn on the art with the Box
+ * tool, it is read with `sprite.box(tag)`; an actor's `box` is one. Frozen, so that the
+ * engine always knows where an actor's is: `as()` gives the same rectangle with another tag.
+ *
+ *   this.box = this.box!.as('flying')    // the same feet, now crossing water
+ */
+declare class Box implements Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Its tag. */
+  get tag(): Tag;
+  /** The same rectangle with another tag. */
+  as(tag: Tag): Box;
+}
+/**
+ * A map's place in the world, in game pixels, as `map()`, `mapAt()` and `addMap()` give it,
+ * its freeze, and how to take it out of the world.
+ */
+declare class MapRect {
+  /** Its name: its file's (`dungeon`), or that of a map added while the game plays (`dungeon#2`, see `addMap`). */
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Was it taken out of the world? */
+  get removed(): boolean;
+  /**
+   * Freezes the actors this map placed, or lets them run again: a room asleep until the
+   * player comes, or a map that is only a pattern for `addMap`. Whoever else walks in (the
+   * hero) runs as before, and its own actors stay frozen wherever they walk. An actor runs when
+   * neither its own `frozen`, its map's nor `game.frozen` is set. It starts as the editor sets
+   * it (the map's Frozen switch); a map added with `addMap` starts with its actors running.
+   */
+  get frozen(): boolean;
+  set frozen(v: boolean);
+  /**
+   * Takes the map out of the world, now, with every actor standing in it (by its feet): the
+   * hero too, if it is still there. A map of the files as well as one added: a bridge that
+   * falls, a level left behind. A map of the files comes back only when the game starts again;
+   * `addMap` can add it again, as it is drawn. Again: nothing happens.
+   */
+  remove(): void;
+}
+/** The map under a world point (game pixels), or null between maps. Maps never overlap. */
+export declare function mapAt(x: number, y: number): MapRect | null;
+/**
+ * A map's place in the world (game pixels), by its name (its file name, without `.json`):
+ * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
+ */
+export declare function map(name: string): MapRect;
 declare class Sound {
   readonly name: string;
   private buffers;
@@ -596,6 +596,42 @@ export declare function spawn<T extends Actor>(Type: abstract new (...a: any) =>
  * restart has none.
  */
 export declare function addMap(name: string): MapRect;
+/**
+ * The first actor of that class in the world (of a class that extends it too), in creation
+ * order, or null: to read the hero from anywhere.
+ *
+ *   const hero = find(Hero)
+ */
+export declare function find<T extends Actor>(Type: abstract new (...a: any) => T): T | null;
+/**
+ * The placed actor with that id, in the world, or null (removed, or no such id). With a
+ * class, throws when that actor is not one: `byId(id, Chest)` is a `Chest | null`.
+ */
+export declare function byId(id: string): Actor | null;
+export declare function byId<T extends Actor>(id: string, Type: abstract new (...a: any) => T): T | null;
+/** A rectangle of the world, in game pixels: (x, y) its top left. */
+interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/**
+ * The actors in a part of the world, in creation order: the ones whose box overlaps it,
+ * and the ones without a box whose feet are in it, whatever their tags. With a class, only
+ * actors of that class (or of a class that extends it). Edges that only touch do not count.
+ *
+ *   // what stands just in front of the hero, facing east
+ *   const ahead = actorsIn({ x: this.x + 6, y: this.y - 4, width: 8, height: 8 })
+ *
+ * With a tag, the actors of that class whose area tagged so, occupied in the update before
+ * (see `occupy`), overlaps it: `actorsIn(blast, Slime, 'hurt')`.
+ *
+ * The engine looks only near the area, however many actors the world holds.
+ */
+export declare function actorsIn(area: Area): Actor[];
+export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[];
+export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[];
 /** A point of the world, as a camera's follow function gives it. */
 interface Point {
   x: number;
@@ -642,42 +678,6 @@ declare class Camera {
 }
 /** Player 1's camera: what the screen of the machine running the game shows. */
 export declare const camera: Camera;
-/**
- * The first actor of that class in the world (of a class that extends it too), in creation
- * order, or null: to read the hero from anywhere.
- *
- *   const hero = find(Hero)
- */
-export declare function find<T extends Actor>(Type: abstract new (...a: any) => T): T | null;
-/**
- * The placed actor with that id, in the world, or null (removed, or no such id). With a
- * class, throws when that actor is not one: `byId(id, Chest)` is a `Chest | null`.
- */
-export declare function byId(id: string): Actor | null;
-export declare function byId<T extends Actor>(id: string, Type: abstract new (...a: any) => T): T | null;
-/** A rectangle of the world, in game pixels: (x, y) its top left. */
-interface Area {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-/**
- * The actors in a part of the world, in creation order: the ones whose box overlaps it,
- * and the ones without a box whose feet are in it, whatever their tags. With a class, only
- * actors of that class (or of a class that extends it). Edges that only touch do not count.
- *
- *   // what stands just in front of the hero, facing east
- *   const ahead = actorsIn({ x: this.x + 6, y: this.y - 4, width: 8, height: 8 })
- *
- * With a tag, the actors of that class whose area tagged so, occupied in the update before
- * (see `occupy`), overlaps it: `actorsIn(blast, Slime, 'hurt')`.
- *
- * The engine looks only near the area, however many actors the world holds.
- */
-export declare function actorsIn(area: Area): Actor[];
-export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>): T[];
-export declare function actorsIn<T extends Actor>(area: Area, Type: ActorClass<T>, tag: Tag): T[];
 /** One of the game's songs (songs/<name>.json): what `player.music` takes. */
 declare class Song {
   readonly name: string;

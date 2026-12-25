@@ -38,11 +38,11 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gameBuilder } from './build.mjs'
 import { PLATFORMS, exportGame, lastBuild, revealBuild } from './export.mjs'
-import { checkOrigin, httpError, readBody, sendJson } from './http.mjs'
+import { readOrNull, writeWhole } from './files.mjs'
+import { answering, checkOrigin, httpError, readBody, sendJson } from './http.mjs'
 import { lspBridge } from './lsp.mjs'
-import { listFiles } from './gamefiles.mjs'
-import { EDITOR_FOLDERS, GROUP_FOLDERS, SHADERS_DIR, groupIn, isCodeSource, isInCode, withoutGroup } from './layout.mjs'
-import { replaceFile } from './replace.mjs'
+import { listFiles, shaderFiles } from './gamefiles.mjs'
+import { EDITOR_FOLDERS, GROUP_FOLDERS, groupIn, isCodeSource, isInCode, withoutGroup } from './layout.mjs'
 import { codeFolders, gameSources, gameTexts } from './rules.mjs'
 import { versionOf } from './version.mjs'
 
@@ -59,7 +59,6 @@ export function lucarneFs(gameDir) {
   let exporting = Promise.resolve()
   /** The write or delete under way on each file: the next one waits for it (see `alone`). */
   const busy = new Map()
-  let writes = 0
 
   /**
    * Runs a write or a delete of `abs` once the one before it is done: checking the version it
@@ -88,140 +87,123 @@ export function lucarneFs(gameDir) {
     return abs
   }
 
+  /** The path a request is for, checked: relative to the game folder, and absolute. */
+  function asked(url) {
+    const rel = url.searchParams.get('path')
+    return { rel, abs: resolveSafe(rel) }
+  }
+
+  /** A folder of the code, checked (resolveSafe refuses a missing one). */
+  function codeFolder(rel) {
+    const abs = resolveSafe(rel)
+    if (!isInCode(rel)) throw httpError(400, `No folder of the code: ${rel}`)
+    return { rel, abs }
+  }
+
+  async function sendFolder(res, dir) {
+    const abs = resolveSafe(dir)
+    const names = await listFiles(root, dir)
+    const contents = new Array(names.length)
+    // A few files at a time: thousands opened at once would run out of file descriptors.
+    let next = 0
+    await Promise.all(Array.from({ length: 32 }, async () => {
+      while (next < names.length) {
+        const i = next++
+        contents[i] = await fs.readFile(path.join(abs, names[i]))
+      }
+    }))
+    sendFiles(res, names, contents)
+  }
+
+  /** Builds for a platform, once the build under way is done. */
+  function exportFor(platform) {
+    const made = exporting.then(() => exportGame(root, builder, platform))
+    exporting = made.catch(() => {})
+    return made
+  }
+
+  async function moveFolder(from, to) {
+    if (to.rel.startsWith(`${from.rel}/`)) throw httpError(400, `${from.rel}/ cannot go inside itself`)
+    const there = await fs.stat(to.abs).catch(() => null)
+    // On a disk that does not tell Enemies from enemies, that is the folder itself, renamed.
+    if (there && there.ino !== (await fs.stat(from.abs)).ino) throw httpError(409, `${to.rel}/ is there already`)
+    await fs.mkdir(path.dirname(to.abs), { recursive: true })
+    await fs.rename(from.abs, to.abs)
+  }
+
+  async function deleteFolder({ rel, abs }) {
+    // What the Finder leaves in a folder it showed is no file of the game's.
+    const held = await fs.readdir(abs).catch(() => null)
+    if (held?.some((n) => n !== '.DS_Store')) throw httpError(409, `${rel}/ is not empty`)
+    await fs.rm(abs, { recursive: true, force: true })
+  }
+
+  /** What each route does (the list at the top of the file says what it is for). */
+  const routes = {
+    'GET /info': ({ res }) => sendJson(res, { name: path.basename(root), root }),
+    'GET /list': async ({ res, url }) => {
+      const dir = url.searchParams.get('dir') ?? ''
+      if (dir !== '') resolveSafe(dir)
+      sendJson(res, await listFiles(root, dir))
+    },
+    'GET /files': ({ res, url }) => sendFolder(res, url.searchParams.get('dir')),
+    'GET /fs': async ({ res, url }) => {
+      const data = await readOrNull(asked(url).abs)
+      if (!data) throw httpError(404, 'Not found')
+      res.setHeader('Content-Type', 'application/octet-stream')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(data)
+    },
+    'PUT /fs': async ({ req, res, url }) => {
+      const { abs } = asked(url)
+      const body = await readBody(req)
+      await alone(abs, async () => {
+        await checkBase(req, abs)
+        await writeWhole(abs, body)
+      })
+      sendDone(res)
+    },
+    'DELETE /fs': async ({ req, res, url }) => {
+      const { rel, abs } = asked(url)
+      await alone(abs, async () => {
+        await checkBase(req, abs)
+        await fs.rm(abs, { force: true })
+        // A group's folder goes with its last file (rmdir refuses one that holds something).
+        // The code's stay: they are made and deleted on the Code page.
+        if (groupIn(rel) && GROUP_FOLDERS.includes(rel.split('/')[0])) await fs.rmdir(path.dirname(abs)).catch(() => {})
+      })
+      sendDone(res)
+    },
+    'POST /build': async ({ res }) => sendJson(res, await builder.build()),
+    'GET /build/map': ({ res }) => {
+      const map = builder.sourceMap()
+      if (!map) throw httpError(404, 'No game.js built yet')
+      sendJson(res, map)
+    },
+    // The code, render.ts among it, the texts it imports, then the shaders: what the Code page lists.
+    'GET /code': async ({ res }) => sendJson(res, { files: [...gameSources(root), ...gameTexts(root), ...(await shaderFiles(root))], folders: codeFolders(root) }),
+    'POST /folder': async ({ res, url }) => {
+      const from = codeFolder(url.searchParams.get('path'))
+      const to = url.searchParams.get('to')
+      if (to === null) await fs.mkdir(from.abs, { recursive: true })
+      else await moveFolder(from, codeFolder(to))
+      sendDone(res)
+    },
+    'DELETE /folder': async ({ res, url }) => {
+      await deleteFolder(codeFolder(url.searchParams.get('path')))
+      sendDone(res)
+    },
+    'GET /export': async ({ res }) => sendJson(res, await lastBuild(root)),
+    'POST /export': async ({ res, url }) => sendJson(res, await exportFor(platformOf(url))),
+    'POST /export/reveal': async ({ res, url }) => sendJson(res, { shown: await revealBuild(root, platformOf(url)) }),
+  }
+
   async function handle(req, res) {
     checkOrigin(req)
     const url = new URL(req.url, 'http://local')
-    const route = url.pathname
-
-    if (route === '/info' && req.method === 'GET') {
-      return sendJson(res, { name: path.basename(root), root })
-    }
-
-    if (route === '/list' && req.method === 'GET') {
-      const dir = url.searchParams.get('dir') ?? ''
-      if (dir !== '') resolveSafe(dir)
-      return sendJson(res, await listFiles(root, dir))
-    }
-
-    if (route === '/files' && req.method === 'GET') {
-      const dir = url.searchParams.get('dir')
-      const abs = resolveSafe(dir)
-      const names = await listFiles(root, dir)
-      const contents = new Array(names.length)
-      // A few files at a time: thousands opened at once would run out of file descriptors.
-      let next = 0
-      await Promise.all(Array.from({ length: 32 }, async () => {
-        while (next < names.length) {
-          const i = next++
-          contents[i] = await fs.readFile(path.join(abs, names[i]))
-        }
-      }))
-      return sendFiles(res, names, contents)
-    }
-
-    if (route === '/build' && req.method === 'POST') {
-      return sendJson(res, await builder.build())
-    }
-
-    if (route === '/export' && req.method === 'GET') {
-      return sendJson(res, await lastBuild(root))
-    }
-
-    if (route === '/export' && req.method === 'POST') {
-      const platform = platformOf(url)
-      const made = exporting.then(() => exportGame(root, builder, platform))
-      exporting = made.catch(() => {})
-      return sendJson(res, await made)
-    }
-
-    if (route === '/export/reveal' && req.method === 'POST') {
-      return sendJson(res, { shown: await revealBuild(root, platformOf(url)) })
-    }
-
-    if (route === '/code' && req.method === 'GET') {
-      // The code, render.ts among it, the texts it imports, then the shaders: what the Code page lists.
-      const shaders = (await listFiles(root, SHADERS_DIR)).filter((n) => n.endsWith('.glsl')).map((n) => `${SHADERS_DIR}/${n}`)
-      return sendJson(res, { files: [...gameSources(root), ...gameTexts(root), ...shaders], folders: codeFolders(root) })
-    }
-
-    if (route === '/folder' && (req.method === 'POST' || req.method === 'DELETE')) {
-      const from = url.searchParams.get('path')
-      const to = url.searchParams.get('to')
-      for (const p of to === null ? [from] : [from, to]) {
-        resolveSafe(p)
-        if (!isInCode(p)) throw httpError(400, `No folder of the code: ${p}`)
-      }
-      const abs = resolveSafe(from)
-      if (req.method === 'DELETE') {
-        // What the Finder leaves in a folder it showed is no file of the game's.
-        const held = await fs.readdir(abs).catch(() => null)
-        if (held?.some((n) => n !== '.DS_Store')) throw httpError(409, `${from}/ is not empty`)
-        await fs.rm(abs, { recursive: true, force: true })
-      } else if (to === null) await fs.mkdir(abs, { recursive: true })
-      else {
-        if (to.startsWith(`${from}/`)) throw httpError(400, `${from}/ cannot go inside itself`)
-        const there = await fs.stat(resolveSafe(to)).catch(() => null)
-        // On a disk that does not tell Enemies from enemies, that is the folder itself, renamed.
-        if (there && there.ino !== (await fs.stat(abs)).ino) throw httpError(409, `${to}/ is there already`)
-        await fs.mkdir(path.dirname(resolveSafe(to)), { recursive: true })
-        await fs.rename(abs, resolveSafe(to))
-      }
-      res.statusCode = 204
-      return res.end()
-    }
-
-    if (route === '/build/map' && req.method === 'GET') {
-      const map = builder.sourceMap()
-      if (!map) throw httpError(404, 'No game.js built yet')
-      return sendJson(res, map)
-    }
-
-    if (route === '/fs') {
-      const abs = resolveSafe(url.searchParams.get('path'))
-      if (req.method === 'GET') {
-        try {
-          const data = await fs.readFile(abs)
-          res.setHeader('Content-Type', 'application/octet-stream')
-          res.setHeader('Cache-Control', 'no-store')
-          return res.end(data)
-        } catch (err) {
-          if (err.code === 'ENOENT') throw httpError(404, 'Not found')
-          throw err
-        }
-      }
-      if (req.method === 'PUT') {
-        const body = await readBody(req)
-        await alone(abs, async () => {
-          await checkBase(req, abs)
-          await fs.mkdir(path.dirname(abs), { recursive: true })
-          // Atomic write: a hidden temporary file of its own, then rename.
-          const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${++writes}.tmp`)
-          // Its folder can go as it is written, a group's with its last file (DELETE below): made again.
-          await fs.writeFile(tmp, body).catch(async (err) => {
-            if (err.code !== 'ENOENT') throw err
-            await fs.mkdir(path.dirname(abs), { recursive: true })
-            await fs.writeFile(tmp, body)
-          })
-          await replaceFile(tmp, abs)
-        })
-        res.statusCode = 204
-        return res.end()
-      }
-      if (req.method === 'DELETE') {
-        await alone(abs, async () => {
-          await checkBase(req, abs)
-          await fs.rm(abs, { force: true })
-          // A group's folder goes with its last file (rmdir refuses one that holds something).
-          // The code's stay: they are made and deleted on the Code page.
-          const rel = url.searchParams.get('path')
-          if (groupIn(rel) && GROUP_FOLDERS.includes(rel.split('/')[0])) await fs.rmdir(path.dirname(abs)).catch(() => {})
-        })
-        res.statusCode = 204
-        return res.end()
-      }
-    }
-
-    throw httpError(404, 'Unknown route')
+    const route = `${req.method} ${url.pathname}`
+    if (!Object.hasOwn(routes, route)) throw httpError(404, 'Unknown route')
+    await routes[route]({ req, res, url })
   }
 
   return {
@@ -237,14 +219,7 @@ export function lucarneFs(gameDir) {
         changed(rel)
       })
       server.httpServer?.on('close', unwatch)
-      server.middlewares.use('/__lucarne', (req, res) => {
-        handle(req, res).catch((err) => {
-          res.statusCode = err.status ?? 500
-          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-          res.end(err.status ? err.message : `Server error: ${err.message}`)
-          if (!err.status) server.config.logger.error(`[lucarne] ${err.stack ?? err}`)
-        })
-      })
+      server.middlewares.use('/__lucarne', answering(handle, server.config.logger))
     },
   }
 }
@@ -336,6 +311,12 @@ function sendFiles(res, names, contents) {
   res.setHeader('Content-Type', 'application/octet-stream')
   res.setHeader('Cache-Control', 'no-store')
   res.end(Buffer.concat([length, head, ...contents]))
+}
+
+/** The answer to what was done, with nothing to say. */
+function sendDone(res) {
+  res.statusCode = 204
+  res.end()
 }
 
 /** The platform a build route is asked for. */

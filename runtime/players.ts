@@ -26,7 +26,7 @@ import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } 
 import { Song } from './sound/music'
 import { checkLooping, type Sound } from './sound/sounds'
 import { languages, textIn, type Language, type TextValues, type Texts } from './texts'
-import { Camera, addCamera, camera, dropCamera } from './world'
+import { Camera, addCamera, camera, dropCamera } from './camera'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
 export const MAX_PLAYERS = 8

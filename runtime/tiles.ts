@@ -16,7 +16,8 @@
 // added (`addMap`) has its file's cells, none of the changes. A guest online is sent the
 // changed cells it sees (see `editedCells` in maps.ts).
 
-import { cellAt, changeCell, layerOfTile, tilesIn, tilesetNamed, tilesetNames, TILESET_COLUMNS, type CellTile } from './maps'
+import { cellAt, changeCell, layerOfTile, tilesIn, tilesetNamed, tilesetNames, type CellTile } from './maps'
+import { TILESET_COLUMNS } from './tilecodes'
 import { layerIndex, type Layer } from './layers'
 import { checkChange, checkWorld } from './phase'
 

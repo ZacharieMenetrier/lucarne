@@ -26,11 +26,11 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { rolldown } from 'rolldown'
+import { writeWhole } from './files.mjs'
 import { shaderErrors, textFileErrors, typeCheck, writeGameTypes } from './gametypes.mjs'
-import { listFiles } from './gamefiles.mjs'
+import { tilesetNames } from './gamefiles.mjs'
 import { ACTORS_DIR, GAME_CODE_FILE, RENDER_FILE, SERVICES_DIR, SETTINGS_FILE, SHADERS_DIR, TEXTS_FILE, TILES_DIR, classFile, isCodeSource } from './layout.mjs'
 import { NAME_RE, NAME_RULE } from './names.mjs'
-import { replaceFile } from './replace.mjs'
 import { checkRules, formatErrors, gameSources } from './rules.mjs'
 
 const HEADER = `// Built by \`lucarne dev\` from actors/, services/ and code/. Do not edit: changes are overwritten.`
@@ -127,9 +127,7 @@ export function gameBuilder(folder, logger) {
         const previous = await fsp.readFile(out, 'utf8').catch(() => null)
         // Same content: leave the file alone (no needless change for git).
         if (previous !== code) {
-          const tmp = path.join(gameDir, `.${GAME_CODE_FILE}.${process.pid}.tmp`)
-          await fsp.writeFile(tmp, code)
-          await replaceFile(tmp, out)
+          await writeWhole(out, code)
           logger.info(`[lucarne] ${GAME_CODE_FILE} rebuilt`)
         }
       } finally {
@@ -176,15 +174,9 @@ export function gameBuilder(folder, logger) {
 
   let timer = null
 
-  /** The game's tilesets at the last build or change: their names are in its types. */
+  /** The names of the game's tilesets at the last build or change, as one text. */
   let tilesets = null
-
-  /** The tilesets' names, as one text. */
-  async function tilesetList() {
-    // Without their groups: moving one to a group changes no name.
-    const names = (await listFiles(gameDir, TILES_DIR)).map((n) => path.posix.basename(n))
-    return names.filter((n) => n.endsWith('.png')).sort().join('\n')
-  }
+  const tilesetList = async () => (await tilesetNames(gameDir)).join('\n')
 
   /** A file of the game folder changed (or came, or went, `rel` with "/"): rebuilds soon
    * when it is code, game.json (its tags are in the game's types), texts.json (its texts are

@@ -21,7 +21,8 @@ import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { checkOrigin, httpError, readBody, sendJson } from './http.mjs'
+import { filesUnder } from './files.mjs'
+import { answering, checkOrigin, httpError, readBody, sendJson } from './http.mjs'
 import { NAME_RE, nameError, nameFromFile } from './names.mjs'
 import { openFolder } from './reveal.mjs'
 import { unzip, zipOf } from './zip.mjs'
@@ -123,16 +124,6 @@ export function readPlugin(zip, file) {
     name = nameFromFile(`${top}.zip`, name)
   }
   return { name, entries }
-}
-
-/** Every file under a folder, with "/", hidden ones left out; none when there is no folder. */
-async function filesUnder(folder) {
-  const entries = await fs.readdir(folder, { recursive: true, withFileTypes: true }).catch(() => [])
-  return entries
-    .filter((e) => e.isFile())
-    .map((e) => path.relative(folder, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
-    .filter((p) => !p.split('/').some((part) => part.startsWith('.')))
-    .sort()
 }
 
 /** What tells a plugin's files from what they were: reading them changes nothing of it. */
@@ -239,16 +230,8 @@ export function lucarnePlugins(dir, game) {
   return {
     name: 'lucarne-plugins',
     async configureServer(server) {
-      const answer = (fn) => (req, res) => {
-        fn(req, res).catch((err) => {
-          res.statusCode = err.status ?? 500
-          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-          res.end(err.status ? err.message : `Server error: ${err.message}`)
-          if (!err.status) server.config.logger.error(`[lucarne] ${err.stack ?? err}`)
-        })
-      }
-      server.middlewares.use('/__lucarne/plugins', answer(handle))
-      server.middlewares.use('/__lucarne/plugin', answer(serve))
+      server.middlewares.use('/__lucarne/plugins', answering(handle, server.config.logger))
+      server.middlewares.use('/__lucarne/plugin', answering(serve, server.config.logger))
 
       send = (name) => server.ws.send('lucarne:plugins', { name })
       const timers = new Map()

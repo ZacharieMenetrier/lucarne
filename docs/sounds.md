@@ -27,8 +27,9 @@ Play (Space), and on the right its settings, then the samples to draw with.
 - **Loop**, next to Play (L), plays the sound over and over, as a game can, and goes on as
   you change it. It is how the editor plays, not part of the sound. A loop is as long as the
   drawing, to its last pixel (empty columns at the start are its pause). What rings past its
-  end goes on into the next time round, as in a room: there is no seam. A line drawn from the
-  first column to the last goes round without starting again.
+  end goes on into the next time round, as in a room: there is no seam. A sample that
+  lasts (a stream, a wind), drawn from the first column to the last, goes round without starting
+  again; one that rings (a pluck, a drop) is struck again each time.
 
 ### Samples
 

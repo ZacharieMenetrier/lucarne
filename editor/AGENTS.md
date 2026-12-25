@@ -14,7 +14,8 @@ web build's player). `search/` is ⌘P, on every page. Every file starts with a 
 - **Saving never loses a change.** Everything goes through `project.ts` and `storage.ts`, and
   each write replaces only the version of a file the editor read (`server/version.mjs`): a file
   another app changed (an AI, git) is shown, not overwritten. Autosave is `autosave.ts`, the
-  same on every page; undo is `history.ts`.
+  same on every page; undo is `history.ts`. What a page does with a folder of files (songs,
+  sounds) is `pagethings.ts`; what the browser remembers, `kept.ts`.
 - **The same build runs with and without the server.** Without the local server it works from the
   browser's storage (OPFS) and syncs with GitHub (`github.ts`): no building code, no Code page,
   no Build page, no plugins there. Check what a change does when `storage.ts` is OPFS.

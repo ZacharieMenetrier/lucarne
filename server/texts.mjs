@@ -52,18 +52,18 @@ export function isLanguage(tag) {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /** The words of a text, in one language, as a list: one, or its forms. */
-const formsOf = (words) => (typeof words === 'string' ? [words] : Object.values(words))
+export const saidIn = (words) => (typeof words === 'string' ? [words] : Object.values(words))
 
 /** The values a text takes, in the order they come ("{n} of {total}": n, total). */
 export function valuesIn(words) {
   const out = new Set(typeof words === 'string' ? [] : ['n'])
-  for (const form of formsOf(words)) for (const [, name] of form.matchAll(/\{([A-Za-z]\w*)\}/g)) out.add(name)
+  for (const form of saidIn(words)) for (const [, name] of form.matchAll(/\{([A-Za-z]\w*)\}/g)) out.add(name)
   return [...out]
 }
 
 /** Is there something written in that language? */
 export function isWritten(words) {
-  return words !== undefined && formsOf(words).some((form) => form !== '')
+  return words !== undefined && saidIn(words).some((form) => form !== '')
 }
 
 /** A mistake in the file, and the keys that lead to it. */
@@ -188,7 +188,7 @@ export function textsTypes({ languages, texts, about }) {
     const written = languages.filter((l) => isWritten(words[l]))
     const values = [...new Set(written.flatMap((l) => valuesIn(words[l])))]
     const doc = (text) => text.replace(/\s+/g, ' ').replaceAll('*/', '*\\/')
-    const said = doc(written.length ? formsOf(words[written[0]]).at(-1) : 'Not written yet.') + (about[name] ? ` (${doc(about[name])})` : '')
+    const said = doc(written.length ? saidIn(words[written[0]]).at(-1) : 'Not written yet.') + (about[name] ? ` (${doc(about[name])})` : '')
     const type = values.length ? `{ ${values.map((v) => `${v}: ${v === 'n' ? 'number' : 'string | number'}`).join('; ')} }` : 'Record<string, never>'
     return `  /** ${said} */\n  '${name}': ${type};`
   })

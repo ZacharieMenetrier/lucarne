@@ -18,10 +18,10 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseScreenSettings, readSettings, screenSize } from '../runtime/screen-settings.mjs'
+import { screenSize } from '../runtime/screen-settings.mjs'
 import { appId } from './android.mjs'
+import { screenSettings } from './gamefiles.mjs'
 import { iconFrame, iconPicture } from './icon.mjs'
-import { SETTINGS_FILE } from './layout.mjs'
 import { oneLine, withGame } from './packed.mjs'
 
 export const PLAYER_EXE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'windows-player.exe')
@@ -35,8 +35,7 @@ const ICON_RESOURCE = 3
 /** The game's app: `webFiles` are its web build's, [path, bytes]. */
 export async function windowsApp(gameDir, webFiles) {
   const name = path.basename(gameDir)
-  const settings = readSettings((await read(path.join(gameDir, SETTINGS_FILE)))?.toString('utf8') ?? null)
-  const { width, height } = screenSize(parseScreenSettings(settings))
+  const { width, height } = screenSize(await screenSettings(gameDir))
   const exe = Buffer.from(await fs.readFile(PLAYER_EXE))
   nameIn(exe, name)
   const frame = await iconFrame(gameDir)
@@ -132,12 +131,4 @@ export function iconBitmap({ width, height, data }) {
     }
   }
   return out
-}
-
-/** A file's bytes, or null when there is none. */
-function read(file) {
-  return fs.readFile(file).catch((err) => {
-    if (err.code === 'ENOENT') return null
-    throw err
-  })
 }

@@ -23,10 +23,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { androidApp, keyPath } from './android.mjs'
 import { GROUP_FOLDERS, BOARD_FILE, EDITOR_FILES, EDITOR_FOLDERS, GAME_CODE_FILE, isEditorFile, sameNameError } from './layout.mjs'
+import { filesUnder, writeWhole } from './files.mjs'
 import { listFiles } from './gamefiles.mjs'
 import { linuxApp } from './linux.mjs'
 import { NAME_RE } from './names.mjs'
-import { replaceFile } from './replace.mjs'
 import { revealFile } from './reveal.mjs'
 import { windowsApp } from './windows.mjs'
 import { zipOf } from './zip.mjs'
@@ -100,11 +100,8 @@ export async function exportGame(gameDir, builder, platform, keys, players) {
   // .gitignore to remember.
   await fs.writeFile(path.join(dir, '.gitignore'), '*\n')
   for (const [kind, data] of Object.entries(made)) {
-    const out = path.join(gameDir, buildPath(gameDir, kind))
-    const tmp = path.join(dir, `.${path.basename(out)}.${process.pid}.tmp`)
     // Linux and a Mac run a file only when it says it may be run (Windows keeps no such thing).
-    await fs.writeFile(tmp, data, { mode: kind === 'sh' ? 0o755 : 0o644 })
-    await replaceFile(tmp, out)
+    await writeWhole(path.join(gameDir, buildPath(gameDir, kind)), data, kind === 'sh' ? 0o755 : 0o644)
   }
   return { ok: true, ...(await lastBuild(gameDir, keys)) }
 }
@@ -132,7 +129,7 @@ async function playerFiles(gameDir) {
       },
     })
     const files = []
-    for (const rel of await walk(outDir)) {
+    for (const rel of await filesUnder(outDir)) {
       let data = await fs.readFile(path.join(outDir, rel))
       if (rel === 'player.html') {
         // Given by a function: in a text, `$&` would mean what is replaced.
@@ -172,17 +169,6 @@ async function gameFiles(gameDir) {
 
 async function isFile(abs) {
   return (await fs.stat(abs).catch(() => null))?.isFile() ?? false
-}
-
-/** Every file under `root`, relative to it with "/", sorted. */
-async function walk(root, dir = '') {
-  const out = []
-  for (const e of await fs.readdir(path.join(root, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name
-    if (e.isDirectory()) out.push(...(await walk(root, rel)))
-    else if (e.isFile()) out.push(rel)
-  }
-  return out.sort()
 }
 
 function escapeHtml(text) {

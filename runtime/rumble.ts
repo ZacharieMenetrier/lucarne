@@ -7,8 +7,8 @@
 // Steam Deck has none, and plays it on its trackpads), so a game says how hard and how long.
 
 import { isPad, padInHand, type Rumble } from './input'
-import { TICK_RATE } from './game'
 import { players, type Player } from './players'
+import { TICK_RATE } from './time'
 import { isQuiet } from './sound/sounds'
 
 /** What each player felt start in the last update. */

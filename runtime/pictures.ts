@@ -26,7 +26,8 @@ import { Quads, expandCalls, expandInto, setOrigin } from './paint'
 import { reachOf, recordCalls, screen, type Call } from './screen'
 import { currentUpdate, time } from './time'
 import { players } from './players'
-import { camera, drawMargin, noteReach, shownAt, tracksNear, worldActors, trackOf, type Actor, type Camera, type Track } from './world'
+import { camera, shownAt, type Camera } from './camera'
+import { drawMargin, noteReach, tracksNear, worldActors, trackOf, type Actor, type Track } from './world'
 
 /** An actor as recorded: where it was and where it is, and what it drew around itself. */
 export interface Drawn {

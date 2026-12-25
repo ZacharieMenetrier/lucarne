@@ -1,8 +1,8 @@
 // A game's icon in its apps (android.mjs, windows.mjs): the first frame of its sprite named
 // `icon` (a fixed name, drawn in the editor), or none, when the app keeps Lucarne's.
 
-import fs from 'node:fs/promises'
 import path from 'node:path'
+import { readOrNull } from './files.mjs'
 import { listFiles } from './gamefiles.mjs'
 import { ICON_SPRITE, SPRITES_DIR } from './layout.mjs'
 import { decodePng } from './png.mjs'
@@ -15,12 +15,12 @@ export async function iconFrame(gameDir) {
   // In a group of the board or not (layout.mjs).
   const file = (await listFiles(gameDir, SPRITES_DIR)).find((n) => path.posix.basename(n) === `${ICON_SPRITE}.png`) ?? `${ICON_SPRITE}.png`
   const base = path.join(gameDir, SPRITES_DIR, file.slice(0, -4))
-  const png = await read(`${base}.png`)
+  const png = await readOrNull(`${base}.png`)
   if (!png) return null
   let sheet, meta
   try {
     sheet = decodePng(png)
-    meta = JSON.parse((await read(`${base}.json`))?.toString('utf8') ?? '{}')
+    meta = JSON.parse((await readOrNull(`${base}.json`))?.toString('utf8') ?? '{}')
   } catch (err) {
     throw new Error(`The app's icon, the sprite "${ICON_SPRITE}", could not be read: ${err.message}`)
   }
@@ -51,12 +51,4 @@ export function iconPicture(frame, side) {
     }
   }
   return { width: side, height: side, data }
-}
-
-/** A file's bytes, or null when there is none. */
-function read(file) {
-  return fs.readFile(file).catch((err) => {
-    if (err.code === 'ENOENT') return null
-    throw err
-  })
 }

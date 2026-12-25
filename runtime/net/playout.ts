@@ -25,8 +25,8 @@
 // slower for a moment, never backwards. When pictures stop for a while (the host paused) or
 // rush in (the host caught up), the clock starts over from the next one.
 
-import { TICK_RATE } from '../game'
 import type { Picture } from '../pictures'
+import { TICK_RATE } from '../time'
 
 const STEP = 1000 / TICK_RATE
 /**

@@ -18,6 +18,21 @@ export function httpError(status, message) {
   return Object.assign(new Error(message), { status })
 }
 
+/**
+ * A route's handler, its errors answered as text: one made by `httpError` with its status, any
+ * other, which is a bug, with 500 and in the terminal.
+ */
+export function answering(handle, logger) {
+  return (req, res) => {
+    handle(req, res).catch((err) => {
+      res.statusCode = err.status ?? 500
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+      res.end(err.status ? err.message : `Server error: ${err.message}`)
+      if (!err.status) logger.error(`[lucarne] ${err.stack ?? err}`)
+    })
+  }
+}
+
 export function sendJson(res, value) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
