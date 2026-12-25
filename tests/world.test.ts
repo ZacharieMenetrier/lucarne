@@ -1102,8 +1102,8 @@ describe('looking at something from a list', () => {
       expect(got.share, `${w} × ${h}`).toBeGreaterThan(0.6)
       expect(got.share, `${w} × ${h}`).toBeLessThanOrEqual(0.85)
     }
-    // Larger than the view at the smallest zoom: from its middle.
-    expect(share(16000, 16000).z).toBe(1)
+    // Larger than the view at the smallest zoom: from its middle, as far out as it goes.
+    expect(share(16000, 16000).z).toBe(0.25)
   })
 
   it('looks at an actor or a sprite on a map with one screen of the game around it', () => {

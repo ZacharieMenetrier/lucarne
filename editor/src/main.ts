@@ -26,6 +26,7 @@ import { Player } from './play/play'
 import { TextsPage } from './texts/textspage'
 import { buildPluginsPage, loadPlugins } from './plugins/pluginspage'
 import { openCode, setOpenCode } from './code/codelinks'
+import { makeResizable } from './sidebar'
 
 async function main() {
   keepIOSEdge()
@@ -41,6 +42,9 @@ async function main() {
   enablePages(storage.kind === 'server', plugins)
   const session = new Session(project)
   const app = new App(project, session)
+  // The docked bars of the Pixels page: the sprites' list, the palette and card on the right.
+  makeResizable(document.getElementById('images-panel')!, 'left')
+  makeResizable(document.getElementById('side')!, 'right')
   await app.start()
   const world = new WorldPage(project, app, session)
   await world.load()

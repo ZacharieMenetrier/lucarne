@@ -13,7 +13,7 @@ import type { Point } from '../bitmap'
 import type { Corner } from '../layout'
 import { colorToCss, type Color } from '../color'
 import type { PointerInput } from './editor'
-import type { Viewport } from '../viewport'
+import { MIN_ZOOM, type Viewport } from '../viewport'
 import { groupKey } from '../grouping'
 
 /** What the pointer works on: the board (Editor), or the world (World). */
@@ -179,10 +179,10 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     }
     if (!gesture.moved) return
     // The sprite pixel under the fingers' midpoint follows the fingers.
-    const z0 = Math.min(128, Math.max(1, Math.round(gesture.zoom0)))
+    const z0 = Math.min(128, Math.max(MIN_ZOOM, Math.round(gesture.zoom0)))
     const sx = (gesture.midX0 - gesture.ox0) / z0
     const sy = (gesture.midY0 - gesture.oy0) / z0
-    view.zoomRaw = Math.min(128, Math.max(1, gesture.zoom0 * (dist / gesture.dist0)))
+    view.zoomRaw = Math.min(128, Math.max(MIN_ZOOM, gesture.zoom0 * (dist / gesture.dist0)))
     view.ox = Math.round(midX - sx * view.zoom)
     view.oy = Math.round(midY - sy * view.zoom)
     view.requestRender()

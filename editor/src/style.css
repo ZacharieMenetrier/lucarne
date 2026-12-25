@@ -139,6 +139,53 @@ button.active {
 
 /* --- Layout ---------------------------------------------------------------- */
 
+/* A resizable lateral bar (sidebar.ts): the grip on its inner edge, a thin strip the pointer
+   turns to a resize cursor over; while a drag is on, nothing on the page is selected. */
+.resizable {
+  position: relative;
+}
+.bar-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+  cursor: ew-resize;
+  z-index: 5;
+}
+.resizable-left > .bar-grip {
+  right: -5px;
+}
+.resizable-right > .bar-grip {
+  left: -5px;
+}
+.bar-grip svg {
+  width: 14px;
+  height: 14px;
+}
+.resizable:hover > .bar-grip,
+.bar-grip:focus-visible {
+  opacity: 1;
+}
+.bar-grip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+/* While a bar is dragged, the pointer is the resize cursor everywhere and nothing is selected. */
+body.bar-dragging {
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.bar-dragging * {
+  cursor: ew-resize !important;
+}
+
 /* Every page is docked: the top bar across the window, the tools in a column down the left (on
    the Pixels and Music pages the list, on the World page its modes and their panel, the tools on the work, or over it on the Music page), the panel on the right, each against the window's edges and divided from the work by a
    line, and the work (the board, the maps, the song, the sound, the file) in what they leave.
@@ -161,7 +208,7 @@ button.active {
 
 #app {
   display: grid;
-  grid-template-columns: var(--list) minmax(0, 1fr) var(--side);
+  grid-template-columns: var(--bar-w, var(--list)) minmax(0, 1fr) var(--side-w, var(--side));
   grid-template-rows: var(--topbar) minmax(0, 1fr) auto;
   grid-template-areas:
     'top top top'
@@ -2071,7 +2118,7 @@ input[type='checkbox'].switch:indeterminate::before {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 56px 260px minmax(0, 1fr) var(--side);
+  grid-template-columns: 56px var(--bar-w, 260px) minmax(0, 1fr) var(--side-w, var(--side));
 }
 /* The modes, down the left edge: an icon each, its name under it. The one shown is filled. */
 .mode-rail {
@@ -4044,7 +4091,7 @@ body[data-page='music'] #music-page {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--list) minmax(0, 1fr) var(--side);
+  grid-template-columns: var(--bar-w, var(--list)) minmax(0, 1fr) var(--side-w, var(--side));
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     'list bar side'
@@ -5873,7 +5920,7 @@ body[data-page='code'] #code-page {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--list) minmax(0, 1fr);
+  grid-template-columns: var(--bar-w, var(--list)) minmax(0, 1fr);
 }
 .code-main {
   display: flex;
