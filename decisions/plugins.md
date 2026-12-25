@@ -17,6 +17,9 @@ Decided 2026-12-22: tools anyone makes, each a tab of the editor.
   opened in a tab of its own would have the editor's origin.
 - **A plugin adds a tab, nothing else**: no buttons in the other pages, no hooks into saving or
   building. What it makes is files, which the editor shows as it does any other app's.
+- **The Plugins page adds, shares and deletes them; it does not make one** (decided with the user,
+  2026-12-25). Rejected: a "New plugin…" button, which wrote a page to start from: its code is
+  written outside the editor anyway, and a folder put in place is a tab at once. The guide has the example.
 - **Not in the editor without the server**: there, no folder holds them.
 
 **Open:** plugins on the Community page. An item there is a small game folder, copied into the

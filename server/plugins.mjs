@@ -4,7 +4,6 @@
 // game's: opening a game someone else made runs no tool of theirs (decisions/plugins.md).
 //
 //   GET    /__lucarne/plugins                → [{ name, title }]
-//   POST   /__lucarne/plugins/new?name=…     → makes a plugin with a page to start from
 //   POST   /__lucarne/plugins/add?file=…     → adds the .zip sent, named as its folder or file → { name };
 //                                              409 when there is one with that name, unless &replace
 //   POST   /__lucarne/plugins/reveal         → shows the plugins' folder
@@ -72,39 +71,6 @@ const PAGE_API = (game) => `<script>{
     onChange: (listener) => { listeners.push(listener) },
   })
 }</script>`
-
-/** The page a new plugin starts from: it reads the game, and writes to it. */
-const newPage = (title) => `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${title}</title>
-  <style>
-    body { margin: 0; padding: 24px; background: #161616; color: #eee; font: 14px system-ui; }
-  </style>
-</head>
-<body>
-  <p id="sprites"></p>
-  <button id="make">Make a sprite</button>
-  <script type="module">
-    // What a plugin can do: docs/plugins.md, in the engine's guide.
-    async function show() {
-      const files = await lucarne.list('sprites')
-      document.querySelector('#sprites').textContent = files.filter((f) => f.endsWith('.png')).length + ' sprites in ' + lucarne.game
-    }
-    document.querySelector('#make').onclick = async () => {
-      const canvas = new OffscreenCanvas(16, 16)
-      const c = canvas.getContext('2d')
-      c.fillStyle = '#e43b44'
-      c.fillRect(4, 4, 8, 8)
-      await lucarne.write('sprites/from-plugin.png', await canvas.convertToBlob())
-    }
-    lucarne.onChange(show)
-    show()
-  </script>
-</body>
-</html>
-`
 
 /** The page's <title>, as it reads; null without one. */
 export function titleOf(html) {
@@ -209,18 +175,6 @@ export function lucarnePlugins(dir, game) {
     const route = `${req.method} ${url.pathname.replace(/\/$/, '')}`
 
     if (route === 'GET ') return sendJson(res, await listPlugins(root))
-
-    if (route === 'POST /new') {
-      const { name, folder } = folderOf(url)
-      await fs.mkdir(root, { recursive: true })
-      await fs.mkdir(folder).catch((err) => {
-        throw err.code === 'EEXIST' ? httpError(409, 'A plugin with this name already exists.') : err
-      })
-      const title = name.replace(/[-_]+/g, ' ').trim()
-      await fs.writeFile(path.join(folder, 'index.html'), newPage(title[0].toUpperCase() + title.slice(1)))
-      await changed(name)
-      return sendJson(res, { name })
-    }
 
     if (route === 'POST /add') {
       const { name, entries } = readPlugin(await readBody(req), path.basename(url.searchParams.get('file') || 'plugin.zip'))

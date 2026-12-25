@@ -1,10 +1,9 @@
 // The plugins (with the server only, see server/plugins.mjs): the Plugins page of the menu, which
-// makes, adds and removes them, and a page for each, its tab after the editor's own. A plugin's
+// adds and removes them, and a page for each, its tab after the editor's own. A plugin's
 // page is loaded the first time its tab opens, and stays: going back to it finds it as it was.
 // It loads again when its files change, so it is written with its tab open.
 
-import { confirmDialog, askName, h, toast } from '../dialog'
-import { nameError } from '../../../server/names.mjs'
+import { confirmDialog, h, toast } from '../dialog'
 import { isEditorFile } from '../../../server/layout.mjs'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPlugin, goToPlugin, onPage, setPlugins, type Plugin } from '../menu'
 import type { Project } from '../project'
@@ -55,15 +54,6 @@ export function buildPluginsPage(project: Project, session: Session, first: Plug
     goToPlugin(name)
   }
 
-  const make = async () => {
-    const name = await askName('New plugin', 'my-plugin', 'Create', (n) => nameError(n, 'plugin', 'model-to-sprite', (x) => plugins.some((p) => p.name === x)))
-    if (!name) return
-    const res = await post(`/new?name=${name}`)
-    if (!res.ok) return failed(res)
-    await refresh()
-    goToPlugin(name)
-  }
-
   const remove = async ({ name, title }: Plugin) => {
     if (!(await confirmDialog(`Delete ${title}?`, `Its folder, plugins/${name}, is deleted from this computer. The games keep what it made.`, 'Delete', true))) return
     const res = await fetch(`${ROUTE}?name=${name}`, { method: 'DELETE' })
@@ -93,7 +83,6 @@ export function buildPluginsPage(project: Project, session: Session, first: Plug
         h('header', {}, h('h1', {}, 'Plugins'), h('p', { className: 'muted' }, 'Tools with a tab of their own, in every game on this computer.')),
         h('div', { className: 'plugins-actions' },
           h('button', { type: 'button', className: 'primary', onclick: () => file.click() }, 'Add .zip…'),
-          h('button', { type: 'button', onclick: () => void make() }, 'New plugin…'),
           h('button', { type: 'button', onclick: () => void post('/reveal').then((res) => (res.ok ? undefined : failed(res))) }, 'Open the folder')),
         list,
         file))),

@@ -72,11 +72,10 @@ describe('a plugin', () => {
 })
 
 describe('the routes', () => {
-  it('make, share, add, replace and delete', async () => {
+  it('add, share, replace and delete', async () => {
     const { ask, sent, close } = await server()
-    expect((await ask('POST', '/plugins/new?name=my-tool')).status).toBe(200)
-    expect((await ask('POST', '/plugins/new?name=my-tool')).status).toBe(409)
-    expect((await ask('POST', '/plugins/new?name=../x')).status).toBe(400)
+    expect((await ask('POST', '/plugins/add?file=my-tool.zip', { body: zip({ 'index.html': PAGE }) })).status).toBe(200)
+    expect((await ask('GET', '/plugins/zip?name=../x')).status).toBe(400)
     expect(JSON.parse((await ask('GET', '/plugins')).data)).toEqual([{ name: 'my-tool', title: 'My tool' }])
 
     const shared = (await ask('GET', '/plugins/zip?name=my-tool')).data
@@ -98,7 +97,7 @@ describe('the routes', () => {
     fs.writeFileSync(path.join(root, 'tool', 'a.js'), '1')
     fs.writeFileSync(path.join(root, 'secret.txt'), '1')
     const { ask, close } = await server()
-    expect((await ask('POST', '/plugins/new?name=evil', { headers: { origin: 'null', 'sec-fetch-site': 'cross-site' } })).status).toBe(403)
+    expect((await ask('POST', '/plugins/add?file=evil.zip', { body: zip({ 'index.html': PAGE }), headers: { origin: 'null', 'sec-fetch-site': 'cross-site' } })).status).toBe(403)
     const page = await ask('GET', '/plugin/tool/')
     expect(page.data.toString()).toContain('window.lucarne')
     expect(page.headers['content-security-policy']).toMatch(/^sandbox /)

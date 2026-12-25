@@ -5,8 +5,8 @@ sprites, one that makes maps, anything a web page can do. Plugins are on your co
 game you open, and never in a game. They need the app or `lucarne dev`.
 
 **Plugins**, in the menu (☰), lists them. **Add .zip…** adds one someone made, and replaces the
-one you have when it is a newer copy. **New plugin…** makes one. The ⋮ of each gives it as a
-`.zip`, to share, or deletes it. **Open the folder** shows where they are.
+one you have when it is a newer copy. **Open the folder** shows where they are, to make one. The ⋮
+of each gives it as a `.zip`, to share, or deletes it.
 
 ## Making one
 
@@ -19,9 +19,44 @@ A plugin is a folder with a web page in it, and nothing else to declare:
     …                      whatever the page loads: scripts, styles, pictures
 ```
 
-A folder put there, or made with **New plugin…**, is a tab at once, and the tab loads again each
-time a file of the plugin changes. Name the folder with lowercase letters, digits, `-` and `_`. Any tool that
-builds a static page works, when its addresses are relative (with Vite, `base: './'`). A `.zip` of the folder is what others add.
+A folder put there is a tab at once, and the tab loads again each time a file of the plugin
+changes. Name the folder with lowercase letters, digits, `-` and `_`. Any tool that builds a static
+page works, when its addresses are relative (with Vite, `base: './'`). A `.zip` of the folder is
+what others add.
+
+A whole plugin, which counts the game's sprites and draws one:
+
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Model to sprite</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #161616; color: #eee; font: 14px system-ui; }
+  </style>
+</head>
+<body>
+  <p id="sprites"></p>
+  <button id="make">Make a sprite</button>
+  <script type="module">
+    async function show() {
+      const files = await lucarne.list('sprites')
+      document.querySelector('#sprites').textContent = files.filter((f) => f.endsWith('.png')).length + ' sprites in ' + lucarne.game
+    }
+    document.querySelector('#make').onclick = async () => {
+      const canvas = new OffscreenCanvas(16, 16)
+      const c = canvas.getContext('2d')
+      c.fillStyle = '#e43b44'
+      c.fillRect(4, 4, 8, 8)
+      await lucarne.write('sprites/from-plugin.png', await canvas.convertToBlob())
+    }
+    lucarne.onChange(show)
+    show()
+  </script>
+</body>
+</html>
+```
 
 ## The game
 
