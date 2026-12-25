@@ -16,6 +16,7 @@ import { missingCharacters } from '../font'
 import { icon } from '../icons'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openMenuAt, openWhenThere, type MenuAction } from '../menu'
 import { renderOnChange } from '../model'
+import { makeResizable } from '../sidebar'
 import type { App } from '../pixels/app'
 import { isPlaying } from '../play/play'
 import type { Project } from '../project'
@@ -118,6 +119,7 @@ export class TextsPage {
           h('div', { className: 'code-bar' }, this.title, h('div', { className: 'texts-tools' }, this.left, this.languageButton)),
           this.fonts,
           this.scroll))))
+    makeResizable(list, 'left')
     this.bindKeys()
     session.onSave(async () => {
       this.commit()

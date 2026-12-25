@@ -5,7 +5,8 @@
 import type { Point, Rect } from './bitmap'
 import type { Corner } from './layout'
 
-export const MIN_ZOOM = 1
+// Zoom out goes under one screen pixel per pixel: a map editor sees the whole world at once.
+export const MIN_ZOOM = 0.25
 export const MAX_ZOOM = 128
 
 /** Resize handles of the Move tool: side of the square, and how far from
@@ -71,7 +72,9 @@ export abstract class Viewport {
   }
 
   get zoom() {
-    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(this.zoomRaw)))
+    // Under two screen pixels per pixel, steps of a quarter, so zooming out stays smooth.
+    const shown = this.zoomRaw < 2 ? Math.round(this.zoomRaw * 4) / 4 : Math.round(this.zoomRaw)
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, shown))
   }
 
   private resize() {

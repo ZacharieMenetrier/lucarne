@@ -1255,7 +1255,8 @@ export class App {
   private zoomStep(dir: 1 | -1) {
     const c = this.view.canvas
     const z = this.view.zoom
-    const next = dir > 0 ? Math.max(z + 1, Math.round(z * 1.5)) : Math.min(z - 1, Math.round(z / 1.5))
+    // Quarter steps under two screen pixels per pixel, so zooming out stays smooth.
+    const next = z < 2 ? z + dir * 0.25 : dir > 0 ? Math.max(z + 1, Math.round(z * 1.5)) : Math.min(z - 1, Math.round(z / 1.5))
     this.view.zoomAt(next, c.width / 2, c.height / 2)
   }
 

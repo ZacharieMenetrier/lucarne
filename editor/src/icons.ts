@@ -67,6 +67,8 @@ const SHAPES: Record<string, string> = {
   focus: '<path d="M150-620V-810H340M620-810H810V-620M810-340V-150H620M340-150H150V-340" fill="none" stroke="currentColor" stroke-width="60"/><circle cx="480" cy="-480" r="110" fill="currentColor"/>',
   // A dashed axis between a shape and its mirror image.
   symmetry: '<path d="M480-880V-80" fill="none" stroke="currentColor" stroke-width="50" stroke-dasharray="90 70"/><path d="M370-720 130-260h240Z M590-720 830-260H590Z" fill="none" stroke="currentColor" stroke-width="50" stroke-linejoin="round"/>',
+  // A vertical double arrow: the grip of a resizable bar (sidebar.ts).
+  grip: '<path d="M480-820v680M300-640l180-180 180 180M300-320l180 180 180-180" fill="none" stroke="currentColor" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>',
   // A die: a random sound.
   dice: '<rect x="150" y="-810" width="660" height="660" rx="120" fill="none" stroke="currentColor" stroke-width="60"/><circle cx="330" cy="-630" r="55" fill="currentColor"/><circle cx="630" cy="-630" r="55" fill="currentColor"/><circle cx="480" cy="-480" r="55" fill="currentColor"/><circle cx="330" cy="-330" r="55" fill="currentColor"/><circle cx="630" cy="-330" r="55" fill="currentColor"/>',
   // A broom, tilted, sweeping: Clear, every pixel taken away.
