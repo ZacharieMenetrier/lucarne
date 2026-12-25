@@ -5,21 +5,21 @@
 import { h } from './dialog'
 import { icon } from './icons'
 
-export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'languages' | 'code' | 'store' | 'build' | 'plugins' | 'plugin' | 'settings'
+export type Page = 'editor' | 'world' | 'music' | 'sounds' | 'texts' | 'code' | 'store' | 'build' | 'plugins' | 'plugin' | 'settings'
 
-const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', languages: '#languages', code: '#code', store: '#store', build: '#build', plugins: '#plugins', plugin: '#plugin/', settings: '#settings' }
+const PAGES: Record<Page, string> = { editor: '', world: '#world', music: '#music', sounds: '#sounds', texts: '#texts', code: '#code', store: '#store', build: '#build', plugins: '#plugins', plugin: '#plugin/', settings: '#settings' }
 
 /**
  * The engine's editors, in the switch at the left of every top bar, in the order a game is
  * made: the pixels, the world the actors are placed in, its music and sounds, its
- * languages.
+ * texts.
  */
 const EDITORS: { page: Page; label: string; title: string }[] = [
   { page: 'editor', label: 'Pixels', title: 'Pixel art editor: sprites and tilesets' },
   { page: 'world', label: 'World', title: 'World editor: maps and actors' },
   { page: 'music', label: 'Music', title: 'Music: songs, played by instruments' },
   { page: 'sounds', label: 'Sounds', title: 'Sounds: sound effects, drawn' },
-  { page: 'languages', label: 'Languages', title: 'Languages: every text of the game, in each of its languages' },
+  { page: 'texts', label: 'Texts', title: 'Texts: everything the game says, in each of its languages' },
   { page: 'code', label: 'Code', title: 'Code: the services, actors and code of the game' },
 ]
 
@@ -51,7 +51,7 @@ export function currentPage(): Page {
   if (location.hash === PAGES.world) return 'world'
   if (location.hash === PAGES.music) return 'music'
   if (location.hash === PAGES.sounds) return 'sounds'
-  if (location.hash === PAGES.languages) return 'languages'
+  if (location.hash === PAGES.texts) return 'texts'
   if (location.hash === PAGES.code && serverPages) return 'code'
   if (location.hash === PAGES.store) return 'store'
   if (location.hash === PAGES.build && serverPages) return 'build'
@@ -175,7 +175,7 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Languages | Code, then the plugins), next to the menu:
+ * The switch between the editors (Pixels | World | Music | Sounds | Texts | Code, then the plugins), next to the menu:
  * going from one to the other is what is done most, so it is always in view (on a phone, it
  * scrolls). On another page (build, community, settings), none is lit, and any goes back.
  */
@@ -213,8 +213,10 @@ export interface MenuAction {
   danger?: boolean
   /** A line above it, where another kind of action starts. */
   separated?: boolean
-  /** The key that does the same, shown at its right. */
+  /** The key that does the same, shown at its right, or a count. */
   key?: string
+  /** It is one of a choice: whether it is the one chosen. */
+  current?: boolean
 }
 
 /** A ⋮ button with a drop-down list of actions, opening below it towards the left,
@@ -310,8 +312,9 @@ function fillMenu(items: HTMLElement, actions: MenuAction[], close: () => void) 
       ...(a.separated ? [h('hr')] : []),
       h('button', {
         type: 'button',
-        role: 'menuitem',
-        className: a.danger ? 'menu-item danger' : 'menu-item',
+        role: a.current === undefined ? 'menuitem' : 'menuitemradio',
+        'aria-checked': a.current === undefined ? null : String(a.current),
+        className: `menu-item${a.danger ? ' danger' : ''}${a.current ? ' current' : ''}`,
         onclick: () => {
           close()
           a.run()

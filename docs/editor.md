@@ -42,7 +42,7 @@ editor shows it, says so, and Undo (⌘Z) brings your change back.
 ## The editor online
 
 [The editor online](https://zachariemenetrier.github.io/lucarne/editor/) is the same editor
-without the local server: Pixels, World, Music, Sounds and Languages. Installed as an app (the
+without the local server: Pixels, World, Music, Sounds and Texts. Installed as an app (the
 browser's Install or Add to Home Screen), it works offline, on a tablet as on a computer.
 With the game's repository in **Settings**, it syncs with GitHub
 ([Syncing with GitHub](sharing.md#syncing-with-github)): draw sprites and maps on a tablet
@@ -58,7 +58,7 @@ It saves to the browser's private file system (OPFS), which needs HTTPS or local
 The switch at the left of the top bar goes between the editors, in the order a game is
 made: **Pixels** (sprites, tilesets and fonts on one board: [Drawing](drawing.md), the
 controls below), **World** (every map at its place: [The World page](world.md)), **Music**
-([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)), **Languages** ([Languages](languages.md)) and, with `lucarne dev`, **Code**
+([Music](music.md)), **Sounds** ([Sounds and volume](sounds.md)), **Texts** ([Texts](texts.md)) and, with `lucarne dev`, **Code**
 ([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
 holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, the layers, the
 collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md))
@@ -89,12 +89,12 @@ group is only in this browser until something is in it.
 ## Searching the game
 
 **⌘P**, on any page, searches everything in the game: sprites, tilesets, fonts, maps, songs,
-sounds, the game's own instruments and, with `lucarne dev`, its code, texts and shaders. Each
+sounds, the game's own instruments, its texts and, with `lucarne dev`, its code and shaders. Each
 result shows a small picture of itself: an actor as it draws itself, a song's notes, a sound's
 drawing, the first lines of a file.
 
 - Type words of its name, in any order (`yellow tree` finds `city-tree-yellow`), or its kind
-  (`map`, `chest sound`). When nothing matches, one letter wrong in a word is forgiven.
+  (`map`, `chest sound`). A text is found by what it says too, in any language. When nothing matches, one letter wrong in a word is forgiven.
 - ↑ and ↓ choose, Enter or a click opens it on its page, Esc closes.
 - With nothing typed, what you opened last comes first: ⌘P then Enter goes back to it.
 

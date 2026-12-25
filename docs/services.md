@@ -99,10 +99,10 @@ travels with it). **Import…**, in the same window, takes a pixel font file (.t
 together with its license file: it finds the size the font is drawn for and reads it pixel
 by pixel. A font that is not made of pixels comes out as it can, to be fixed by hand.
 
-## Languages
+## Texts
 
 What the game says is in `texts.json`, in each of its languages, and is drawn by its name:
-`screen.text(screen.viewer.text('new-game'), 8, 8, '#f4f4f4')`. See [Languages](languages.md).
+`screen.text(screen.viewer.text('new-game'), 8, 8, '#f4f4f4')`. See [Texts](texts.md).
 
 ## The UI
 

@@ -1,14 +1,14 @@
-// The game's texts (texts.json, see server/texts.mjs) as the Languages page edits them: a row for
-// each text and each line of the maps, a column for each language. Every change is one step of
-// undo, kept as the file's text before and after. No DOM here: languagespage.ts shows it.
+// The game's texts (texts.json, see server/texts.mjs) as the Texts page edits them: sections, the
+// texts in each, and the lines of the maps, in one language at a time. Every change is one step of
+// undo, kept as the file's text before and after. No DOM here: textspage.ts shows it.
 
 import { FORMS, NO_TEXTS, isLanguage, isWritten, parseTexts, serializeTexts, valuesIn, type TextsFile, type Words } from '../../../server/texts.mjs'
-import { nameError } from '../../../server/names.mjs'
+import { NAME_RE, nameError, nameFromFile, uniqueName } from '../../../server/names.mjs'
 import { History, type TextChange } from '../history'
 import { Model } from '../model'
 
-/** The languages games are written in most, offered by name; any other goes by its tag. */
-const COMMON = ['en', 'ar', 'bg', 'ca', 'cs', 'da', 'de', 'el', 'es', 'et', 'eu', 'fa', 'fi', 'fr', 'gl', 'he', 'hi', 'hr', 'hu', 'id', 'is', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'no', 'pl', 'pt-BR', 'pt-PT', 'ro', 'ru', 'sk', 'sl', 'sr', 'sv', 'th', 'tr', 'uk', 'vi', 'zh-Hans', 'zh-Hant']
+/** The languages games are written in most that the engine can write, offered by name; any other goes by its tag. */
+const COMMON = ['en', 'bg', 'ca', 'cs', 'da', 'de', 'el', 'es', 'et', 'eu', 'fi', 'fr', 'gl', 'hr', 'hu', 'id', 'is', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'no', 'pl', 'pt-BR', 'pt-PT', 'ro', 'ru', 'sk', 'sl', 'sr', 'sv', 'tr', 'uk', 'vi', 'zh-Hans', 'zh-Hant']
 
 const englishNames = new Intl.DisplayNames(['en'], { type: 'language' })
 
@@ -64,7 +64,7 @@ export type Lines = ReadonlyMap<string, readonly string[]>
 export class TextsEditor extends Model {
   file: TextsFile = structuredClone(NO_TEXTS)
   /** The lines written on the maps and in the actors' headers now. */
-  lines: Lines = new Map()
+  private written: Lines = new Map()
   /** Called after every change made here. */
   onEdit: () => void = () => {}
   private readonly history = new History<TextChange>((c) => (c.before.length + c.after.length) * 2)
@@ -93,8 +93,16 @@ export class TextsEditor extends Model {
   }
 
   setLines(lines: Lines) {
-    this.lines = lines
+    this.written = lines
     this.emit()
+  }
+
+  /**
+   * The lines of the maps to translate. What reads as a name (`desert-chest`) is one the code goes
+   * by, not something said: it is left out, unless texts.json has it.
+   */
+  get lines(): Lines {
+    return new Map([...this.written].filter(([line]) => !NAME_RE.test(line) || Object.hasOwn(this.file.lines, line)))
   }
 
   private change(fn: (file: TextsFile) => void) {
@@ -165,26 +173,127 @@ export class TextsEditor extends Model {
     })
   }
 
+  // --- Sections ------------------------------------------------------------------
+
+  get sections() {
+    return this.file.sections
+  }
+
+  section(title: string) {
+    return this.file.sections.find((s) => s.title === title)
+  }
+
+  /** The section a text is in. */
+  sectionOf(name: string): string | null {
+    return this.file.sections.find((s) => s.names.includes(name))?.title ?? null
+  }
+
+  /** What is wrong with a section's title, or null: it is only read, so any words do. */
+  sectionError(title: string, current?: string): string | null {
+    // JSON.parse puts keys that are numbers first: the section would not stay in its place.
+    if (/^\d+$/.test(title)) return 'Add a word to the number (e.g. Chapter 1).'
+    return title !== current && this.section(title) ? 'A section with this title already exists.' : null
+  }
+
+  addSection(title: string) {
+    this.change((f) => void f.sections.push({ title, names: [] }))
+  }
+
+  renameSection(from: string, to: string) {
+    this.change((f) => void (f.sections.find((s) => s.title === from)!.title = to))
+  }
+
+  /** Sections go with the texts in them. */
+  removeSections(titles: readonly string[]) {
+    this.change((f) => {
+      for (const { title, names } of f.sections) if (titles.includes(title)) for (const name of names) forget(f, name)
+      f.sections = f.sections.filter((s) => !titles.includes(s.title))
+    })
+  }
+
+  /** Puts a section before another (null: last). */
+  moveSection(title: string, before: string | null) {
+    if (title === before) return
+    this.change((f) => {
+      const moved = f.sections.splice(f.sections.findIndex((s) => s.title === title), 1)
+      f.sections.splice(placeIn(f.sections.map((s) => s.title), before), 0, ...moved)
+    })
+  }
+
   // --- Texts ---------------------------------------------------------------------
 
+  /** Every text, in the order they are written in. */
   get names() {
-    return Object.keys(this.file.texts)
+    return this.file.sections.flatMap((s) => s.names)
   }
 
   nameError(name: string, current?: string): string | null {
     return nameError(name, 'text', 'new-game', (n) => Object.hasOwn(this.file.texts, n), current)
   }
 
-  addText(name: string) {
-    this.change((f) => void (f.texts[name] = {}))
+  /** What the name of a new text starts with: names are the whole game's, so its section's comes first. */
+  nameStart(section: string): string {
+    const plain = section.normalize('NFD').replace(/\p{M}/gu, '')
+    const start = nameFromFile(plain, '')
+    return start && `${start}-`
+  }
+
+  /** The name typed for a new text, or for `current`: one left at its section's is that, or with a number. */
+  nameTyped(typed: string, section: string, current?: string): string {
+    const name = typed.trim()
+    if (name !== this.nameStart(section)) return name
+    return uniqueName(name.slice(0, -1), (n) => n !== current && Object.hasOwn(this.file.texts, n))
+  }
+
+  /** Adds a text to a section, before another (null: last). */
+  addText(name: string, section: string, before: string | null = null) {
+    this.change((f) => {
+      f.texts[name] = {}
+      const { names } = f.sections.find((s) => s.title === section)!
+      names.splice(placeIn(names, before), 0, name)
+    })
   }
 
   renameText(from: string, to: string) {
-    this.change((f) => void (f.texts = Object.fromEntries(Object.entries(f.texts).map(([n, words]) => [n === from ? to : n, words]))))
+    if (from === to) return
+    this.change((f) => {
+      f.texts[to] = f.texts[from]
+      if (f.about[from]) f.about[to] = f.about[from]
+      forget(f, from)
+      const { names } = f.sections.find((s) => s.names.includes(from))!
+      names[names.indexOf(from)] = to
+    })
   }
 
   removeText(name: string) {
-    this.change((f) => void delete f.texts[name])
+    this.change((f) => {
+      forget(f, name)
+      const { names } = f.sections.find((s) => s.names.includes(name))!
+      names.splice(names.indexOf(name), 1)
+    })
+  }
+
+  /** Puts a text in a section, before another (null: last). Nothing changes in the game. */
+  moveText(name: string, section: string, before: string | null = null) {
+    if (name === before) return
+    this.change((f) => {
+      const from = f.sections.find((s) => s.names.includes(name))!.names
+      from.splice(from.indexOf(name), 1)
+      const to = f.sections.find((s) => s.title === section)!.names
+      to.splice(placeIn(to, before), 0, name)
+    })
+  }
+
+  about(name: string) {
+    return this.file.about[name] ?? ''
+  }
+
+  /** Says when a text shows; '' says nothing. */
+  describe(name: string, about: string) {
+    this.change((f) => {
+      if (about) f.about[name] = about
+      else delete f.about[name]
+    })
   }
 
   /** The forms a text is written in, in a language: several when it says a number (`{n}`). */
@@ -213,7 +322,8 @@ export class TextsEditor extends Model {
 
   /** The lines shown: those of the maps, then the translated ones no map has (any more). */
   get allLines(): string[] {
-    return [...this.lines.keys(), ...Object.keys(this.file.lines).filter((l) => !this.lines.has(l))]
+    const { lines } = this
+    return [...lines.keys(), ...Object.keys(this.file.lines).filter((l) => !lines.has(l))]
   }
 
   writeLine(line: string, language: string, said: string) {
@@ -244,7 +354,7 @@ export class TextsEditor extends Model {
 
   // --- What is left --------------------------------------------------------------
 
-  /** What has no words in a language yet, in the order shown: texts, then lines of the maps. */
+  /** What has no words in a language yet, in the order written: texts, then lines of the maps. */
   missing(language: string): { texts: string[]; lines: string[] } {
     return {
       texts: this.names.filter((n) => !isWritten(this.file.texts[n][language])),
@@ -257,9 +367,24 @@ export class TextsEditor extends Model {
     return !Object.hasOwn(this.file.lines, line) || !isWritten(this.file.lines[line][language])
   }
 
+  /** A text as ⌘P finds it: by all it says, in every language, and when it shows. */
+  saidBy(name: string): { said: string; first: string } {
+    const words = this.file.texts[name]
+    const all = [...this.languages.filter((l) => isWritten(words[l])).flatMap((l) => (typeof words[l] === 'string' ? [words[l]] : Object.values(words[l])))]
+    return { said: [...all, this.about(name)].join(' '), first: all[0] ?? this.about(name) }
+  }
+
   /** Everything written, in every language: what the fonts need characters for. */
   get everything(): string {
     const said = (words: Record<string, Words>) => Object.values(words).flatMap((w) => (typeof w === 'string' ? [w] : Object.values(w)))
-    return [...Object.values(this.file.texts).flatMap(said), ...Object.values(this.file.lines).flatMap(said), ...this.lines.keys()].join('\n')
+    return [...Object.values(this.file.texts).flatMap(said), ...Object.values(this.file.lines).flatMap(said), ...this.written.keys()].join('\n')
   }
+}
+
+/** Where to put something before `before` in a list: at its end for null. */
+const placeIn = (list: readonly string[], before: string | null) => (before !== null && list.includes(before) ? list.indexOf(before) : list.length)
+
+function forget(file: TextsFile, name: string) {
+  delete file.texts[name]
+  delete file.about[name]
 }

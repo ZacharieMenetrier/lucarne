@@ -600,7 +600,7 @@ export class WorldPage {
 
   /**
    * Every line of text written on the maps and in the actors' headers (`text()`, `lines()`), with
-   * the actors that say it: what the Languages page translates. What a placed actor sets
+   * the actors that say it: what the Texts page translates. What a placed actor sets
    * replaces its header's, which stays: another one may be spawned with it.
    */
   linesWritten(): Map<string, string[]> {

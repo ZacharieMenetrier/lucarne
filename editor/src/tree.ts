@@ -76,6 +76,8 @@ export interface TreeOptions {
    * leaves it those. The arrows then show what they reach, as Space cannot.
    */
   sharesKeys?: boolean
+  /** The rows have an order of their own: something new goes last. */
+  ordered?: boolean
 }
 
 /** A name to be typed in the tree. */
@@ -500,7 +502,7 @@ export class Tree {
     // Where it will be: a folder over the folders, the rest under them.
     const under = [...holder.children].find((el) => el.classList.contains('tree-row') && !el.classList.contains('tree-dir'))
     const level = into === null ? 0 : this.places.get(into)!.level + 1
-    this.type(naming, null, value, level, isFolder ? h('span', { className: 'tree-arrow', html: icon('expand') }) : null, (row) => holder.insertBefore(row, isFolder ? holder.firstChild : under ?? null))
+    this.type(naming, null, value, level, isFolder ? h('span', { className: 'tree-arrow', html: icon('expand') }) : null, (row) => holder.insertBefore(row, isFolder ? holder.firstChild : this.options.ordered ? null : under ?? null))
   }
 
   /** Types another name in the place of a row. */

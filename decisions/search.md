@@ -17,6 +17,9 @@
 - **Words, not letters**: a word typed is a word of the name, its start, or a run of its
   letters. **Rejected:** letters found anywhere in order (`hr` for `hero_run`), as code editors
   do: with hundreds of names, it always finds something, seldom the thing.
+- **A text of the game is found by what it says** (2026-12-25), after the names: whoever looks for a
+  line knows its words, not what the code calls it. Its row shows them. Only texts: the words of the
+  code are not searched here.
 - **Opening something looks at it** (decided with the user, 2026-12-22): from the search or from
   a page's list, a sprite, tileset, font or map comes to the middle at a zoom to work on it
   (`openedZoom` in `editor/src/viewport.ts`), and an actor or a sprite on a map with one screen of

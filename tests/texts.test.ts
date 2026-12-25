@@ -1,8 +1,8 @@
 // The game's texts in each of its languages: texts.json, what a player reads of it, its types, and
-// the Languages page's edits of it.
+// the Texts page's edits of it.
 
 import { beforeEach, describe, expect, it } from 'vitest'
-import { TextsEditor, formsOf, languageFrom } from '../editor/src/languages/texts'
+import { TextsEditor, formsOf, languageFrom } from '../editor/src/texts/texts'
 import { loadGame } from '../runtime/engine'
 import { inPhase } from '../runtime/phase'
 import { players, resetSeats, setLocalPlayer } from '../runtime/players'
@@ -10,13 +10,18 @@ import { languages, lineIn, setTexts, textIn } from '../runtime/texts'
 import { parseTexts, serializeTexts, textErrors, textsTypes } from '../server/texts.mjs'
 
 const FILE = `{
-  "version": 1,
+  "version": 2,
   "languages": ["en", "sv", "pl"],
   "texts": {
-    "new-game": { "en": "New game", "sv": "Nytt spel" },
-    "coins": { "en": { "one": "{n} coin", "other": "{n} coins" }, "sv": "{n} mynt", "pl": { "one": "{n} moneta", "few": "{n} monety", "many": "{n} monet" } },
-    "by": { "en": "By {who}" },
-    "later": {}
+    "Title screen": {
+      "new-game": { "about": "The first choice.", "en": "New game", "sv": "Nytt spel" },
+      "by": { "en": "By {who}" }
+    },
+    "Shop": {
+      "coins": { "en": { "one": "{n} coin", "other": "{n} coins" }, "sv": "{n} mynt", "pl": { "one": "{n} moneta", "few": "{n} monety", "many": "{n} monet" } },
+      "later": {}
+    },
+    "The end": {}
   },
   "lines": {
     "Halt!": { "sv": "Stopp där!" }
@@ -30,18 +35,28 @@ describe('texts.json', () => {
   })
 
   it('may leave out what it has none of', () => {
-    expect(parseTexts('{ "texts": { "hi": { "en": "Hi" } } }')).toEqual({ languages: ['en'], texts: { hi: { en: 'Hi' } }, lines: {} })
+    expect(parseTexts('{ "texts": { "Talk": { "hi": { "en": "Hi" } } } }')).toEqual({ languages: ['en'], sections: [{ title: 'Talk', names: ['hi'] }], texts: { hi: { en: 'Hi' } }, about: {}, lines: {} })
+  })
+
+  it('reads the first version, which had no sections, as one section', () => {
+    const old = '{ "version": 1, "languages": ["en"], "texts": { "hi": { "en": "Hi" }, "bye": {} }, "lines": {} }'
+    expect(parseTexts(old)).toMatchObject({ sections: [{ title: 'Texts', names: ['hi', 'bye'] }], texts: { hi: { en: 'Hi' }, bye: {} } })
+    expect(textErrors(old.replace('"Hi"', '5'))[0]).toMatchObject({ line: 1, col: old.indexOf('"hi"') + 1 })
+    expect(parseTexts('{ "version": 1, "texts": {} }').sections).toEqual([])
   })
 
   it('says each mistake at its line; a missing translation is none', () => {
     expect(textErrors(FILE)).toEqual([])
     const wrong = FILE.replace('"new-game":', '"New Game":').replace('By {who}" }', 'By {who}", "sv": "Av {vem}" }').replace('"later": {}', '"later": { "de": "Bald" }')
     expect(textErrors(wrong)).toEqual([
-      { line: 5, col: 5, message: expect.stringContaining('the name of a text is lowercase') },
-      { line: 7, col: 5, message: '"by" in "sv" has {vem}, which "en" has not.' },
-      { line: 8, col: 5, message: '"later" is written in "de", which "languages" does not list.' },
+      { line: 6, col: 7, message: expect.stringContaining('the name of a text is lowercase') },
+      { line: 7, col: 7, message: '"by" in "sv" has {vem}, which "en" has not.' },
+      { line: 11, col: 7, message: '"later" is written in "de", which "languages" does not list.' },
     ])
-    expect(textErrors(FILE.replace('"New game"', '5'))).toEqual([{ line: 5, col: 5, message: expect.stringContaining('"new-game" in "en" is a text') }])
+    expect(textErrors(FILE.replace('"New game"', '5'))).toEqual([{ line: 6, col: 7, message: expect.stringContaining('"new-game" in "en" is a text') }])
+    expect(textErrors(FILE.replace('"later"', '"by"'))).toEqual([{ line: 11, col: 7, message: expect.stringContaining('"by" is in two sections') }])
+    expect(textErrors('{\n"texts": { "hi": { "en": "Hi" } } }')).toEqual([{ line: 2, col: 12, message: expect.stringContaining('"hi" is a section') }])
+    expect(textErrors(FILE.replace('"The first choice."', '5'))[0].message).toContain('"about"')
     expect(textErrors(FILE.replace('"pl"]', '"polish"]'))[0].message).toContain('"polish" is not a language tag')
     expect(textErrors('{ "texts": ')[0].message).toContain('texts.json cannot be read')
   })
@@ -51,7 +66,7 @@ describe('texts.json', () => {
     expect(language).toBe("type Language = 'en' | 'sv' | 'pl';")
     expect(texts).toContain("/** {n} coins */\n  'coins': { n: number };")
     expect(texts).toContain("'by': { who: string | number };")
-    expect(texts).toContain("'new-game': Record<string, never>;")
+    expect(texts).toContain("/** New game (The first choice.) */\n  'new-game': Record<string, never>;")
   })
 })
 
@@ -96,7 +111,7 @@ describe('what a player reads', () => {
   })
 })
 
-describe('the Languages page', () => {
+describe('the Texts page', () => {
   const open = () => {
     const ed = new TextsEditor()
     ed.open(parseTexts(FILE))
@@ -135,7 +150,7 @@ describe('the Languages page', () => {
     ed.writeLine('Hello', 'sv', 'Hej')
     expect(ed.missing('sv').lines).toEqual([])
     // A name is kept as it is, until it is translated after all; removing a language leaves it so.
-    ed.setLines(new Map([['Bob', ['guard']]]))
+    ed.setLines(new Map([['Bob', ['guard']], ['desert-chest', ['guard']]]))
     ed.keepLine('Bob', true)
     ed.removeLanguage('pl')
     expect([ed.missing('sv').lines, ed.file.lines.Bob]).toEqual([[], {}])
@@ -159,11 +174,59 @@ describe('the Languages page', () => {
     expect(ed.languages).toEqual(['fi', 'pl', 'de'])
     expect(ed.file.lines).toEqual({})
     ed.renameText('by', 'author')
-    expect(ed.names).toEqual(['new-game', 'coins', 'author', 'later'])
+    expect(ed.names).toEqual(['new-game', 'author', 'coins', 'later'])
     for (let i = 0; i < 4; i++) ed.undo()
     expect(ed.text).toBe(FILE)
     expect(edits).toBe(8)
     ed.redo()
     expect(ed.languages).toEqual(['en', 'sv', 'pl', 'de'])
+  })
+
+  it('has sections, in the order they are put in, each with its texts', () => {
+    const ed = open()
+    expect(ed.sectionError('Shop')).toContain('already')
+    expect(ed.sectionError('Shop', 'Shop')).toBe(null)
+    expect(ed.sectionError('2')).toContain('Chapter 1')
+    ed.addSection('Village')
+    ed.moveSection('Village', 'Shop')
+    ed.moveSection('Title screen', null)
+    ed.renameSection('Shop', 'The shop')
+    expect(ed.sections.map((s) => s.title)).toEqual(['Village', 'The shop', 'The end', 'Title screen'])
+    ed.removeSections(['The shop', 'Village'])
+    expect(ed.names).toEqual(['new-game', 'by'])
+    expect(Object.keys(ed.file.texts)).toEqual(['new-game', 'by'])
+    ed.undo()
+    expect(ed.sectionOf('coins')).toBe('The shop')
+  })
+
+  it('puts a text where it is dropped, and keeps what it says when it shows', () => {
+    const ed = open()
+    ed.addText('quit', 'Title screen', 'by')
+    ed.moveText('new-game', 'Shop', 'later')
+    ed.moveText('coins', 'Shop')
+    expect(ed.sections.map((s) => s.names)).toEqual([['quit', 'by'], ['new-game', 'later', 'coins'], []])
+    ed.renameText('new-game', 'start')
+    expect([ed.about('start'), ed.about('new-game')]).toEqual(['The first choice.', ''])
+    ed.describe('start', '')
+    ed.describe('coins', 'In the corner.')
+    expect(parseTexts(ed.text).about).toEqual({ coins: 'In the corner.' })
+    ed.removeText('coins')
+    expect(ed.file.about).toEqual({})
+  })
+
+  it('starts a name with its section, and keeps names one of a kind', () => {
+    const ed = open()
+    expect([ed.nameStart('Title screen'), ed.nameStart('Élodie'), ed.nameStart('村')]).toEqual(['title-screen-', 'elodie-', ''])
+    expect(ed.nameTyped('coins-', 'Coins')).toBe('coins2')
+    expect(ed.nameTyped(' shop-hello ', 'Shop')).toBe('shop-hello')
+    expect(ed.nameError('coins')).toContain('already')
+  })
+
+  it('leaves out the lines of the maps that are names the code goes by', () => {
+    const ed = open()
+    ed.setLines(new Map([['Hi!', ['guard']], ['desert-chest', ['chest']], ['ok', ['guard']]]))
+    expect(ed.missing('sv').lines).toEqual(['Hi!'])
+    ed.writeLine('ok', 'sv', 'okej')
+    expect([...ed.lines.keys()]).toEqual(['Hi!', 'ok'])
   })
 })

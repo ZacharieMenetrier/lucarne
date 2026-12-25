@@ -1,6 +1,6 @@
 // The game's texts in each of its languages (texts.json, see server/texts.mjs), and what a player
 // reads of them: `player.text('new-game')`, `player.line(this.says)` (players.ts). The texts are
-// data, written on the editor's Languages page or by hand; the code names them.
+// data, written on the editor's Texts page or by hand; the code names them.
 
 import { NO_TEXTS, isWritten, type TextsFile, type Words } from '../server/texts.mjs'
 
@@ -24,7 +24,7 @@ let file: TextsFile = NO_TEXTS
 const list: Language[] = [...NO_TEXTS.languages]
 
 /**
- * The game's languages, in the order of the Languages page: the first is the one it is written
+ * The game's languages, in the order the Texts page has them: the first is the one it is written
  * in. For a language menu (`player.language = languages[i]`).
  */
 export const languages: readonly Language[] = list
@@ -53,7 +53,7 @@ function wordsIn(words: Record<string, Words>, language: string): [Words, string
 
 /** @internal The text `name` in a language, its values in their places. */
 export function textIn(language: string, name: string, values: Record<string, string | number> = {}): string {
-  if (!Object.hasOwn(file.texts, name)) throw new Error(`No text named "${name}": add it on the Languages page, or in texts.json.`)
+  if (!Object.hasOwn(file.texts, name)) throw new Error(`No text named "${name}": add it on the Texts page, or in texts.json.`)
   const said = wordsIn(file.texts[name], language)
   // Not written in any language yet: its name shows where it goes.
   if (!said) return name

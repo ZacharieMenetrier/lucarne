@@ -6,8 +6,8 @@ import { h } from './dialog'
 export interface RowDrag {
   /** What follows the pointer. Called once, when the drag starts. */
   ghost: () => (Node | string)[]
-  /** The pointer is over `el`: lights where it would go (`drop-into`), and says whether it goes anywhere. */
-  aim: (el: Element | null) => boolean
+  /** The pointer is over `el`, so far down the page: lights where it would go (`drop-into`), and says whether it goes anywhere. */
+  aim: (el: Element | null, y: number) => boolean
   /** Let go where `aim` last said yes. */
   drop: () => void
   /** The drag is over, dropped or not. */
@@ -21,7 +21,7 @@ export function dragRows(list: HTMLElement, e: PointerEvent, drag: RowDrag) {
   let goes = false
   let scrolling = 0
   const aim = () => {
-    goes = drag.aim(document.elementFromPoint(at.x, at.y))
+    goes = drag.aim(document.elementFromPoint(at.x, at.y), at.y)
     ghost!.classList.toggle('nowhere', !goes)
     ghost!.style.left = `${at.x + 12}px`
     ghost!.style.top = `${at.y + 6}px`

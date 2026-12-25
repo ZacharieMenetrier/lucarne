@@ -98,9 +98,9 @@ describe('building game.js', () => {
 
   it('lists the mistakes in texts.json too, never a missing translation', async () => {
     const hero = "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n"
-    const texts = '{\n  "languages": ["en", "sv"],\n  "texts": {\n    "hi": { "en": "Hi" },\n    "by": { "en": "By {who}", "sv": "Av {vem}" }\n  }\n}\n'
+    const texts = '{\n  "languages": ["en", "sv"],\n  "texts": {\n    "Title": {\n      "hi": { "en": "Hi" },\n      "by": { "en": "By {who}", "sv": "Av {vem}" }\n    }\n  }\n}\n'
     const r = await build({ 'actors/hero.ts': hero, 'texts.json': texts })
-    expect(r).toEqual({ ok: true, typeErrors: [{ file: 'texts.json', line: 5, col: 5, message: expect.stringContaining('{vem}') }] })
+    expect(r).toEqual({ ok: true, typeErrors: [{ file: 'texts.json', line: 6, col: 7, message: expect.stringContaining('{vem}') }] })
     fs.rmSync(dir, { recursive: true, force: true })
     expect(await build({ 'actors/hero.ts': hero, 'texts.json': texts.replace('{vem}', '{who}') })).toEqual({ ok: true, typeErrors: [] })
   })

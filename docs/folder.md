@@ -8,7 +8,7 @@ my-game/
                        "tags": ["solid", "water"], "collide": [[0, 0], [0, 1]] }   // boxes.md
   palette.json       { "colors": ["#1a1c2c", …], "shadows": { "#ffd4a3": "#ffaa5e", … } }
   board.json         where each sprite and each group's frame sits on the editor's board, and its color
-  texts.json         every text the game shows, in each of its languages (languages.md)
+  texts.json         every text the game shows, in each of its languages (texts.md)
   sprites/hero.png   sheet: the animation frames side by side, left to right
   sprites/hero.json  { "version": 1, "frameWidth": 16, "frameHeight": 16,
                        "frames": [{ "duration": 100 }],  // each may list its points and its boxes

@@ -53,7 +53,7 @@ describe('lucarne.d.ts', () => {
 
   it("types the game's texts and languages from texts.json", async () => {
     const d = await folder({
-      'texts.json': '{ "languages": ["en", "sv"], "texts": { "hi": { "en": "Hi $&" }, "coins": { "en": "{n} coins" } } }',
+      'texts.json': '{ "languages": ["en", "sv"], "texts": { "Title": { "hi": { "en": "Hi $&" } }, "Shop": { "coins": { "about": "In the */ shop.", "en": "{n} coins" } } } }',
       'services/game.ts': `import { Service, languages, screen, type Language } from 'lucarne'
 export default class Game extends Service {
   chosen: Language | null = languages[0]

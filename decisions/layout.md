@@ -71,6 +71,9 @@
   thing to do about it: Modify, or Revert once it is the game's.
   Rejected: `custom` in the list on what replaces a base file (it cut the name, and the file is one
   of the game's).
+- **The Texts page is laid out as the Code page** (2026-12-25): the sections on the left, the one open
+  under its bar, nothing at its right. The text is in a column as wide as a page is read, not the
+  whole width: these are sentences. The language and what is left to write are in the bar.
 - **What is docked does not fold.**
 
 **Why:** the list and the palette were in one column on the right, one over the other, and read

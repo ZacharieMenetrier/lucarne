@@ -1,7 +1,7 @@
 // What ⌘P finds: every kind of thing, by the words of its name and its kind.
 
 import { describe, expect, it } from 'vitest'
-import { opened, search, tellingLines, thingAt, type Thing } from '../editor/src/search/search'
+import { opened, search, tellingLines, textPath, thingAt, withWords, type Thing } from '../editor/src/search/search'
 import { ENGINE_RENDER_FILE, ENGINE_SHADERS_DIR } from '../server/layout.mjs'
 
 const GAME = [
@@ -50,6 +50,16 @@ describe('searching', () => {
   it('finds a name whatever its kind, the name itself first', () => {
     expect(find('chest')).toEqual(['sprites/chest.png', 'actors/chest.ts', 'sounds/chest_open.json', 'sprites/dungeon-chest.png'])
     expect(find('town')).toEqual(['tiles/town.png', 'maps/town.json', 'songs/town.json', 'sprites/town-tree.png'])
+  })
+
+  it('finds a text of the game by its name, then by what it says, after what has that name', () => {
+    const text = withWords(thingAt(textPath('merchant-hello'))!, 'Salut, beauté ! When you open the chest.')
+    const all = [...GAME, text]
+    expect(text).toMatchObject({ kind: 'words', name: 'merchant-hello', path: 'texts.json#merchant-hello' })
+    expect(search(all, 'merchant')).toEqual([text])
+    expect(search(all, 'beaute salut')).toEqual([text])
+    expect(search(all, 'chest').at(-1)).toBe(text)
+    expect(search(all, 'eaut')).not.toContain(text)
   })
 
   it('finds words in any order, by their start, however the name joins them', () => {

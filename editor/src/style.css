@@ -5215,10 +5215,12 @@ body[data-page='plugin'] #plugin-page {
   color: #ffffff;
 }
 
-/* --- Languages page --------------------------------------------------------------- */
+/* --- Texts page ------------------------------------------------------------------- */
 
-/* One table: the names down the left, a column for each language, both staying in view. */
-#languages-page {
+/* Laid out as the Code page (.code-body): the sections on the left, the one open under its bar, in
+   a column as wide as a page is read. No frame around a text: what sets one apart is the room
+   between them, and the one worked on is lit. */
+#texts-page {
   position: fixed;
   inset: 0;
   z-index: 30;
@@ -5227,271 +5229,336 @@ body[data-page='plugin'] #plugin-page {
   background: var(--bg);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-body[data-page='languages'] #languages-page {
+body[data-page='texts'] #texts-page {
   display: flex;
 }
-#languages-page .page-body {
-  overflow-x: auto;
-  padding: 0 24px 40px;
+/* A section has no picture nor arrow: its title starts under the list's. */
+.texts-list :is(.tree-item, .tree-name) {
+  padding-left: var(--tree-in);
 }
-.play-in {
-  margin-left: auto;
+.texts-list .tree-name > .tree-name-error {
+  left: calc(var(--tree-in) - 5px);
+}
+.texts-count {
+  color: #ffcd75;
+}
+/* The maps' row has no ⋮: its count stays under the others. */
+.texts-list .tree-row:not(:has(> .menu)) .texts-count {
+  margin-right: 36px;
+}
+.texts-tools {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
 }
-.play-in select {
-  height: 28px;
-  max-width: 140px;
-  padding: 0 6px;
-  font: inherit;
-  color: var(--text);
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.texts-left {
+  color: #ffcd75;
+  background: transparent;
+  border-color: transparent;
 }
-.texts-actions {
-  position: sticky;
-  left: 0;
-  display: flex;
-  gap: 8px;
-  padding: 16px 0 12px;
+.texts-left[hidden],
+.texts-error[hidden],
+.texts-name-error[hidden] {
+  display: none;
 }
-.texts-add {
+.texts-language {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  padding-right: 4px;
 }
-.texts-add svg {
+.texts-arrow {
+  display: grid;
+  color: var(--muted);
+}
+.texts-arrow svg {
   width: 16px;
   height: 16px;
 }
 .texts-font {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  width: fit-content;
-  max-width: 100%;
-  margin-bottom: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  padding: 6px 8px 6px 20px;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.texts-font strong {
+  color: var(--text);
+  font-weight: 500;
 }
 .texts-font button {
   flex: none;
 }
-/* One panel, as the side panels are: a head, rows parted by hairlines, a line between columns. */
-.texts-table {
-  min-width: calc(180px + var(--languages) * 240px);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: clip;
-  -webkit-user-select: text;
-  user-select: text;
+.texts-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
-.texts-row {
-  display: grid;
-  grid-template-columns: 180px repeat(var(--languages), minmax(240px, 1fr));
-}
-.texts-row + .texts-row {
-  border-top: 1px solid var(--line);
-}
-.texts-row:not(.texts-head):hover {
-  background: rgba(255, 255, 255, 0.025);
-}
-.texts-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: #252525;
-  border-bottom: 1px solid var(--line);
-}
-.texts-head + .texts-row {
-  border-top: 0;
-}
-.texts-row > :is(.texts-language, .texts-cell) {
-  border-left: 1px solid var(--line);
-}
-.texts-language,
-.texts-name {
+.texts-doc {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 24px 24px 30vh;
+}
+.texts-entry {
+  position: relative;
+  padding: 10px 8px 12px 16px;
+  border-radius: 10px;
+}
+.texts-entry:focus-within {
+  background: var(--panel);
+}
+/* When it shows, at the left; at the right its name in the code, quiet until it is looked for. */
+.texts-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 24px;
+}
+.texts-about,
+.texts-where {
+  flex: 1;
   min-width: 0;
-  min-height: 44px;
-}
-.texts-language {
-  padding: 0 6px 0 14px;
-}
-.texts-language strong {
-  font-size: 13px;
-  font-weight: 600;
-}
-.texts-tag {
-  font-size: 12px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
   color: var(--muted);
 }
-.texts-language > .menu,
-.texts-name > .menu {
-  margin-left: auto;
+.texts-head > :is(.texts-about, .texts-where) {
+  padding-top: 3px;
 }
 .texts-name {
-  /* Stays in view as the languages scroll by. */
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--panel);
-  align-items: flex-start;
-  padding: 8px 6px 8px 14px;
-  font-size: 13px;
-  line-height: 28px;
-}
-.texts-name > :first-child {
+  flex: none;
+  max-width: 45%;
+  height: 24px;
+  padding: 0 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.texts-name code {
-  font-size: 12px;
-}
-.texts-name button.icon-btn,
-.texts-language button.icon-btn {
-  width: 28px;
-  height: 28px;
-  border-color: transparent;
-  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
   color: var(--muted);
+  background: transparent;
+  border-color: transparent;
 }
-.texts-name button.icon-btn:is(:hover, .active),
-.texts-language button.icon-btn:is(:hover, .active) {
+.texts-name:hover:not(:disabled) {
+  color: var(--text);
   background: var(--panel-2);
+  border-color: transparent;
+}
+.texts-head .menu > button {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.texts-head .menu > button:is(:hover, .active) {
   color: var(--text);
 }
-/* A row's menu shows with the pointer on the row; a touch screen has none, and shows it. */
+/* With a pointer, what is not the text waits for it: nothing moves, it is only lit. */
 @media (hover: hover) {
-  .texts-row:not(:hover, :focus-within) .texts-name button.icon-btn:not(.active) {
+  .texts-entry:not(:hover, :focus-within) .texts-about textarea::placeholder,
+  .texts-entry:not(:hover, :focus-within) .menu > button:not(.active) {
     opacity: 0;
   }
+  .texts-entry:not(:hover, :focus-within) .texts-name {
+    opacity: 0.6;
+  }
 }
-.texts-language button.texts-missing {
-  padding: 2px 9px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #ffcd75;
-  background: color-mix(in srgb, #ffcd75 12%, transparent);
-  border-color: transparent;
-  border-radius: 10px;
+/* A field is as high as its text: the box has the same text, unseen, under it. */
+.texts-field {
+  display: grid;
 }
-.texts-language button.texts-missing:hover {
-  background: color-mix(in srgb, #ffcd75 22%, transparent);
+.texts-field::after {
+  content: attr(data-said) ' ';
+  visibility: hidden;
 }
-.texts-language button.texts-missing[hidden],
-.texts-error[hidden] {
-  display: none;
-}
-.texts-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.texts-field > textarea,
+.texts-field::after {
+  grid-area: 1 / 1;
   min-width: 0;
-  padding: 5px;
-}
-.texts-said {
-  padding: 12px 14px;
-  line-height: 20px;
-  color: var(--muted);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.texts-cell textarea {
-  flex: 1;
-  box-sizing: border-box;
+.texts-field > textarea {
+  display: block;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  field-sizing: content;
-  font: inherit;
-  line-height: 20px;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  height: 100%;
+  overflow: hidden;
   resize: none;
-  transition: background-color 0.12s, border-color 0.12s;
-}
-.texts-cell textarea::placeholder {
-  color: var(--muted);
-  opacity: 0.6;
-}
-.texts-cell textarea:hover {
-  border-color: var(--line-strong);
-}
-.texts-cell textarea.missing {
-  background: color-mix(in srgb, #ffcd75 6%, transparent);
-}
-.texts-cell textarea.missing::placeholder {
-  color: #ffcd75;
-}
-.texts-cell textarea:focus {
   outline: none;
-  background: var(--bg);
-  border-color: var(--accent);
+  color: inherit;
+  background: transparent;
 }
+.texts-field > textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.texts-words,
+.texts-original,
+.texts-same {
+  margin: 4px 0 0;
+  padding-right: 8px;
+  font-size: 16px;
+  line-height: 25px;
+}
+.texts-original {
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.texts-words > textarea.missing::placeholder {
+  color: #ffcd75;
+  opacity: 0.55;
+}
+.texts-original.texts-only {
+  font-size: 16px;
+  line-height: 25px;
+  color: var(--text);
+}
+.texts-same {
+  font-size: 13px;
+  color: var(--muted);
+}
+/* A text by number: the numbers each form is for, as a small chip before it. */
 .texts-form {
   display: flex;
   align-items: flex-start;
+  gap: 10px;
 }
-@media (max-width: 760px) {
-  #languages-page .page-body {
-    padding: 0 12px 24px;
-  }
-  .texts-table {
-    min-width: calc(120px + var(--languages) * 220px);
-  }
-  .texts-row {
-    grid-template-columns: 120px repeat(var(--languages), minmax(220px, 1fr));
-  }
-}
-/* The numbers a form is for, as a small chip before it. */
 .texts-form > span {
   flex: none;
-  min-width: 52px;
-  margin: 7px 4px 0 8px;
+  min-width: 56px;
+  margin-top: 7px;
   padding: 0 6px;
-  box-sizing: border-box;
   font-size: 11px;
-  line-height: 20px;
+  line-height: 19px;
   text-align: center;
   color: var(--muted);
   background: var(--panel-2);
   border-radius: 5px;
 }
+.texts-form > .texts-words {
+  flex: 1;
+  min-width: 0;
+}
 .texts-error {
-  grid-column: 2 / -1;
-  margin: 0;
-  padding: 0 14px 10px;
+  margin: 6px 0 0;
   font-size: 12px;
   color: var(--danger);
 }
-.texts-empty {
-  margin: 0;
-  padding: 28px 14px;
-  text-align: center;
+.texts-name-box {
+  position: relative;
+  flex: none;
+  width: 240px;
+  max-width: 55%;
 }
-.texts-title {
-  margin: 0;
-  padding: 18px 14px 8px;
+.texts-naming {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  outline: none;
+}
+.texts-name-error {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  padding: 5px 7px;
   font-size: 12px;
-  font-weight: 600;
+  line-height: 1.35;
+  background: color-mix(in srgb, var(--danger) 18%, var(--panel));
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+}
+.texts-add {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 6px 10px;
   color: var(--muted);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-color: transparent;
+}
+.texts-add:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
+  border-color: transparent;
+}
+.texts-add svg {
+  width: 16px;
+  height: 16px;
+}
+.texts-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.texts-empty p {
+  margin: 0;
+}
+/* Where a text or a section dragged goes: a line between two. */
+:is(.texts-entry, .texts-list .tree-row):is(.drop-before, .drop-after)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+  pointer-events: none;
+}
+.texts-list .tree-row.drop-before::before {
+  top: -2px;
+}
+.texts-list .tree-row.drop-after::before {
+  bottom: -2px;
+}
+.texts-entry.drop-before::before {
+  top: -6px;
+}
+.texts-entry.drop-after::before {
+  bottom: -6px;
+}
+/* A phone: the sections over the document, in a strip as high as a few of them. */
+@media (max-width: 640px) {
+  #texts-page .code-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 168px) minmax(0, 1fr);
+  }
+  .texts-doc {
+    padding: 12px 4px 30vh;
+  }
 }
 
 /* --- Sounds page ------------------------------------------------------------------ */
@@ -5720,6 +5787,11 @@ body[data-page='sounds'] #sounds-page {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* What a text says, after its name. */
+.search-said {
+  margin-left: 10px;
+  color: var(--muted);
 }
 .search-kind {
   flex: none;

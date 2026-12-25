@@ -35,7 +35,7 @@ const data: GameData = {
   sounds: [{ name: 'beep', sound: beep() }],
   fonts: [font],
   maps: [room('town', 0), room('forest', 20)],
-  texts: { languages: ['en', 'sv'], texts: { hello: { en: 'Hello', sv: 'Hej' } }, lines: {} },
+  texts: { languages: ['en', 'sv'], sections: [{ title: 'Talk', names: ['hello'] }], texts: { hello: { en: 'Hello', sv: 'Hej' } }, about: {}, lines: {} },
 }
 const none = () => ({ buttons: [] })
 

@@ -8,7 +8,6 @@
 import { App } from './pixels/app'
 import { keepIOSEdge } from './iosedge'
 import { followTitlebar } from './titlebar'
-import { LanguagesPage } from './languages/languagespage'
 import { MusicPage } from './music/musicpage'
 import { Project } from './project'
 import { Session } from './session'
@@ -24,6 +23,7 @@ import { enablePages } from './menu'
 import { buildBuildPage } from './play/buildpage'
 import { enableSearch } from './search/searchwindow'
 import { Player } from './play/play'
+import { TextsPage } from './texts/textspage'
 import { buildPluginsPage, loadPlugins } from './plugins/pluginspage'
 import { openCode, setOpenCode } from './code/codelinks'
 
@@ -48,7 +48,8 @@ async function main() {
   await music.load()
   const sounds = new SoundsPage(project, session, music.instruments)
   await sounds.load()
-  await new LanguagesPage(project, session, app, world).load()
+  const texts = new TextsPage(project, session, app, world)
+  await texts.load()
   enableSubmit(project, session, app, sounds)
   buildStorePage(store, project, session, { app, world, music, sounds })
   let code: CodePage | null = null
@@ -59,7 +60,7 @@ async function main() {
     buildBuildPage(project, session, app)
     buildPluginsPage(project, session, plugins)
   }
-  enableSearch(project, { app, world, music, sounds, code })
+  enableSearch(project, { app, world, music, sounds, texts, code })
   buildSettingsPage(storage, () => session.refreshSync(), {
     settings: () => project.settings,
     maps: () => world.mapSizes,

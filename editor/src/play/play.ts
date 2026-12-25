@@ -351,7 +351,7 @@ export class Player {
     this.stopped()
   }
 
-  /** The languages the next Plays are in, instead of the machine's: chosen on the Languages page,
+  /** The languages the next Plays are in, instead of the machine's: the one shown on the Texts page,
    * or by the AI handle (see `lucarne.language`). */
   languages: string[] | null = null
 

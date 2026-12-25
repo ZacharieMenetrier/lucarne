@@ -15,6 +15,7 @@ import type { MusicPage } from '../music/musicpage'
 import type { App } from '../pixels/app'
 import { boardBase, mapBase, songBase, soundBase, type Project } from '../project'
 import type { SoundsPage } from '../sounds/sfxpage'
+import type { TextsPage } from '../texts/textspage'
 import { fontKey, tilesetKey, type Sprite } from '../sprite'
 import { ball, releaseShaders, shaderPicture } from '../store/shaderart'
 import type { ActorPicture } from '../world/actortypes'
@@ -22,7 +23,7 @@ import type { WorldPage } from '../world/worldpage'
 import { INSTRUMENTS_DIR } from '../../../server/layout.mjs'
 import { decodeWav } from '../../../runtime/sound/sound'
 import { artPreview, fitted, isBlank, mapPreview, songPreview, spritePreview, textPreview, tilesetPreview, wavePreview } from './previews'
-import { opened, search, thingAt, type Thing } from './search'
+import { opened, search, textPath, thingAt, withWords, type Thing } from './search'
 
 /** The pages: what each holds is searched, and opened there. */
 export interface Pages {
@@ -30,6 +31,7 @@ export interface Pages {
   world: WorldPage
   music: MusicPage
   sounds: SoundsPage
+  texts: TextsPage
   /** Null without the server: there are no source files, and nothing to open them. */
   code: CodePage | null
 }
@@ -44,7 +46,7 @@ export let openSearch: (() => void) | null = null
 
 /** Listens for ⌘P on every page, but while a game plays (its keys are its own). */
 export function enableSearch(project: Project, pages: Pages) {
-  const { app, world, music, sounds, code } = pages
+  const { app, world, music, sounds, texts, code } = pages
 
   /** Everything in the game the pages hold now, by file. */
   const files = () => [
@@ -76,6 +78,7 @@ export function enableSearch(project: Project, pages: Pages) {
       case 'map': return void world.showMap(thing.name)
       case 'song': return music.showSong(thing.name)
       case 'sound': return sounds.showSound(thing.name)
+      case 'words': return texts.showText(thing.name)
       case 'instrument': return void music.showInstrument(thing.name)
       default: return openCode?.(thing.path)
     }
@@ -117,6 +120,7 @@ export function enableSearch(project: Project, pages: Pages) {
         const sound = sounds.own.get(thing.name)
         return sound ? sounds.closeUp(sound) : null
       }
+      case 'words': return textPreview(texts.texts.get(thing.name)?.first ?? '')
       case 'instrument': {
         const wav = await project.storage.read(thing.path)
         return wav && wavePreview(decodeWav(wav).data)
@@ -165,7 +169,8 @@ export function enableSearch(project: Project, pages: Pages) {
     if (now) remember(now)
     const recent = readRecent()
     const thingsAt = (paths: string[]) => paths.flatMap((path) => thingAt(path) ?? [])
-    let things = thingsAt(files())
+    const said = texts.texts
+    let things = [...thingsAt(files()), ...[...said].map(([name, { said }]) => withWords(thingAt(textPath(name))!, said))]
     let shown: Thing[] = []
     let chosen = 0
     // The game's code runs once at most, when an actor's row first comes in sight.
@@ -217,7 +222,7 @@ export function enableSearch(project: Project, pages: Pages) {
         onclick: () => go(thing),
         // Moved, not only under a list that scrolls: the arrows keep what they chose.
         onpointermove: () => choose(shown.indexOf(thing), false),
-      }, picture, h('span', { className: 'search-name' }, thing.name), h('span', { className: 'search-kind' }, thing.kind))
+      }, picture, h('span', { className: 'search-name' }, thing.name, thing.kind === 'words' ? h('span', { className: 'search-said' }, said.get(thing.name)?.first) : null), h('span', { className: 'search-kind' }, thing.kind === 'words' ? 'text' : thing.kind))
       drawings.set(row, () => void pictureOf(thing, actors).then((el) => el && picture.replaceChildren(el), () => {}))
       rows.set(thing.path, row)
       seen.observe(row)
@@ -244,7 +249,7 @@ export function enableSearch(project: Project, pages: Pages) {
       list.replaceChildren(...shown.map(rowOf))
       list.hidden = !shown.length
       none.hidden = !!shown.length
-      none.textContent = typed ? 'Nothing in the game has this name.' : 'Nothing to go to yet.'
+      none.textContent = typed ? 'Nothing in the game has this name, or says this.' : 'Nothing to go to yet.'
       list.scrollTop = 0
       choose(0, false)
     }

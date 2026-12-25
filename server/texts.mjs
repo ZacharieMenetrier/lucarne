@@ -1,14 +1,19 @@
-// texts.json: every text the game writes, in each of its languages. The Languages page edits it,
-// an AI or a person writes it by hand, the runtime reads it (runtime/texts.ts) and the game's
-// types are made from it (gametypes.mjs). One file, a text on each line with its translations side
-// by side, so that adding a text is adding a line, and adding a language is one more entry in each:
+// texts.json: every text the game writes, section by section, in each of its languages. The Texts
+// page edits it, an AI or a person writes it by hand, the runtime reads it (runtime/texts.ts) and
+// the game's types are made from it (gametypes.mjs). One file, a text on each line with its
+// translations side by side, so that adding a text is adding a line, and adding a language is one
+// more entry in each:
 //
 //   {
-//     "version": 1,
+//     "version": 2,
 //     "languages": ["en", "sv"],
 //     "texts": {
-//       "new-game": { "en": "New game", "sv": "Nytt spel" },
-//       "coins": { "en": { "one": "{n} coin", "other": "{n} coins" }, "sv": "{n} mynt" }
+//       "Title screen": {
+//         "new-game": { "about": "The first choice.", "en": "New game", "sv": "Nytt spel" }
+//       },
+//       "Shop": {
+//         "coins": { "en": { "one": "{n} coin", "other": "{n} coins" }, "sv": "{n} mynt" }
+//       }
 //     },
 //     "lines": {
 //       "Halt!": { "sv": "Stopp där!" }
@@ -16,8 +21,12 @@
 //   }
 //
 // - `languages`: the first is the one the game is written in: what is not translated shows in it.
-// - `texts`: by name (names.mjs). `{n}` is a value the code gives. A text that changes with a number
-//   has a form for each case of its language, chosen by `{n}` (Intl.PluralRules: one, few, many, other).
+// - `texts`: by section, then by name (names.mjs). A section is only a place to write in: the code
+//   says the name alone, as it does for a sprite in a group, so a name is in one section, and a
+//   text moved to another changes nothing in the game.
+// - `about`: when the text shows, for whoever writes it. The game never shows it.
+// - `{n}` is a value the code gives. A text that changes with a number has a form for each case of
+//   its language, chosen by `{n}` (Intl.PluralRules: one, few, many, other).
 // - `lines`: what is written on the maps and in the actors' headers, by its text in the first language.
 //
 // A text without a translation is no mistake (it is being translated); one the game could not write
@@ -29,7 +38,7 @@ import { NAME_RE, NAME_RULE } from './names.mjs'
 export const FORMS = ['zero', 'one', 'two', 'few', 'many', 'other']
 
 /** A game without texts.json: written in English, nothing in it. */
-export const NO_TEXTS = { languages: ['en'], texts: {}, lines: {} }
+export const NO_TEXTS = { languages: ['en'], sections: [], texts: {}, about: {}, lines: {} }
 
 /** Is it a language tag, as devices say it ('en', 'pt-BR')? "english" passes for one of a language
  * of seven letters: there is none. */
@@ -59,51 +68,86 @@ export function isWritten(words) {
   return words !== undefined && formsOf(words).some((form) => form !== '')
 }
 
+/** A mistake in the file, and the keys that lead to it. */
+class Misshapen extends Error {
+  constructor(message, ...keys) {
+    super(message)
+    this.keys = keys
+  }
+}
+
+/** The words of a text or of a line, checked. */
+function readWords(name, words, languages, keys) {
+  if (!isObject(words)) throw new Misshapen(`"${name}" gives its text in each language: { "${languages[0]}": "…" }`, ...keys)
+  const forms = keys[0] === 'texts'
+  for (const [tag, said] of Object.entries(words)) {
+    const ok = typeof said === 'string' || (forms && isObject(said) && Object.keys(said).length > 0 && Object.entries(said).every(([f, v]) => FORMS.includes(f) && typeof v === 'string'))
+    if (!ok) throw new Misshapen(`"${name}" in "${tag}" is a text${forms ? ', or its forms by number: { "one": "{n} coin", "other": "{n} coins" }' : ''}`, ...keys)
+  }
+  return words
+}
+
 /** Reads texts.json; throws, saying what is wrong, when it is not shaped as one. */
 export function parseTexts(text) {
   const raw = JSON.parse(text)
   if (!isObject(raw)) throw new Error('it must be { "languages": […], "texts": { … } }')
-  const { languages = NO_TEXTS.languages, texts = {}, lines = {} } = raw
+  const { version, languages = NO_TEXTS.languages, texts: written = {}, lines = {} } = raw
   if (!Array.isArray(languages) || !languages.length) throw new Error('"languages" is a list of language tags: ["en", "sv"]')
   for (const tag of languages) if (!isLanguage(tag)) throw new Error(`"languages": ${JSON.stringify(tag)} is not a language tag ("en", "sv", "pt-BR")`)
   if (new Set(languages).size !== languages.length) throw new Error('"languages" lists a language twice')
-  const read = (part, key) => {
-    if (!isObject(part)) throw new Error(`"${key}" is an object: { "name": { "en": "…" } }`)
-    return Object.fromEntries(Object.entries(part).map(([name, words]) => {
-      if (!isObject(words)) throw new Error(`"${name}" gives its text in each language: { "${languages[0]}": "…" }`)
-      for (const [tag, said] of Object.entries(words)) {
-        const ok = typeof said === 'string' || (key === 'texts' && isObject(said) && Object.keys(said).length > 0 && Object.entries(said).every(([f, v]) => FORMS.includes(f) && typeof v === 'string'))
-        if (!ok) throw new Error(`"${name}" in "${tag}" is a text${key === 'texts' ? ', or its forms by number: { "one": "{n} coin", "other": "{n} coins" }' : ''}`)
-      }
-      return [name, words]
-    }))
+  if (!isObject(written)) throw new Error('"texts" is an object: { "Title screen": { "new-game": { "en": "…" } } }')
+  if (!isObject(lines)) throw new Error('"lines" is an object: { "Halt!": { "sv": "…" } }')
+  // The first version had no sections.
+  const parts = version === 1 ? (Object.keys(written).length ? { Texts: written } : {}) : written
+  const sections = []
+  const texts = {}
+  const about = {}
+  for (const [title, held] of Object.entries(parts)) {
+    if (!isObject(held) || Object.values(held).some((v) => typeof v === 'string')) throw new Misshapen(`"${title}" is a section, which holds texts by name: { "new-game": { "${languages[0]}": "…" } }`, 'texts', title)
+    for (const [name, all] of Object.entries(held)) {
+      const keys = ['texts', ...(version === 1 ? [] : [title]), name]
+      if (Object.hasOwn(texts, name)) throw new Misshapen(`"${name}" is in two sections`, ...keys)
+      const { about: said = '', ...words } = readWords(name, all, languages, keys)
+      if (typeof said !== 'string') throw new Misshapen(`"${name}": "about" says when it shows, in one text`, ...keys)
+      texts[name] = words
+      if (said) about[name] = said
+    }
+    sections.push({ title, names: Object.keys(held) })
   }
-  return { languages, texts: read(texts, 'texts'), lines: read(lines, 'lines') }
+  for (const [line, words] of Object.entries(lines)) readWords(line, words, languages, ['lines', line])
+  return { languages, sections, texts, about, lines }
 }
 
 /** texts.json, a text on each line, its languages in the game's order. */
-export function serializeTexts({ languages, texts, lines }) {
+export function serializeTexts({ languages, sections, texts, about, lines }) {
   const inline = (v) => (typeof v === 'string' ? JSON.stringify(v) : `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${inline(x)}`).join(', ')} }`)
-  const row = ([name, words]) => {
+  const row = (name, words, said) => {
     const tags = [...languages.filter((l) => l in words), ...Object.keys(words).filter((l) => !languages.includes(l))]
-    return `    ${JSON.stringify(name)}: ${tags.length ? inline(Object.fromEntries(tags.map((l) => [l, words[l]]))) : '{}'}`
+    const all = [...(said ? [['about', said]] : []), ...tags.map((l) => [l, words[l]])]
+    return `${JSON.stringify(name)}: ${all.length ? inline(Object.fromEntries(all)) : '{}'}`
   }
-  const part = (key, rows) => (rows.length ? `  "${key}": {\n${rows.map(row).join(',\n')}\n  }` : `  "${key}": {}`)
-  return `{\n  "version": 1,\n  "languages": [${languages.map((l) => JSON.stringify(l)).join(', ')}],\n${part('texts', Object.entries(texts))},\n${part('lines', Object.entries(lines))}\n}\n`
+  const block = (key, rows, indent) => `${indent}${JSON.stringify(key)}: ${rows.length ? `{\n${rows.join(',\n')}\n${indent}}` : '{}'}`
+  return `{\n  "version": 2,\n  "languages": [${languages.map((l) => JSON.stringify(l)).join(', ')}],\n${
+    block('texts', sections.map(({ title, names }) => block(title, names.map((n) => `      ${row(n, texts[n], about[n])}`), '    ')), '  ')},\n${
+    block('lines', Object.entries(lines).map(([line, words]) => `    ${row(line, words)}`), '  ')}\n}\n`
 }
 
-/** Where `name` is in the file, after `"part"`: line and column, from 1. */
-function placeOf(text, part, name) {
-  const from = Math.max(0, text.indexOf(`"${part}"`))
-  const key = JSON.stringify(name)
-  let at = text.indexOf(key, from)
-  // As a key, not as what a text says.
-  while (at >= 0 && !/^\s*:/.test(text.slice(at + key.length, at + key.length + 20))) at = text.indexOf(key, at + 1)
-  const before = text.slice(0, Math.max(0, at)).split('\n')
+/** Where the last of `keys` is in the file, each looked for after the one before: line and column, from 1. */
+function placeOf(text, keys) {
+  let at = 0
+  for (const k of keys) {
+    const key = JSON.stringify(k)
+    let next = text.indexOf(key, at)
+    // As a key, not as what a text says.
+    while (next >= 0 && !/^\s*:/.test(text.slice(next + key.length, next + key.length + 20))) next = text.indexOf(key, next + 1)
+    if (next < 0) break
+    at = next
+  }
+  const before = text.slice(0, at).split('\n')
   return { line: before.length, col: before.at(-1).length + 1 }
 }
 
-/** What is wrong with one text, or null (the Languages page says it under the text too). */
+/** What is wrong with one text, or null (the Texts page says it under the text too). */
 export function textError(name, words, languages) {
   if (!NAME_RE.test(name)) return `"${name}": the name of a text is ${NAME_RULE} ("new-game")`
   const extra = Object.keys(words).find((tag) => !languages.includes(tag))
@@ -125,30 +169,32 @@ export function textErrors(text) {
   try {
     read = parseTexts(text)
   } catch (err) {
-    const named = /^"([^"]+)" (?:gives|in) /.exec(err.message)
     const at = /line (\d+) column (\d+)/.exec(err.message)
-    return [{ ...(at ? { line: Number(at[1]), col: Number(at[2]) } : named ? placeOf(text, 'texts', named[1]) : { line: 1, col: 1 }), message: `texts.json cannot be read: ${err.message}.` }]
+    return [{ ...(at ? { line: Number(at[1]), col: Number(at[2]) } : placeOf(text, err.keys ?? [])), message: `texts.json cannot be read: ${err.message}.` }]
   }
   const errors = []
-  for (const [name, words] of Object.entries(read.texts)) {
-    const message = textError(name, words, read.languages)
-    if (message) errors.push({ ...placeOf(text, 'texts', name), message: `${message}.` })
+  for (const { title, names } of read.sections) {
+    for (const name of names) {
+      const message = textError(name, read.texts[name], read.languages)
+      if (message) errors.push({ ...placeOf(text, ['texts', title, name]), message: `${message}.` })
+    }
   }
   return errors
 }
 
-/** The types of a game's languages and texts, in lucarne.d.ts: each text's values, and its words
- * in the first language as its documentation. */
-export function textsTypes({ languages, texts }) {
+/** The types of a game's languages and texts, in lucarne.d.ts: each text's values, and as its
+ * documentation its words in the first language, then when it shows. */
+export function textsTypes({ languages, texts, about }) {
   const names = Object.keys(texts).filter((n) => NAME_RE.test(n))
   const language = `type Language = ${languages.map((l) => `'${l}'`).join(' | ')};`
   // Its one name is what a type error shows.
-  if (!names.length) return { language, texts: `type Texts = { 'No texts yet: add one on the Languages page, or in texts.json': never };` }
+  if (!names.length) return { language, texts: `type Texts = { 'No texts yet: add one on the Texts page, or in texts.json': never };` }
   const rows = names.map((name) => {
     const words = texts[name]
     const written = languages.filter((l) => isWritten(words[l]))
     const values = [...new Set(written.flatMap((l) => valuesIn(words[l])))]
-    const said = written.length ? formsOf(words[written[0]]).at(-1).replace(/\s+/g, ' ').replaceAll('*/', '*\\/') : 'Not written yet.'
+    const doc = (text) => text.replace(/\s+/g, ' ').replaceAll('*/', '*\\/')
+    const said = doc(written.length ? formsOf(words[written[0]]).at(-1) : 'Not written yet.') + (about[name] ? ` (${doc(about[name])})` : '')
     const type = values.length ? `{ ${values.map((v) => `${v}: ${v === 'n' ? 'number' : 'string | number'}`).join('; ')} }` : 'Record<string, never>'
     return `  /** ${said} */\n  '${name}': ${type};`
   })

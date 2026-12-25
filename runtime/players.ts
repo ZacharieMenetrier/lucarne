@@ -158,7 +158,7 @@ export class Player {
   }
 
   /**
-   * The language this player reads, one of the game's (`languages`, the Languages page): the
+   * The language this player reads, one of the game's (`languages`, the Texts page): the
    * one that fits their device best, until the game sets another. A language menu is the
    * game's own:
    *
@@ -178,7 +178,7 @@ export class Player {
   }
 
   /**
-   * A text of the game in the language this player reads, by its name on the Languages page
+   * A text of the game in the language this player reads, by its name on the Texts page
    * (texts.json), with the values it takes. In the game's first language while it has no translation.
    *
    *   screen.text(screen.viewer.text('coins', { n: 3 }), 8, 8, '#f4f4f4')     // '3 mynt'
@@ -191,7 +191,7 @@ export class Player {
 
   /**
    * A line written on a map or in an actor's header (`text()`, `lines()`), in the language this
-   * player reads: translated on the Languages page, as it was written while it is not.
+   * player reads: translated on the Texts page, as it was written while it is not.
    *
    *   screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
    */

@@ -18,13 +18,15 @@ import {
   SOUNDS_DIR,
   SPRITES_DIR,
   TILES_DIR,
+  TEXTS_FILE,
   classFile,
   shaderIn,
 } from '../../../server/layout.mjs'
 import { isTextFile, placeOf } from '../code/code'
 
-/** In the order of the editors, as the switch at the top has them: it settles ties. */
-const KINDS = ['sprite', 'tileset', 'font', 'map', 'song', 'sound', 'instrument', 'actor', 'service', 'code', 'text', 'shader', 'pipeline'] as const
+/** In the order of the editors, as the switch at the top has them: it settles ties. `words` are a
+ * text of the Texts page, `text` a text file of the code. */
+const KINDS = ['sprite', 'tileset', 'font', 'map', 'song', 'sound', 'instrument', 'words', 'actor', 'service', 'code', 'text', 'shader', 'pipeline'] as const
 export type Kind = (typeof KINDS)[number]
 
 const FOLDERS: Readonly<Record<string, Kind>> = {
@@ -51,7 +53,15 @@ export interface Thing {
   /** The words of its name, and those of its kind: what is typed is looked for in them. */
   words: readonly string[]
   kindWords: readonly string[]
+  /** What a text of the game says, found after the names: whoever looks for one knows its words. */
+  said?: readonly string[]
 }
+
+/** The path of a text of the game: texts.json holds them all. */
+export const textPath = (name: string) => `${TEXTS_FILE}#${name}`
+
+/** A text of the game, with all it says. */
+export const withWords = (thing: Thing, said: string): Thing => ({ ...thing, said: wordsOf(said) })
 
 /** The words of a name or of what is typed: hero_run, hero-run and HeroRun are "hero" and "run". */
 function wordsOf(text: string): string[] {
@@ -67,6 +77,10 @@ function wordsOf(text: string): string[] {
 /** The thing a file of the game is, or null for one nothing opens. The engine's pipeline and
  * base shaders are named as the game's copies would be (see `placeOf`). */
 export function thingAt(path: string): Thing | null {
+  if (path.startsWith(textPath(''))) {
+    const name = path.slice(textPath('').length)
+    return { kind: 'words', name, path, words: wordsOf(name), kindWords: ['text', 'texts'] }
+  }
   const place = placeOf(path)
   const cut = place.indexOf('/')
   const kind = place === RENDER_FILE ? 'pipeline' : isTextFile(place) ? 'text' : FOLDERS[place.slice(0, Math.max(0, cut))]
@@ -109,6 +123,7 @@ function rankOf(typed: string, thing: Thing, loose: boolean): number {
   if (thing.words.join('').includes(typed)) return KIND + 1
   // The start of a kind, from three letters: two would bring every sprite and sound with "s".
   if (typed.length > 2 && thing.kindWords.some((w) => w.startsWith(typed))) return KIND + 2
+  if (thing.said?.some((w) => (typed.length > 2 ? w.startsWith(typed) : w === typed))) return KIND + 1.5
   if (loose && [...thing.words, ...thing.kindWords].some((w) => nearly(typed, w))) return KIND + 3
   return Infinity
 }

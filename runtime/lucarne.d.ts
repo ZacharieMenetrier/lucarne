@@ -653,7 +653,7 @@ type Texts = Record<string, Record<string, string | number>>;
 /** The values a text takes: none to give when it has none. */
 type TextValues<K extends keyof Texts> = {} extends Texts[K] ? [values?: Texts[K]] : [values: Texts[K]];
 /**
- * The game's languages, in the order of the Languages page: the first is the one it is written
+ * The game's languages, in the order the Texts page has them: the first is the one it is written
  * in. For a language menu (`player.language = languages[i]`).
  */
 export declare const languages: readonly Language[];
@@ -727,7 +727,7 @@ declare class Player {
   get looping(): Sound | null;
   set looping(s: Sound | null);
   /**
-   * The language this player reads, one of the game's (`languages`, the Languages page): the
+   * The language this player reads, one of the game's (`languages`, the Texts page): the
    * one that fits their device best, until the game sets another. A language menu is the
    * game's own:
    *
@@ -739,7 +739,7 @@ declare class Player {
   get language(): Language;
   set language(l: Language | null);
   /**
-   * A text of the game in the language this player reads, by its name on the Languages page
+   * A text of the game in the language this player reads, by its name on the Texts page
    * (texts.json), with the values it takes. In the game's first language while it has no translation.
    *
    *   screen.text(screen.viewer.text('coins', { n: 3 }), 8, 8, '#f4f4f4')     // '3 mynt'
@@ -749,7 +749,7 @@ declare class Player {
   text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string;
   /**
    * A line written on a map or in an actor's header (`text()`, `lines()`), in the language this
-   * player reads: translated on the Languages page, as it was written while it is not.
+   * player reads: translated on the Texts page, as it was written while it is not.
    *
    *   screen.text(screen.viewer.line(this.says), 0, -24, '#f4f4f4')
    */
