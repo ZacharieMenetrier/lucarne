@@ -64,6 +64,9 @@ holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, t
 collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md))
 and **Plugins** ([Plugins](plugins.md)): tools with a tab of their own, after Code.
 
+The list on the left of a page and the panel on its right are resized by dragging their inner
+edge. The browser remembers both widths, the same on every page.
+
 ### Maps, songs and sounds
 
 The World page lists its maps on the left, in its Maps mode, the Music page its songs and the
@@ -213,7 +216,7 @@ and the base shaders are each game's own, and never in an item.
 | Copy, cut, paste, select all | ⌘C, ⌘X, ⌘V, ⌘A | selection bar |
 | Flip, rotate 90° clockwise | ⇧H, ⇧V, ⇧T (selection or whole image; a turned selection keeps its center, and floats until Done if it sticks out) | selection bar |
 | Link the copies of the selection (below); Done ends it | F; Esc | Copies, in the selection bar |
-| Zoom | trackpad pinch, ⌥ + wheel, + / − | two-finger pinch |
+| Zoom | trackpad pinch, ⌥ + wheel, + / −, or the slider of the magnifying glass at the bottom left of the canvas | two-finger pinch, or the slider |
 | Pan | wheel, space + drag, middle button | two-finger drag |
 | Grid | # | button at the bottom left of the canvas |
 | Board color, saved with the game | swatch at the bottom left of the canvas | same |
