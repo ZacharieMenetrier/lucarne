@@ -2,25 +2,21 @@
 // Windows read it. What only Windows shows (the window, the game playing in it) is checked by
 // hand: `npm run windows`, then a build from the Build page's Windows tab.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { MAGIC, gameIn } from '../server/packed.mjs'
 import { encodePng } from '../server/png.mjs'
 import { PLAYER_EXE, PLAYER_NAME, iconPictures, windowsApp } from '../server/windows.mjs'
+import { newFolder } from './folders.mjs'
 
 let root = ''
-afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true })
-  root = ''
-})
+beforeEach(() => (root = newFolder()))
 
 const WEB = [['index.html', Buffer.from('<p>hello</p>')], ['game/files.json', Buffer.from('{}')], ['assets/empty.txt', Buffer.alloc(0)]]
 const player = fs.readFileSync(PLAYER_EXE)
 
 /** The app of a game folder with these files. */
 function app(files = {}, name = 'my-game') {
-  root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-windows-'))
   const dir = path.join(root, name)
   fs.mkdirSync(path.join(dir, 'sprites'), { recursive: true })
   for (const [file, data] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), data)

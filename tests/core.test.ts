@@ -147,16 +147,17 @@ describe('editor', () => {
     ed.up(at(1, 1))
     expect(ed.selection).toEqual({ x: 0, y: 0, w: 2, h: 2 })
     ed.down(at(0, 0))
-    ed.move(at(4, 4))
-    ed.up(at(4, 4))
+    ed.move(at(4, 3))
+    ed.up(at(4, 3))
+    expect(ed.selection).toEqual({ x: 4, y: 3, w: 2, h: 2 })
     // While moving, saving already sees the result.
-    expect(ed.snapshot()!.frames[0].get(4, 4)).toBe(RED)
+    expect(ed.snapshot()!.frames[0].get(4, 3)).toBe(RED)
     ed.deselect()
-    expect(ed.bmp!.get(4, 4)).toBe(RED)
+    expect(ed.bmp!.get(4, 3)).toBe(RED)
     expect(ed.bmp!.get(0, 0)).toBe(0)
     ed.undo()
     expect(ed.bmp!.get(0, 0)).toBe(RED)
-    expect(ed.bmp!.get(4, 4)).toBe(0)
+    expect(ed.bmp!.get(4, 3)).toBe(0)
   })
 
   it('copies with ⌥ and keeps the original', () => {
@@ -671,6 +672,27 @@ describe('animation frames', () => {
     ed.deleteFrame()
     ed.deleteFrame()
     expect(ed.sprite!.meta.frames).toHaveLength(1)
+  })
+
+  it('take their time and boxes with them: added, moved, deleted', () => {
+    const ed = setup()
+    const meta = ed.sprite!.meta
+    meta.frames = [{ duration: 100, boxes: [{ tag: 0, x: 0, y: 0, width: 1, height: 1 }] }]
+    const frames = () => ed.sprite!.meta.frames.map((f) => [f.duration, f.boxes?.[0]?.width])
+    ed.addFrame()
+    expect(frames()).toEqual([[100, 1], [100, 1]])
+    Object.assign(ed.sprite!.meta.frames[1], { duration: 200, boxes: [{ tag: 0, x: 0, y: 0, width: 2, height: 1 }] })
+    ed.duplicateFrame()
+    expect(frames()).toEqual([[100, 1], [200, 2], [200, 2]])
+    Object.assign(ed.sprite!.meta.frames[2], { duration: 300, boxes: [{ tag: 0, x: 0, y: 0, width: 3, height: 1 }] })
+    ed.moveFrameTo(2, 0)
+    expect([frames(), ed.frame]).toEqual([[[300, 3], [100, 1], [200, 2]], 0])
+    // The last one deleted, the one before it is shown.
+    ed.setFrameIndex(2)
+    ed.deleteFrame()
+    expect([frames(), ed.frame]).toEqual([[[300, 3], [100, 1]], 1])
+    ed.undo()
+    expect(frames()).toEqual([[300, 3], [100, 1], [200, 2]])
   })
 
   it('sets one fps for the whole animation, undoably', () => {

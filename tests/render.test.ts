@@ -1,15 +1,18 @@
 // The frame and its building blocks (frame.ts), the engine's pipeline (render.ts), colors, and
 // the CPU side of the WebGL2 painter (atlas, shader assembly, vertices). What the GPU itself
-// draws is checked in a browser, against the 2D canvas (see the log of HANDOVER.md).
+// draws is checked in a browser, against the 2D canvas.
 
 import { fakeCanvas } from './browser'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { recordingPainter, type Recording } from './painter'
-import { importGame, loadGame } from '../runtime/engine'
+import { importGame, loadGame, startGame, updateGame } from '../runtime/engine'
 import { blameOf, currentPhase } from '../runtime/phase'
 import { random } from '../runtime/random'
 import { Service, use } from '../runtime/services'
+import { setMaps } from '../runtime/maps'
+import { tileCode } from '../runtime/tilecodes'
 import { tileAt } from '../runtime/tiles'
+import { TICK_RATE } from '../runtime/time'
 import { DEFAULT_SETTINGS } from '../runtime/game'
 import { attachScreen, paintPicture, useRender, writtenText, type Frame } from '../runtime/frame'
 import { colorOf } from '../runtime/colors'
@@ -24,7 +27,7 @@ import { screen } from '../runtime/screen'
 import { shader } from '../runtime/shader'
 import { sprite } from '../runtime/sprites'
 import { camera } from '../runtime/camera'
-import { Actor, find, spawn } from '../runtime/world'
+import { Actor, find, placeActors, spawn } from '../runtime/world'
 import { flag, number, oneOf, text } from '../runtime/values'
 import type { Quad } from '../runtime/paint'
 
@@ -70,10 +73,11 @@ describe('the engine\'s pipeline', () => {
     const p = painted(3)
     spawn(Dot, { x: 10.5, y: 20 })
     camera.x = 4
+    camera.y = 5
     drawWorld(1, undefined, () => screen.rect(1, 1, 2, 2, '#fff'))
     const quads = p.ops.flatMap((o) => (o.op === 'quads' ? o.quads : []))
     expect(quads.map((q) => [q.shader, q.dx, q.dy, q.dw, q.dh])).toEqual([
-      ['fill', Math.round((10.5 - 4) * 3), 60, 3, 3],
+      ['fill', Math.round((10.5 - 4) * 3), (20 - 5) * 3, 3, 3],
       ['fill', 3, 3, 6, 6],
     ])
   })
@@ -107,22 +111,67 @@ describe('the building blocks', () => {
     expect(seen!.layers.map((l) => l.name)).toEqual(['main', 'sky'])
   })
 
+  it('give the clock of the picture shown, between the last two updates', () => {
+    const times: number[] = []
+    const at = (alpha: number) => {
+      useRender((f) => times.push(f.time))
+      try {
+        drawWorld(alpha)
+      } finally {
+        useRender(null)
+      }
+    }
+    painted()
+    startGame()
+    for (let i = 0; i < 60; i++) updateGame()
+    at(1)
+    at(0.5)
+    at(0)
+    expect(times.map((t) => Math.round(t * TICK_RATE * 2) / 2)).toEqual([60, 59.5, 59])
+  })
+
   it('make targets of their density, draw into them with blend and keep, and pass them on', () => {
     loadGame({ settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10 }, shaders: [{ name: 'glow', source: 'uniform sampler2D world;\nuniform float strength = 0.5;\nvec4 draw(vec2 at) { return picture(world, at); }' }] })
     spawn(Dot, { x: 10, y: 10 })
     const p = renderWith((f) => {
       const t = f.target(f.width + 1, f.height + 1, 1)
       t.clear('#00000000')
-      t.draw(f.layers[0].things, { offset: { x: 0.5, y: 0 }, blend: 'add', keep: 'opaque' })
+      t.draw(f.layers[0].things, { offset: { x: 0.5, y: 3 }, blend: 'add', keep: 'opaque' })
       f.screen.pass('glow', { world: t })
     })
     expect(p.ops.slice(1)).toEqual([
       { op: 'clear', into: 'target 1', color: [0, 0, 0, 0] },
       // At density 1, half a game pixel rounds: 10.5 lands on 11 (Math.round).
-      { op: 'quads', into: 'target 1', quads: [expect.objectContaining({ shader: 'fill', dx: 11, dy: 10, dw: 1, dh: 1 })], blend: 'add', keep: 'opaque' },
+      { op: 'quads', into: 'target 1', quads: [expect.objectContaining({ shader: 'fill', dx: 11, dy: 13, dw: 1, dh: 1 })], blend: 'add', keep: 'opaque' },
       { op: 'pass', into: 'screen', shader: 'glow', values: expect.any(Float32Array), width: 100, height: 50, inputs: [{ name: 'world', from: 'target 1', density: 1 }] },
     ])
     expect((p.ops[3] as { values: Float32Array }).values[0]).toBe(0.5)
+  })
+
+  it('move the tiles and the sprites of the maps with the camera and the offset, as they do things', () => {
+    loadGame({
+      settings: { ...DEFAULT_SETTINGS, columns: 10, rows: 5, tileSize: 10 },
+      sprites: [{ name: 'dot', frameWidth: 2, frameHeight: 2, durations: [100], origin: { x: 1, y: 2 }, sheet }],
+    })
+    const plane = new Uint32Array(50)
+    plane[2 * 10 + 3] = tileCode(0, 0, 0)
+    setMaps(10, [{ name: 'rock', sheet: { width: 80, height: 10 } as unknown as CanvasImageSource }], [{ name: 'room', x: 0, y: 0, width: 10, height: 5, tilesets: ['rock'], planes: [plane], actors: [], sprites: [{ sprite: 'dot', x: 40, y: 30 }] }])
+    placeActors()
+    camera.x = 4
+    camera.y = 7
+    const at = (p: Recording) => p.ops.flatMap((o) => (o.op === 'quads' ? o.quads.filter((q) => q.shader === 'sprite').map((q) => [q.dx, q.dy]) : []))
+    const drawn = (offset: { x: number; y: number }) => at(renderWith((f) => {
+      const t = f.target(f.width, f.height, 2)
+      t.draw(f.layers[0].tiles, { offset })
+      t.draw(f.layers[0].things, { offset })
+    }))
+    const [tile, dot] = drawn({ x: 0, y: 0 })
+    // The sprite stands on its origin.
+    expect([tile, dot]).toEqual([[(30 - 4) * 2, (20 - 7) * 2], [(40 - 1 - 4) * 2, (30 - 2 - 7) * 2]])
+    expect(drawn({ x: 1, y: 3 })).toEqual([[tile[0] + 2, tile[1] + 6], [dot[0] + 2, dot[1] + 6]])
+    camera.x = 6
+    camera.y = 8
+    expect(drawn({ x: 0, y: 0 })).toEqual([[tile[0] - 4, tile[1] - 2], [dot[0] - 4, dot[1] - 2]])
   })
 
   it("pass a shader's values given, and refuse a sprite or anything but a target as a pass's input", () => {
@@ -224,6 +273,7 @@ describe('the atlas', () => {
     const a = new Atlas(64)
     expect(a.place(30, 10)).toEqual({ page: 0, x: 0, y: 0 })
     expect(a.place(20, 8)).toEqual({ page: 0, x: 30, y: 0 })
+    expect(a.place(10, 10)).toEqual({ page: 0, x: 50, y: 0 })
     expect(a.place(20, 20)).toEqual({ page: 0, x: 0, y: 10 })
     // A page starts at 256 or less when full pages are smaller: this one is 64, so it is full.
     expect(a.place(64, 64)).toEqual({ page: 1, x: 0, y: 0 })

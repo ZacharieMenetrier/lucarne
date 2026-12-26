@@ -1,21 +1,17 @@
 // Files written whole. replaceFile: a rename over a file that Windows refuses for a moment is tried again.
 import fs from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { replaceFile } from '../server/files.mjs'
+import { newFolder } from './folders.mjs'
 
 const platform = process.platform
 const onPlatform = (name) => Object.defineProperty(process, 'platform', { value: name })
 const refused = (code) => Object.assign(new Error(code), { code })
 
-async function files() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lucarne-replace-'))
-  const tmp = path.join(dir, '.a.tmp')
-  const file = path.join(dir, 'a.txt')
-  await fs.writeFile(file, 'old')
-  await fs.writeFile(tmp, 'new')
-  return { tmp, file }
+function files() {
+  const dir = newFolder({ 'a.txt': 'old', '.a.tmp': 'new' })
+  return { tmp: path.join(dir, '.a.tmp'), file: path.join(dir, 'a.txt') }
 }
 
 afterEach(() => {
@@ -25,7 +21,7 @@ afterEach(() => {
 
 describe('replaceFile', () => {
   it('replaces the file', async () => {
-    const { tmp, file } = await files()
+    const { tmp, file } = files()
     await replaceFile(tmp, file)
     expect(await fs.readFile(file, 'utf8')).toBe('new')
     await expect(fs.access(tmp)).rejects.toThrow()
@@ -33,7 +29,7 @@ describe('replaceFile', () => {
 
   it('on Windows, tries again while another program holds the file', async () => {
     onPlatform('win32')
-    const { tmp, file } = await files()
+    const { tmp, file } = files()
     const rename = fs.rename
     const spy = vi.spyOn(fs, 'rename')
     spy.mockRejectedValueOnce(refused('EPERM')).mockRejectedValueOnce(refused('EBUSY'))

@@ -830,6 +830,27 @@ describe('actors on maps', () => {
     expect(w.maps.get('b')!.actors).toHaveLength(2)
   })
 
+  it('are pasted beside where they were copied when the pointer is on no map, one step further each time', () => {
+    const w = world()
+    w.addMap(newMap('a', 0, 0, 8, 8))
+    // The lower one first: what is copied starts from the highest and the leftmost, two different ones.
+    w.maps.get('a')!.actors.push({ actor: 'A', x: 16, y: 48, values: {} }, { actor: 'B', x: 40, y: 32, values: {} })
+    w.setMode('objects')
+    w.selectAll()
+    w.copy()
+    w.paste()
+    w.paste()
+    const at = () => w.maps.get('a')!.actors.slice(2).map((t) => `${t.actor} ${t.x},${t.y}`).sort()
+    expect(at()).toEqual(['A 24,56', 'A 32,64', 'B 48,40', 'B 56,48'])
+    // Copied again: from the first step again.
+    w.undo()
+    w.undo()
+    w.selectAll()
+    w.copy()
+    w.paste()
+    expect(at()).toEqual(['A 24,56', 'B 48,40'])
+  })
+
   it('are copied, pasted, duplicated and nudged by the hundred thousand', () => {
     // More than a browser takes as arguments to one call (65,536 in Safari): nothing may
     // spread the selection into a call.

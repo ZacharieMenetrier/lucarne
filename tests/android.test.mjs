@@ -2,30 +2,28 @@
 // checks before it takes one, read back here as they read it. What only they show is checked by hand.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { androidApp, appId } from '../server/android.mjs'
 import { derParts, readFields } from '../server/aab.mjs'
 import { contentDigest, readStrings } from '../server/apk.mjs'
 import { decodePng, encodePng } from '../server/png.mjs'
 import { unzip, zipEnd } from '../server/zip.mjs'
+import { newFolder } from './folders.mjs'
 
 let root = ''
-afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+beforeEach(() => (root = newFolder()))
 
 const WEB = [['index.html', Buffer.from('<p>hello</p>'.repeat(50))], ['game/files.json', Buffer.from('{}')]]
 
 /** The app of a game folder with these files, in its two formats, its key in keys/ next to it. */
 function apps(files = {}, name = 'my-game') {
-  root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-android-'))
   const dir = path.join(root, name)
   fs.mkdirSync(path.join(dir, 'sprites'), { recursive: true })
   for (const [file, data] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), data)
   return androidApp(dir, WEB, path.join(root, 'keys'))
 }
 const app = async (files, name) => (await apps(files, name)).apk
-afterEach(() => (root = ''))
 
 /** The texts and the numbers by attribute id of an app's manifest. */
 function manifestOf(apk) {

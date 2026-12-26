@@ -46,8 +46,9 @@ export function readBody(req) {
     req.on('data', (chunk) => {
       size += chunk.length
       if (size > MAX_BODY) {
+        // The rest is read and dropped: cut off here, the browser would never get the answer.
+        chunks.length = 0
         reject(httpError(413, 'File too large'))
-        req.destroy()
         return
       }
       chunks.push(chunk)

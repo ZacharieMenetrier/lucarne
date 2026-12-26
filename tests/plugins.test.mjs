@@ -1,17 +1,16 @@
 // Plugins (server/plugins.mjs): what is one, what a .zip of one may hold, what is served; and what
 // a plugin's page may ask of the game (editor/src/plugins/bridge.ts).
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { answer } from '../editor/src/plugins/bridge'
 import { listPlugins, lucarnePlugins, readPlugin, titleOf, withApi } from '../server/plugins.mjs'
 import { unzip, zipOf } from '../server/zip.mjs'
+import { newFolder } from './folders.mjs'
 
 let root = ''
-beforeEach(() => (root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-plugins-'))))
-afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
+beforeEach(() => (root = newFolder()))
 
 const PAGE = '<!doctype html><html><head><title>My tool</title></head></html>'
 const zip = (files) => zipOf(Object.entries(files).map(([name, text]) => [name, Buffer.from(text)]))
@@ -102,7 +101,8 @@ describe('the routes', () => {
     expect(page.data.toString()).toContain('window.lucarne')
     expect(page.headers['content-security-policy']).toMatch(/^sandbox /)
     expect(page.headers['content-security-policy']).not.toContain('allow-same-origin')
-    expect((await ask('GET', '/plugin/tool/a.js')).headers['content-type']).toContain('javascript')
+    // Its page has an origin of its own: without this header, its scripts and data would be refused it.
+    expect((await ask('GET', '/plugin/tool/a.js')).headers).toMatchObject({ 'content-type': expect.stringContaining('javascript'), 'access-control-allow-origin': '*' })
     for (const url of ['/plugin/tool/../secret.txt', '/plugin/tool/%2e%2e/secret.txt', '/plugin/tool/..%5csecret.txt', '/plugin/secret.txt', '/plugin/tool/none.js']) expect((await ask('GET', url)).status).toBe(404)
     expect((await ask('PUT', '/plugin/tool/a.js')).status).toBe(405)
     close()

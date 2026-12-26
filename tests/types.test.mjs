@@ -2,23 +2,16 @@
 // tsconfig `lucarne dev` writes. tsc runs here as it runs after every build (server/gametypes.mjs).
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { makeTypes } from '../scripts/dts.mjs'
 import { ENGINE_GUIDE, ENGINE_SOURCE, ENGINE_TYPES, typeCheck, writeGameGuide, writeGameTypes } from '../server/gametypes.mjs'
 import { ENGINE_AGENTS_FILE, GAME_AGENTS_FILE, GAME_CLAUDE_FILE } from '../server/layout.mjs'
-
-let dir = ''
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+import { newFolder } from './folders.mjs'
 
 /** A game folder with these files, and the engine's tsconfig.json and lucarne.d.ts. */
 async function folder(files) {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-types-'))
-  for (const [file, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-    fs.writeFileSync(path.join(dir, file), text)
-  }
+  const dir = newFolder(files)
   await writeGameTypes(dir)
   return dir
 }
@@ -45,7 +38,7 @@ describe('lucarne.d.ts', () => {
   })
 
   it('checks the example game with no error', async () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-types-'))
+    const dir = newFolder()
     fs.cpSync(path.join(import.meta.dirname, 'example-game'), dir, { recursive: true })
     await writeGameTypes(dir)
     expect(await typeCheck(dir)).toEqual([])

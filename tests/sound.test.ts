@@ -294,7 +294,10 @@ describe('importing a recording', () => {
     const { data, note } = tuneRecording(sharp)
     expect(note).toBe(72)
     expect(Math.abs(cents(detectPitch(data, RATE), frequency(72)))).toBeLessThan(2)
-    expect(tuneRecording(new Float32Array(4000).map(() => Math.random() - 0.5)).note).toBeNull()
+    // Noise has no note. The same noise each time: a test that fails must fail again.
+    let n = 1
+    const noise = () => (n = (n * 16807) % 2147483647) / 2147483647 - 0.5
+    expect(tuneRecording(new Float32Array(4000).map(noise)).note).toBeNull()
   })
 
   it('finds the note it was recorded at', () => {

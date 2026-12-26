@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { tscPath } from '../server/gametypes.mjs'
-import { lspBridge } from '../server/lsp.mjs'
+import { framer, lspBridge } from '../server/lsp.mjs'
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 vi.mock('../server/gametypes.mjs', () => ({ tscPath: vi.fn() }))
@@ -92,5 +92,26 @@ describe('the TypeScript language server bridge', () => {
 
     for (const proc of [old, active, closing]) expect(proc.kill).toHaveBeenCalledTimes(1)
     expect(client.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('the messages of the language server', () => {
+  const message = (text) => Buffer.from(`Content-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`)
+
+  it('are given whole and once, wherever the stream was cut', () => {
+    const texts = ['{"a":"é"}', '{}', '{"b":"\\r\\n\\r\\n"}']
+    const stream = Buffer.concat(texts.map(message))
+    for (let size = 1; size <= stream.length; size++) {
+      const got = []
+      const read = framer((text) => got.push(text))
+      for (let at = 0; at < stream.length; at += size) read(stream.subarray(at, at + size))
+      expect(got, `cut every ${size} bytes`).toEqual(texts)
+    }
+  })
+
+  it('go on after a header that says no length', () => {
+    const got = []
+    framer((text) => got.push(text))(Buffer.concat([Buffer.from('Content-Type: x\r\n\r\n'), message('{}')]))
+    expect(got).toEqual(['{}'])
   })
 })

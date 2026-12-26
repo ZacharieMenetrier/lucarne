@@ -3,20 +3,17 @@
 // window, the game playing in it) is checked by hand, on a Linux or a Steam Deck.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { ELECTRON_FILE, SCRIPT_SIZE, linuxApp } from '../server/linux.mjs'
 import { gameIn, gameStart } from '../server/packed.mjs'
 import { decodePng, encodePng } from '../server/png.mjs'
 import { tarOf } from '../server/tar.mjs'
+import { newFolder } from './folders.mjs'
 
 let root = ''
-afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true })
-  root = ''
-})
+beforeEach(() => (root = newFolder()))
 
 const WEB = [['index.html', Buffer.from('<p>hello</p>')], ['game/files.json', Buffer.from('{}')], ['assets/empty.txt', Buffer.alloc(0)]]
 
@@ -25,7 +22,6 @@ const ELECTRON = '#!/bin/sh\necho "$LUCARNE_GAME" "$@"\n'
 
 /** The app of a game folder with these files. */
 function app(files = {}, name = 'my-game') {
-  root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-linux-'))
   const dir = path.join(root, name)
   fs.mkdirSync(path.join(dir, 'sprites'), { recursive: true })
   for (const [file, data] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), data)
@@ -71,7 +67,7 @@ describe('the Linux app', () => {
   })
 
   it.runIf(process.platform === 'linux')('unpacks its player once, and starts it on itself', async () => {
-    const file = path.join(root || (root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-linux-'))), 'My Game.sh')
+    const file = path.join(root, 'My Game.sh')
     fs.writeFileSync(file, await app(), { mode: 0o755 })
     const data = path.join(root, 'data')
     const run = () => execFileSync(file, { env: { ...process.env, XDG_DATA_HOME: data }, encoding: 'utf8' })

@@ -1,15 +1,15 @@
 // The web build and the apps that hold it (server/export.mjs): the server's, run by node.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { gameBuilder } from '../server/build.mjs'
 import { exportGame as exportWith, lastBuild as lastWith } from '../server/export.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
 import { ELECTRON_FILE } from '../server/linux.mjs'
 import { gameIn } from '../server/packed.mjs'
 import { unzip as entriesOf, zipOf } from '../server/zip.mjs'
+import { newFolder, writeFiles } from './folders.mjs'
 
 const quiet = { info() {}, error() {} }
 let root = ''
@@ -27,20 +27,15 @@ const unzip = (zip) => new Map(entriesOf(zip))
 
 /** A game folder named `name`, with these files. */
 async function game(files, name = 'my-game') {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-export-'))
+  root = newFolder()
   const dir = path.join(root, name)
-  for (const [file, data] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-    fs.writeFileSync(path.join(dir, file), data)
-  }
+  writeFiles(dir, files)
   await writeGameTypes(dir)
   return dir
 }
 
 const HERO = "import { Actor } from 'lucarne'\nexport default class Hero extends Actor {}\n"
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex')
-
-afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 
 describe('zip', () => {
   it('gives back every file as it was, deflated or stored', () => {

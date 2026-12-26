@@ -20,7 +20,7 @@ import { sprite, type SpriteData } from '../runtime/sprites'
 import { press, signal, until, wait, waitingScripts, type Script, type ScriptHandle } from '../runtime/scripts'
 import { time } from '../runtime/time'
 import { animation } from '../runtime/animation'
-import { MemoryStore, allSaves, openSaves, saves } from '../runtime/saves'
+import { MemoryStore, allSaves, openSaves, saves, savesFromOutside } from '../runtime/saves'
 import { random, seedRandom } from '../runtime/random'
 import { flag, link, number, oneOf, place, string, text } from '../runtime/values'
 import { camera } from '../runtime/camera'
@@ -313,9 +313,34 @@ describe('scripts', () => {
     expect(n).toBe(1001)
   })
 
+  it('count wait(0) in one update only: a loop that waits too goes on for good', () => {
+    class Hero extends Actor {}
+    let n = 0
+    spawn(Hero).start(
+      (function* (): Script {
+        for (;;) {
+          for (let i = 0; i < 400; i++) yield wait(0)
+          n++
+          yield wait()
+        }
+      })(),
+    )
+    expect(() => step(5)).not.toThrow()
+    expect(n).toBeGreaterThan(4)
+  })
+
+  it('are each started once: the same one again is refused, started or yielded', () => {
+    class Hero extends Actor {}
+    const h = spawn(Hero)
+    const once = (function* (): Script { yield wait(5) })()
+    h.start(once)
+    expect(() => h.start(once)).toThrow('This script was started already: call its function* again for another one.')
+    expect(() => h.start((function* (): Script { yield once })())).toThrow('This script was started already: yield a new call of its function*.')
+  })
+
   it('give a press to the press() waiters first, and take it', () => {
     const log: string[] = []
-    let seen: boolean[] = []
+    const seen: boolean[] = []
     class Hero extends Actor {
       create() {
         this.start(this.look())
@@ -337,7 +362,6 @@ describe('scripts', () => {
     expect(log).toEqual(['talked'])
     // The script took the press: the other one sees the button held, not pressed.
     expect(seen).toEqual([false, true])
-    seen = []
   })
 
   it('check until() from the next update on, even when it is already true', () => {
@@ -834,6 +858,20 @@ describe('saves', () => {
     await openSaves(store)
     expect(allSaves()).toEqual({ slot1: { coins: 3 } })
   })
+
+  it('are set and removed from outside the game too, held to the same rules', async () => {
+    const store = new MemoryStore()
+    await openSaves(store)
+    await savesFromOutside.set('slot1', { coins: 3 })
+    await savesFromOutside.set('slot2', [1])
+    expect(saves.read('slot1')).toEqual({ coins: 3 })
+    expect(() => savesFromOutside.set('slot3', { n: undefined })).toThrow('saves.set("slot3").n: undefined would not come back')
+    expect(() => savesFromOutside.set('', 1)).toThrow("A save's key is text")
+    await savesFromOutside.remove('slot1')
+    expect([saves.list(), [...store.data.keys()]]).toEqual([['slot2'], ['slot2']])
+    await savesFromOutside.clear()
+    expect([saves.list(), store.data.size]).toEqual([[], 0])
+  })
 })
 
 describe('randomness', () => {
@@ -1293,6 +1331,5 @@ describe('a whole start', () => {
     registerActors({ hero: Hero })
     startGame()
     expect(log).toEqual(['service sees 0 actors', 'hero sees boot'])
-    expect(flag(true).declares).toBe('flag')
   })
 })

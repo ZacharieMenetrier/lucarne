@@ -771,10 +771,16 @@ describe('runner pacing', () => {
     const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1
     const start = (r as unknown as { last: number }).last
     const perFrame: number[] = []
-    for (let i = 1; i <= frames; i++) {
-      const before = updates
-      await inside.loop(start + (i * 1000) / hz + random() * jitterMs, inside.generation)
-      perFrame.push(updates - before)
+    // Updates take no time: a busy computer would make some late, and the runner drop them.
+    const now = vi.spyOn(performance, 'now').mockReturnValue(start)
+    try {
+      for (let i = 1; i <= frames; i++) {
+        const before = updates
+        await inside.loop(start + (i * 1000) / hz + random() * jitterMs, inside.generation)
+        perFrame.push(updates - before)
+      }
+    } finally {
+      now.mockRestore()
     }
     r.stop()
     return perFrame

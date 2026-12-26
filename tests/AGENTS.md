@@ -12,7 +12,11 @@ tools); `grep -l` the function you changed.
   quads, passes, by target) and writes the WebGL2 painter's vertices (the bench's CPU side).
   What the GPU draws is checked in a browser, against the 2D painter. `memory.ts` is a game
   folder in memory that refuses writes as the server does, and plays another app changing
-  files (`outside`).
+  files (`outside`); `storage.test.mjs` holds it to what the real storages do.
+- `folders.mjs` makes folders on disk (`newFolder(files)`), removed after the test: never call
+  `mkdtemp` in a test. `gameserver.mjs` serves one with the editor's file server, over real HTTP.
+- Wait for what should happen with `vi.waitFor`, not for a time; give x and y different values,
+  or a mistake on one axis passes.
 - `example-game/` is a small game played through by `example.test.mjs`, as an AI plays a game
   with `window.lucarne`. It is checked with a game's own tsconfig, not this repo's.
 - `example-store/` is the sample store for `lucarne dev --local-store tests/example-store`.

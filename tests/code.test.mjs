@@ -2,7 +2,6 @@
 // game.js found in the game's own files through the source map.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { actorOfFile, codeTree, droppedIn, fileUri, foldersOf, isCodeFile, mapStack, movedFiles, moveImports, newFileText, outermost, pathError, pathInRoot, takenOver, titleOf, typedPath } from '../editor/src/code/code.ts'
@@ -16,6 +15,7 @@ import { newMap } from '../editor/src/map.ts'
 import { World } from '../editor/src/world/world.ts'
 import { gameBuilder } from '../server/build.mjs'
 import { writeGameTypes } from '../server/gametypes.mjs'
+import { newFolder } from './folders.mjs'
 
 describe('the Code page', () => {
   it('sends valid workspace and document URIs on Windows and macOS', () => {
@@ -261,20 +261,14 @@ describe('the Code page', () => {
   })
 
   it('finds where an error of game.js happened, through the source map', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-code-'))
-    try {
-      fs.mkdirSync(path.join(dir, 'actors'))
-      fs.writeFileSync(path.join(dir, 'actors/hero.ts'), "import { Actor } from 'lucarne'\n\nexport default class Hero extends Actor {\n  fail(): number {\n    throw new Error('oops')\n  }\n}\n")
-      await writeGameTypes(dir)
-      const b = gameBuilder(dir, { info() {}, error() {} })
-      await b.build()
-      const code = fs.readFileSync(path.join(dir, 'game.js'), 'utf8').split('\n')
-      const line = code.findIndex((l) => l.includes("throw new Error"))
-      const col = code[line].indexOf('throw') + 1
-      const stack = `Error: oops\n    at Hero.fail (blob:http://localhost:5173/8c2f:${line + 1}:${col})\n    at run (http://localhost:5173/runtime/scripts.ts:120:5)`
-      expect(mapStack(stack, b.sourceMap())).toEqual([{ file: 'actors/hero.ts', line: 5, col: 5 }])
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true })
-    }
+    const dir = newFolder({ 'actors/hero.ts': "import { Actor } from 'lucarne'\n\nexport default class Hero extends Actor {\n  fail(): number {\n    throw new Error('oops')\n  }\n}\n" })
+    await writeGameTypes(dir)
+    const b = gameBuilder(dir, { info() {}, error() {} })
+    await b.build()
+    const code = fs.readFileSync(path.join(dir, 'game.js'), 'utf8').split('\n')
+    const line = code.findIndex((l) => l.includes("throw new Error"))
+    const col = code[line].indexOf('throw') + 1
+    const stack = `Error: oops\n    at Hero.fail (blob:http://localhost:5173/8c2f:${line + 1}:${col})\n    at run (http://localhost:5173/runtime/scripts.ts:120:5)`
+    expect(mapStack(stack, b.sourceMap())).toEqual([{ file: 'actors/hero.ts', line: 5, col: 5 }])
   }, 60000)
 })

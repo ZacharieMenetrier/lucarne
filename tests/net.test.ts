@@ -3,7 +3,7 @@
 
 import { DEFAULT_SETTINGS } from '../runtime/game'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Meeting } from '../server/meet.mjs'
+import { BODY_LIMIT, Meeting } from '../server/meet.mjs'
 import handler, { Rooms, STUN } from '../server/worker.mjs'
 import { playGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
 import { BUTTONS, listenInput, sampleInput } from '../runtime/input'
@@ -170,6 +170,23 @@ describe('the meeting point as a Worker', () => {
     for (let i = 0; i < 10; i++) expect((await post('host', JSON.stringify({ version: 'v1' }))).status).toBe(200)
     expect((await post('host', JSON.stringify({ version: 'v1' }))).status).toBe(429)
     expect((await post('host', JSON.stringify({ version: 'v1' }), '5.6.7.8')).status).toBe(200)
+  })
+
+  it('takes a request as large as its limit, however it is sent, and nothing larger', async () => {
+    const env = { ROOMS: { idFromName: () => 'rooms', get: () => new Rooms() } }
+    const sized = (size: number) => JSON.stringify({ version: 'v1', pad: '' }).replace('""', `"${'x'.repeat(size - JSON.stringify({ version: 'v1', pad: '' }).length)}"`)
+    // In pieces, with no Content-Length: only reading it tells its size.
+    const streamed = (body: string) => new Request('https://meet.example/host', { method: 'POST', body: new Blob([body]).stream(), duplex: 'half' } as RequestInit)
+    expect((await handler.fetch(streamed(sized(BODY_LIMIT)), env)).status).toBe(200)
+    expect((await handler.fetch(streamed(sized(BODY_LIMIT + 1)), env)).status).toBe(413)
+  })
+
+  it('answers a browser that asks first whether another site may post, and nothing but posts', async () => {
+    const env = { ROOMS: { idFromName: () => 'rooms', get: () => { throw new Error('the rooms were asked') } } }
+    const asked = await handler.fetch(new Request('https://meet.example/host', { method: 'OPTIONS' }), env)
+    expect([asked.status, asked.headers.get('Access-Control-Allow-Origin'), asked.headers.get('Access-Control-Allow-Headers')]).toEqual([200, '*', 'Content-Type'])
+    const got = await handler.fetch(new Request('https://meet.example/host'), env)
+    expect([got.status, got.headers.get('Access-Control-Allow-Origin')]).toEqual([405, '*'])
   })
 
   it('gives STUN servers only: nothing relays a game, so nothing is billed', async () => {

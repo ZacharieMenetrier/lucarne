@@ -292,6 +292,41 @@ describe('sounds', () => {
     expect(heard()).toEqual([['beep'], []])
   })
 
+  it('follow what they were played at while they ring, and no longer', async () => {
+    await play({})
+    const p = players[0]
+    const hero = spawn(Actor, { x: 160, y: 80 })
+    const s = sound('beep')
+    // Half a second: 30 updates (this game has no instrument to draw it with).
+    vi.spyOn(s, 'seconds', 'get').mockReturnValue(0.5)
+    const heard = () => heardBy(p).map((h) => [h.volume, h.pan, h.start])
+    inPhase('update', () => s.play(hero))
+    step(1)
+    expect(heard()).toEqual([[1, 0, true]])
+    // Nothing to say while it stays where it is.
+    step(1)
+    expect(heard()).toEqual([])
+    inPhase('update', () => hero.place(320, 80))
+    step(1)
+    expect(heard()).toEqual([[1, 0.6, false]])
+    // Played again: heard once, as a start.
+    inPhase('update', () => {
+      hero.place(0, 80)
+      s.play(hero)
+      s.play(hero)
+    })
+    step(1)
+    expect(heard()).toEqual([[1, -0.6, true]])
+    step(28)
+    inPhase('update', () => hero.place(160, 80))
+    step(1)
+    expect(heard()).toEqual([[1, 0, false]])
+    step(2)
+    inPhase('update', () => hero.place(320, 80))
+    step(1)
+    expect(heard()).toEqual([])
+  })
+
   it('are listed per player while a script drives the game', async () => {
     await play({})
     const two = addPlayer('a', none)

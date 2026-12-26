@@ -1,17 +1,14 @@
 // The store's folder (server/store.mjs): what it lists, what it refuses, what it serves.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { Readable } from 'node:stream'
 import { BUILD_DIR, WORKER_DIR, buildStore, lucarneStore, readStore, takeSubmission } from '../server/store.mjs'
 import { MAX_ART_SIZE } from '../server/layout.mjs'
 import { MAX_BYTES, MAX_PACKED, MAX_PICTURE_BYTES, MAX_PICTURE_SIZE, MAX_THUMBNAIL_BYTES, gameSite, packItem, unpackItem } from '../server/storeformat.mjs'
-
-let root = ''
-afterEach(() => root && fs.rmSync(root, { recursive: true, force: true }))
+import { newFolder } from './folders.mjs'
 
 const ABOUT = JSON.stringify({ title: 'Slime', author: 'Ana', description: 'A slime that hops.', license: 'CC0-1.0' })
 const SPRITE = JSON.stringify({ frameWidth: 8, frameHeight: 8, frames: [{}, {}] })
@@ -27,19 +24,13 @@ function png(width, height) {
 
 /** A store of these items (by path in items/), and these games (by path in games/). */
 function store(files, games = {}) {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-store-'))
-  for (const [file, data] of [...Object.entries(files).map(([f, d]) => [`items/${f}`, d]), ...Object.entries(games).map(([f, d]) => [`games/${f}`, d])]) {
-    const abs = path.join(root, file)
-    fs.mkdirSync(path.dirname(abs), { recursive: true })
-    fs.writeFileSync(abs, data)
-  }
-  return root
+  const under = (dir, of) => Object.entries(of).map(([f, d]) => [`${dir}/${f}`, d])
+  return newFolder(Object.fromEntries([...under('items', files), ...under('games', games)]))
 }
 
 /** What is wrong with one item of these files. */
 async function wrong(files) {
   const { items, errors } = await readStore(store(Object.fromEntries(Object.entries(files).map(([f, d]) => [`it/${f}`, d]))))
-  fs.rmSync(root, { recursive: true, force: true })
   expect(items).toEqual([])
   return errors.join('\n')
 }
@@ -123,7 +114,6 @@ describe('a store', () => {
   it('may come with a picture of it, of one size, which is not one of its files', async () => {
     const sounds = { 'it/item.json': ABOUT, 'it/sounds/hop.json': '{}' }
     const { items } = await readStore(store({ ...sounds, 'it/thumbnail.png': png(64, 64) }))
-    fs.rmSync(root, { recursive: true, force: true })
     expect(items[0]).toMatchObject({ files: ['sounds/hop.json'], thumbnail: true })
 
     const files = { 'item.json': ABOUT, 'sounds/hop.json': '{}' }
@@ -142,7 +132,6 @@ describe('a store', () => {
     const all = { ...code, ...map, 'shaders/goo.glsl': draw, 'fonts/tiny.png': png(8, 8), 'songs/walk.json': '{}', 'instruments/bird.wav': '', 'instruments/bird.json': '{}', 'services/score.ts': '' }
     const dir = store(Object.fromEntries(Object.entries({ 'item.json': ABOUT, ...all }).map(([f, d]) => [`it/${f}`, d])))
     expect(await readStore(dir)).toMatchObject({ items: [{ files: Object.keys(all).sort() }], errors: [] })
-    fs.rmSync(root, { recursive: true, force: true })
 
     const says = (files) => wrong({ 'item.json': ABOUT, ...files })
     expect(await says({ ...map })).toContain('maps/cave.json uses actors/slime.ts, which is not in the item')
@@ -159,8 +148,7 @@ describe('a store', () => {
   })
 
   it('is refused when it has no items folder', async () => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'lucarne-store-'))
-    await expect(readStore(root)).rejects.toThrow('it is no store')
+    await expect(readStore(newFolder())).rejects.toThrow('it is no store')
   })
 
   it('serves its index and the files it lists, and nothing else', async () => {
@@ -199,7 +187,6 @@ describe("a store's games", () => {
   it('say what is wrong with one, and leave it out', async () => {
     const wrongGame = async (about, picture = png(160, 100), more = {}) => {
       const { games, errors } = await readStore(store({ 'slime/item.json': ABOUT, 'slime/sounds/hop.json': '{}' }, { 'rally.json': JSON.stringify(about), ...(picture ? { 'rally.png': picture } : {}), ...more }))
-      fs.rmSync(root, { recursive: true, force: true })
       expect(games).toEqual([])
       return errors.join('\n')
     }
