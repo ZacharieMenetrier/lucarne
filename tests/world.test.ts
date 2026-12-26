@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { codesAt, eraseCell, holdsAnimation, newMap, paintCell, parseMap, reframe, renameAnimation, repairIds, serializeMap, tileOf, tilesAt, type GameMap, type Tile } from '../editor/src/map'
 import { tileCode } from '../runtime/tilecodes'
 import { UNDO_BYTES } from '../editor/src/history'
-import { openedZoom } from '../editor/src/viewport'
+import { MAX_ZOOM, MIN_ZOOM, openedZoom, steppedZoom } from '../editor/src/viewport'
 import { World } from '../editor/src/world/world'
 
 /** A world of 16 px tiles for a 4 × 2 tiles screen: maps are at least 4 × 2 cells. */
@@ -1102,8 +1102,24 @@ describe('looking at something from a list', () => {
       expect(got.share, `${w} × ${h}`).toBeGreaterThan(0.6)
       expect(got.share, `${w} × ${h}`).toBeLessThanOrEqual(0.85)
     }
-    // Larger than the view at the smallest zoom: from its middle.
-    expect(share(16000, 16000).z).toBe(1)
+    // Larger than the view at the smallest zoom: from its middle, as far out as it goes.
+    expect(share(16000, 16000).z).toBe(0.25)
+  })
+
+  it('shows one larger than the view whole too, by quarters of the zoom', () => {
+    expect(share(1600, 1600).z).toBe(0.75)
+    expect(share(2400, 2400).z).toBe(0.5)
+  })
+
+  it('zooms by steps that go from one end to the other and back', () => {
+    const steps = (z: number, dir: 1 | -1, end: number) => {
+      const seen = [z]
+      while (z !== end && seen.length < 50) seen.push((z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, steppedZoom(z, dir)))))
+      return seen
+    }
+    expect(steps(MIN_ZOOM, 1, 5)).toEqual([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 5])
+    expect(steps(5, 1, MAX_ZOOM).at(-1)).toBe(MAX_ZOOM)
+    expect(steps(5, -1, MIN_ZOOM)).toEqual([5, 3, 2, 1.75, 1.5, 1.25, 1, 0.75, 0.5, 0.25])
   })
 
   it('looks at an actor or a sprite on a map with one screen of the game around it', () => {

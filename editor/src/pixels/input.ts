@@ -13,7 +13,7 @@ import type { Point } from '../bitmap'
 import type { Corner } from '../layout'
 import { colorToCss, type Color } from '../color'
 import type { PointerInput } from './editor'
-import type { Viewport } from '../viewport'
+import { MIN_ZOOM, type Viewport } from '../viewport'
 import { groupKey } from '../grouping'
 
 /** What the pointer works on: the board (Editor), or the world (World). */
@@ -52,6 +52,8 @@ interface Gesture {
   midX0: number
   midY0: number
   zoom0: number
+  /** The zoom shown then, zoom0 rounded. */
+  shown0: number
   ox0: number
   oy0: number
 }
@@ -128,7 +130,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
   function rebase() {
     if (!gesture || touches.size < 2) return
     const { dist, midX, midY } = twoFingers()
-    Object.assign(gesture, { dist0: dist, midX0: midX, midY0: midY, zoom0: view.zoomRaw, ox0: view.ox, oy0: view.oy })
+    Object.assign(gesture, { dist0: dist, midX0: midX, midY0: midY, zoom0: view.zoomRaw, shown0: view.zoom, ox0: view.ox, oy0: view.oy })
   }
 
   function touchDown(e: PointerEvent) {
@@ -154,7 +156,7 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     } else cancelPress()
     if (touches.size >= 2) {
       if (!gesture) {
-        gesture = { startTime: performance.now(), maxTouches: 0, moved: false, dist0: 0, midX0: 0, midY0: 0, zoom0: 0, ox0: 0, oy0: 0 }
+        gesture = { startTime: performance.now(), maxTouches: 0, moved: false, dist0: 0, midX0: 0, midY0: 0, zoom0: 0, shown0: 0, ox0: 0, oy0: 0 }
       }
       gesture.maxTouches = Math.max(gesture.maxTouches, touches.size)
       rebase()
@@ -179,10 +181,9 @@ export function attachInput(canvas: HTMLCanvasElement, view: Viewport, editor: S
     }
     if (!gesture.moved) return
     // The sprite pixel under the fingers' midpoint follows the fingers.
-    const z0 = Math.min(128, Math.max(1, Math.round(gesture.zoom0)))
-    const sx = (gesture.midX0 - gesture.ox0) / z0
-    const sy = (gesture.midY0 - gesture.oy0) / z0
-    view.zoomRaw = Math.min(128, Math.max(1, gesture.zoom0 * (dist / gesture.dist0)))
+    const sx = (gesture.midX0 - gesture.ox0) / gesture.shown0
+    const sy = (gesture.midY0 - gesture.oy0) / gesture.shown0
+    view.zoomRaw = Math.min(128, Math.max(MIN_ZOOM, gesture.zoom0 * (dist / gesture.dist0)))
     view.ox = Math.round(midX - sx * view.zoom)
     view.oy = Math.round(midY - sy * view.zoom)
     view.requestRender()

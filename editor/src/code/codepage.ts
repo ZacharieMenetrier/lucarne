@@ -43,6 +43,7 @@ import { confirmDialog, counted, h, toast } from '../dialog'
 import { createEditorSwitch, createMenu, goTo, onPage } from '../menu'
 import type { TypeError as GameError } from '../play/play'
 import { foldersOfActors } from '../world/objects'
+import { makeResizable } from '../sidebar'
 import type { Project } from '../project'
 import { isTileset } from '../sprite'
 import type { Session } from '../session'
@@ -188,6 +189,7 @@ export class CodePage {
         this.tree.root,
         h('main', { className: 'code-main' }, h('div', { className: 'code-bar' }, this.title, this.engine), this.host, this.empty, this.errorsPanel)))
     document.body.append(this.root)
+    makeResizable(this.tree.root, 'left')
     setOpenCode((path, line, col) => {
       goTo('code')
       void this.open(path, line, col)

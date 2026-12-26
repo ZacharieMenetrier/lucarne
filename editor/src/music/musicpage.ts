@@ -26,6 +26,7 @@ import { MusicEditor, type MusicTool } from './music'
 import { MusicPlayer } from './musicplayer'
 import { SongGrid, instrumentColor } from './songgrid'
 import { createActionsMenu, createEditorSwitch, createMenu, currentPage, goTo, onPage, openWhenThere } from '../menu'
+import { makeResizable } from '../sidebar'
 import { isPlaying } from '../play/play'
 import { sheet } from '../sheet'
 import { singTake } from './singdialog'
@@ -68,6 +69,7 @@ export class MusicPage {
   private readonly cardTitle: HTMLElement
   private readonly length: HTMLElement
   private readonly songList: GroupList
+  private readonly side: HTMLElement
   private readonly tempo: HTMLInputElement
   private readonly time: HTMLElement
   private readonly playButton: HTMLButtonElement
@@ -194,7 +196,7 @@ export class MusicPage {
         h('div', { className: 'song-bar' },
           this.tools,
           h('div', { className: 'music-buttons' }, this.playButton, this.stopButton, this.recordButton)),
-        h('aside', { className: 'world-side', 'aria-label': 'Song' },
+        this.side = h('aside', { className: 'world-side', 'aria-label': 'Song' },
           this.card,
           this.instrumentsPanel = h('section', { className: 'music-instruments' },
             h('div', { className: 'panel-head' },
@@ -202,6 +204,8 @@ export class MusicPage {
               h('button', { type: 'button', className: 'small icon-btn', title: 'Add an instrument', 'aria-label': 'Add an instrument', html: icon('add'), onclick: () => void this.addInstrument() })),
             this.instrumentList))))
     document.body.append(this.root)
+    makeResizable(this.songList.root, 'left')
+    makeResizable(this.side, 'right')
 
     new ResizeObserver(() => this.grid.fit()).observe(this.stage)
     this.bindKeys()

@@ -19,6 +19,7 @@ import { fillSlider, h, openDialog, textField, toast } from '../dialog'
 import { icon } from '../icons'
 import { GroupList } from '../grouplist'
 import { createEditorSwitch, createMenu, currentPage, goTo, onPage, openMenuAt, openWhenThere } from '../menu'
+import { makeResizable } from '../sidebar'
 import { soundFile, type Instruments, type Recorded } from '../music/instruments'
 import { isPlaying } from '../play/play'
 import { sheet } from '../sheet'
@@ -93,6 +94,7 @@ export class SoundsPage {
   private readonly grid: SoundGrid
   private readonly empty: HTMLElement
   private readonly list: GroupList
+  private readonly side: HTMLElement
   private readonly status: HTMLElement
   private readonly tools: HTMLElement
   /** The sound open, over the samples: its name and length, its settings. */
@@ -255,7 +257,7 @@ export class SoundsPage {
             }))),
           h('div', { className: 'music-buttons' }, this.playButton, this.loopButton),
           h('div', { className: 'music-buttons end' }, ...this.whole)),
-        h('aside', { className: 'world-side', 'aria-label': 'Sound' },
+        this.side = h('aside', { className: 'world-side', 'aria-label': 'Sound' },
           this.card,
           this.palette = h('section', { className: 'music-instruments sound-samples' },
             h('div', { className: 'panel-head' },
@@ -269,6 +271,8 @@ export class SoundsPage {
               } })),
             this.samples = h('div', { className: 'world-list sample-list' })))))
     document.body.append(this.root)
+    makeResizable(this.list.root, 'left')
+    makeResizable(this.side, 'right')
 
     new ResizeObserver(() => this.grid.fit()).observe(this.stage)
     this.bindKeys()

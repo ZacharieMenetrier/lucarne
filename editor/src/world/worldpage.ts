@@ -29,6 +29,8 @@ import { newMap, repairIds, type Placement } from '../map'
 import { mapStack, type SourceMap } from '../code/code'
 import { onActorFolders, openActor, openCode } from '../code/codelinks'
 import { createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
+import { makeResizable } from '../sidebar'
+import { zoomSlider } from '../zoomslider'
 import type { Project } from '../project'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
@@ -73,6 +75,8 @@ export class WorldPage {
   private readonly objectList: ObjectList
   /** Each mode's panel: only the one shown is not hidden. */
   private readonly panels: Record<WorldMode, HTMLElement>
+  private readonly modePanel: HTMLElement
+  private readonly sidePanel: HTMLElement
   private readonly tools: HTMLElement
   /** What is selected on the maps, on the right. */
   private readonly card: HTMLElement
@@ -234,17 +238,21 @@ export class WorldPage {
             'data-world-mode': id,
             onclick: () => this.setMode(id),
           }, h('span', { className: 'mode-icon', html: icon(MODE_LABELS[id].icon) }), MODE_LABELS[id].label))),
-        h('aside', { className: 'mode-panel', 'aria-label': 'Panel' }, ...MODE_IDS.map((id) => this.panels[id])),
+        this.modePanel = h('aside', { className: 'mode-panel', 'aria-label': 'Panel' }, ...MODE_IDS.map((id) => this.panels[id])),
         h('main', { className: 'world-stage' }, canvas,
           this.tools,
           this.stampBar,
           this.eraseBar,
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
+            zoomSlider(() => this.view),
             button('Show every map (0)', 'fit', () => this.view.fit()),
             this.snapButton = button('Snap actors and sprites to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
             this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }))),
-        h('aside', { className: 'world-side', 'aria-label': 'Selection' }, this.card)))
+        this.sidePanel = h('aside', { className: 'world-side', 'aria-label': 'Selection' }, this.card)))
     document.body.append(this.root)
+    // The panel of the mode shown, and the selection on the right, drag wider or narrower.
+    makeResizable(this.modePanel, 'left')
+    makeResizable(this.sidePanel, 'right')
 
     this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name))
     this.world.spriteFrame = (name) => {
@@ -756,6 +764,8 @@ export class WorldPage {
       else if (e.key === 'Delete' || e.key === 'Backspace') this.deleteSelection()
       else if ((e.key === '[' || e.key === ']') && w.tool === 'eraser' && w.painting) this.stepEraseLayer(e.key === ']')
       else if (e.key === '0') this.view.fit()
+      else if (e.key === '+' || e.key === '=') this.view.zoomStep(1)
+      else if (e.key === '-') this.view.zoomStep(-1)
       else if (e.key === 'Escape') {
         if (w.aiming) w.aim(null)
         else if (w.hasSelection || w.selectedMap) w.deselect()

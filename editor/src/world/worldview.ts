@@ -163,7 +163,7 @@ export class WorldView extends Viewport {
       ctx.globalAlpha = faded ? 0.25 : 1
       for (const { map, x, y } of visible) this.drawTiles(map, x, y, layer)
       ctx.globalAlpha = 1
-      if (layer === world.defaultLayer && tz >= 8 * dpr) {
+      if (layer === world.defaultLayer && tz >= 4 * dpr) {
         ctx.fillStyle = ink.grid
         for (const { map, x, y, w, h } of visible) {
           for (let i = 1; i < map.width; i++) ctx.fillRect(Math.round(x + i * tz), y, lw, h)
