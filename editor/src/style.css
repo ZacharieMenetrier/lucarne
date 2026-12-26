@@ -139,8 +139,8 @@ button.active {
 
 /* --- Layout ---------------------------------------------------------------- */
 
-/* A resizable lateral bar (sidebar.ts): the grip on its inner edge, a thin strip the pointer
-   turns to a resize cursor over; while a drag is on, nothing on the page is selected. */
+/* A resizable lateral bar (sidebar.ts): the grip on its inner edge, an unseen strip the
+   pointer turns to a resize cursor over; while a drag is on, nothing on the page is selected. */
 .resizable {
   position: relative;
 }
@@ -149,11 +149,7 @@ button.active {
   top: 0;
   bottom: 0;
   width: 9px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  opacity: 0;
-  transition: opacity 0.12s;
+  touch-action: none;
   cursor: ew-resize;
   z-index: 5;
 }
@@ -162,19 +158,6 @@ button.active {
 }
 .resizable-right > .bar-grip {
   left: -5px;
-}
-.bar-grip svg {
-  width: 14px;
-  height: 14px;
-}
-.resizable:hover > .bar-grip,
-.bar-grip:focus-visible {
-  opacity: 1;
-}
-.bar-grip:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -2px;
-  border-radius: 4px;
 }
 /* While a bar is dragged, the pointer is the resize cursor everywhere and nothing is selected. */
 body.bar-dragging {
@@ -195,6 +178,7 @@ body.bar-dragging * {
 /* Floating over the work: its own background, a faint outline and a shadow. */
 :is(#stage, .world-stage) > .world-tools,
 .view-controls,
+.zoom-menu,
 .float-card,
 .tool-options,
 .tool-options-menu,
@@ -324,6 +308,23 @@ body.bar-dragging * {
 .view-controls button.icon.active {
   background: var(--panel-2);
   color: #ffffff;
+}
+/* The zoom's slider, over its button (zoomslider.ts). */
+.zoom-control {
+  position: relative;
+}
+.zoom-menu {
+  position: absolute;
+  left: -4px;
+  bottom: calc(100% + 9px);
+  width: 200px;
+  padding: 2px 10px;
+}
+.zoom-menu input[type='range'] {
+  --thumb: 13px;
+}
+.zoom-menu[hidden] {
+  display: none;
 }
 .spacer {
   flex: 1;
@@ -2995,7 +2996,7 @@ label.card-prop .switch {
   min-height: 0;
 }
 /* The last one ends at the window's bottom: no line under it. */
-.world-side > section:last-child {
+.world-side > section:last-of-type {
   border-bottom: 0;
 }
 .world-objects {
@@ -3039,9 +3040,10 @@ label.card-prop .switch {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* As many columns as the panel's width holds: a picture (48px, OBJECT_SIZE) and a margin each. */
 .object-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
   gap: 6px;
 }
 /* An object to put down, as a color or a tile is: its picture first, its name under it. */
@@ -3068,7 +3070,7 @@ label.card-prop .switch {
 .object-view {
   display: grid;
   place-items: center;
-  height: 64px;
+  aspect-ratio: 1;
   border-radius: 8px;
   background: var(--panel-2);
 }

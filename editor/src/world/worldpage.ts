@@ -30,6 +30,7 @@ import { mapStack, type SourceMap } from '../code/code'
 import { onActorFolders, openActor, openCode } from '../code/codelinks'
 import { createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../menu'
 import { makeResizable } from '../sidebar'
+import { zoomSlider } from '../zoomslider'
 import type { Project } from '../project'
 import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
@@ -243,8 +244,7 @@ export class WorldPage {
           this.stampBar,
           this.eraseBar,
           h('div', { className: 'view-controls', role: 'toolbar', 'aria-label': 'View' },
-            button('Zoom out (-)', 'remove', () => this.zoomStep(-1)),
-            button('Zoom in (+)', 'add', () => this.zoomStep(1)),
+            zoomSlider(() => this.view),
             button('Show every map (0)', 'fit', () => this.view.fit()),
             this.snapButton = button('Snap actors and sprites to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
             this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }))),
@@ -764,8 +764,8 @@ export class WorldPage {
       else if (e.key === 'Delete' || e.key === 'Backspace') this.deleteSelection()
       else if ((e.key === '[' || e.key === ']') && w.tool === 'eraser' && w.painting) this.stepEraseLayer(e.key === ']')
       else if (e.key === '0') this.view.fit()
-      else if (e.key === '+' || e.key === '=') this.zoomStep(1)
-      else if (e.key === '-') this.zoomStep(-1)
+      else if (e.key === '+' || e.key === '=') this.view.zoomStep(1)
+      else if (e.key === '-') this.view.zoomStep(-1)
       else if (e.key === 'Escape') {
         if (w.aiming) w.aim(null)
         else if (w.hasSelection || w.selectedMap) w.deselect()
@@ -781,14 +781,6 @@ export class WorldPage {
     window.addEventListener('keydown', (e) => (this.world.shift = e.shiftKey), true)
     window.addEventListener('pointerdown', (e) => (this.world.shift = e.shiftKey), true)
     window.addEventListener('blur', () => (this.world.shift = false))
-  }
-
-  /** Zooms the maps in or out around their middle: quarter steps under 2, as the pixels' zoom. */
-  private zoomStep(dir: 1 | -1) {
-    const c = this.view.canvas
-    const z = this.view.zoom
-    const next = z < 2 ? z + dir * 0.25 : dir > 0 ? Math.max(z + 1, Math.round(z * 1.5)) : Math.min(z - 1, Math.round(z / 1.5))
-    this.view.zoomAt(next, c.width / 2, c.height / 2)
   }
 
   private toggleLinks() {

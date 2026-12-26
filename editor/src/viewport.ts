@@ -1,6 +1,7 @@
 // What the board and the world have in common on screen: zoom, panning, framing, and the
 // resize handles at the corners of what they show (sprites, or maps).
-// Zoom is a whole number of screen pixels per pixel, so every pixel stays crisp.
+// Zoom is a whole number of screen pixels per pixel, so every pixel stays crisp; only under 2 it
+// goes by quarters, to see from far.
 
 import type { Point, Rect } from './bitmap'
 import type { Corner } from './layout'
@@ -31,7 +32,18 @@ const WHOLE_RATIO = 0.85
 export function openedZoom(w: number, h: number, vw: number, vh: number, dpr: number): number {
   const fit = Math.min(vw / w, vh / h)
   const z = Math.max(Math.min(fit * OPENED_RATIO, OPENED_CLOSEST * dpr), Math.min(fit * WHOLE_RATIO, OPENED_LEGIBLE * dpr))
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.floor(z)))
+  return fittingZoom(z)
+}
+
+/** The largest zoom to frame something at that is no more than `z`: whole, or under 1, a quarter. */
+function fittingZoom(z: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z < 1 ? Math.floor(z * 4) / 4 : Math.floor(z)))
+}
+
+/** The zoom one step in (1) or out (-1) from `z`: about half as much again, by quarters under 2. */
+export function steppedZoom(z: number, dir: 1 | -1): number {
+  if (dir > 0) return z < 2 ? z + 0.25 : Math.max(z + 1, Math.round(z * 1.5))
+  return z <= 2 ? z - 0.25 : Math.max(2, Math.min(z - 1, Math.round(z / 1.5)))
 }
 
 /** What a viewport shows: named rectangles, in pixels, drawn in an order (the board, the world). */
@@ -50,6 +62,8 @@ export abstract class Viewport {
   oy = 0
   /** Resize handle under the pointer (Move tool). */
   hoverHandle: { name: string; corner: Corner } | null = null
+  /** Told each time the view is drawn again: what shows its zoom follows it (zoomslider.ts). */
+  onRender: (() => void) | null = null
   protected readonly ctx: CanvasRenderingContext2D
   private frame = 0
 
@@ -105,7 +119,7 @@ export abstract class Viewport {
   fitRect(r: Rect, ratio = WHOLE_RATIO) {
     const { width: cw, height: ch } = this.canvas
     const z = Math.min((cw * ratio) / r.w, (ch * ratio) / r.h)
-    this.zoomRaw = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.floor(z)))
+    this.zoomRaw = fittingZoom(z)
     this.centerOn(r)
   }
 
@@ -182,6 +196,11 @@ export abstract class Viewport {
     this.requestRender()
   }
 
+  /** Zooms one step in or out around the middle of the view (the + and - keys). */
+  zoomStep(dir: 1 | -1) {
+    this.zoomAt(steppedZoom(this.zoom, dir), this.canvas.width / 2, this.canvas.height / 2)
+  }
+
   pan(dx: number, dy: number) {
     this.ox = Math.round(this.ox + dx)
     this.oy = Math.round(this.oy + dy)
@@ -193,6 +212,7 @@ export abstract class Viewport {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0
       this.render()
+      this.onRender?.()
     })
   }
 

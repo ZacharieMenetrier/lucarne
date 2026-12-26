@@ -24,6 +24,7 @@ import { SpriteList } from './spritelist'
 import { sheet } from '../sheet'
 import { tagColor } from '../tagcolors'
 import { View } from './view'
+import { zoomSlider } from '../zoomslider'
 import { renderOnChange } from '../model'
 
 /** The side of a new icon, in pixels (see drawIcon). */
@@ -535,6 +536,7 @@ export class App {
   private buildTopbar() {
     $('topbar').prepend(createMenu(), createEditorSwitch())
     $('topbar').append(...this.session.barEnd())
+    $('grid').before(zoomSlider(() => this.view))
     $('grid').innerHTML = icon('grid')
     $('grid').addEventListener('click', () => this.toggleGrid())
     $('background').addEventListener('click', () => void this.editBackground())
@@ -1239,8 +1241,8 @@ export class App {
       else if (k === 'y' && !e.shiftKey) ed.setSymmetry(!ed.symmetry)
       else if (k === 'n' && !e.shiftKey) this.toggleOnion()
       else if (e.key === '#') this.toggleGrid()
-      else if (e.key === '+' || e.key === '=') this.zoomStep(1)
-      else if (e.key === '-') this.zoomStep(-1)
+      else if (e.key === '+' || e.key === '=') this.view.zoomStep(1)
+      else if (e.key === '-') this.view.zoomStep(-1)
       else if (/^[1-9]$/.test(e.key)) {
         const hex = this.project.palette[Number(e.key) - 1]
         if (hex) ed.setColor(hexToColor(hex))
@@ -1250,14 +1252,6 @@ export class App {
     window.addEventListener('keyup', (e) => {
       if (e.key === ' ') input.setSpace(false)
     })
-  }
-
-  private zoomStep(dir: 1 | -1) {
-    const c = this.view.canvas
-    const z = this.view.zoom
-    // Quarter steps under two screen pixels per pixel, so zooming out stays smooth.
-    const next = z < 2 ? z + dir * 0.25 : dir > 0 ? Math.max(z + 1, Math.round(z * 1.5)) : Math.min(z - 1, Math.round(z / 1.5))
-    this.view.zoomAt(next, c.width / 2, c.height / 2)
   }
 
   // --- Interface rendering --------------------------------------------------
