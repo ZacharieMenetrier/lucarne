@@ -102,6 +102,12 @@ is reversible.
   - `time` is the game's, in seconds, one clock for every shader, moving between updates. A frozen
     actor's shader keeps running (a shader is no script); a game that stops one passes a value.
 
+  - An input's sampler is a uniform of its own, `lucarne_input<k>`; the prelude's `Input` holds
+    its number, and one function reads the sampler of that number (`readInputs` in
+    `runtime/gpu/glsl.ts`). A sampler in a struct given to a function is right GLSL, but Chrome
+    on a real Android phone (2026-12-25) lost the parameter and refused every shader with an
+    input; no desktop browser shows it. A game's shader is written as before.
+
   **Rejected:** complete programs (`main`, `in`, `out`); vertex shaders and several outputs
   (only rectangles are drawn; either can come later without breaking a shader); a clock per
   actor (complexity, and one more thing online).

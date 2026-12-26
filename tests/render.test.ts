@@ -258,6 +258,18 @@ describe('shaders', () => {
     expect(Object.keys(BASE_SHADERS).sort()).toEqual(['fill', 'sprite', 'text'])
   })
 
+  it('read an input by its number, its sampler never in a struct nor given to a function', () => {
+    const source = 'uniform sampler2D world;\nuniform sampler2D light;\nvec4 soft(Input from, vec2 at) { return picture(from, at / from.size); }\nvec4 draw(vec2 at) { return picture(world, at) + soft(light, at); }\n'
+    const { fragment, inputs } = assemble('t', source)
+    expect(inputs).toEqual(['world', 'light'])
+    expect(fragment).toContain('uniform sampler2D lucarne_input0;\nuniform sampler2D lucarne_input1;\nvec4 lucarne_read(int image, ivec2 at) {\n  if (image == 0) return texelFetch(lucarne_input0, at, 0);\n  return texelFetch(lucarne_input1, at, 0);\n}\n#line 1\nuniform Input world;\nuniform Input light;')
+    // Chrome on some Android phones does not compile the others (decisions/drawing.md).
+    const code = fragment.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '')
+    for (const line of code.split('\n')) if (/\bsampler2D\b/.test(line)) expect(line).toMatch(/^(?:precision highp|uniform) sampler2D(?: \w+)?;$/)
+    // Without inputs the prelude's function still has a body: GLSL refuses a call to one without.
+    expect(assemble('t', 'vec4 draw(vec2 at) { return picture(at); }').fragment).toContain('vec4 lucarne_read(int image, ivec2 at) {\n  return vec4(0.0);\n}')
+  })
+
   it('give a quad\'s corners where a canvas turns it, its art\'s pixels in `at`, and its color as a value', () => {
     const out = new Float32Array(VERTEX_FLOATS * 4)
     const corner = (k: number) => [...out.slice(k * VERTEX_FLOATS, k * VERTEX_FLOATS + 10)]

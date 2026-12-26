@@ -1,12 +1,12 @@
 // A shader file made into what WebGL2 compiles: `#version 300 es`, the prelude
-// (shaders/lucarne.glsl), the file as server/shaders.mjs reads it (its defaults stripped), then
+// (shaders/lucarne.glsl), its inputs' samplers (`readInputs`), the file as server/shaders.mjs reads it (its defaults stripped), then
 // a `main` that calls its `draw(at)`.
 //
 // A shader's uniforms are its values. So that things drawn through the same shader with
 // different values still go in one draw call, values are not GL uniforms: each is carried by
 // the quad's vertices, in four vec4s (16 numbers, a vec3 or vec4 never across two), and `main`
 // copies them into globals of the same names. A `sampler2D` stays a uniform, as an `Input`
-// (see the prelude).
+// (see the prelude): its place and size, and its number `k`, its sampler being `lucarne_input<k>`.
 //
 // The shaders are the engine's (runtime/shaders/) and the game's (shaders/, given by
 // `loadGame`). A game's file named like one of the engine's (sprite, fill, text) replaces it,
@@ -67,8 +67,20 @@ export function assemble(name: string, source: string): Assembled {
     if (v.type === 'bool') return `  ${v.name} = ${parts} != 0.0;`
     return `  ${v.name} = ${parts};`
   })
-  const fragment = `#version 300 es\n${prelude}\n#line 1\n${withInputs}\nvoid main() {\n  size = lucarne_size;\n  paletteSize = lucarne_paletteSize;\n${copies.join('\n')}\n  lucarne_finish(draw(lucarne_at));\n}\n`
+  const fragment = `#version 300 es\n${prelude}\n${readInputs(inputs.length)}\n#line 1\n${withInputs}\nvoid main() {\n  size = lucarne_size;\n  paletteSize = lucarne_paletteSize;\n${copies.join('\n')}\n  lucarne_finish(draw(lucarne_at));\n}\n`
   return { fragment, values, inputs }
+}
+
+/**
+ * The samplers of a shader's inputs, and the prelude's `lucarne_read`, which reads one by its
+ * number. A sampler is never in a struct nor given to a function: Chrome on some Android phones
+ * loses such a parameter, and the shader does not compile (decisions/drawing.md).
+ */
+function readInputs(count: number): string {
+  const numbers = Array.from({ length: count }, (_, k) => k)
+  const samplers = numbers.map((k) => `uniform sampler2D lucarne_input${k};\n`).join('')
+  const reads = numbers.map((k) => `  ${k < count - 1 ? `if (image == ${k}) ` : ''}return texelFetch(lucarne_input${k}, at, 0);\n`).join('')
+  return `${samplers}vec4 lucarne_read(int image, ivec2 at) {\n${reads || '  return vec4(0.0);\n'}}`
 }
 
 /** The one vertex shader: a quad's corners, in the target's pixels; y down on the screen and in targets alike. */
