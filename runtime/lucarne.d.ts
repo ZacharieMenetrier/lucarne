@@ -251,32 +251,6 @@ export declare function mapAt(x: number, y: number): MapRect | null;
  * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
  */
 export declare function map(name: string): MapRect;
-declare class Sound {
-  readonly name: string;
-  private buffers;
-  private last;
-  private playing;
-  /** Its loop, once made (null: nothing is drawn): the first time round, then from `start` on, repeated. */
-  private loopMade;
-  /** How its loop is heard now, null when it is not; and what plays it, null until it is made. */
-  private loopHeard;
-  private loopPlaying;
-  /**
-   * Plays the sound from its start (if it was still ringing for a player, it starts over).
-   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
-   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
-   * there.
-   */
-  play(at?: {
-    readonly x: number;
-    readonly y: number;
-  }): void;
-  private startLoop;
-  /** Any take but the last one played. */
-  private pick;
-}
-/** The sound named `name` (sounds/<name>.json). */
-export declare function sound(name: string): Sound;
 /**
  * One frame of a sprite, at a place: what `sprite()` and `anim.sprite` give, and what
  * `screen.sprite()` draws. It never changes; `at()` gives another.
@@ -485,16 +459,6 @@ export declare class Actor {
    */
   get layer(): Layer;
   set layer(v: Layer);
-  /**
-   * The sound it makes over and over (null: none): a campfire, an engine running. Each player
-   * hears it from where the actor is, as `play(this)`, until it is set to null or the actor is
-   * removed; freezing never stops it. Setting the one already looping changes nothing; another
-   * one, or null, fades it out quickly. The same sound at several actors is heard as one.
-   *
-   *   create() { this.looping = sound('campfire') }
-   */
-  get looping(): Sound | null;
-  set looping(v: Sound | null);
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null;
   /** The name of the map under its feet now, or null outside every map. */
@@ -684,6 +648,56 @@ declare class Song {
 }
 /** The song named `name` (songs/<name>.json). */
 export declare function song(name: string): Song;
+/** A sound playing over and over, from `sound(…).loop()` or `player.loop()`, until `stop()`. */
+declare class Loop {
+  /** The sound it plays. */
+  readonly sound: Sound;
+  private readonly key;
+  /** Stops it, with a quick fade. Stopped already, or its actor removed: nothing happens. */
+  stop(): void;
+}
+declare class Sound {
+  readonly name: string;
+  private buffers;
+  private last;
+  private playing;
+  /** Its loop, once made (null: nothing is drawn): the first time round, then from `start` on, repeated. */
+  private loopMade;
+  /** How its loop is heard now, null when it is not; and what plays it, null until it is made. */
+  private loopHeard;
+  private loopPlaying;
+  /**
+   * Plays the sound from its start (if it was still ringing for a player, it starts over).
+   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
+   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
+   * there.
+   */
+  play(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): void;
+  /**
+   * Plays the sound over and over, until the loop it gives is stopped: a campfire, an engine
+   * running. It is heard from where `play()` would be: everywhere, at an actor, or at a point.
+   * Removing the actor stops it; freezing never does. An actor may have several loops, one of
+   * each sound: looping a sound where it loops already gives that same loop. The same sound at
+   * several actors is heard as one.
+   *
+   *   const motor = sound('motor').loop(this)
+   *   yield* this.cross()
+   *   motor.stop()
+   */
+  loop(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): Loop;
+  private checkPlace;
+  private ringLoop;
+  /** Any take but the last one played. */
+  private pick;
+}
+/** The sound named `name` (sounds/<name>.json). */
+export declare function sound(name: string): Sound;
 /**
  * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
  * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
@@ -703,7 +717,7 @@ declare class Volume {
   /** The songs (`player.music`). */
   get music(): number;
   set music(v: number);
-  /** The sounds (`sound(…).play()`). */
+  /** The sounds (`sound(…).play()` and `loop()`). */
   get sounds(): number;
   set sounds(v: number);
 }
@@ -716,7 +730,6 @@ declare class Player {
   /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
   readonly volume: Volume;
   private song;
-  private loop;
   /** The language the game set, null: their device's; and which that is, worked out once. */
   private chosen;
   private picked;
@@ -738,15 +751,6 @@ declare class Player {
    */
   get music(): Song | null;
   set music(s: Song | null);
-  /**
-   * The sound this player hears over and over, centered, wherever their screen is (null: none):
-   * rain, wind. Setting the one already looping changes nothing; another one, or null, fades it
-   * out quickly. A sound that comes from somewhere is an actor's (`actor.looping`).
-   *
-   *   for (const p of players) p.looping = sound('rain')
-   */
-  get looping(): Sound | null;
-  set looping(s: Sound | null);
   /**
    * The language this player reads, one of the game's (`languages`, the Texts page): the
    * one that fits their device best, until the game sets another. A language menu is the
@@ -770,6 +774,15 @@ declare class Player {
   text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string;
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
   play(s: Sound): void;
+  /**
+   * Plays a sound over and over for this player alone, centered, wherever their screen is,
+   * until the loop it gives is stopped: rain, wind. Looping one that loops for them already
+   * gives that same loop. A sound that comes from somewhere loops there: `sound(…).loop(this)`.
+   *
+   *   const rain = player.loop(sound('rain'))
+   *   rain.stop()
+   */
+  loop(s: Sound): Loop;
   /** Waits until this player presses the button (as `press()` does for player 1). */
   press(button: Button): Waitable;
   /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
@@ -1185,4 +1198,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, Loop, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

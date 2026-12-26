@@ -429,10 +429,10 @@ describe('hosting', () => {
 
     // What loops goes with every picture while it does, and is left out otherwise.
     expect(third.l).toBeUndefined()
-    inPhase('update', () => (players[1].looping = sound('beep')))
+    const rain = inPhase('update', () => players[1].loop(sound('beep')))
     step(2)
     expect(guestEnd.played.slice(-2).map((t) => JSON.parse(t).l)).toEqual([[['beep', 1, 0]], [['beep', 1, 0]]])
-    inPhase('update', () => (players[1].looping = null))
+    inPhase('update', () => rain.stop())
 
     // The guest's volume, set by the game (their options menu), goes with their picture.
     inPhase('update', () => (players[1].volume.music = 0.3))
@@ -1037,7 +1037,7 @@ describe('a guest\'s sounds', () => {
       await playGame(data, async () => ({}), 1)
       const beep = sound('beep')
       const played = vi.spyOn(beep, 'sound').mockImplementation(() => {})
-      const looped = vi.spyOn(beep, 'loop').mockImplementation(() => {})
+      const looped = vi.spyOn(beep, 'hearLoop').mockImplementation(() => {})
       const [, guestEnd] = pair()
       const view = new Guesting(guestEnd, 2)
       const w = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }

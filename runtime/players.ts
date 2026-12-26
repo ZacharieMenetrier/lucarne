@@ -24,7 +24,7 @@ import { pickLanguage } from './language'
 import { checkChange, checkWorld } from './phase'
 import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } from './scripts'
 import { Song } from './sound/music'
-import { checkLooping, type Sound } from './sound/sounds'
+import type { Loop, Sound } from './sound/sounds'
 import { languages, textIn, type Language, type TextValues, type Texts } from './texts'
 import { Camera, addCamera, camera, dropCamera } from './camera'
 
@@ -71,7 +71,7 @@ export class Volume {
     this.levels.music = level('music', v)
   }
 
-  /** The sounds (`sound(…).play()`). */
+  /** The sounds (`sound(…).play()` and `loop()`). */
   get sounds(): number {
     return this.levels.sounds
   }
@@ -97,7 +97,6 @@ export class Player {
   /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
   readonly volume = new Volume()
   private song: Song | null = null
-  private loop: Sound | null = null
   /** The language the game set, null: their device's; and which that is, worked out once. */
   private chosen: Language | null = null
   private picked: Language | null = null
@@ -143,21 +142,6 @@ export class Player {
   }
 
   /**
-   * The sound this player hears over and over, centered, wherever their screen is (null: none):
-   * rain, wind. Setting the one already looping changes nothing; another one, or null, fades it
-   * out quickly. A sound that comes from somewhere is an actor's (`actor.looping`).
-   *
-   *   for (const p of players) p.looping = sound('rain')
-   */
-  get looping(): Sound | null {
-    return this.loop
-  }
-  set looping(s: Sound | null) {
-    checkChange('setting looping')
-    this.loop = checkLooping(s, 'player.looping')
-  }
-
-  /**
    * The language this player reads, one of the game's (`languages`, the Texts page): the
    * one that fits their device best, until the game sets another. A language menu is the
    * game's own:
@@ -198,6 +182,18 @@ export class Player {
   /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
   play(s: Sound) {
     s.playFor(this)
+  }
+
+  /**
+   * Plays a sound over and over for this player alone, centered, wherever their screen is,
+   * until the loop it gives is stopped: rain, wind. Looping one that loops for them already
+   * gives that same loop. A sound that comes from somewhere loops there: `sound(…).loop(this)`.
+   *
+   *   const rain = player.loop(sound('rain'))
+   *   rain.stop()
+   */
+  loop(s: Sound): Loop {
+    return s.loopFor(this)
   }
 
   /** Waits until this player presses the button (as `press()` does for player 1). */

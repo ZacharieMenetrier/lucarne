@@ -44,16 +44,18 @@ sound, with grit, glide, ring. It was redone with samples (decided with the user
   Safari. A change plays the sound, so making one must feel immediate (`npm run bench`).
 - **Looping**: no loop flag in the file. The editor's Loop is a view toggle; what rings goes on
   into the next time round, so it repeats with no seam.
-- **A game's loop is a state** (2026-12-21): `actor.looping` and `player.looping`, a sound or
-  null, as `player.music`. It ends with the actor, goes on while frozen like any sound, and the
-  same sound at several actors is one loop (the loudest one's volume, placed among them), as
-  repeats never pile up. Guests online are sent what loops with each picture, not when it
-  starts, so who joins in the middle of the rain hears it.
-  **Why:** nothing to stop means nothing left ringing.
-  **Rejected:** a handle (`sound.loop(this)`, then `stop()`: the game keeps it, and one lost
-  rings forever); a call every update, as `occupy()` (a frozen actor runs no script, so the fire
-  would go silent in every dialogue); the name `loop` (games have scripts called so); several
-  loops per actor (another actor does it).
+- **A game loops a sound as it plays one** (2026-12-26): `sound('motor').loop(this)`, at the
+  places `play()` takes, or `player.loop(sound)`; it gives the loop, to `stop()`. Sounds overlap
+  (a motor and creaking wood, rain and wind), so an actor or a player has as many as it needs.
+  A loop ends with its actor: a play rings to its end after its actor is removed, a loop has no
+  end. It goes on while frozen like any sound, and the same sound at several actors is one loop
+  (the loudest one's volume, placed among them), as repeats never pile up. Guests online are sent
+  what loops with each picture, not when it starts, so who joins in the middle of the rain hears it.
+  **Why one of each sound in a place** (looping it again gives the same loop): a script that says
+  it at every update would leave loops nobody can stop.
+  **Rejected:** a property of the actor or the player, as `player.music` (one song is heard at a
+  time, not one sound: two pieces of code would replace each other's); a call every update, as
+  `occupy()` (a frozen actor runs no script, so the fire would go silent in every dialogue).
 
 **Open:** a loop whose pitch the game changes (an engine revving); the samples and the converted
 sounds were compared with the old ones by measure, not yet all by ear.

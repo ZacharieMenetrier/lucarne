@@ -13,7 +13,7 @@ import { heardBy, heardLog, loopsBy, placeFor } from '../runtime/sound/hearing'
 import { song } from '../runtime/sound/music'
 import { heardGain } from '../runtime/sound/audio'
 import { emptySound } from '../runtime/sound/sfx'
-import { hearLoops, quietSounds, sound, stopSounds } from '../runtime/sound/sounds'
+import { hearLoops, loopsAt, quietSounds, sound, stopSounds, type Loop } from '../runtime/sound/sounds'
 import { screen, type Call } from '../runtime/screen'
 import { Service, use } from '../runtime/services'
 import { waitingScripts, type Script } from '../runtime/scripts'
@@ -33,7 +33,7 @@ const room = (name: string, x: number): MapData => ({ name, x, y: 0, width: 20, 
 const data: GameData = {
   settings: { ...DEFAULT_SETTINGS, columns: 20, rows: 10, tileSize: 16 },
   songs: [{ name: 'forest', song: songData }, { name: 'boss', song: songData }],
-  sounds: [{ name: 'beep', sound: beep() }],
+  sounds: [{ name: 'beep', sound: beep() }, { name: 'creak', sound: beep() }],
   fonts: [font],
   maps: [room('town', 0), room('forest', 20)],
   texts: { languages: ['en', 'sv'], sections: [{ title: 'Talk', names: ['hello'] }], texts: { hello: { en: 'Hello', sv: 'Hej' } }, about: {} },
@@ -311,12 +311,13 @@ describe('sounds', () => {
 
 describe('loops', () => {
   class Fire extends Actor {
+    fire!: Loop
     create() {
-      this.looping = sound('beep')
+      this.fire = sound('beep').loop(this)
     }
   }
 
-  it('are heard from the actor, as it moves, until it is null or removed', async () => {
+  it('are heard from the actor, as it moves, until they are stopped or it is removed', async () => {
     await play({})
     const p = players[0]
     const fire = spawn(Fire, { x: 160, y: 80 })
@@ -331,17 +332,20 @@ describe('loops', () => {
     inPhase('update', () => fire.place(0, 80))
     step(1)
     expect(loopsBy(p)).toEqual([['beep', 1, -0.6]])
-    inPhase('update', () => (fire.looping = null))
+    inPhase('update', () => fire.fire.stop())
     step(1)
     expect(loopsBy(p)).toEqual([])
-    inPhase('update', () => (fire.looping = sound('beep')))
+    const again = inPhase('update', () => sound('beep').loop(fire))
+    // Stopped already: it does not stop the one that started there since.
+    inPhase('update', () => fire.fire.stop())
     step(1)
     expect(loopsBy(p).length).toBe(1)
     inPhase('update', () => fire.remove())
     step(1)
     expect(loopsBy(p)).toEqual([])
-    // Set on an actor already gone (a finally block): nothing rings.
-    inPhase('update', () => (fire.looping = sound('beep')))
+    inPhase('update', () => again.stop())
+    // Started at an actor already gone (a finally block): nothing rings.
+    inPhase('update', () => sound('beep').loop(fire))
     step(1)
     expect(loopsBy(p)).toEqual([])
   })
@@ -381,7 +385,7 @@ describe('loops', () => {
     await play({})
     const two = addPlayer('a', none)
     inPhase('update', () => {
-      two.looping = sound('beep')
+      two.loop(sound('beep'))
       sound('beep').play()
     })
     step(1)
@@ -398,19 +402,63 @@ describe('loops', () => {
     expect(heardLog(1)).toEqual(['beep'])
   })
 
-  it('are a sound or null, set only where the game may change', async () => {
+  it('are as many as an actor needs, one of each sound', async () => {
+    await play({})
+    const p = players[0]
+    const boat = spawn(Actor, { x: 160, y: 80 })
+    const [motor, creak] = inPhase('update', () => [sound('beep').loop(boat), sound('creak').loop(boat)])
+    // At every update, say: the same loop, not one more.
+    expect(inPhase('update', () => sound('beep').loop(boat))).toBe(motor)
+    expect(loopsAt(boat)).toEqual(['beep', 'creak'])
+    step(1)
+    expect(loopsBy(p)).toEqual([['beep', 1, 0], ['creak', 1, 0]])
+    inPhase('update', () => motor.stop())
+    step(1)
+    expect(loopsBy(p)).toEqual([['creak', 1, 0]])
+    inPhase('update', () => boat.remove())
+    step(1)
+    expect([loopsBy(p), loopsAt(boat)]).toEqual([[], []])
+    inPhase('update', () => creak.stop())
+  })
+
+  it('are everywhere or at a point, until they are stopped', async () => {
+    await play({})
+    const p = players[0]
+    const wind = inPhase('update', () => sound('beep').loop())
+    const fall = inPhase('update', () => sound('creak').loop({ x: 0, y: 80 }))
+    expect(inPhase('update', () => sound('creak').loop({ x: 0, y: 80 }))).toBe(fall)
+    step(1)
+    expect(loopsBy(p)).toEqual([['beep', 1, 0], ['creak', 1, -0.6]])
+    inPhase('update', () => {
+      wind.stop()
+      fall.stop()
+    })
+    step(1)
+    expect(loopsBy(p)).toEqual([])
+  })
+
+  it('end with the player who hears them', async () => {
+    await play({})
+    const two = addPlayer('a', none)
+    inPhase('update', () => two.loop(sound('beep')))
+    removePlayer(two.number)
+    step(1)
+    expect(loopsAt(two)).toEqual([])
+  })
+
+  it('start and stop only where the game may change', async () => {
     await play({})
     const fire = spawn(Fire)
-    expect(() => inPhase('draw', () => (fire.looping = null))).toThrow('setting looping during draw')
-    expect(() => inPhase('draw', () => (players[0].looping = null))).toThrow('setting looping during draw')
-    expect(() => inPhase('update', () => (fire.looping = 'beep' as never))).toThrow(".looping = beep: a sound, sound('campfire'), or null.")
-    expect(() => inPhase('update', () => (players[0].looping = undefined as never))).toThrow('player.looping = undefined')
+    expect(() => inPhase('draw', () => sound('beep').loop(fire))).toThrow('loop() during draw')
+    expect(() => inPhase('draw', () => players[0].loop(sound('beep')))).toThrow('loop() during draw')
+    expect(() => inPhase('draw', () => fire.fire.stop())).toThrow('stop() during draw')
+    expect(() => sound('beep').loop(3 as never)).toThrow('beep.loop(3): loop() takes an actor or a point { x, y }, or nothing.')
   })
 
   it('play on this machine until they are not in the list, a pause included', async () => {
     await play({})
     const s = sound('beep')
-    const loop = vi.spyOn(s, 'loop').mockImplementation(() => {})
+    const loop = vi.spyOn(s, 'hearLoop').mockImplementation(() => {})
     const end = vi.spyOn(s, 'endLoop')
     hearLoops([['beep', 1, 0]])
     hearLoops([['beep', 0.5, 0]])

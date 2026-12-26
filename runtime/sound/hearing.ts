@@ -10,7 +10,7 @@
 // - A sound in another map than their camera's is not heard: a room is a room.
 // - A sound played at an actor follows it while it rings: a bee flying by.
 // - A sound played again while it rings for that player starts over, as on one machine.
-// - Loops (`actor.looping`, `player.looping`) are heard by the same rules. The same sound at
+// - Loops (`sound(…).loop()`, `player.loop()`) are heard by the same rules. The same sound at
 //   several actors is one loop, as loud as its loudest and placed among them, each counting for
 //   how loud it is: ten torches are no louder than one, and nothing jumps from ear to ear.
 
@@ -18,10 +18,10 @@ import { hearVolumes } from './audio'
 import { mapAt } from '../maps'
 import { players, type Player } from '../players'
 import { screen } from '../screen'
-import { hearLoops, isQuiet, takePlayed, type HeardLoop, type Sound, type Where } from './sounds'
+import { currentLoops, hearLoops, isQuiet, takePlayed, type HeardLoop, type Sound, type Where } from './sounds'
 import { hearMusic } from './music'
 import { TICK_RATE, currentUpdate } from '../time'
-import { loopingActors } from '../world'
+import { Actor } from '../world'
 
 /** How far to one side a sound can go (1 would be one ear alone). */
 const MAX_PAN = 0.6
@@ -76,7 +76,7 @@ export function placeFor(p: Player, at: Where): { volume: number; pan: number } 
 
 const hundredth = (v: number) => Math.round(v * 100) / 100
 
-/** The loops a player hears now: theirs, and those of the actors around. */
+/** The loops a player hears now: theirs, everyone's, and those around their screen. */
 function loopsFor(p: Player): HeardLoop[] {
   const mixed = new Map<string, { volume: number; sum: number; pan: number }>()
   const add = (s: Sound, volume: number, pan: number) => {
@@ -89,10 +89,10 @@ function loopsFor(p: Player): HeardLoop[] {
       m.pan += pan * volume
     }
   }
-  if (p.looping) add(p.looping, 1, 0)
-  for (const a of loopingActors()) {
-    const { volume, pan } = placeFor(p, a)
-    add(a.looping!, volume, pan)
+  for (const l of currentLoops()) {
+    if (l.to && l.to !== p) continue
+    const { volume, pan } = placeFor(p, l.at)
+    add(l.sound, volume, pan)
   }
   return [...mixed].map(([name, m]) => [name, hundredth(m.volume), hundredth(m.pan / m.sum)])
 }
@@ -101,6 +101,8 @@ function loopsFor(p: Player): HeardLoop[] {
 export function mixSounds() {
   const now = currentUpdate()
   const events = takePlayed()
+  // A loop ends with its actor, or its player.
+  for (const l of currentLoops()) if ((l.at instanceof Actor && l.at.removed) || l.to?.here === false) l.end()
   const next = new Map<Player, Map<Sound, Ringing>>()
   const out = new Map<Player, Heard[]>()
   const nextLoops = new Map<Player, HeardLoop[]>()

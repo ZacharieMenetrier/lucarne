@@ -37,7 +37,7 @@ export { input, type Button, type Device, type Input, type Pointer } from './inp
 export { screen, type RenderValues } from './screen'
 export { sprite, type Sprite } from './sprites'
 export { animation, type Animation, type AnimationOptions } from './animation'
-export { sound, type Sound } from './sound/sounds'
+export { sound, type Loop, type Sound } from './sound/sounds'
 export { song, type Song } from './sound/music'
 export { font, type Font, type TextOptions } from './fonts'
 export { press, signal, tap, until, wait, type ScreenArea, type Script, type ScriptHandle, type Signal, type Waitable } from './scripts'

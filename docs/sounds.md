@@ -120,27 +120,29 @@ How loud it is and how it sounds are in the file. The engine decides the rest:
 
 ## Loops
 
-A campfire, an engine, the rain: a sound that goes on is set, as a player's music is, and never
-has to be stopped. Any sound can loop, as **Loop** plays it on the Sounds page.
+A campfire, an engine, the rain: `loop()` plays a sound over and over, and gives the loop, to
+stop it. Any sound can loop, as **Loop** plays it on the Sounds page.
 
 ```ts
 // actors/campfire.ts
-create() { this.looping = sound('campfire') }        // from the fire, until it is removed
+create() { sound('campfire').loop(this) }        // from the fire, until it is removed
 
 // in a script: a boat's motor
-this.looping = sound('motor')
+const motor = sound('motor').loop(this)
 yield* this.cross()
-this.looping = null
+motor.stop()
 
 // in a service: rain, everywhere on that player's screen
-for (const p of players) p.looping = sound('rain')
+const rain = player.loop(sound('rain'))
 ```
 
-- **`actor.looping`** is heard as `play(this)` is: from where the actor is, following it, fading
-  beyond the edge of the screen, not at all in another map. Removing the actor ends it.
-  **`player.looping`** is for that player alone, centered, wherever their screen is.
-- Each has one loop, a sound or `null`. Setting the one already looping changes nothing (every
-  update is fine); another one, or `null`, fades it out quickly.
+- It is heard from where a play is: `loop()` everywhere, `loop(this)` from the actor, following
+  it, `loop({ x, y })` from a point, `player.loop(sound)` for that player alone.
+- **It goes on until `stop()`**, which fades it out quickly. Removing the actor stops its loops,
+  so a campfire has nothing to keep. To stop one from another script, keep it in a field
+  (`motor: Loop | null = null`).
+- An actor, a point or a player has as many loops as it needs, one of each sound: looping a sound
+  where it loops already gives that same loop (every update is fine).
 - **The same sound at several actors is one loop**, as loud as its loudest: ten torches are no
   louder than one, and it is placed among them.
 - A sound may loop and be played at once: neither stops the other.

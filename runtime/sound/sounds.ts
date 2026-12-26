@@ -5,7 +5,8 @@
 //   jump.play(this)             // at this actor, following it while it rings
 //   jump.play({ x: 40, y: 96 }) // at a point of the world
 //   player.play(jump)           // only that player hears it
-//   this.looping = sound('fire')  // over and over at this actor, until it is null or removed
+//   const fire = sound('fire').loop(this)   // over and over at this actor, until it is removed…
+//   fire.stop()                 // …or stopped
 //
 // Each player hears from their camera (see hearing.ts): a sound anywhere on their screen is
 // at full volume, placed left or right by where it is, and fades out to silence half a screen
@@ -22,10 +23,9 @@
 //   that was not the last. The first take is made when the game starts (or on its first play),
 //   the others right after, off the game's thread (soundworker.ts). Loading a game makes
 //   none: the World page runs the game's code to draw its actors, and never plays a sound.
-// - A loop is a state, not a play: `actor.looping` and `player.looping` say what sounds now, as
-//   `player.music` does, and this machine is told all it hears after every update
-//   (`hearLoops`). So nothing has to be stopped, and one cut by a pause starts again by itself.
-//   It rings apart from the plays of the same sound. It is made off the game's thread the
+// - A loop goes on until it is stopped, its actor is removed or its player leaves (`loops`
+//   lists the ones going on). This machine is told all it hears after every update
+//   (`hearLoops`), so one cut by a pause starts again by itself. It rings apart from the plays of the same sound. It is made off the game's thread the
 //   first time it is heard, so it may start a moment late, as a song does.
 // - Sounds stop when the game is paused or stopped, and are silent while a script drives the
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
@@ -100,6 +100,66 @@ export interface Played {
 /** Played since the last mix (see hearing.ts). */
 let played: Played[] = []
 
+/**
+ * The loops going on, by sound, then by where they are: the actor, the point, the player who
+ * hears it alone, or 'everywhere'. One of each: a script that loops a sound at every update
+ * gets the same loop back, rather than one more to stop each time.
+ */
+const loops = new Map<Sound, Map<unknown, Loop>>()
+
+/** A sound playing over and over, from `sound(…).loop()` or `player.loop()`, until `stop()`. */
+export class Loop {
+  /** The sound it plays. */
+  readonly sound: Sound
+  /** @internal */
+  readonly at: Where
+  /** @internal The only player who hears it (null: everyone). */
+  readonly to: Player | null
+  private readonly key: unknown
+
+  /** @internal Made by `loop()` only. */
+  constructor(sound: Sound, at: Where, to: Player | null, key: unknown) {
+    this.sound = sound
+    this.at = at
+    this.to = to
+    this.key = key
+  }
+
+  /** Stops it, with a quick fade. Stopped already, or its actor removed: nothing happens. */
+  stop(): void {
+    checkChange('stop()')
+    this.end()
+  }
+
+  /** @internal It is over: stopped, or its actor or its player is gone. */
+  end() {
+    const places = loops.get(this.sound)
+    // Another loop may have started there since.
+    if (places?.get(this.key) !== this) return
+    places.delete(this.key)
+    if (!places.size) loops.delete(this.sound)
+  }
+}
+
+/** Starts a loop, or gives the one going on there. */
+function startLoop(sound: Sound, at: Where, to: Player | null, key: unknown): Loop {
+  let places = loops.get(sound)
+  if (!places) loops.set(sound, (places = new Map()))
+  let l = places.get(key)
+  if (!l) places.set(key, (l = new Loop(sound, at, to, key)))
+  return l
+}
+
+/** @internal Every loop going on. */
+export function* currentLoops(): Generator<Loop> {
+  for (const places of loops.values()) yield* places.values()
+}
+
+/** @internal The names of the sounds looping at an actor, or for a player alone. */
+export function loopsAt(who: object): string[] {
+  return [...loops].filter(([, places]) => places.has(who)).map(([s]) => s.name)
+}
+
 /** A sound as the editor hands it to the engine: its name and its drawing (sounds/<name>.json). */
 export interface SoundData {
   name: string
@@ -149,9 +209,7 @@ export class Sound {
    */
   play(at?: { readonly x: number; readonly y: number }) {
     checkChange('play()')
-    if (at !== undefined && (typeof at !== 'object' || at === null || typeof at.x !== 'number' || typeof at.y !== 'number')) {
-      throw new Error(`${this.name}.play(${String(at)}): play() takes an actor or a point { x, y }, or nothing.`)
-    }
+    this.checkPlace('play', at)
     this.make()
     played.push({ sound: this, at: at ?? null, to: null })
   }
@@ -161,6 +219,39 @@ export class Sound {
     checkChange('play()')
     this.make()
     played.push({ sound: this, at: null, to: player })
+  }
+
+  /**
+   * Plays the sound over and over, until the loop it gives is stopped: a campfire, an engine
+   * running. It is heard from where `play()` would be: everywhere, at an actor, or at a point.
+   * Removing the actor stops it; freezing never does. An actor may have several loops, one of
+   * each sound: looping a sound where it loops already gives that same loop. The same sound at
+   * several actors is heard as one.
+   *
+   *   const motor = sound('motor').loop(this)
+   *   yield* this.cross()
+   *   motor.stop()
+   */
+  loop(at?: { readonly x: number; readonly y: number }): Loop {
+    checkChange('loop()')
+    this.checkPlace('loop', at)
+    if (!at) return startLoop(this, null, null, 'everywhere')
+    // A point written in place is a new object each time: it is the same one by its coordinates.
+    if (Object.getPrototypeOf(at) === Object.prototype) return startLoop(this, { x: at.x, y: at.y }, null, `${at.x},${at.y}`)
+    return startLoop(this, at, null, at)
+  }
+
+  /** @internal Loops for one player alone (`player.loop(s)`). */
+  loopFor(player: Player): Loop {
+    checkChange('loop()')
+    return startLoop(this, null, player, player)
+  }
+
+  private checkPlace(what: string, at: unknown) {
+    if (at === undefined) return
+    const p = at as { x?: unknown; y?: unknown } | null
+    if (typeof p === 'object' && p !== null && typeof p.x === 'number' && typeof p.y === 'number') return
+    throw new Error(`${this.name}.${what}(${String(at)}): ${what}() takes an actor or a point { x, y }, or nothing.`)
   }
 
   /** @internal How long it rings, in seconds (its first take). */
@@ -191,23 +282,23 @@ export class Sound {
   }
 
   /** @internal This machine hears it over and over from now on, or goes on hearing it, from there. */
-  loop(volume: number, pan: number) {
+  hearLoop(volume: number, pan: number) {
     const was = this.loopHeard
     this.loopHeard = { volume, pan }
     if (this.loopPlaying) {
       if (was && was.volume === volume && was.pan === pan) return
       this.loopPlaying.move(volume, pan)
-    } else if (this.loopMade) this.startLoop(this.loopMade)
+    } else if (this.loopMade) this.ringLoop(this.loopMade)
     else if (this.loopMade === undefined) makeLoop(this)
   }
 
   /** @internal Its loop was made (null: nothing is drawn): it starts, if it is still to be heard. */
   loopReady(loop: { data: Float32Array; start: number } | null) {
     this.loopMade = loop && { buffer: bufferOf(loop.data, RATE), start: loop.start / RATE }
-    if (this.loopMade && this.loopHeard && !this.loopPlaying) this.startLoop(this.loopMade)
+    if (this.loopMade && this.loopHeard && !this.loopPlaying) this.ringLoop(this.loopMade)
   }
 
-  private startLoop({ buffer, start }: { buffer: AudioBuffer; start: number }) {
+  private ringLoop({ buffer, start }: { buffer: AudioBuffer; start: number }) {
     const { volume, pan } = this.loopHeard!
     this.loopPlaying = new Playing(buffer, volume, pan, start)
   }
@@ -270,6 +361,7 @@ export function setSounds(list: SoundData[], instruments: (name: string) => Inst
   stopSounds()
   quiet = false
   played = []
+  loops.clear()
   worker?.terminate()
   worker = null
   const was = loaded
@@ -334,7 +426,7 @@ export function hearLoops(list: readonly HeardLoop[]) {
     const s = loaded.get(name)
     if (!s) continue
     now.add(s)
-    s.loop(volume, pan)
+    s.hearLoop(volume, pan)
   }
   for (const s of looping) if (!now.has(s)) s.endLoop()
   looping = now
@@ -344,12 +436,6 @@ export function hearLoops(list: readonly HeardLoop[]) {
 export function stopSounds() {
   for (const s of loaded.values()) s.stop()
   hearLoops([])
-}
-
-/** What `looping` is set to: a sound or null; throws, saying `where`, for anything else. */
-export function checkLooping(v: unknown, where: string): Sound | null {
-  if (v === null || v instanceof Sound) return v
-  throw new Error(`${where} = ${String(v)}: a sound, sound('campfire'), or null.`)
 }
 
 /** While on, sounds are listed rather than heard (a script running updates at once). */

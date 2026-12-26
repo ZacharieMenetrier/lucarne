@@ -701,7 +701,7 @@ describe('sounds', () => {
   it('makes a loop from the samples its drawing plays, here or in the worker', () => {
     setSounds([{ name: 'jump', sound: drawn() }], sample)
     const here = vi.spyOn(sound('jump'), 'loopReady').mockImplementation(() => {})
-    sound('jump').loop(1, 0)
+    sound('jump').hearLoop(1, 0)
     expect(here.mock.calls[0][0]!.data.length).toBeGreaterThan(0)
     const sent: { job: number; samples: ReadonlyMap<string, unknown> }[] = []
     vi.stubGlobal('Worker', class {
@@ -710,7 +710,7 @@ describe('sounds', () => {
       }
     })
     try {
-      sound('jump').loop(1, 0)
+      sound('jump').hearLoop(1, 0)
     } finally {
       vi.unstubAllGlobals()
       vi.restoreAllMocks()

@@ -5,6 +5,7 @@ import { isAnimation } from '../../../runtime/animation'
 import { Box } from '../../../runtime/collision'
 import { Signal } from '../../../runtime/scripts'
 import { serviceNamed, serviceNames } from '../../../runtime/services'
+import { loopsAt } from '../../../runtime/sound/sounds'
 import { Sprite } from '../../../runtime/sprites'
 import { Actor, actorName, schemaOf, trackOf, worldActors, worldBoxes } from '../../../runtime/world'
 
@@ -37,7 +38,7 @@ export function plain(v: unknown, depth = 0): unknown {
   return out
 }
 
-/** Each actor's name, id, map, position and layer (and `frozen: true` when it is, by its own freeze or its map's, and its `looping` sound's name); its declared values,
+/** Each actor's name, id, map, position and layer (and `frozen: true` when it is, by its own freeze or its map's, and `loops`, the names of the sounds looping at it); its declared values,
  * then its plain fields as they are now; and its box where it is in the world, to check walls
  * without a picture. */
 export function describeActors() {
@@ -49,7 +50,8 @@ export function describeActor(t: Actor) {
   const out: Record<string, unknown> = { actor: actorName(t.constructor) ?? t.constructor.name, id: t.id, map: t.map, x: round(t.x), y: round(t.y), layer: t.layer }
   // Its own freeze or its map's: whether it runs (game.frozen is said by step).
   if (trackOf(t).frozen) out.frozen = true
-  if (t.looping) out.looping = t.looping.name
+  const loops = loopsAt(t)
+  if (loops.length) out.loops = loops
   const fields = t as unknown as Record<string, unknown>
   for (const d of schemaOf(t.constructor).declarations) out[d.name] = plain(fields[d.name]) ?? null
   for (const [k, v] of Object.entries(t)) {
