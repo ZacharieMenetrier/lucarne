@@ -1125,8 +1125,8 @@ export class Editor extends Model {
 
   /** New footprint while dragging a corner: at least 1×1 (a tile, for a tileset; a cell,
    * for a font), at most MAX_ART_SIZE, and stopped by the other sprites (they may touch). A
-   * tileset keeps its width (TILESET_COLUMNS tiles): only its rows change. A font keeps its
-   * grid of characters: its cells change, a pixel at a time. */
+   * tileset keeps its width, in tiles: only its rows change, so a tile keeps its column and
+   * row. A font keeps its grid of characters: its cells change, a pixel at a time. */
   private resizeRect(d: Extract<Drag, { kind: 'resize' }>, p: Point): Rect {
     if (isFont(d.name)) {
       const rows = fontRows(this.charactersOf(d.name))

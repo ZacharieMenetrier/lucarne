@@ -106,9 +106,9 @@ export interface Sprite {
 export const TILESET_PREFIX = 'tiles/'
 
 /**
- * A tileset is always TILESET_COLUMNS tiles wide; it grows only in rows. One width for every
- * tileset keeps the panel that picks tiles one picture wide at a readable scale, and a tile
- * keeps its column when rows are added.
+ * How many tiles wide a new tileset is made: TILESET_COLUMNS, so the panel that picks tiles
+ * starts one picture wide at a readable scale. A tileset may be any width, though: its sheet
+ * keeps its own, and a tile keeps its column and row however wide or narrow it is.
  */
 export { TILESET_COLUMNS }
 
@@ -337,7 +337,7 @@ export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles 
     const y = Math.max(0, int(b?.y))
     const width = Math.min(tileSize - x, int(b?.width) - (x - int(b?.x)))
     const height = Math.min(tileSize - y, int(b?.height) - (y - int(b?.y)))
-    if (!(column >= 0 && column < TILESET_COLUMNS && row >= 0 && tag >= 0 && tag < TAG_SLOTS && width > 0 && height > 0)) continue
+    if (!(column >= 0 && row >= 0 && tag >= 0 && tag < TAG_SLOTS && width > 0 && height > 0)) continue
     byTile.set(`${column},${row},${tag}`, { column, row, tag, x, y, width, height })
   }
   const layers = new Map<string, TileLayer>()
@@ -349,13 +349,13 @@ export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles 
     const column = int(c?.column)
     const row = int(c?.row)
     const layer = c?.layer
-    if (column >= 0 && column < TILESET_COLUMNS && row >= 0 && typeof layer === 'string' && isLayerName(layer)) layers.set(`${column},${row}`, { column, row, layer })
+    if (column >= 0 && row >= 0 && typeof layer === 'string' && isLayerName(layer)) layers.set(`${column},${row}`, { column, row, layer })
   }
   const animations: TileAnimation[] = []
   for (const a of Array.isArray((raw as { animations?: unknown })?.animations) ? ((raw as { animations: unknown[] }).animations as Record<string, unknown>[]) : []) {
     const name = a?.name
     if (typeof name !== 'string' || !isAnimationName(name) || animations.some((x) => x.name === name)) continue
-    const frames = (Array.isArray(a.frames) ? a.frames : []).filter((f): f is [number, number] => Array.isArray(f) && int(f[0]) >= 0 && int(f[0]) < TILESET_COLUMNS && int(f[1]) >= 0).map(([column, row]) => ({ column, row }))
+    const frames = (Array.isArray(a.frames) ? a.frames : []).filter((f): f is [number, number] => Array.isArray(f) && int(f[0]) >= 0 && int(f[1]) >= 0).map(([column, row]) => ({ column, row }))
     const fps = int(a.fps)
     animations.push({ name, frames, fps: fps >= 1 && fps <= 60 ? fps : ANIMATION_FPS })
   }

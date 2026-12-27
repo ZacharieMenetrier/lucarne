@@ -18,7 +18,7 @@ my-game/
                      sprites/, tiles/, fonts/, maps/, songs/ and sounds/ only; a name is used once,
                      whatever the group (editor.md)
   sprites/hero.license.txt   its license, when it has one (from the Community page); every kind of file here can have one
-  tiles/outdoor.png  a tileset: 8 tiles wide, whole rows of the tile size
+  tiles/outdoor.png  a tileset: whole tiles of the tile size, any number of columns and rows
   tiles/outdoor.json its format and frames (an autotile), the boxes of its tiles, its tiles on
                      a layer of their own and its animations, only when it has some (maps.md)
   maps/town.json     a map: its place in the world, its tiles, and the actors and sprites placed

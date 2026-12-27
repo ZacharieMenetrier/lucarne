@@ -1,5 +1,11 @@
 # Tiles
 
+- **A tileset is any width in tiles** (2026-12-27): its sheet is kept as it is, and a tile is
+  found in it by its own column count (`row * columns + column` in a cell's packed code, with
+  256 as the packing stride so a column never lands on another row). New tilesets start 8
+  tiles wide; a wider one is never cut, a narrower one never padded. Autotiles stay 4 × 4.
+  **Rejected:** one fixed width for every tileset (8 columns): a 9th column wrapped into the
+  next row or was dropped, silently showing another tile.
 - **One world.** Every map has its place in one world and is loaded when the game starts:
   no current map, nothing to switch. A door is an actor with a place.
 - **Animated tiles are objects of a tileset** (2026-12-07): named, any of its tiles in any

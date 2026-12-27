@@ -10,9 +10,9 @@ leads (see [Places](actors.md#places-and-links)).
 - `tileSize` (`game.json`, 16 unless set) is the size of a tile, for the whole game. It
   cannot change once a map or a tileset exists (64 at most).
 - A tileset is made in one of three formats, chosen in **New tileset** and never changed
-  (see [Autotiles](#autotiles)): **Tiles**, placed one by one, always 8 tiles wide and growing only in
-  rows (a narrower one, made elsewhere, gets empty columns on its right when the editor opens
-  it); or an autotile, **Dual grid** or **Lines**, 4 × 4 tiles, which the map lays out by itself.
+  (see [Autotiles](#autotiles)): **Tiles**, placed one by one, any number of columns and rows
+  (a new one starts 8 wide); or an autotile, **Dual grid** or **Lines**, 4 × 4 tiles, which the
+  map lays out by itself.
 - A map is never smaller than the screen (its `columns` × `rows`), and maps never overlap
   (they may touch).
 - `map('town')` says where a map is, in game pixels: `{ name, x, y, width, height }`

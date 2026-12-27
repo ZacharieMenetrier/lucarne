@@ -1173,10 +1173,10 @@ describe('maps removed', () => {
 
 describe('changing tiles', () => {
   class Dot extends Actor.with({ box: { x: -2, y: -2, width: 4, height: 4 } }) {}
-  // farm: (0, 0) grass, (1, 0) a rock (a wall), (0, 1) a roof; a torch of (2, 0) and (3, 0).
-  // water: a Lines autotile.
+  // farm: a 4-column sheet (64 px wide): (0, 0) grass, (1, 0) a rock (a wall), (0, 1) a roof;
+  // a torch of (2, 0) and (3, 0). water: a Lines autotile.
   const farm: TilesetData = {
-    name: 'farm', sheet: { height: 32 } as unknown as CanvasImageSource,
+    name: 'farm', sheet: { width: 64, height: 32 } as unknown as CanvasImageSource,
     boxes: [{ column: 1, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }],
     layers: [{ column: 0, row: 1, layer: 'roofs' }],
     animations: [{ name: 'torch', frames: [{ column: 2, row: 0 }, { column: 3, row: 0 }], fps: 4 }],
@@ -1223,7 +1223,7 @@ describe('changing tiles', () => {
     await play({ actors: { dot: Dot } }, data())
     expect(() => setTile(-8, 8, { tileset: 'farm', col: 0, row: 0 })).toThrow('setTile(-8, 8): there is no map there')
     expect(() => setTile(8, 8, { tileset: 'barn', col: 0, row: 0 })).toThrow("setTile(8, 8, { tileset: 'barn', … }): there is no tiles/barn.png (the tilesets: farm, water).")
-    expect(() => setTile(8, 8, { tileset: 'farm', col: 8, row: 0 })).toThrow('farm has no tile at column 8, row 0 (columns 0 to 7, rows 0 to 1)')
+    expect(() => setTile(8, 8, { tileset: 'farm', col: 4, row: 0 })).toThrow('farm has no tile at column 4, row 0 (columns 0 to 3, rows 0 to 1)')
     expect(() => setTile(8, 8, { tileset: 'farm', col: 0, row: 2 })).toThrow('farm has no tile at column 0, row 2')
     expect(() => setTile(8, 8, { tileset: 'farm', animation: 'fire' })).toThrow('farm has no animation "fire" (its animations: torch)')
     expect(() => setTile(8, 8, { tileset: 'farm' })).toThrow('farm is no autotile')

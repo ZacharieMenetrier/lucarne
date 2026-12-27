@@ -5,12 +5,12 @@ import { Editor } from '../editor/src/pixels/editor'
 import { History, UNDO_BYTES } from '../editor/src/history'
 import { BOARD_GAP, parseBoard, serializeBoard, shelfLayout } from '../editor/src/board'
 import { boundsOf, findFreeSpot, overlaps, resolveOverlaps } from '../editor/src/layout'
-import { Project, parsePalette, parsePaletteFile, widenTileset } from '../editor/src/project'
+import { Project, parsePalette, parsePaletteFile } from '../editor/src/project'
 import { openStorage } from '../editor/src/storage'
 import { MemoryStorage } from './memory'
 import { lospecSlug } from '../editor/src/pixels/lospec'
 import { blankFont } from '../editor/src/font'
-import { TILESET_COLUMNS, composeSheet, defaultMeta, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet, tileLayerName } from '../editor/src/sprite'
+import { composeSheet, defaultMeta, newSprite, parseMeta, parseTilesetTiles, serializeMeta, serializeTilesetTiles, splitSheet, tileLayerName } from '../editor/src/sprite'
 
 const RED = hexToColor('#ff0000')
 const BLUE = hexToColor('#0000ff')
@@ -97,12 +97,12 @@ describe('editor', () => {
     return ed
   }
 
-  it('keeps a tileset 8 tiles wide when a corner is dragged: only rows change, at its bottom', () => {
+  it('keeps a tileset\'s width when a corner is dragged: only rows change, at its bottom', () => {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
     const messages: string[] = []
     ed.onMessage = (m) => messages.push(m)
-    ed.addSprite(newSprite('tiles/outdoor', TILESET_COLUMNS * 4, 8), 0, 0)
+    ed.addSprite(newSprite('tiles/outdoor', 32, 8), 0, 0)
     ed.startResize('tiles/outdoor', 'se', { x: 32, y: 8 })
     ed.move(at(60, 17))
     ed.up(at(60, 17))
@@ -116,13 +116,10 @@ describe('editor', () => {
     expect(messages).toEqual(['A tileset adds or removes rows at its bottom: drag a bottom corner'])
   })
 
-  it('widens a narrow tileset with empty columns, its tiles in place', () => {
-    const b = new Bitmap(8, 4)
-    b.set(5, 2, RED)
-    const w = widenTileset(b, 4)
-    expect([w.width, w.height]).toEqual([32, 4])
-    expect(w.get(5, 2)).toBe(RED)
-    expect(widenTileset(new Bitmap(40, 4), 4).width).toBe(40)
+  it('keeps a tileset sheet as it is, whatever its width', () => {
+    // Narrow and wide sheets alike: no padding, no cutting, so its tiles keep their column and row.
+    expect(new Bitmap(8, 4).width).toBe(8)
+    expect(new Bitmap(40, 4).width).toBe(40)
   })
 
   it('draws, undoes and redoes', () => {
@@ -1071,7 +1068,7 @@ describe('boxes of a tileset', () => {
   function tileset() {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
-    ed.addSprite(newSprite('tiles/outdoor', TILESET_COLUMNS * 4, 8), 0, 0)
+    ed.addSprite(newSprite('tiles/outdoor', 32, 8), 0, 0)
     ed.activate('tiles/outdoor')
     ed.addBox('solid')
     return ed
@@ -1185,7 +1182,7 @@ describe('boxes of a tileset', () => {
     )
     expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [boxes[1], boxes[0]], layers: [] })
     const odd = '{ "solid": [{ "column": 1, "row": 0, "x": -2, "y": 4, "width": 30, "height": 4 }, { "column": 9, "row": 0, "x": 0, "y": 0, "width": 1, "height": 1 }, { "column": 2, "row": 0, "x": 0, "y": 0, "width": 0, "height": 4 }] }'
-    expect(parseTilesetTiles(odd, 16).boxes).toEqual([{ column: 1, row: 0, tag: 0, x: 0, y: 4, width: 16, height: 4 }])
+    expect(parseTilesetTiles(odd, 16).boxes).toEqual([{ column: 1, row: 0, tag: 0, x: 0, y: 4, width: 16, height: 4 }, { column: 9, row: 0, tag: 0, x: 0, y: 0, width: 1, height: 1 }])
   })
 })
 
@@ -1195,7 +1192,7 @@ describe('tileset animations', () => {
   function tileset() {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
-    ed.addSprite(newSprite('tiles/house', TILESET_COLUMNS * 4, 8), 0, 0)
+    ed.addSprite(newSprite('tiles/house', 32, 8), 0, 0)
     ed.activate('tiles/house')
     return ed
   }
@@ -1300,7 +1297,7 @@ describe('layers', () => {
     ed.tileSize = 4
     ed.layers = ['ground', 'main', 'roofs']
     ed.defaultLayer = 'main'
-    ed.addSprite(newSprite('tiles/house', TILESET_COLUMNS * 4, 8), 0, 0)
+    ed.addSprite(newSprite('tiles/house', 32, 8), 0, 0)
     ed.activate('tiles/house')
     ed.chooseLayer('roofs')
     return ed
@@ -1416,6 +1413,6 @@ describe('layers', () => {
     expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [], layers })
     const both = serializeTilesetTiles({ boxes: [{ column: 0, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }], layers: [{ column: 1, row: 0, layer: 'roofs' }] })
     expect(both).toContain('  ],\n  "layers": [')
-    expect(parseTilesetTiles('{ "layers": [{ "column": 8, "row": 0, "layer": "a" }, { "column": 1, "row": 0 }, { "column": 1, "row": 0, "layer": "no way" }] }', 16).layers).toEqual([])
+    expect(parseTilesetTiles('{ "layers": [{ "column": 8, "row": 0, "layer": "a" }, { "column": 1, "row": 0 }, { "column": 1, "row": 0, "layer": "no way" }] }', 16).layers).toEqual([{ column: 8, row: 0, layer: 'a' }])
   })
 })

@@ -521,6 +521,24 @@ describe('maps', () => {
     expect(calls.filter((c) => c[0] === 'image').length).toBe(2)
   })
 
+  it('draws a tile past the 8th column of a wide tileset, and reads its walls', () => {
+    const calls = screenAt(32, 16, 1)
+    // A 9-column tileset: its sheet is 9 × 2 tiles, so column 8, row 1 is at x 8 * 16 = 128, y 16.
+    const wide = { name: 'ground', sheet: { width: 9 * 16, height: 2 * 16 } as unknown as CanvasImageSource, boxes: [{ column: 8, row: 1, tag: 0, x: 0, y: 0, width: 16, height: 16 }] }
+    const m = map('a', 0, 0, 2, 1)
+    m.planes[0][0] = tileCode(0, 0, 0)
+    m.planes[0][1] = tileCode(0, 8, 1)
+    setMaps(16, [wide], [m])
+    drawWorld(1)
+    // Not another row of an 8-wide packing: the tile's own column and row in its sheet.
+    expect(calls.filter((c) => c[0] === 'image').map((c) => `${c[1]},${c[2]}`)).toEqual(['0,0', '128,16'])
+    // Its box is a wall, read at the tile's own place: the walker at (24, 8) stops at cell (1, 0)'s edge.
+    class Walker extends Actor.with({ box: { x: -2, y: -2, width: 4, height: 4 } }) {}
+    const walker = spawn(Walker, { x: 24, y: 40 })
+    expect(walker.move(0, -20)).toBe(false)
+    expect(walker.y).toBe(34)
+  })
+
   it('keep the camera inside the map of the actor it follows', () => {
     screenAt(100, 60, 1)
     setMaps(10, [], [map('a', 0, 0, 30, 20)])

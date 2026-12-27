@@ -315,9 +315,9 @@ changes nothing in the game: the sprite is still `sprite('cow')`, so two sprites
 groups cannot have the same name.
 
 **Tilesets** sit on the board and are drawn like
-sprites, with their tile grid shown; a plain one is 8 tiles wide, adds or removes rows from
-a bottom corner (the maps point to its tiles by row), and has no frames (its animations are
-its own, see [Animated tiles](maps.md#animated-tiles)); an autotile is 4 × 4 tiles, its template shown faintly over
+sprites, with their tile grid shown; a plain one keeps its width in tiles and adds or removes
+rows from a bottom corner (the maps point to its tiles by column and row), and has no frames
+(its animations are its own, see [Animated tiles](maps.md#animated-tiles)); an autotile is 4 × 4 tiles, its template shown faintly over
 it, never resized, and may have frames (see [Autotiles](maps.md#autotiles)). While a box is chosen, the tiles'
 boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for
 the one being drawn, outlined for the others; with the Layer tool, the tiles on a layer of

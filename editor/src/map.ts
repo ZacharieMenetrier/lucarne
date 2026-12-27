@@ -53,7 +53,7 @@
 // has no "sprites".
 
 import { type MapData, type Placement, type SpritePlacement } from '../../runtime/maps'
-import { ANIMATION, AUTO, TILESET_COLUMNS, animationCode, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, type Tile } from '../../runtime/tilecodes'
+import { ANIMATION, AUTO, TILESET_COLUMNS, animationCode, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, indexColumn, indexRow, tileCode, type Tile } from '../../runtime/tilecodes'
 import { inlineJson } from './actors'
 import type { Point } from './bitmap'
 
@@ -67,7 +67,7 @@ export function newMap(name: string, x: number, y: number, width: number, height
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
 /** The most rows a tileset's tiles can be found on: past them, a tile's code says an animation (see `tileCode`). */
-const MAX_ROWS = ANIMATION / TILESET_COLUMNS
+const MAX_ROWS = Math.floor(ANIMATION / TILESET_COLUMNS)
 
 /** Reads a map file, tolerating what it can: a broken cell is an empty one. */
 export function parseMap(name: string, text: string): GameMap {
@@ -90,6 +90,7 @@ export function parseMap(name: string, text: string): GameMap {
     }
     if (!Array.isArray(c) || (c.length !== 3 && c.length !== 4)) return 0
     const [t, col, row, turn = 0] = c as unknown[]
+    // A column at or over the packing stride would land on another row: left out, an empty cell.
     if (!isInt(t) || !isInt(col) || !isInt(row) || t < 0 || t >= map.tilesets.length || col < 0 || col >= TILESET_COLUMNS || row < 0 || row >= MAX_ROWS) return 0
     if (!isInt(turn) || turn < 0 || turn > 7) return 0
     return tileCode(t, col, row, turn)
@@ -158,7 +159,7 @@ export function serializeMap(map: GameMap): string {
     const k = codeAnimation(code)
     if (i === AUTO) return `[${index[codeTileset(code)]}]`
     if (k >= 0) return `[${index[codeTileset(code)]}, ${JSON.stringify(map.animations![k])}${turn ? `, ${turn}` : ''}]`
-    return `[${index[codeTileset(code)]}, ${i % TILESET_COLUMNS}, ${Math.floor(i / TILESET_COLUMNS)}${turn ? `, ${turn}` : ''}]`
+    return `[${index[codeTileset(code)]}, ${indexColumn(i)}, ${indexRow(i)}${turn ? `, ${turn}` : ''}]`
   }
   const cell = (i: number) => {
     const codes = codesAt(map, i)
@@ -251,7 +252,7 @@ export function tileOf(map: GameMap, code: number): Tile | null {
   if (i === AUTO) return { tileset: map.tilesets[codeTileset(code)], col: 0, row: 0, auto: true }
   const tile: Tile = k >= 0
     ? { tileset: map.tilesets[codeTileset(code)], col: 0, row: 0, anim: map.animations?.[k] ?? '' }
-    : { tileset: map.tilesets[codeTileset(code)], col: i % TILESET_COLUMNS, row: Math.floor(i / TILESET_COLUMNS) }
+    : { tileset: map.tilesets[codeTileset(code)], col: indexColumn(i), row: indexRow(i) }
   const turn = codeTurn(code)
   if (turn) tile.turn = turn
   return tile

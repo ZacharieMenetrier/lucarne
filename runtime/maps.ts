@@ -50,7 +50,7 @@ import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type Aut
 import { artLayer } from './layers'
 import { checkWorld } from './phase'
 import { drawTile, drawTilePart } from './paint'
-import { animationCode, AUTO, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, TILESET_COLUMNS, turnedRect, type Turn } from './tilecodes'
+import { animationCode, AUTO, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, indexColumn, indexRow, tileCode, TILESET_COLUMNS, turnedRect, type Turn } from './tilecodes'
 
 /**
  * An actor placed on a map: its name (its file in actors/), where it starts (its feet), in
@@ -255,6 +255,8 @@ interface LoadedTileset {
   durations: number[] | undefined
   /** How many rows of tiles it has (its height), or null when its sheet does not say. */
   rows: number | null
+  /** How many columns of tiles its sheet has, or TILESET_COLUMNS when it does not say. */
+  columns: number
 }
 
 /**
@@ -290,6 +292,8 @@ interface LoadedMap {
   formats: (AutotileFormat | null)[]
   /** By tileset: an autotile's frames' durations, when it has more than one. */
   durations: (number[] | undefined)[]
+  /** By tileset: how many tile columns its sheet has (TILESET_COLUMNS when the sheet does not say). */
+  columns: number[]
   /** The layers it has tiles on, as a mask (bit n: layer n): a layer it has none on is skipped. */
   onLayers: number
   /** The freeze of the actors it placed (see `MapRect.frozen`): its own, in the world. */
@@ -337,11 +341,14 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
   size = tileSize
   tilesets = new Map(
     list.map((t) => {
+      const sheet = t.sheet as { width?: unknown; height?: unknown }
+      const width = typeof sheet.width === 'number' && sheet.width > 0 ? sheet.width : 0
+      const height = typeof sheet.height === 'number' && sheet.height > 0 ? sheet.height : 0
+      const columns = width ? Math.max(1, Math.floor(width / size)) : TILESET_COLUMNS
       const solids: (TileBox[] | undefined)[] = []
       for (const b of t.boxes ?? []) (solids[b.row * TILESET_COLUMNS + b.column] ??= []).push(b)
       const layers: number[] = []
       for (const c of t.layers ?? []) layers[c.row * TILESET_COLUMNS + c.column] = artLayer(c.layer)
-      const height = (t.sheet as { height?: unknown }).height
       return [t.name, {
         sheet: t.sheet,
         solids,
@@ -349,13 +356,14 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
         animations: t.animations ?? [],
         format: t.format ?? null,
         durations: t.durations && t.durations.length > 1 ? t.durations : undefined,
-        rows: typeof height === 'number' && height > 0 ? Math.floor(height / size) : null,
+        rows: height ? Math.floor(height / size) : null,
+        columns,
       }]
     }),
   )
   files = new Map(
     mapList.map((data) => {
-      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], animations: [], formats: [], durations: [], onLayers: 0, home: { frozen: false } })
+      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], animations: [], formats: [], durations: [], columns: [], onLayers: 0, home: { frozen: false } })
       for (const plane of data.planes) for (const code of plane) if (code) m.onLayers |= 1 << layerOfCode(m, code)
       return [data.name, m]
     }),
@@ -398,6 +406,7 @@ function derive(m: LoadedMap): LoadedMap {
   m.layers = ts.map((t) => t?.layers)
   m.formats = ts.map((t) => t?.format ?? null)
   m.durations = ts.map((t) => t?.durations)
+  m.columns = ts.map((t) => t?.columns ?? TILESET_COLUMNS)
   m.animations = (d.animations ?? []).map((name) =>
     ts.map((t) => {
       const a = t?.animations.find((x) => x.name === name)
@@ -546,9 +555,14 @@ export function cellAt(x: number, y: number): { m: LoadedMap; i: number } | null
 }
 
 /** A tileset of the game, as maps take tiles from it, or undefined. */
-export function tilesetNamed(name: string): { rows: number | null; animations: readonly string[]; autotile: boolean } | undefined {
+export function tilesetNamed(name: string): { columns: number; rows: number | null; animations: readonly string[]; autotile: boolean } | undefined {
   const t = tilesets.get(name)
-  return t && { rows: t.rows, animations: t.animations.map((a) => a.name), autotile: !!t.format }
+  return t && { columns: t.columns, rows: t.rows, animations: t.animations.map((a) => a.name), autotile: !!t.format }
+}
+
+/** How many tile columns a tileset's sheet has (TILESET_COLUMNS when it does not say, or none). */
+export function tilesetColumns(name: string): number {
+  return tilesets.get(name)?.columns ?? TILESET_COLUMNS
 }
 
 /** The names of the game's tilesets, sorted. */
@@ -593,7 +607,7 @@ function codeIn(m: LoadedMap, tile: CellTile): number {
   }
   if (tile.length === 1) return autoCode(t)
   const [, which, turn] = tile
-  if (typeof which === 'number') return tileCode(t, which % TILESET_COLUMNS, Math.floor(which / TILESET_COLUMNS), turn)
+  if (typeof which === 'number') return tileCode(t, indexColumn(which), indexRow(which), turn)
   let k = (m.data.animations ?? []).indexOf(which)
   if (k < 0) {
     own(m)
@@ -869,7 +883,7 @@ export function drawMaps(camX: number, camY: number, width: number, height: numb
             continue
           }
           const i = tileOfCode(m, code, ms)
-          if (i >= 0) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size, codeTurn(code))
+          if (i >= 0) drawTile(sheet, indexColumn(i) * size, indexRow(i) * size, size, cx * size, cy * size, codeTurn(code))
         }
       }
     }

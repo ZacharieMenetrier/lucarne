@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Bitmap, brushOffsets, drawEllipse } from '../editor/src/bitmap'
 import { hexToColor } from '../editor/src/color'
 import { Editor } from '../editor/src/pixels/editor'
-import { TILESET_COLUMNS, newSprite } from '../editor/src/sprite'
+import { newSprite } from '../editor/src/sprite'
 import { shadowsOf } from '../runtime/palette'
 
 const RED = hexToColor('#ff0000')
@@ -132,7 +132,7 @@ describe('symmetry', () => {
   it('mirrors in each tile of a tileset', () => {
     const ed = new Editor(['#ff0000'])
     ed.tileSize = 4
-    ed.addSprite(newSprite('tiles/outdoor', TILESET_COLUMNS * 4, 4), 0, 0)
+    ed.addSprite(newSprite('tiles/outdoor', 32, 4), 0, 0)
     ed.activate('tiles/outdoor')
     ed.setColor(RED)
     ed.setSymmetry(true)

@@ -12,7 +12,7 @@
 // - `onChange` hears of each file another app changes, for the page to read it again.
 // - `codeRevision` counts the changes to what the game's code runs with, by anyone.
 
-import { Bitmap, resized } from './bitmap'
+import { Bitmap } from './bitmap'
 import { parseBoard, serializeBoard, type BoardFile } from './board'
 import { isHex } from './color'
 import { parseFontCharacters, serializeFontCharacters, whiteInk } from './font'
@@ -26,7 +26,6 @@ import { parseSound, serializeSound, type Sound } from '../../runtime/sound/sfx'
 import { decodePng, encodePng } from './png'
 import {
   FONT_PREFIX,
-  TILESET_COLUMNS,
   TILESET_PREFIX,
   composeSheet,
   fontName,
@@ -698,7 +697,8 @@ export class Project {
         if (tiles.layers.length) meta.layers = tiles.layers
         return { name, meta, frames: splitSheet(await decodePng(png), meta) }
       }
-      const sheet = widenTileset(await decodePng(png), this.settings.tileSize)
+      // A tileset's sheet is kept as it is, whatever its width: its tiles are found by its own column count.
+      const sheet = await decodePng(png)
       const meta = defaultMeta(sheet.width, sheet.height)
       if (tiles?.boxes.length) meta.boxes = tiles.boxes
       if (tiles?.layers.length) meta.layers = tiles.layers
@@ -931,12 +931,4 @@ export class Project {
       .filter(({ name }, i, all) => all.findIndex((s) => s.name === name) === i)
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   }
-}
-
-/** A tileset narrower than TILESET_COLUMNS tiles (made elsewhere, or before the rule) gets
- *  empty columns on its right: its tiles keep their column and row, so maps are unchanged.
- *  A wider one is left as it is: cutting it would lose tiles. */
-export function widenTileset(sheet: Bitmap, tileSize: number): Bitmap {
-  const w = TILESET_COLUMNS * tileSize
-  return sheet.width < w ? resized(sheet, w, sheet.height, 0, 0) : sheet
 }

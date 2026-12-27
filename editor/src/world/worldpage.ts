@@ -32,7 +32,7 @@ import { createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../me
 import { makeResizable } from '../sidebar'
 import { zoomSlider } from '../zoomslider'
 import type { Project } from '../project'
-import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
+import { isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
 import { makeThumb } from '../thumbs'
 import { actorThumb, loadActorKinds, pictureTexts, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
 import { ObjectList } from './objectlist'
@@ -580,15 +580,15 @@ export class WorldPage {
   }
 
   /** Each tileset's tiles on a layer of their own, by its list on the board (made again when it changes). */
-  private readonly tileLayers = new WeakMap<TileLayer[], Map<number, string>>()
+  private readonly tileLayers = new WeakMap<TileLayer[], Map<string, string>>()
 
   /** The layer of a tileset's tile, as the board says now (see `World.tileLayer`). */
   private tileLayer(name: string, col: number, row: number): number {
     const list = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.layers
     if (!list) return this.world.defaultLayer
     let byTile = this.tileLayers.get(list)
-    if (!byTile) this.tileLayers.set(list, (byTile = new Map(list.map((c) => [c.row * TILESET_COLUMNS + c.column, c.layer]))))
-    return this.layerPlace(byTile.get(row * TILESET_COLUMNS + col))
+    if (!byTile) this.tileLayers.set(list, (byTile = new Map(list.map((c) => [`${c.column},${c.row}`, c.layer]))))
+    return this.layerPlace(byTile.get(`${col},${row}`))
   }
 
   /** What the eraser's bar was drawn for: drawn again only when it changes. */

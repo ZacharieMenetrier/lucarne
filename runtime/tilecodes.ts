@@ -1,8 +1,13 @@
 // A tile as a map's cells hold it: one number, saying its tileset, its place in it and how it is
 // turned. What maps, painting and the editor all read, and nothing else: no map, no state.
 
-/** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
-export const TILESET_COLUMNS = 8
+/**
+ * The stride between two rows of a tileset in a tile's packed index: 256, so a tileset may be
+ * any width up to 256 tiles and a tile keeps its column and row however wide its tileset is.
+ * A tileset is never forced to this width: each sheet keeps its own, and its tiles are found
+ * by its own column count (see `LoadedTileset.columns` in maps.ts).
+ */
+export const TILESET_COLUMNS = 256
 
 /**
  * How a tile is turned on a map, 0 to 7: its quarter turns clockwise (0 to 3), plus 4 when
@@ -14,9 +19,9 @@ export type Turn = number
 /**
  * Where a tile's place in its tileset (`codeIndex`) holds an animation instead: from here up,
  * the place is the animation's in its map's `animations` (see `animationCode`). A tileset of
- * 512 pixels has 4096 tiles at most (4-pixel tiles), far under it.
+ * 512 pixels has 128 × 128 = 16384 tiles at most (4-pixel tiles), far under it.
  */
-export const ANIMATION = 0x8000
+export const ANIMATION = 0xff00
 
 /** Where a tile's place in its tileset says the cell holds its tileset's autotile (see autotiles.ts). */
 export const AUTO = 0xffff
@@ -41,8 +46,8 @@ export function turnMirrored(turn: Turn, vertical = false): Turn {
   return ((turn ^ MIRRORED) & MIRRORED) | (((vertical ? 2 : 0) - turn) & 3)
 }
 
-/** A tile: a cell of a tileset, by its column and row (they stay put when a tileset grows),
- * and how it is turned on the map (0 if left out). */
+/** A tile: a cell of a tileset, by its column and row in its sheet, whatever width that is
+ * (they stay put when a tileset grows), and how it is turned on the map (0 if left out). */
 export interface Tile {
   tileset: string
   col: number
@@ -88,6 +93,16 @@ export function codeTurn(code: number): Turn {
 /** A tile's place in its tileset, row by row (`row * TILESET_COLUMNS + col`; code not 0). */
 export function codeIndex(code: number): number {
   return (code - 1) & 0xffff
+}
+
+/** A tile's column in its tileset, from its place (`codeIndex`). */
+export function indexColumn(index: number): number {
+  return index % TILESET_COLUMNS
+}
+
+/** A tile's row in its tileset, from its place (`codeIndex`). */
+export function indexRow(index: number): number {
+  return Math.floor(index / TILESET_COLUMNS)
 }
 
 /** A rectangle inside a tile of `size` pixels, where it goes once the tile is turned. */

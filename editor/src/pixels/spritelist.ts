@@ -14,7 +14,7 @@ import { DELETE_KEY, RENAME_KEY, Tree, type TreeItem } from '../tree'
 import { groupKey, groupNameError, groupOfKey, typedIn } from '../grouping'
 import { deletionOf } from './deletion'
 import { boardBase, type Project } from '../project'
-import { MAX_ART_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
+import { MAX_ART_SIZE, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
 import { makeThumb } from '../thumbs'
 import type { Rect } from '../bitmap'
 import type { View } from './view'
@@ -154,15 +154,18 @@ export class SpriteList {
     return nameError(name, kind, 'hero-walk', (n) => this.nameTaken(prefix + n), current)
   }
 
-  /** The rows field of a tileset: its width is always TILESET_COLUMNS tiles. */
-  private tileFields(rows: number) {
+  /** The columns and rows fields of a tileset: how many tiles wide and high it is made. */
+  private tileFields(columns: number, rows: number) {
     const t = this.host.editor.tileSize
     const most = Math.floor(MAX_ART_SIZE / t)
+    const width = h('input', { type: 'number', min: 1, max: most, value: columns, name: 'columns', inputMode: 'numeric' })
     const height = h('input', { type: 'number', min: 1, max: most, value: rows, name: 'rows', inputMode: 'numeric' })
-    const el = h('div', {}, h('label', {}, 'Rows', height))
-    const read = () => ({ w: TILESET_COLUMNS * t, h: Number(height.value) * t })
+    const el = h('div', {}, h('label', {}, 'Columns', width), h('label', {}, 'Rows', height))
+    const read = () => ({ w: Number(width.value) * t, h: Number(height.value) * t })
     const check = () => {
+      const w = Number(width.value)
       const v = Number(height.value)
+      if (!Number.isInteger(w) || w < 1 || w > most) return `Columns: a whole number between 1 and ${most}.`
       return Number.isInteger(v) && v >= 1 && v <= most ? null : `Rows: a whole number between 1 and ${most}.`
     }
     return { el, read, check }
@@ -175,7 +178,7 @@ export class SpriteList {
    */
   private async newTileset(group: string) {
     const nameInput = textField({ value: shownName(this.uniqueName(tilesetKey('tileset'))) })
-    const size = this.tileFields(8)
+    const size = this.tileFields(8, 8)
     const t = this.host.editor.tileSize
     const formats: { id: AutotileFormat | null; name: string; about: string }[] = [
       { id: null, name: 'Tiles', about: 'Placed one by one, by hand.' },

@@ -4,7 +4,7 @@
 // them, among the actors by y, the block of tiles, the sprite or the actor about to be placed, the frame of one screen of the game, and the links: an arrow
 // from an actor to where its place variable leads (see `Link` in world.ts).
 
-import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/tilecodes'
+import { AUTO, codeAnimation, codeIndex, codeTileset, codeTurn, indexColumn, indexRow } from '../../../runtime/tilecodes'
 import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
 import { drawTurned } from '../../../runtime/canvas'
 import type { Bitmap } from '../bitmap'
@@ -460,8 +460,8 @@ export class WorldView extends Viewport {
             ty = shown.row
           } else {
             const i = codeIndex(code)
-            tx = i % TILESET_COLUMNS
-            ty = Math.floor(i / TILESET_COLUMNS)
+            tx = indexColumn(i)
+            ty = indexRow(i)
             if (world.tileLayer(tileset, tx, ty) !== layer) continue
           }
           if (layer === 0) ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
