@@ -3,7 +3,7 @@
 In the menu, with `lucarne dev`, open **Build** and select a platform. **Web** makes
 `build/<folder>.zip` (`build/my-game.zip`). **Android** makes `build/<folder>.apk` for a phone
 and `build/<folder>.aab` for Google Play. **Windows** makes `build/<folder>.exe`,
-and **Linux** `build/<folder>.sh`, which a Steam Deck plays.
+**Mac** `build/<folder>.app.zip`, and **Linux** `build/<folder>.sh`, which a Steam Deck plays.
 
 The editor builds one platform at a time. A build asks before replacing that platform's
 existing files. **Show the file** opens the selected platform's build in its folder. The
@@ -85,6 +85,27 @@ upload it to itch.io as a Windows download.
 The program is not signed: the first time it is opened, Windows says it protected the PC from
 an unrecognized app. Choose **More info**, then **Run anyway**. Signing it takes a certificate
 bought each year, which Lucarne does not ask for.
+
+## On a Mac
+
+`build/<folder>.app.zip` holds an app for macOS 13.3 or later, on Apple Silicon and Intel. It plays
+the web build in a window, with or without a connection. Building it requires no extra tools, and
+no Mac. The app uses the WebKit that comes with macOS, so it stays small. Send the zip or upload it
+to itch.io as a macOS download. Opened, it gives the app, `<folder>.app`.
+
+- **Its window** opens at a whole number of pixels per game pixel. The green button or **⌃⌘F** fills
+  the screen, as does the game's own full screen.
+- **Its name** is the game folder's, in its title bar, the menu bar and the Dock.
+- **Its icon** is the first frame of the sprite named `icon`, on black in a Mac's rounded tile, when the
+  game has one; otherwise Lucarne's logo.
+- **Its saves** are kept for that Mac's user, in `~/Library/WebKit/<id>`. The id is the other apps',
+  with `-` for `_` (`lucarne.my-game`): a new build keeps them. A renamed folder is another game, with
+  saves of its own.
+
+Apple does not know the app: the first time it is opened, macOS says it could not verify it. In
+**System Settings › Privacy & Security**, choose **Open Anyway**. Avoiding it takes a paid Apple
+developer account, which Lucarne does not ask for. Playing online, macOS may ask whether the game may
+find devices on the local network: allow it to play with someone on the same network.
 
 ## On Linux
 

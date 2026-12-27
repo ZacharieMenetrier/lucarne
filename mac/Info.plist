@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What macOS knows of the player. server/mac.mjs writes each game's own in place of the
+     values that start with "Lucarne Player"; the rest is the same for every game. 13.3 is the
+     first macOS whose WebKit runs the web build as Vite writes it (Safari 16.4). -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>Lucarne Player Id</string>
+	<key>CFBundleName</key>
+	<string>Lucarne Player Name</string>
+	<key>CFBundleDisplayName</key>
+	<string>Lucarne Player Name</string>
+	<key>CFBundleShortVersionString</key>
+	<string>Lucarne Player Day</string>
+	<key>CFBundleVersion</key>
+	<string>Lucarne Player Version</string>
+	<key>CFBundleExecutable</key>
+	<string>player</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.3</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>To play online with someone on the same network.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+</dict>
+</plist>

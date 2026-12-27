@@ -1,8 +1,8 @@
 // The Build page (#build, with the server only): makes the game's web build, build/<folder>.zip in
 // the game folder, its Android app, build/<folder>.apk and .aab, its Windows app,
-// build/<folder>.exe, and its Linux app, build/<folder>.sh (see server/export.mjs), one platform at a time. The app tabs show the
-// game's icon and open its sprite on the Pixels page, creating it first if needed. A build
-// saves pending editor changes and reads the files on disk, as Play does.
+// build/<folder>.exe, its Mac app, build/<folder>.app.zip, and its Linux app, build/<folder>.sh
+// (see server/export.mjs), one platform at a time. The app tabs show the game's icon and open its
+// sprite on the Pixels page, creating it first if needed. A build saves pending editor changes and reads the files on disk, as Play does.
 
 import { confirmDialog, h } from '../dialog'
 import type { App } from '../pixels/app'
@@ -19,6 +19,7 @@ const PLATFORMS = {
   web: { name: 'Web', files: ['zip'] },
   android: { name: 'Android', files: ['apk', 'aab'] },
   windows: { name: 'Windows', files: ['exe'] },
+  mac: { name: 'Mac', files: ['app.zip'] },
   linux: { name: 'Linux', files: ['sh'] },
 } as const
 type Platform = keyof typeof PLATFORMS
@@ -51,13 +52,14 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
   const apkName = h('strong', {})
   const aabName = h('strong', {})
   const exeName = h('strong', {})
+  const macName = h('strong', {})
   const shName = h('strong', {})
   const keyFile = h('strong', {})
   const keyNote = h('p', { hidden: true }, 'Keep a copy of ', keyFile, ', the game’s key: without it, no new build installs over the app.')
   const viewport = h('strong', {})
 
   /** The builds in build/ now: a new one replaces the one of its platform. */
-  let current: Builds = { zip: null, apk: null, aab: null, exe: null, sh: null }
+  let current: Builds = { zip: null, apk: null, aab: null, exe: null, 'app.zip': null, sh: null }
 
   let selected: Platform = 'web'
   const last = h('div', { className: 'build-last muted' })
@@ -100,6 +102,7 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
     itch.hidden = platform !== 'web'
     phone.hidden = play.hidden = platform !== 'android'
     windows.hidden = platform !== 'windows'
+    mac.hidden = platform !== 'mac'
     linux.hidden = steamDeck.hidden = platform !== 'linux'
     icon.hidden = platform === 'web'
     showIcon()
@@ -182,6 +185,14 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
       h('li', {}, 'Send ', exeName, ' to the computer, or upload it to itch.io as a Windows download.'),
       h('li', {}, 'Open it there. The first time, Windows protects the PC from an unknown app: choose ', h('strong', {}, 'More info'), ', then ', h('strong', {}, 'Run anyway'), '.')))
 
+  // What macOS says the first time an app from the internet is opened, its buttons named as it
+  // names them: the app is not known to Apple (decisions/platforms.md).
+  const mac = h('section', { className: 'build-steps' },
+    h('h2', {}, 'On a Mac'),
+    h('ol', {},
+      h('li', {}, 'Send ', macName, ' to the Mac, or upload it to itch.io as a macOS download.'),
+      h('li', {}, 'Open it there, then the app it holds. The first time, macOS does not open an app from an unknown developer: in System Settings, under ', h('strong', {}, 'Privacy & Security'), ', choose ', h('strong', {}, 'Open Anyway'), '.')))
+
   // How a file is allowed to run, as KDE's and GNOME's file managers name it.
   const linux = h('section', { className: 'build-steps' },
     h('h2', {}, 'On Linux'),
@@ -216,11 +227,12 @@ export function buildBuildPage(project: Project, session: Session, pixels: App) 
   apkName.textContent = `${project.name}.apk`
   aabName.textContent = `${project.name}.aab`
   exeName.textContent = `${project.name}.exe`
+  macName.textContent = `${project.name}.app.zip`
   shName.textContent = `${project.name}.sh`
   const panel = h('div', { id: 'build-platform', className: 'build-platform', role: 'tabpanel' },
     h('div', { className: 'build-row' }, last, reveal),
     h('div', { className: 'build-actions' }, status, button),
-    icon, itch, phone, play, windows, linux, steamDeck, errors)
+    icon, itch, phone, play, windows, mac, linux, steamDeck, errors)
   const page = h('div', { id: 'build-page' },
     h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('h1', {}, 'Build')),
     h('div', { className: 'page-body' },

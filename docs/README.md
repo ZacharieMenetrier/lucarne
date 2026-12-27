@@ -78,4 +78,4 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [sounds.md](sounds.md) | The Sounds page, sound effects, volume |
 | [testing.md](testing.md) | Playing and checking a game from a script (`window.lucarne`), `log()` |
 | [editor.md](editor.md) | Running the editor, the editor online, its pages, controls, the Code page |
-| [sharing.md](sharing.md) | The web build (itch.io), the Android app (Google Play), the Windows and Linux apps (a Steam Deck), syncing with GitHub |
+| [sharing.md](sharing.md) | The web build (itch.io), the Android app (Google Play), the Windows, Mac and Linux apps (a Steam Deck), syncing with GitHub |

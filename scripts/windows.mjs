@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { smaller } from '../server/icon.mjs'
 import { decodePng } from '../server/png.mjs'
 import { PLAYER_EXE, iconBitmap } from '../server/windows.mjs'
 
@@ -21,31 +22,6 @@ const TARGET = 'x86_64-pc-windows-msvc'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = path.join(root, 'windows')
-
-/** A picture made smaller: each pixel the average of those it covers, weighted by how opaque. */
-function smaller({ width, height, data }, side) {
-  const out = Buffer.alloc(side * side * 4)
-  const step = width / side
-  for (let y = 0; y < side; y++) {
-    for (let x = 0; x < side; x++) {
-      const sum = [0, 0, 0, 0]
-      let count = 0
-      for (let sy = Math.floor(y * step); sy < Math.floor((y + 1) * step); sy++) {
-        for (let sx = Math.floor(x * step); sx < Math.floor((x + 1) * step); sx++) {
-          const at = (sy * width + sx) * 4
-          const alpha = data[at + 3]
-          for (let c = 0; c < 3; c++) sum[c] += data[at + c] * alpha
-          sum[3] += alpha
-          count++
-        }
-      }
-      const at = (y * side + x) * 4
-      for (let c = 0; c < 3; c++) out[at + c] = sum[3] ? Math.round(sum[c] / sum[3]) : 0
-      out[at + 3] = Math.round(sum[3] / count)
-    }
-  }
-  return { width: side, height: side, data: out }
-}
 
 /** An ICO of uncompressed pictures, one per size. */
 function ico(pictures) {

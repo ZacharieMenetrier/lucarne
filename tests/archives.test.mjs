@@ -18,12 +18,14 @@ const FILES = [['index.html', text], ['sprites/farm/cow.png', noise], ['empty.tx
 const read = (dir) => FILES.map(([name]) => [name, fs.readFileSync(path.join(dir, name))])
 
 describe.skipIf(process.platform === 'win32')('an archive the engine writes', () => {
-  it('is a zip that unzip checks whole, and unpacks as it was', () => {
-    const dir = newFolder({ 'game.zip': zipOf(FILES, { date: new Date(2026, 4, 6, 7, 8, 10) }) })
+  it('is a zip that unzip checks whole, and unpacks as it was, its programs ready to run', () => {
+    const dir = newFolder({ 'game.zip': zipOf([...FILES, ['player', text, true]], { date: new Date(2026, 4, 6, 7, 8, 10) }) })
     const run = (...args) => execFileSync('unzip', args, { cwd: dir, encoding: 'utf8' })
     expect(run('-t', 'game.zip')).toContain('No errors detected')
     run('-q', 'game.zip', '-d', 'out')
     expect(read(path.join(dir, 'out'))).toEqual(FILES)
+    const runs = (file) => (fs.statSync(path.join(dir, 'out', file)).mode & 0o111) !== 0
+    expect([runs('player'), runs('index.html')]).toEqual([true, false])
     // Its time, as the person who unpacks it sees it.
     expect(fs.statSync(path.join(dir, 'out/index.html')).mtime).toEqual(new Date(2026, 4, 6, 7, 8, 10))
   })

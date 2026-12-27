@@ -1,5 +1,5 @@
-// Zip files, written and read: a game's web build (export.mjs) and its Android app (android.mjs),
-// an APK being a zip.
+// Zip files, written and read: a game's web build (export.mjs), its Mac app (mac.mjs) and its
+// Android app (android.mjs), an APK being a zip.
 
 import zlib from 'node:zlib'
 
@@ -24,7 +24,7 @@ function dosTime(date) {
 }
 
 /**
- * A zip of `entries` ([path, bytes], paths with "/"): each file deflated, or stored when that
+ * A zip of `entries` ([path, bytes, runs], paths with "/", `runs` for a program): each file deflated, or stored when that
  * is no smaller (PNGs, already compressed). `stored` names files never to deflate, and each
  * stored file starts on a multiple of 4 bytes: Android reads an app's resources in place.
  */
@@ -33,7 +33,7 @@ export function zipOf(entries, { date = new Date(), stored: plain = [] } = {}) {
   const locals = []
   const centrals = []
   let offset = 0
-  for (const [name, data] of entries) {
+  for (const [name, data, runs] of entries) {
     const nameBytes = Buffer.from(name, 'utf8')
     const deflated = zlib.deflateRawSync(data, { level: 9 })
     const stored = plain.includes(name) || deflated.length >= data.length
@@ -66,6 +66,11 @@ export function zipOf(entries, { date = new Date(), stored: plain = [] } = {}) {
     central.writeUInt32LE(body.length, 20)
     central.writeUInt32LE(data.length, 24)
     central.writeUInt16LE(nameBytes.length, 28)
+    // Only a Unix's files say they are programs: made by one, with its rights (rwxr-xr-x).
+    if (runs) {
+      central.writeUInt8(3, 5)
+      central.writeUInt32LE(0o100755 * 0x10000, 38)
+    }
     central.writeUInt32LE(offset, 42)
     centrals.push(central, nameBytes)
     offset += local.length + nameBytes.length + extra.length + body.length

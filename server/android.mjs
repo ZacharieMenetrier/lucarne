@@ -64,7 +64,7 @@ export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
   const { columns, rows } = await screenSettings(gameDir)
   const values = {
     texts: { [PLAYER_ID]: id, [PLAYER_LABEL]: name, [PLAYER_VERSION]: now.toISOString().slice(0, 16).replace('T', ' ') },
-    versionCode: Math.floor((now.getTime() - FIRST_DAY) / 60000),
+    versionCode: versionNumber(now),
     orientation: rows > columns ? SENSOR_PORTRAIT : SENSOR_LANDSCAPE,
   }
   const filled = async (player, edit, assets) => [
@@ -81,6 +81,11 @@ export async function androidApp(gameDir, webFiles, keys = KEYS_DIR) {
     apk: signApk(zipOf(apk, { date: now, stored: ['resources.arsc'] }), key),
     aab: zipOf(signBundle(aab, key), { date: now }),
   }
+}
+
+/** The version of an app built now, above every one built before. */
+export function versionNumber(now) {
+  return Math.floor((now.getTime() - FIRST_DAY) / 60000)
 }
 
 /** The id of a game's app: lowercase letters, digits and "_", starting with a letter. */

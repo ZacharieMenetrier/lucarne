@@ -1,12 +1,13 @@
 // A game's program for a computer: a player, the same for every game, with the game after its
-// end. windows.mjs and linux.mjs make them. What follows the player:
+// end. windows.mjs and linux.mjs make them; a Mac's app has the game in a file of its own
+// (mac.mjs), after nothing. What follows the player:
 //
 //   the files, one after the other
 //   the list   lines of text: the game's name, its id, the width and height of its screen in
 //              game pixels, then each file as "path<TAB>start<TAB>length"
 //   24 bytes   where the files start, how long the list is (two u64, little-endian), and MAGIC
 //
-// Read by windows/src/main.rs on Windows and by linux-player.mjs on Linux, which is packed with
+// Read by windows/src/main.rs on Windows, by mac/player.swift on a Mac and by linux-player.mjs on Linux, which is packed with
 // this file: it imports nothing.
 
 /** What ends a game's program, after where its files start and how long their list is. */

@@ -1,4 +1,4 @@
-// A game's icon in its apps (android.mjs, windows.mjs): the first frame of its sprite named
+// A game's icon in its apps (android.mjs, windows.mjs, mac.mjs, linux.mjs): the first frame of its sprite named
 // `icon` (a fixed name, drawn in the editor), or none, when the app keeps Lucarne's.
 
 import path from 'node:path'
@@ -51,4 +51,29 @@ export function iconPicture(frame, side) {
     }
   }
   return { width: side, height: side, data }
+}
+
+/** A picture made smaller: each pixel the average of those it covers, weighted by how opaque. */
+export function smaller({ width, height, data }, side) {
+  const out = Buffer.alloc(side * side * 4)
+  const step = width / side
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const sum = [0, 0, 0, 0]
+      let count = 0
+      for (let sy = Math.floor(y * step); sy < Math.floor((y + 1) * step); sy++) {
+        for (let sx = Math.floor(x * step); sx < Math.floor((x + 1) * step); sx++) {
+          const at = (sy * width + sx) * 4
+          const alpha = data[at + 3]
+          for (let c = 0; c < 3; c++) sum[c] += data[at + c] * alpha
+          sum[3] += alpha
+          count++
+        }
+      }
+      const at = (y * side + x) * 4
+      for (let c = 0; c < 3; c++) out[at + c] = sum[3] ? Math.round(sum[c] / sum[3]) : 0
+      out[at + 3] = Math.round(sum[3] / count)
+    }
+  }
+  return { width: side, height: side, data: out }
 }

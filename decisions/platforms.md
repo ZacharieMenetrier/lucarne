@@ -81,7 +81,7 @@
   **Rejected:** Electron (a 100 MB folder per game, for the browser Windows already has); a
   shortcut opening Edge with `--app` (no icon of its own, no offline files, Edge's window
   and keys); Tauri's bundler (Rust and its tools for everyone who builds).
-- **A Linux app that brings its browser** (2026-12-23): the Build page's fourth tab, Linux, makes
+- **A Linux app that brings its browser** (2026-12-23): the Build page's Linux tab makes
   `build/<folder>.sh`, one file: a script, Electron, and the web build after them, packed as in the
   `.exe` (`server/packed.mjs`). Opened the first time, it unpacks Electron into the person's own
   folder, where games of one version share it, and starts it on itself. The first build
@@ -99,6 +99,27 @@
   second program to download, to get the same single file); a zip or a `.tar.gz` (a folder to
   unpack by hand for each game, and a zip made on Windows does not say which file is a program);
   WebView2 installed in Proton (by hand, for each game, and reported not to work).
+- **A Mac app with nothing to install** (2026-12-27): the Build page's Mac tab makes
+  `build/<folder>.app.zip`, which a Mac opens into `<folder>.app`. The player (`mac/`, Swift) is a
+  window holding the WebKit that comes with macOS, for Apple Silicon and Intel, compiled once by
+  `npm run mac` and committed as `server/mac-player.zip`; `server/mac.mjs` writes the web
+  build, the name, the icon and the signature into it, in Node, from any system. Same page and same
+  packed files as on Windows. Its origin is `lucarne://game`, as WebKit keeps https for itself, and takes
+  the app's own scheme for as secure. Its id has "-" where the others have "_", which a Mac's ids do not take.
+  **Why:** as on Windows, the system has a browser, so the game ships as a small file. macOS 13.3 is the
+  first whose WebKit runs what Vite writes.
+  **The signature:** a Mac runs no program without one, and calls damaged an app that differs from
+  its own. It is ad hoc: hashes, no certificate. The player is signed by Apple's codesign when it is
+  compiled, and a build writes the game's hashes and id over the player's, as long, so nothing
+  of a program's format has to be rebuilt.
+  **The icon** fills Apple's rounded tile, on black: macOS 26 and later put any other shape on a gray tile.
+  **Full screen** is the Mac's own (the green button, ⌃⌘F), not F11 or Alt+Enter, which are not a Mac's keys.
+  **Not notarized:** macOS asks once (Privacy & Security, Open Anyway), as for the desktop app. An
+  Apple account is paid each year and would belong to the person, not the engine.
+  **Rejected:** Electron as on Linux (a 100 MB download for the browser the Mac already has); `wry` as on
+  Windows (Rust and a layer over the same WebKit, for a window that is a page of Swift); a disk
+  image (made only on a Mac, and one more thing to open); an app per processor (a question
+  the player cannot answer, to save 100 KB).
 - **The site is a landing page** (2026-12-11): `site/` at the root of GitHub Pages, the editor
   online under `/editor/`. Between releases, a push to main that changes `site/` deploys the
   page alone (`.github/workflows/site.yml`), around the editor built from the latest release's

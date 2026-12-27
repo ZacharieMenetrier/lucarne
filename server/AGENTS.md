@@ -62,6 +62,15 @@ From the **Windows** tab, the Build page writes `build/<folder>.exe` (`windows.m
 C++ build tools needed) and committed, so commit both together. The exe runs on Windows only:
 open it there, and close it when done. The player alone says it holds no game.
 
+## Checking a Mac app
+
+From the **Mac** tab, the Build page writes `build/<folder>.app.zip` (`mac.mjs`), from
+`mac-player.zip`: compiled from `mac/` by `npm run mac` (a Mac with Xcode or its Command Line Tools
+needed) and committed, so commit both together. `codesign --verify --strict` on the unpacked app
+says what a Mac thinks of its signature, and `tests/mac.test.mjs` runs it. `spctl` rejects it, as it does
+any app Apple has not notarized. An app built on the Mac opens at once; to see what a player
+sees, download it with a browser.
+
 ## Checking a Linux app
 
 From the **Linux** tab, the Build page writes `build/<folder>.sh` (`linux.mjs`): a script, Electron
