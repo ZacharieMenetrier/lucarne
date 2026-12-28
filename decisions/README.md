@@ -12,6 +12,7 @@ down a new decision here, in the file of its area, when it is made.
 | [groups.md](groups.md) | Groups, a folder on disk: frames on the board and its list of everything, and the lists of maps, songs and sounds |
 | [layout.md](layout.md) | Where the lists, the tools, the palette and what is selected are on the editor's pages |
 | [code.md](code.md) | Folders in `actors/`, `services/` and `shaders/`, and the Code page's list of files, as VS Code's |
+| [actors.md](actors.md) | What an actor draws in the editor: `preview()` and `gizmos()` |
 | [ui.md](ui.md) | What the engine gives a game's UI, no engine pause |
 | [input.md](input.md) | A SNES pad named by position, pointers, touch controls |
 | [online.md](online.md) | Online coop by streaming, the meeting point, never billed |

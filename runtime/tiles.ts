@@ -17,7 +17,7 @@
 // changed cells it sees (see `editedCells` in maps.ts).
 
 import { cellAt, changeCell, layerOfTile, tilesIn, tilesetNamed, tilesetNames, type CellTile } from './maps'
-import { TILESET_COLUMNS } from './tilecodes'
+import { MAX_TILESET_COLUMNS, TILE_STRIDE } from './tilecodes'
 import { layerIndex, type Layer } from './layers'
 import { checkChange, checkWorld } from './phase'
 
@@ -93,7 +93,7 @@ export function tileAt(x: number, y: number, layer: Layer): Tile | null {
   const [tileset, which, turn] = found.tile
   if (which === undefined) return { tileset }
   if (typeof which === 'string') return { tileset, animation: which, turn: turn! }
-  return { tileset, col: which % TILESET_COLUMNS, row: Math.floor(which / TILESET_COLUMNS), turn: turn! }
+  return { tileset, col: which % TILE_STRIDE, row: Math.floor(which / TILE_STRIDE), turn: turn! }
 }
 
 /** The cell under a point, or an error saying there is no map there. */
@@ -127,12 +127,13 @@ function cellTileOf(where: (rest?: string) => string, tile: Tile): CellTile {
   }
   if ('col' in tile || 'row' in tile) {
     const { col, row } = tile as unknown as { col: unknown; row: unknown }
+    const columns = t.columns ?? MAX_TILESET_COLUMNS
     const rows = t.rows ?? Infinity
-    if (!Number.isInteger(col) || (col as number) < 0 || (col as number) >= TILESET_COLUMNS || !Number.isInteger(row) || (row as number) < 0 || (row as number) >= rows) {
+    if (!Number.isInteger(col) || (col as number) < 0 || (col as number) >= columns || !Number.isInteger(row) || (row as number) < 0 || (row as number) >= rows) {
       const most = t.rows === null ? '' : `, rows 0 to ${t.rows - 1}`
-      throw new Error(`${at}: ${name} has no tile at column ${String(col)}, row ${String(row)} (columns 0 to ${TILESET_COLUMNS - 1}${most}).`)
+      throw new Error(`${at}: ${name} has no tile at column ${String(col)}, row ${String(row)} (columns 0 to ${columns - 1}${most}).`)
     }
-    return [name, (row as number) * TILESET_COLUMNS + (col as number), turned()]
+    return [name, (row as number) * TILE_STRIDE + (col as number), turned()]
   }
   if (!t.autotile) throw new Error(`${at}: ${name} is no autotile: name a tile by its col and row, or an animation.`)
   if ('turn' in tile && tile.turn) throw new Error(`${at}: an autotile is never turned.`)

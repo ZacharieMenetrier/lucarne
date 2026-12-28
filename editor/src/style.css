@@ -2908,7 +2908,9 @@ label.card-prop .switch {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  flex: none;
 }
 .world-anim {
   display: flex;
@@ -3000,29 +3002,32 @@ label.card-prop .switch {
   border-bottom: 0;
 }
 .world-objects {
-  gap: 8px;
+  gap: 0;
+  background: var(--panel);
 }
-/* One line over the objects: the folder they are of, which opens the list of them all. It lines
-   up on the pictures, its arrow right after it. */
-.chip-select.object-folder {
-  flex: none;
-  align-self: flex-start;
-  max-width: calc(100% + 8px);
-  margin: 0 -8px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
+/* The folder in view: the head's chip, its arrow after the name. */
+.world-objects-head .chip-select {
+  margin: 0;
+  max-width: 60%;
 }
 .object-path {
   color: var(--muted);
   font-weight: 400;
 }
-/* All the objects, in one scroll. */
+/* Search: a field on the panel's own colour, under the head's line. */
+.world-objects-search {
+  flex: none;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+/* All the objects, in one scroll, on the well's dark like the tileset picture. */
 .object-list {
   position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  background: var(--bg);
+  padding: 10px 10px 4px;
 }
 .object-section {
   padding-bottom: 12px;
@@ -3031,11 +3036,15 @@ label.card-prop .switch {
 .object-section.first > .object-head {
   display: none;
 }
+/* A folder's title: small and muted, as the head's label. */
 .object-head {
   margin: 0;
-  padding: 0 0 6px;
-  font-size: 13px;
-  font-weight: 600;
+  padding: 0 2px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3043,10 +3052,9 @@ label.card-prop .switch {
 /* As many columns as the panel's width holds: a picture (48px, OBJECT_SIZE) and a margin each. */
 .object-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: 6px;
 }
-/* An object to put down, as a color or a tile is: its picture first, its name under it. */
 .object-cell {
   position: relative;
   min-width: 0;
@@ -3062,20 +3070,29 @@ label.card-prop .switch {
   width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-size: 11px;
+  cursor: pointer;
 }
 .object-view {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  border-radius: 8px;
-  background: var(--panel-2);
+  border-radius: 6px;
+  background: repeating-conic-gradient(#3a3a44 0 25%, #2e2e36 0 50%) 0 0 / 8px 8px;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .object-view .thumb {
   background: none;
+}
+/* An actor with no preview(), and one whose preview() fails: framed as on the maps. */
+.object-view:is(.blank, .failed) {
+  outline: 1px dashed var(--muted);
+  outline-offset: -9px;
+}
+.object-view.failed {
+  outline-color: #e0566b;
 }
 .object-name {
   padding: 0 2px;
@@ -3089,10 +3106,11 @@ label.card-prop .switch {
   color: var(--text);
 }
 .object-pick:hover .object-view {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
+  box-shadow: inset 0 0 0 1px var(--muted);
 }
+/* The picked object: the same white frame as the tiles picked. */
 .object-pick.active .object-view {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px #fff;
 }
 .object-grid > :is(.muted, .world-error) {
   grid-column: 1 / -1;
@@ -3110,6 +3128,26 @@ label.card-prop .switch {
 }
 .world-objects .world-search {
   flex: none;
+}
+/* The bar under the list: what the pencil holds, as the tiles' bar says what is picked. */
+.world-objects-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.world-objects-where {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 /* How many of a class are placed, in its picture's corner: a click selects them all. */
 .actor-count {
@@ -3213,6 +3251,96 @@ label.card-prop .switch {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.world-pickers {
+  overflow: hidden;
+  gap: 0;
+}
+/* The tileset fills the panel's width, edge to edge: no margin around its picture. */
+.mode-panel > .world-tilesets,
+.mode-panel > .world-objects {
+  padding: 0;
+}
+.world-tilesets-head,
+.world-objects-head {
+  margin: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* The name of the tileset is the head's one strong line; its title stays a small label. */
+.world-tilesets-head h2,
+.world-objects-head h2 {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* The picture's well: the tileset at the top, the grid going on past it to the panel's bottom,
+   scrolling in both directions (a trackpad's two fingers do it too). */
+.world-picker-view {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+/* The bar under the well: the tile the pointer is on (or the picked size), then the zoom. */
+.world-picker-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.world-picker-where {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+/* The zoom: one compact group, − and + either side of the figure. */
+.world-picker-zoom {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-float-in);
+  background: var(--bg);
+}
+.world-picker-foot .world-picker-zoom button.icon {
+  width: 26px;
+  height: 26px;
+  border-color: transparent;
+  background: transparent;
+  border-radius: calc(var(--radius-float-in) - 2px);
+}
+.world-picker-foot .world-picker-zoom button.icon:disabled {
+  opacity: 0.35;
+}
+.world-picker-fit {
+  min-width: 46px;
+  height: 26px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: calc(var(--radius-float-in) - 2px);
+  cursor: pointer;
+}
+.world-picker-fit:hover {
+  background: var(--panel-2);
 }
 .world-picker {
   display: block;

@@ -39,4 +39,9 @@ export default class Sparkles extends Actor.with({
       screen.rect(Math.round(s.dx * t), Math.round(s.dy * t + 60 * t * t), size, size, this.color)
     }
   }
+
+  /** A few sparks in the air: none is there before it runs. */
+  preview() {
+    for (const [x, y] of [[-6, -9], [-1, -13], [4, -10], [1, -5]]) screen.rect(x, y, 2, 2, this.color)
+  }
 }

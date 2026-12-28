@@ -1,12 +1,13 @@
 // Draws the world in its canvas: every map at its place, at the same scale, with its tiles
 // (taken from the tilesets on the board, as they are now), the tile grid, the actors placed
-// on the maps (drawn by the game's own code, see actortypes.ts) and the sprites placed on
+// on the maps (drawn by the game's own code, see actortypes.ts), their gizmos over them, and the sprites placed on
 // them, among the actors by y, the block of tiles, the sprite or the actor about to be placed, the frame of one screen of the game, and the links: an arrow
 // from an actor to where its place variable leads (see `Link` in world.ts).
 
-import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/tilecodes'
+import { AUTO, TILE_STRIDE, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/tilecodes'
 import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
 import { drawTurned } from '../../../runtime/canvas'
+import { paintCallsOn, type Gizmos } from '../../../runtime/pictures'
 import type { Bitmap } from '../bitmap'
 import { toImageData } from '../png'
 import type { ActorPicture } from './actortypes'
@@ -23,6 +24,8 @@ const DANGER = '#e0566b'
 const SELECTED = '#41a6f6'
 /** How far from a link's handle a press still grabs it, in CSS pixels. */
 const LINK_REACH = 9
+/** The size of a tile on the screen from which a dashed frame has its actor's name, in CSS pixels. */
+const NAME_FROM = 24
 
 export class WorldView extends Viewport {
   /** Tileset pixels, ready to draw (dropped when a tileset changes: see `invalidate`). */
@@ -35,12 +38,14 @@ export class WorldView extends Viewport {
     private readonly tileset: (name: string) => Bitmap | null,
     /** The board color (the game's, else the editor's). */
     private readonly background: () => string,
-    /** An actor's picture; null when it draws nothing, undefined when the game has no
-     * such actor (or its code could not be run). */
+    /** An actor's picture; null when it has no `preview()` or draws nothing, undefined when the
+     * game has no such actor (or its code could not be run), an Error when its `preview()` fails. */
     private readonly picture: (actor: string, placement?: Placement) => ActorPicture | null | undefined | Error,
     /** A sprite's first frame, by its name, as drawn on the board now; null when the game
      * has none. */
     private readonly spriteBitmap: (name: string) => Bitmap | null,
+    /** What a placed actor's `gizmos()` draws; null when it has none, an Error when it fails. */
+    private readonly gizmos: (placement: Placement) => Gizmos | null | Error,
   ) {
     super(canvas, world)
     this.zoomRaw = 2
@@ -174,6 +179,9 @@ export class WorldView extends Viewport {
       for (; next < things.length && things[next].layer <= layer; next++) things[next].draw()
       ctx.globalAlpha = 1
     }
+
+    // As with the links: painting, they would be in the way.
+    if (world.showGizmos && !painting) this.drawGizmos()
 
     for (const { name, x, y, w, h } of visible) {
       const isActive = name === world.active
@@ -460,8 +468,8 @@ export class WorldView extends Viewport {
             ty = shown.row
           } else {
             const i = codeIndex(code)
-            tx = i % TILESET_COLUMNS
-            ty = Math.floor(i / TILESET_COLUMNS)
+            tx = i % TILE_STRIDE
+            ty = Math.floor(i / TILE_STRIDE)
             if (world.tileLayer(tileset, tx, ty) !== layer) continue
           }
           if (layer === 0) ctx.fillRect(x + col * tz, y + row * tz, tz, tz)
@@ -510,29 +518,66 @@ export class WorldView extends Viewport {
   }
 
   /**
-   * Draws an actor with its feet at (x, y), in world pixels: its picture, or a dashed frame
-   * when it draws nothing, or a red one when the game has no such actor.
+   * What the placed actors' `gizmos()` draw, over everything on the maps; a red frame around one
+   * whose gizmos() fails (its card says why). Every actor is asked: gizmos may reach the screen
+   * from one far out of it.
+   */
+  private drawGizmos() {
+    const { canvas, world } = this
+    const z = this.zoom
+    for (const p of world.actorsInDepthOrder()) {
+      const g = this.gizmos(p.placement)
+      if (!g) continue
+      if (g instanceof Error) {
+        this.dashed(world.actorRect(p), DANGER)
+        continue
+      }
+      const x = Math.round(this.ox + p.x * z)
+      const y = Math.round(this.oy + p.y * z)
+      const reach = g.reach * z
+      if (x + reach < 0 || y + reach < 0 || x - reach > canvas.width || y - reach > canvas.height) continue
+      paintCallsOn(g.calls, canvas, x, y, z)
+    }
+  }
+
+  /**
+   * Draws an actor with its feet at (x, y), in world pixels: its picture, or a dashed frame with
+   * its name when it has none, a red one when its preview() fails or the game has no such actor.
    */
   private drawActor(actor: string, x: number, y: number, ink: typeof ON_DARK, placement?: Placement) {
-    const { ctx, world } = this
+    const { ctx, world, dpr } = this
     const z = this.zoom
-    const lw = Math.max(1, Math.round(this.dpr))
     const p = this.picture(actor, placement)
     // A placed actor drawn with its own values has its own picture: drawn where it falls.
     const b = p && !(p instanceof Error) && placement && Object.keys(placement.values).length ? p : world.boundsOf(actor)
-    const left = Math.round(this.ox + (x + b.x) * z)
-    const top = Math.round(this.oy + (y + b.y) * z)
-    const w = Math.round(b.w * z)
-    const h = Math.round(b.h * z)
     if (p && !(p instanceof Error)) {
-      ctx.drawImage(p.image, left, top, w, h)
+      ctx.drawImage(p.image, Math.round(this.ox + (x + b.x) * z), Math.round(this.oy + (y + b.y) * z), Math.round(b.w * z), Math.round(b.h * z))
       return
     }
-    // A red frame: no such actor, or its draw() fails with these values (its card says why).
-    ctx.strokeStyle = p === undefined || p instanceof Error ? DANGER : ink.active
+    // A red frame: no such actor, or its preview() fails with these values (its card says why).
+    const color = p === undefined || p instanceof Error ? DANGER : ink.active
+    this.dashed({ x: x + b.x, y: y + b.y, w: b.w, h: b.h }, color)
+    // Its name inside, cut to fit, once a tile is as large as a few letters.
+    if (world.tileSize * z < NAME_FROM * dpr) return
+    ctx.fillStyle = color
+    ctx.font = `${Math.round(10 * dpr)}px system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const room = b.w * z - 6 * dpr
+    let name = actor
+    for (let n = actor.length - 1; n > 0 && ctx.measureText(name).width > room; n--) name = `${actor.slice(0, n)}…`
+    ctx.fillText(name, Math.round(this.ox + (x + b.x + b.w / 2) * z), Math.round(this.oy + (y + b.y + b.h / 2) * z))
+  }
+
+  /** A dashed frame just inside a rectangle of the world. */
+  private dashed(r: { x: number; y: number; w: number; h: number }, color: string) {
+    const { ctx } = this
+    const z = this.zoom
+    const lw = Math.max(1, Math.round(this.dpr))
+    ctx.strokeStyle = color
     ctx.lineWidth = lw
     ctx.setLineDash([3 * lw, 3 * lw])
-    ctx.strokeRect(left + lw / 2, top + lw / 2, w - lw, h - lw)
+    ctx.strokeRect(Math.round(this.ox + r.x * z) + lw / 2, Math.round(this.oy + r.y * z) + lw / 2, Math.round(r.w * z) - lw, Math.round(r.h * z) - lw)
     ctx.setLineDash([])
   }
 
@@ -555,12 +600,7 @@ export class WorldView extends Viewport {
       drawTurned(ctx, image, 0, 0, image.width, image.height, left + (w - iw) / 2, top + (h - ih) / 2, iw, ih, p.placement.turn ?? 0)
       return
     }
-    const lw = Math.max(1, Math.round(this.dpr))
-    ctx.strokeStyle = DANGER
-    ctx.lineWidth = lw
-    ctx.setLineDash([3 * lw, 3 * lw])
-    ctx.strokeRect(left + lw / 2, top + lw / 2, Math.round(r.w * z) - lw, Math.round(r.h * z) - lw)
-    ctx.setLineDash([])
+    this.dashed(r, DANGER)
   }
 
   /** A frame just around a rectangle of the world. */

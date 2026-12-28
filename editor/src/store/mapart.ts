@@ -9,7 +9,7 @@ import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
 import { drawTurned } from '../../../runtime/canvas'
 import type { LayerSettings } from '../../../runtime/layers'
 import { holdsAutoIn } from '../../../runtime/maps'
-import { AUTO, TILESET_COLUMNS, codeAnimation, codeIndex, codeTileset, codeTurn, turnedAround } from '../../../runtime/tilecodes'
+import { AUTO, TILE_STRIDE, codeAnimation, codeIndex, codeTileset, codeTurn, turnedAround } from '../../../runtime/tilecodes'
 
 /** The map's picture, at most `size` pixels wide on screen. `art`: its tilesets and sprites, by board name. */
 export function mapPicture(map: GameMap, art: ReadonlyMap<string, Sprite>, tileSize: number, layers: LayerSettings, size: number): HTMLCanvasElement {
@@ -43,7 +43,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, map: GameMap, art: Readon
         const tileset = art.get(`tiles/${name}`)
         if (!tileset) continue
         const k = codeAnimation(code)
-        let at = { column: codeIndex(code) % TILESET_COLUMNS, row: Math.floor(codeIndex(code) / TILESET_COLUMNS) }
+        let at = { column: codeIndex(code) % TILE_STRIDE, row: Math.floor(codeIndex(code) / TILE_STRIDE) }
         let from = at
         if (codeIndex(code) === AUTO) {
           if (tileset.meta.format !== 'lines') continue

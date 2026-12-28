@@ -32,6 +32,8 @@ export class ObjectList {
   private held: string | null = null
   /** The sprites listed, to build the list again only when they change. */
   private spritesKey: string | null = null
+  /** The bar under the list: what the pencil holds, and how many of it the maps have. */
+  private readonly where = h('span', { className: 'world-objects-where', 'aria-live': 'polite' })
 
   constructor(
     private readonly world: World,
@@ -67,10 +69,14 @@ export class ObjectList {
         this.select.blur()
       },
     })
+    // The head as the tiles' picker has it: a small label, and the folder in view as its strong line.
     this.root = h('section', { className: 'world-objects' },
-      this.search,
-      h('label', { className: 'chip-select object-folder' }, this.label, h('span', { className: 'chip-select-icon', html: icon('expand') }), this.select),
-      this.list)
+      h('div', { className: 'panel-head world-objects-head' },
+        h('h2', {}, 'Objects'),
+        h('label', { className: 'chip-select object-folder' }, this.label, h('span', { className: 'chip-select-icon', html: icon('expand') }), this.select)),
+      h('div', { className: 'world-objects-search' }, this.search),
+      this.list,
+      h('div', { className: 'world-objects-foot' }, this.where))
   }
 
   /** The sprites may have changed on the Pixels page: listed again the next time. */
@@ -93,6 +99,11 @@ export class ObjectList {
       el.textContent = n ? String(n) : ''
       el.hidden = n === 0
     }
+    if (w.placing) {
+      const n = counts.get(w.placing) ?? 0
+      this.where.textContent = `Placing ${w.placing} · ${n ? `${n} on the maps` : 'none on the maps yet'}`
+    } else if (w.sprite) this.where.textContent = `Placing ${w.sprite}`
+    else this.where.textContent = 'Pick an object to place it'
   }
 
   /** The game's actors, to pick the one the pencil places. */
@@ -118,12 +129,12 @@ export class ObjectList {
             type: 'button',
             className: 'object-pick',
             'data-name': kind.name,
-            title: kind.error ? `${kind.name}: ${kind.error}` : `Place ${kind.name} (B)`,
+            title: kind.error ? `${kind.name}: ${kind.error.message}` : `Place ${kind.name} (B)`,
             onclick: () => {
               this.held = `actor ${kind.name}`
               this.world.setPlacing(kind.name)
             },
-          }, h('span', { className: 'object-view' }, actorThumb(kind.picture, OBJECT_SIZE)), h('span', { className: 'object-name' }, kind.name)),
+          }, h('span', { className: `object-view${kind.error ? ' failed' : kind.picture ? '' : ' blank'}` }, actorThumb(kind.picture, OBJECT_SIZE)), h('span', { className: 'object-name' }, kind.name)),
           // How many are placed: a click selects them all, to find them or move them.
           h('button', {
             type: 'button',

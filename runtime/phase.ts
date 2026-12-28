@@ -65,7 +65,7 @@ export function refusal(what: string): string {
     case 'camera':
       return `${what} in the look of camera.follow(actor, look): it only says where to look. Change the game in a script.`
     case 'picture':
-      return `${what} while the editor draws actors: a field initializer only sets the actor's own state. Do it in create().`
+      return `${what} while the editor draws actors: preview() and gizmos() only draw, and a field initializer only sets the actor's own state. Do it in create().`
     case 'render':
       return `${what} in render.ts: the pipeline only places what the frame holds. Change the game in a script.`
     default:

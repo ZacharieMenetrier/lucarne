@@ -93,7 +93,7 @@ group is only in this browser until something is in it.
 
 **⌘P**, on any page, searches everything in the game: sprites, tilesets, fonts, maps, songs,
 sounds, the game's own instruments, its texts and, with `lucarne dev`, its code and shaders. Each
-result shows a small picture of itself: an actor as it draws itself, a song's notes, a sound's
+result shows a small picture of itself: an actor's `preview()`, a song's notes, a sound's
 drawing, the first lines of a file.
 
 - Type words of its name, in any order (`yellow tree` finds `city-tree-yellow`), or its kind
@@ -315,8 +315,8 @@ changes nothing in the game: the sprite is still `sprite('cow')`, so two sprites
 groups cannot have the same name.
 
 **Tilesets** sit on the board and are drawn like
-sprites, with their tile grid shown; a plain one is 8 tiles wide, adds or removes rows from
-a bottom corner (the maps point to its tiles by row), and has no frames (its animations are
+sprites, with their tile grid shown; a plain one is 4 to 32 tiles wide: its columns and rows change
+from its bottom right corner (its tiles keep their column and row, and those past a smaller size are cut), and it has no frames; its picture fills the panel and scrolls with two fingers or the wheel; a pinch or ⌘, ⌥ or Ctrl + wheel zooms it, as do the − and + at the bottom of the panel, where the bar also says which tile the pointer is on, or the tiles picked (its animations are
 its own, see [Animated tiles](maps.md#animated-tiles)); an autotile is 4 × 4 tiles, its template shown faintly over
 it, never resized, and may have frames (see [Autotiles](maps.md#autotiles)). While a box is chosen, the tiles'
 boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for

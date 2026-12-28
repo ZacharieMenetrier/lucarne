@@ -131,7 +131,7 @@ to play online includes the shaders ([Players](players.md)). Online, a call with
 travels as its name and the values given (a sprite by name); the guest draws it through its
 own copy of the shader.
 
-On the editor's own canvases (the pictures of actors on the World page) a call with a game's
+On the editor's own canvases (the actors' previews and gizmos on the World page) a call with a game's
 shader is drawn without it: its sprite as saved, a text's characters as the font has them, a
 rectangle not at all.
 

@@ -3,6 +3,9 @@ import Coin from './coin'
 import Chest from './chest'
 import Guard from './guard'
 
+/** How far around its feet the hero opens and greets. */
+const REACH = 12
+
 export default class Hero extends Actor.with({ box: sprite('hero-idle').box('solid'), speed: number(1.25) }) {
   body = animation(sprite('hero-idle'))
 
@@ -24,10 +27,12 @@ export default class Hero extends Actor.with({ box: sprite('hero-idle').box('sol
   }
 
   interact() {
-    const near = { x: this.x - 12, y: this.y - 12, width: 24, height: 24 }
+    const near = { x: this.x - REACH, y: this.y - REACH, width: REACH * 2, height: REACH * 2 }
     actorsIn(near, Chest)[0]?.open()
     actorsIn(near, Guard)[0]?.greet()
   }
 
   draw() { screen.sprite(this.body.sprite) }
+  preview() { this.draw() }
+  gizmos() { screen.rect(-REACH, -REACH, REACH * 2, REACH * 2, '#41a6f640') }
 }

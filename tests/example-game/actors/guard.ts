@@ -23,4 +23,5 @@ export default class Guard extends Actor.with({
   }
 
   draw() { screen.sprite(this.body.sprite) }
+  preview() { this.draw() }
 }

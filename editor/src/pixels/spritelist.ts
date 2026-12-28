@@ -14,7 +14,7 @@ import { DELETE_KEY, RENAME_KEY, Tree, type TreeItem } from '../tree'
 import { groupKey, groupNameError, groupOfKey, typedIn } from '../grouping'
 import { deletionOf } from './deletion'
 import { boardBase, type Project } from '../project'
-import { MAX_ART_SIZE, TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
+import { MAX_ART_SIZE, MAX_TILESET_COLUMNS, MIN_TILESET_COLUMNS, defaultMeta, fontKey, isFont, isTileset, newSprite, shownName, tilesetKey, type Sprite } from '../sprite'
 import { makeThumb } from '../thumbs'
 import type { Rect } from '../bitmap'
 import type { View } from './view'
@@ -154,16 +154,23 @@ export class SpriteList {
     return nameError(name, kind, 'hero-walk', (n) => this.nameTaken(prefix + n), current)
   }
 
-  /** The rows field of a tileset: its width is always TILESET_COLUMNS tiles. */
-  private tileFields(rows: number) {
+  /** The columns and rows fields of a tileset, in tiles: a width of MIN to MAX columns (fewer
+   * when the picture would pass MAX_ART_SIZE), and rows as many as the picture allows. Both
+   * change later from its bottom right corner (see `resizeRect`). */
+  private tileFields(columns: number, rows: number) {
     const t = this.host.editor.tileSize
     const most = Math.floor(MAX_ART_SIZE / t)
+    const maxColumns = Math.min(MAX_TILESET_COLUMNS, most)
+    const width = h('input', { type: 'number', min: MIN_TILESET_COLUMNS, max: maxColumns, value: columns, name: 'columns', inputMode: 'numeric' })
     const height = h('input', { type: 'number', min: 1, max: most, value: rows, name: 'rows', inputMode: 'numeric' })
-    const el = h('div', {}, h('label', {}, 'Rows', height))
-    const read = () => ({ w: TILESET_COLUMNS * t, h: Number(height.value) * t })
+    const el = h('div', {}, h('label', {}, 'Columns', width), h('label', {}, 'Rows', height))
+    const read = () => ({ w: Number(width.value) * t, h: Number(height.value) * t })
     const check = () => {
-      const v = Number(height.value)
-      return Number.isInteger(v) && v >= 1 && v <= most ? null : `Rows: a whole number between 1 and ${most}.`
+      const c = Number(width.value)
+      const r = Number(height.value)
+      if (!(Number.isInteger(c) && c >= MIN_TILESET_COLUMNS && c <= maxColumns)) return `Columns: a whole number between ${MIN_TILESET_COLUMNS} and ${maxColumns}.`
+      if (!(Number.isInteger(r) && r >= 1 && r <= most)) return `Rows: a whole number between 1 and ${most}.`
+      return null
     }
     return { el, read, check }
   }
@@ -175,7 +182,7 @@ export class SpriteList {
    */
   private async newTileset(group: string) {
     const nameInput = textField({ value: shownName(this.uniqueName(tilesetKey('tileset'))) })
-    const size = this.tileFields(8)
+    const size = this.tileFields(8, 8)
     const t = this.host.editor.tileSize
     const formats: { id: AutotileFormat | null; name: string; about: string }[] = [
       { id: null, name: 'Tiles', about: 'Placed one by one, by hand.' },

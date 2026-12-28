@@ -67,5 +67,16 @@
   **Rejected:** a modifier on the pencil (hidden); an outline-only rectangle (a map's walls are
   drawn with a stroke).
 
+- **Tileset width is chosen, 4 to 32 tiles** (2026-12-27): a tileset is as wide as its picture,
+  set when it is made (New tileset's Columns, beside Rows) and changed from its bottom right
+  corner, as its rows are. A tile's code is `row * 32 + column` whatever the width, so a
+  resize never changes a code and never needs a remap: maps store the column and row already.
+  Growing keeps every tile; shrinking cuts the tiles past the new width or height, as rows
+  always did. Only the bottom right corner resizes a tileset: a column or row added on the left
+  or on top would move the tiles under the maps.
+  **Rejected:** remapping every map's codes on resize (the codes already need no change);
+  one width for the whole game (a setting, when each tileset has its own art); a width fixed at
+  8 (the picker had to show every tile at once, too small to read at 32).
+
 **Open:** a picture-in-picture of a map on the board, redrawn as a tileset is drawn; a
 tile's column and row shown on the board, for the code.

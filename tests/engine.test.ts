@@ -1176,7 +1176,7 @@ describe('changing tiles', () => {
   // farm: (0, 0) grass, (1, 0) a rock (a wall), (0, 1) a roof; a torch of (2, 0) and (3, 0).
   // water: a Lines autotile.
   const farm: TilesetData = {
-    name: 'farm', sheet: { height: 32 } as unknown as CanvasImageSource,
+    name: 'farm', sheet: { width: 128, height: 32 } as unknown as CanvasImageSource,
     boxes: [{ column: 1, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }],
     layers: [{ column: 0, row: 1, layer: 'roofs' }],
     animations: [{ name: 'torch', frames: [{ column: 2, row: 0 }, { column: 3, row: 0 }], fps: 4 }],

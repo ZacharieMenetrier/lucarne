@@ -241,23 +241,47 @@ export function drawWorld(alpha: number, ground?: () => void, ui?: () => void, v
 /** Player 1's camera, when no player is given. */
 const defaultViewer: Viewer = { camera }
 
+// --- In the editor --------------------------------------------------------------------
+//
+// What an actor draws there is its own `preview()` and `gizmos()`, never its `draw()`: with the
+// 2D canvas painter (canvas.ts), the art as saved.
+
 /**
- * Draws one actor by itself on a canvas, one canvas pixel per game pixel, its position at
- * (x, y), with the 2D canvas painter (canvas.ts): the editor's picture of an actor, the art as
- * saved. Draws nothing else. Run it in the `picture` phase.
+ * Draws an actor's `preview()` by itself on an empty canvas, one canvas pixel per game pixel, its
+ * position at (x, y). Run it in the `picture` phase.
  */
-export function drawActorOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
+export function drawPreviewOn(actor: Actor, canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number) {
   const calls: Call[] = []
-  recordCalls(calls, players[0] ?? null, () => actor.draw?.())
+  recordCalls(calls, players[0] ?? null, () => actor.preview?.())
+  paintCallsOn(calls, canvas, x, y, 1)
+}
+
+/** What an actor's `gizmos()` drew, and how far from its feet it reaches, in game pixels. */
+export interface Gizmos {
+  calls: readonly Call[]
+  reach: number
+}
+
+/** Records an actor's `gizmos()`, to paint with `paintCallsOn`. Run it in the `picture` phase. */
+export function gizmosOf(actor: Actor): Gizmos {
+  const calls: Call[] = []
+  const reach = reachOf(() => recordCalls(calls, players[0] ?? null, () => actor.gizmos?.()))
+  return { calls, reach }
+}
+
+/**
+ * Paints recorded calls over what a canvas holds, (0, 0) at (x, y) in its pixels, `zoom` of them
+ * per game pixel. Only what falls on the canvas is painted, whatever the size of what was drawn.
+ */
+export function paintCallsOn(calls: readonly Call[], canvas: HTMLCanvasElement | OffscreenCanvas, x: number, y: number, zoom: number) {
   const p = canvasPainter(canvas)
   const quads = new Quads()
-  expandInto(quads, 1, canvas.width, canvas.height)
+  expandInto(quads, zoom, canvas.width, canvas.height)
   try {
     setOrigin(x, y)
     expandCalls(calls)
   } finally {
     expandInto(null, 1, 0, 0)
   }
-  p.clear(p.screen, [0, 0, 0, 0])
   p.quads(p.screen, quads.list, quads.count, 'normal', 'all')
 }

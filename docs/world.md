@@ -63,17 +63,18 @@ with.
 this one does differently. Every actor can be placed on the maps, in the **Objects** mode
 of the world page.
 
-- Its panel lists the actors first, each drawn by its own `draw()`: the editor runs the
+- Its panel lists the actors first, each drawn by its own `preview()` (see
+  [In the editor](actors.md#in-the-editor-preview-and-gizmos)): the editor runs the
   game's code, builds one of each outside the world with its declared defaults (its header,
   then its fields: no `create()`), and draws it. Each placed actor that sets values of its
   own is drawn with them, so a sprite declared per actor shows. In these pictures links read
-  null, time is 0, and `use()` gives services built without `create()`. What it shows is the
-  game's first frame. It runs the code again when what it runs with changed (the code, a
+  null, time is 0, and `use()` gives services built without `create()`. It runs the code again when what it runs with changed (the code, a
   sprite, a tileset, a font, a sound, the settings), here or in another app: on the page, or
-  once it opens. An actor that draws nothing (a spawner) shows as a dashed frame; one with no
-  `actors/<name>.ts`, or whose `draw()` throws with its values, as a red one (its card says
-  why, with a link to the line on the Mac): what `draw()` needs must be declared, or set
-  where its field is declared.
+  once it opens. An actor without a `preview()` shows as a dashed frame with its name; one with no
+  `actors/<name>.ts`, or whose `preview()` throws with its values, as a red one (its card says
+  why, with a link to the line on the Mac).
+- **Gizmos**, at the bottom left, shows or hides what the placed actors' `gizmos()` draw over the
+  maps, all at once: ranges, zones. They hide while tiles are painted. This browser remembers it.
 - It shows each actor's picture, its name under it, then the sprites', all in one scroll,
   with a search field to filter them by name. What is in no folder comes first, then a title for
   each folder: those inside `actors/` for the actors (`Actors / enemies`), the

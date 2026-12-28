@@ -10,9 +10,9 @@ leads (see [Places](actors.md#places-and-links)).
 - `tileSize` (`game.json`, 16 unless set) is the size of a tile, for the whole game. It
   cannot change once a map or a tileset exists (64 at most).
 - A tileset is made in one of three formats, chosen in **New tileset** and never changed
-  (see [Autotiles](#autotiles)): **Tiles**, placed one by one, always 8 tiles wide and growing only in
-  rows (a narrower one, made elsewhere, gets empty columns on its right when the editor opens
-  it); or an autotile, **Dual grid** or **Lines**, 4 × 4 tiles, which the map lays out by itself.
+  (see [Autotiles](#autotiles)): **Tiles**, placed one by one, 4 to 32 tiles wide (chosen when
+  it is made, and changed later from its bottom right corner) and as many rows as wanted; or an
+  autotile, **Dual grid** or **Lines**, 4 × 4 tiles, which the map lays out by itself.
 - A map is never smaller than the screen (its `columns` × `rows`), and maps never overlap
   (they may touch).
 - `map('town')` says where a map is, in game pixels: `{ name, x, y, width, height }`
@@ -66,8 +66,9 @@ clearTile(x, y, 'roofs')                                 // the roof's tile ther
 ```
 
 - A tile is named as the files name it: its tileset, then its **column and row** there,
-  counted from 0 at the top left (they never move: a tileset grows only in rows; `tileAt` on
-  a cell that shows the tile gives them too), an **animation** of
+  counted from 0 at the top left (they never move: a tileset changes its width and rows from its
+  bottom right corner only, and the tiles past a smaller width or height are cut, as the rows
+  of a shorter one are; `tileAt` on a cell that shows the tile gives them too), an **animation** of
   the tileset by its name, or the tileset alone for its **autotile**. `turn` is how it is laid
   down, as on the World page: quarter turns clockwise (0 to 3), plus 4 when mirrored first.
   `lucarne dev` writes the game's tilesets into its `lucarne/lucarne.d.ts`, so a misspelled

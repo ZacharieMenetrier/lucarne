@@ -32,9 +32,10 @@ import { createEditorSwitch, createMenu, currentPage, goTo, onPage } from '../me
 import { makeResizable } from '../sidebar'
 import { zoomSlider } from '../zoomslider'
 import type { Project } from '../project'
-import { TILESET_COLUMNS, isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
+import { isFont, isStill, isTileset, tilesetKey, tilesetName, type TileLayer } from '../sprite'
+import { TILE_STRIDE } from '../../../runtime/tilecodes'
 import { makeThumb } from '../thumbs'
-import { actorThumb, loadActorKinds, pictureTexts, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
+import { actorThumb, loadActorKinds, pictureTexts, placedGizmos, placedPicture, type ActorKind, type ActorKinds, type ActorPicture } from './actortypes'
 import { ObjectList } from './objectlist'
 import { TilePicker } from './tilepicker'
 import { MODES, World, type Thing, type WorldMode, type WorldTool } from './world'
@@ -64,6 +65,8 @@ const MODE_KEY = 'lucarne.world.mode'
 const SNAP_KEY = 'lucarne.world.snap'
 /** Whether every link shows, not only the selected actors': remembered by this browser. */
 const LINKS_KEY = 'lucarne.world.links'
+/** Whether the actors' gizmos show: remembered by this browser, on until turned off. */
+const GIZMOS_KEY = 'lucarne.world.gizmos'
 
 export class WorldPage {
   readonly world = new World()
@@ -122,6 +125,7 @@ export class WorldPage {
   private framed = false
   private snapButton!: HTMLButtonElement
   private linksButton!: HTMLButtonElement
+  private gizmosButton!: HTMLButtonElement
 
   constructor(
     private readonly project: Project,
@@ -247,14 +251,15 @@ export class WorldPage {
             zoomSlider(() => this.view),
             button('Show every map (0)', 'fit', () => this.view.fit()),
             this.snapButton = button('Snap actors and sprites to half tiles (off: by the pixel)', 'snap', () => this.toggleSnap(), { 'aria-pressed': 'true' }),
-            this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }))),
+            this.linksButton = button('Show every link (off: the selected actors\' only)', 'links', () => this.toggleLinks(), { 'aria-pressed': 'false' }),
+            this.gizmosButton = button('Show the actors\' gizmos', 'gizmos', () => this.toggleGizmos(), { 'aria-pressed': 'true' }))),
         this.sidePanel = h('aside', { className: 'world-side', 'aria-label': 'Selection' }, this.card)))
     document.body.append(this.root)
     // The panel of the mode shown, and the selection on the right, drag wider or narrower.
     makeResizable(this.modePanel, 'left')
     makeResizable(this.sidePanel, 'right')
 
-    this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name))
+    this.view = new WorldView(canvas, this.world, (name) => this.tilesetBitmap(name), () => this.app.view.boardColor, (actor, placement) => this.pictureOf(actor, placement), (name) => this.spriteBitmap(name), (placement) => this.gizmosOf(placement))
     this.world.spriteFrame = (name) => {
       const meta = isStill(name) ? null : this.app.editor.sprites.get(name)?.sprite.meta
       if (!meta) return null
@@ -304,6 +309,7 @@ export class WorldPage {
     this.bindKeys(attachInput(canvas, this.view, this.world))
     this.world.snap = readKept(SNAP_KEY) !== 'off'
     this.world.showLinks = readKept(LINKS_KEY) === 'on'
+    this.world.showGizmos = readKept(GIZMOS_KEY) !== 'off'
     this.world.setMode(readMode())
 
     app.mapsUsing = (name) => (isTileset(name) ? this.world.mapsUsing(tilesetName(name)) : isFont(name) ? [] : this.world.mapsPlacing(name))
@@ -366,14 +372,18 @@ export class WorldPage {
     if (t) openActor?.(t.actor)
   }
 
+  /** The last error linked: the card may be drawn again while its place is looked up. */
+  private linking = 0
+
   /** Under a picture's error in the card: where it was thrown, a link to the Code page (Mac only). */
   private async linkError(stack: string | undefined) {
+    const turn = ++this.linking
     if (!stack || !openCode || this.project.storage.kind !== 'server') return
     try {
       const res = await fetch('/__lucarne/build/map', { cache: 'no-store' })
       if (!res.ok) return
       const [p] = mapStack(stack, (await res.json()) as SourceMap)
-      if (!p) return
+      if (!p || turn !== this.linking) return
       this.cardInfo.append(' ', h('a', { className: 'play-error-place', onclick: () => openCode?.(p.file, p.line, p.col) }, `${p.file}:${p.line}:${p.col}`))
     } catch {
       // No map: the message alone.
@@ -429,16 +439,21 @@ export class WorldPage {
 
   /**
    * An actor's picture: undefined when the game has no such actor (or its code does not run);
-   * for a placed actor that sets values of its own, drawn with them (an Error when its draw()
-   * fails with them).
+   * for a placed actor that sets values of its own, drawn with them. An Error when its preview()
+   * fails.
    */
   private pictureOf(actor: string, placement?: Placement): ActorPicture | null | undefined | Error {
     // Not read yet: no picture, but not missing either (a red frame would flash).
     if (!this.kinds) return null
     const kind = this.byName.get(actor)
     if (!kind) return undefined
-    if (placement && Object.keys(placement.values).length) return placedPicture(kind, placement.values, placement.id)
-    return this.pictures.get(actor) ?? null
+    return placedPicture(kind, placement?.values ?? {}, placement?.id)
+  }
+
+  /** What a placed actor's gizmos() draws (see `placedGizmos`). */
+  private gizmosOf({ actor, values, id }: Placement) {
+    const kind = this.byName.get(actor)
+    return kind ? placedGizmos(kind, values, id) : null
   }
 
   /** The reading of the actors going on, if any. */
@@ -587,8 +602,8 @@ export class WorldPage {
     const list = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta.layers
     if (!list) return this.world.defaultLayer
     let byTile = this.tileLayers.get(list)
-    if (!byTile) this.tileLayers.set(list, (byTile = new Map(list.map((c) => [c.row * TILESET_COLUMNS + c.column, c.layer]))))
-    return this.layerPlace(byTile.get(row * TILESET_COLUMNS + col))
+    if (!byTile) this.tileLayers.set(list, (byTile = new Map(list.map((c) => [c.row * TILE_STRIDE + c.column, c.layer]))))
+    return this.layerPlace(byTile.get(row * TILE_STRIDE + col))
   }
 
   /** What the eraser's bar was drawn for: drawn again only when it changes. */
@@ -790,6 +805,13 @@ export class WorldPage {
     this.world.emit()
   }
 
+  private toggleGizmos() {
+    this.world.showGizmos = !this.world.showGizmos
+    keep(GIZMOS_KEY, this.world.showGizmos ? null : 'off')
+    toast(this.world.showGizmos ? "The actors' gizmos show" : "The actors' gizmos are hidden")
+    this.world.emit()
+  }
+
   private toggleSnap() {
     this.world.snap = !this.world.snap
     keep(SNAP_KEY, this.world.snap ? null : 'off')
@@ -804,13 +826,16 @@ export class WorldPage {
 
   private render() {
     const w = this.world
-    // Snapping is about placing actors and sprites, links about seeing them.
+    // Snapping is about placing actors and sprites, links and gizmos about seeing them.
     this.snapButton.hidden = w.mode !== 'objects'
     this.snapButton.classList.toggle('active', w.snap)
     this.snapButton.setAttribute('aria-pressed', String(w.snap))
     this.linksButton.hidden = w.painting
     this.linksButton.classList.toggle('active', w.showLinks)
     this.linksButton.setAttribute('aria-pressed', String(w.showLinks))
+    this.gizmosButton.hidden = w.painting
+    this.gizmosButton.classList.toggle('active', w.showGizmos)
+    this.gizmosButton.setAttribute('aria-pressed', String(w.showGizmos))
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-world-tool]')) {
       el.classList.toggle('active', el.dataset.worldTool === w.tool)
       el.hidden = !MODES[w.mode].includes(el.dataset.worldTool as WorldTool)
@@ -1066,15 +1091,17 @@ export class WorldPage {
     if (kinds.size > 1 || sprites.length) return info('Select actors of one kind to set their values.')
     if (!kind) return info(`The game has no actors/${name}.ts.`)
     if (kind.error) {
-      info(kind.error)
-      return void this.linkError(kind.errorStack)
+      info(kind.error.message)
+      return void this.linkError(kind.error.stack)
     }
     const declarations = kind.declarations
     const stale = [...new Set(actors.flatMap((t) => staleNames(t.values, kind.declarations)))].sort()
-    // A picture that failed with this actor's own values says so, with where, over the values to fix.
-    const own = actors.length === 1 && Object.keys(actors[0].values).length ? placedPicture(kind, actors[0].values, actors[0].id) : null
-    this.cardInfo.textContent = own instanceof Error ? own.message : ''
-    if (own instanceof Error) void this.linkError(own.stack)
+    // A preview() or gizmos() that failed with this actor's values says so, with where, over the values to fix.
+    const failed = actors.length === 1
+      ? [placedPicture(kind, actors[0].values, actors[0].id), this.gizmosOf(actors[0])].find((p) => p instanceof Error)
+      : undefined
+    this.cardInfo.textContent = failed?.message ?? ''
+    if (failed) void this.linkError(failed.stack)
     this.inspector.aiming = w.aiming
     this.inspector.show(declarations.map((variable): Row => {
       const each = actors.map((t) => (variable.name in t.values ? t.values[variable.name] : variable.value))

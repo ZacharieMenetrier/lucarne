@@ -100,6 +100,7 @@ export default class Hero extends Actor.with({ box: sprite('hero').box('solid'),
   }
 
   draw() { screen.sprite(sprite('hero')) }
+  preview() { this.draw() }
 }
 `,
   villager: `import { Actor, number, screen, sprite, text, time, wait, type Script } from 'lucarne'
@@ -117,12 +118,14 @@ export default class Villager extends Actor.with({ box: sprite('villager').box('
   }
 
   draw() { screen.sprite(sprite('villager')) }
+  preview() { this.draw() }
 }
 `,
   tree: `import { Actor, screen, sprite } from 'lucarne'
 
 export default class Tree extends Actor.with({ box: sprite('tree').box('solid') }) {
   draw() { screen.sprite(sprite('tree')) }
+  preview() { this.draw() }
 }
 `,
   // No script: whoever moves does the checking (the hero).
@@ -130,6 +133,7 @@ export default class Tree extends Actor.with({ box: sprite('tree').box('solid') 
 
 export default class Coin extends Actor.with({ value: number(1) }) {
   draw() { screen.sprite(sprite('coin')) }
+  preview() { this.draw() }
 }
 `,
 }

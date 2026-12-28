@@ -7,8 +7,8 @@
 // (steps 1 to 3 of "Construction order", docs/actors.md): one per class with its declared
 // defaults for the Objects panel, and one per placed actor with its map values, so a sprite
 // declared per actor shows. In these, links read null, time is 0, and `use()` gives services
-// built without `create()`. Each is drawn by its own `draw()`: the editor shows what the game's
-// first frame shows, with no picture to choose for the editor.
+// built without `create()`. Each draws its own `preview()`, and its `gizmos()` over the maps: the
+// editor never guesses a look from `draw()` (decisions/actors.md).
 
 import { spriteFramesOf, type SpriteFrame } from '../../../runtime/screen'
 import { checkValues, type Declaration } from '../../../runtime/values'
@@ -18,7 +18,7 @@ import { resetPictureServices } from '../../../runtime/services'
 import { setTexts } from '../../../runtime/texts'
 import type { TextsFile } from '../../../server/texts.mjs'
 import { Actor, actorClasses, pictureActor, schemaOf } from '../../../runtime/world'
-import { drawActorOn } from '../../../runtime/pictures'
+import { drawPreviewOn, gizmosOf, type Gizmos } from '../../../runtime/pictures'
 import type { Rect } from '../bitmap'
 import { fetchGameCode, isPlaying, useEngine } from '../play/play'
 import { importGame, loadGameFrom } from '../play/gamedata'
@@ -45,15 +45,13 @@ export interface ActorKind {
   declarations: Declaration[]
   /** For each link declared: the names of the actors it may lead to (its class, or extending it). */
   targets: Record<string, string[]>
-  /** Its picture; null when it draws nothing (a spawner, a trigger). */
+  /** What its `preview()` draws; null when it has none, or draws nothing. */
   picture: ActorPicture | null
   /** The layer its header puts it on (see runtime/layers.ts), null for the default one. */
   layer: string | null
-  /** Why it could not be built or drawn. */
-  error?: string
-  /** That error's stack: where in game.js it was thrown (see `mapStack` in code.ts). */
-  errorStack?: string
-  /** Its class, to draw placed ones with their own values (see `placedPicture`). */
+  /** Why it could not be built or drawn. Its stack is where in game.js it was thrown (see `mapStack` in code.ts). */
+  error?: Error
+  /** Its class, to draw placed ones with their own values (see `placedPicture` and `placedGizmos`). */
   type?: typeof Actor
 }
 
@@ -68,9 +66,11 @@ export type ActorKinds =
  * is mostly above its feet. What falls outside is cut. */
 const CANVAS = 256
 
-/** What to say when `draw()` fails in the editor's picture. */
-function pictureError(err: unknown) {
-  return `draw() ran with this actor's values and no create(): ${(err as Error)?.message ?? String(err)}. What draw() needs must be declared or set where its field is declared.`
+/** What to say when `preview()` or `gizmos()` fails, thrown where it was. */
+function drawError(method: 'preview' | 'gizmos', err: unknown): Error {
+  const e = new Error(`${method}() ran with this actor's values and no create(): ${(err as Error)?.message ?? String(err)}. What ${method}() needs must be declared or set where its field is declared.`)
+  e.stack = (err as Error)?.stack
+  return e
 }
 
 /**
@@ -87,7 +87,7 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
       await loadGameFrom(project)
       await importModule(() => importGame(got.code))
       resetPictureServices()
-      placedPictures.clear()
+      forgetPlaced()
       const classes = actorClasses()
       const kinds: ActorKind[] = []
       for (const [name, Type] of classes) {
@@ -101,8 +101,7 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
           }
           kind.picture = pictureOf(Type, {}, null)
         } catch (err) {
-          kind.error = pictureError(err)
-          kind.errorStack = (err as Error)?.stack
+          kind.error = drawError('preview', err)
         }
         kinds.push(kind)
       }
@@ -118,15 +117,25 @@ export function loadActorKinds(project: Project): Promise<ActorKinds | null> {
 
 /** The pictures of placed actors with their own values, by kind and values: drawn once each. */
 const placedPictures = new Map<string, ActorPicture | null | Error>()
+/** The gizmos of placed actors, by kind and values: drawn once each. */
+const gizmos = new Map<string, Gizmos | Error>()
+
+/** What placed actors draw is drawn again when next asked for. */
+function forgetPlaced() {
+  placedPictures.clear()
+  gizmos.clear()
+}
+
+const keyOf = (kind: ActorKind, values: Record<string, unknown>) => `${kind.name}\u0000${JSON.stringify(values)}`
 
 /**
  * The picture of a placed actor with the values its map sets: the class's picture when it sets
  * none, else built with them once (and kept until the code runs again). An Error when its
- * `draw()` (or a value) fails with them. Never while a game plays (the engine is the game's).
+ * `preview()` (or a value) fails with them. Never while a game plays (the engine is the game's).
  */
 export function placedPicture(kind: ActorKind, values: Record<string, unknown>, id?: string): ActorPicture | null | Error {
-  if (!kind.type || Object.keys(values).length === 0) return kind.picture
-  const key = `${kind.name}\u0000${JSON.stringify(values)}`
+  if (!kind.type || Object.keys(values).length === 0) return kind.error ?? kind.picture
+  const key = keyOf(kind, values)
   const known = placedPictures.get(key)
   if (known !== undefined) return known
   if (isPlaying()) return kind.picture
@@ -137,11 +146,38 @@ export function placedPicture(kind: ActorKind, values: Record<string, unknown>, 
     p = pictureOf(kind.type, checked, id ?? null)
   } catch (err) {
     // A value the map may not set says so by itself; `draw()` never ran.
-    p = new Error(checked ? pictureError(err) : (err as Error).message)
-    p.stack = (err as Error)?.stack
+    p = checked ? drawError('preview', err) : (err as Error)
   }
   placedPictures.set(key, p)
   return p
+}
+
+/**
+ * What a placed actor's `gizmos()` draws with the values its map sets, recorded once as its
+ * picture is; null when it has none. An Error when it fails with them. A value the map may not
+ * set is the picture's to say.
+ */
+export function placedGizmos(kind: ActorKind, values: Record<string, unknown>, id?: string): Gizmos | null | Error {
+  const Type = kind.type
+  if (!Type?.prototype.gizmos) return null
+  const key = keyOf(kind, values)
+  const known = gizmos.get(key)
+  if (known) return known
+  if (isPlaying()) return null
+  let checked: Record<string, unknown>
+  try {
+    checked = checkValues(values, schemaOf(Type), 'the map', kind.name)
+  } catch {
+    return null
+  }
+  let g: Gizmos | Error
+  try {
+    g = inPhase('picture', () => gizmosOf(pictureActor(Type, checked, id ?? null)))
+  } catch (err) {
+    g = drawError('gizmos', err)
+  }
+  gizmos.set(key, g)
+  return g
 }
 
 /**
@@ -151,7 +187,7 @@ export function placedPicture(kind: ActorKind, values: Record<string, unknown>, 
 export function pictureTexts(texts: TextsFile): boolean {
   if (isPlaying()) return false
   setTexts(texts)
-  placedPictures.clear()
+  forgetPlaced()
   return true
 }
 
@@ -162,7 +198,7 @@ function pictureOf(Type: typeof Actor, values: Record<string, unknown>, id: stri
   const canvas = new OffscreenCanvas(CANVAS, CANVAS)
   const frames = inPhase('picture', () => {
     const actor = pictureActor(Type, values, id)
-    return spriteFramesOf(() => drawActorOn(actor, canvas, feetX, feetY))
+    return spriteFramesOf(() => drawPreviewOn(actor, canvas, feetX, feetY))
   })
   const { data } = canvas.getContext('2d')!.getImageData(0, 0, CANVAS, CANVAS)
   let x0 = CANVAS, y0 = CANVAS, x1 = -1, y1 = -1

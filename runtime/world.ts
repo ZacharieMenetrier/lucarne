@@ -317,6 +317,7 @@ let making: Making | null = null
  * - `draw()` draws the actor around itself: (0, 0) is its position, where a sprite drawn at
  *   (0, 0) puts its origin pixel. Actors are drawn from the top of the world down (by `y`), so
  *   the lower one is in front. Without `draw()` an actor draws nothing.
+ * - `preview()` draws it in the editor, and `gizmos()` guides around it there: never in the game.
  * - What it does over time is a script: `this.start(this.patrol())`.
  *
  * The UI is not an actor's: the game draws it, in `services/game.ts`'s `ui()`.
@@ -380,6 +381,22 @@ export class Actor {
 
   /** Draws the actor, around (0, 0). Only draws: changes nothing in the game. */
   draw?(): void
+
+  /**
+   * Draws the actor in the editor, around (0, 0), as `draw()` does in the game: on the World page,
+   * in its list and on the maps, and in the search. The game never calls it. It sees the values
+   * its header declares and what its fields start with; `create()` has not run, links read null
+   * and time is 0. When `draw()` needs no more than that: `preview() { this.draw() }`. Without
+   * `preview()`, the editor shows a dashed frame with its name.
+   */
+  preview?(): void
+
+  /**
+   * Draws guides around the actor on the World page, around (0, 0), over everything on the maps:
+   * how far it sees, what sets it off. The game never calls it. It sees what `preview()` sees,
+   * and draws with `screen` too; the page's Gizmos button shows or hides everyone's.
+   */
+  gizmos?(): void
 
   /** Position in the world, in game pixels (fractions are fine). */
   get x(): number {

@@ -18,10 +18,10 @@ import { setSounds, sound } from '../runtime/sound/sounds'
 import { heardSounds } from '../runtime/sound/hearing'
 import { emptySound } from '../runtime/sound/sfx'
 import { wait, type Script } from '../runtime/scripts'
-import { string } from '../runtime/values'
+import { number, string } from '../runtime/values'
 import { camera } from '../runtime/camera'
 import { Actor, actorsIn, find, pictureActor, placeActors, registerActors, spawn, worldActors } from '../runtime/world'
-import { drawWorld } from '../runtime/pictures'
+import { drawPreviewOn, drawWorld, gizmosOf, paintCallsOn } from '../runtime/pictures'
 
 const data = {
   name: 'hero',
@@ -1340,6 +1340,56 @@ describe('actorsIn', () => {
     const h = spawn(Hero, { x: 1000, y: 63 })
     expect(h.move(100, 0)).toBe(false)
     expect(h.x).toBe(1020)
+  })
+})
+
+describe('in the editor', () => {
+  class Trap extends Actor.with({ range: number(10) }) {
+    ready = false
+    create() { this.ready = true }
+    draw() { screen.rect(0, 0, 99, 99, '#ff0000') }
+    preview() { screen.rect(-2, -5, 4, 5, '#00ff00') }
+    gizmos() { screen.rect(-this.range, -this.range / 2, this.range * 2, this.range, '#0000ff40') }
+  }
+  class Plain extends Actor {
+    draw() { screen.rect(0, 0, 99, 99, '#ff0000') }
+  }
+  const built = (Type: typeof Actor, values = {}) => pictureActor(Type, values)
+
+  it('an actor draws its preview(), and never its draw() by itself', () => {
+    const calls: unknown[][] = []
+    const { canvas } = makeCanvas(256, 256, calls)
+    inPhase('picture', () => drawPreviewOn(built(Trap), canvas, 128, 192))
+    expect(calls).toEqual([['rect', 126, 187, 4, 5]])
+    calls.length = 0
+    inPhase('picture', () => drawPreviewOn(built(Plain), canvas, 128, 192))
+    expect(calls).toEqual([])
+  })
+
+  it('an actor draws its gizmos() with its own values, at the zoom of the maps', () => {
+    const g = inPhase('picture', () => gizmosOf(built(Trap, { range: 300 })))
+    expect(g.reach).toBe(300)
+    const calls: unknown[][] = []
+    paintCallsOn(g.calls, makeCanvas(400, 200, calls).canvas, 50, 20, 1.5)
+    expect(calls).toEqual([['rect', -400, -205, 900, 450]])
+    // Out of the canvas: nothing is painted.
+    calls.length = 0
+    paintCallsOn(g.calls, makeCanvas(400, 200, calls).canvas, 50, 900, 1.5)
+    expect(calls).toEqual([])
+    expect(inPhase('picture', () => gizmosOf(built(Plain)))).toEqual({ calls: [], reach: 0 })
+  })
+
+  it('neither runs in the game, nor changes it', () => {
+    class Bad extends Actor {
+      preview() { this.move(1, 0) }
+      gizmos() { throw new Error('in the game') }
+    }
+    registerActors({ bad: Bad })
+    const calls: unknown[][] = []
+    attachScreen(canvasPainter(makeCanvas(320, 176, calls).canvas))
+    spawn(Bad, { x: 5, y: 9 })
+    drawWorld(1)
+    expect(() => inPhase('picture', () => drawPreviewOn(built(Bad), makeCanvas(9, 9).canvas, 0, 0))).toThrow('while the editor draws actors: preview() and gizmos() only draw')
   })
 })
 

@@ -255,6 +255,8 @@ export class World extends Model {
   spriteFrame: (name: string) => Rect | null = () => null
   /** Every link is drawn, not only the selected actors' (the page's toggle). */
   showLinks = false
+  /** What the actors' `gizmos()` draw shows over the maps (the page's toggle). */
+  showGizmos = true
   /** How far from a link's handle a press still grabs it, in world pixels: set by the view,
    * as it depends on the zoom. */
   handleReach = 4

@@ -50,7 +50,7 @@ import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type Aut
 import { artLayer } from './layers'
 import { checkWorld } from './phase'
 import { drawTile, drawTilePart } from './paint'
-import { animationCode, AUTO, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, TILESET_COLUMNS, turnedRect, type Turn } from './tilecodes'
+import { animationCode, AUTO, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, TILE_STRIDE, turnedRect, type Turn } from './tilecodes'
 
 /**
  * An actor placed on a map: its name (its file in actors/), where it starts (its feet), in
@@ -253,6 +253,8 @@ interface LoadedTileset {
   format: AutotileFormat | null
   /** An autotile's frames' durations, when it has more than one. */
   durations: number[] | undefined
+  /** How many columns of tiles it has (its width), or null when its sheet does not say. */
+  columns: number | null
   /** How many rows of tiles it has (its height), or null when its sheet does not say. */
   rows: number | null
 }
@@ -338,10 +340,10 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
   tilesets = new Map(
     list.map((t) => {
       const solids: (TileBox[] | undefined)[] = []
-      for (const b of t.boxes ?? []) (solids[b.row * TILESET_COLUMNS + b.column] ??= []).push(b)
+      for (const b of t.boxes ?? []) (solids[b.row * TILE_STRIDE + b.column] ??= []).push(b)
       const layers: number[] = []
-      for (const c of t.layers ?? []) layers[c.row * TILESET_COLUMNS + c.column] = artLayer(c.layer)
-      const height = (t.sheet as { height?: unknown }).height
+      for (const c of t.layers ?? []) layers[c.row * TILE_STRIDE + c.column] = artLayer(c.layer)
+      const { width, height } = t.sheet as { width?: unknown; height?: unknown }
       return [t.name, {
         sheet: t.sheet,
         solids,
@@ -349,6 +351,7 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
         animations: t.animations ?? [],
         format: t.format ?? null,
         durations: t.durations && t.durations.length > 1 ? t.durations : undefined,
+        columns: typeof width === 'number' && width > 0 ? Math.floor(width / size) : null,
         rows: typeof height === 'number' && height > 0 ? Math.floor(height / size) : null,
       }]
     }),
@@ -401,7 +404,7 @@ function derive(m: LoadedMap): LoadedMap {
   m.animations = (d.animations ?? []).map((name) =>
     ts.map((t) => {
       const a = t?.animations.find((x) => x.name === name)
-      return a && a.frames.length && a.fps > 0 ? { frames: a.frames.map((c) => c.row * TILESET_COLUMNS + c.column), ms: 1000 / a.fps } : undefined
+      return a && a.frames.length && a.fps > 0 ? { frames: a.frames.map((c) => c.row * TILE_STRIDE + c.column), ms: 1000 / a.fps } : undefined
     }),
   )
   return m
@@ -546,9 +549,9 @@ export function cellAt(x: number, y: number): { m: LoadedMap; i: number } | null
 }
 
 /** A tileset of the game, as maps take tiles from it, or undefined. */
-export function tilesetNamed(name: string): { rows: number | null; animations: readonly string[]; autotile: boolean } | undefined {
+export function tilesetNamed(name: string): { columns: number | null; rows: number | null; animations: readonly string[]; autotile: boolean } | undefined {
   const t = tilesets.get(name)
-  return t && { rows: t.rows, animations: t.animations.map((a) => a.name), autotile: !!t.format }
+  return t && { columns: t.columns, rows: t.rows, animations: t.animations.map((a) => a.name), autotile: !!t.format }
 }
 
 /** The names of the game's tilesets, sorted. */
@@ -593,7 +596,7 @@ function codeIn(m: LoadedMap, tile: CellTile): number {
   }
   if (tile.length === 1) return autoCode(t)
   const [, which, turn] = tile
-  if (typeof which === 'number') return tileCode(t, which % TILESET_COLUMNS, Math.floor(which / TILESET_COLUMNS), turn)
+  if (typeof which === 'number') return tileCode(t, which % TILE_STRIDE, Math.floor(which / TILE_STRIDE), turn)
   let k = (m.data.animations ?? []).indexOf(which)
   if (k < 0) {
     own(m)
@@ -869,7 +872,7 @@ export function drawMaps(camX: number, camY: number, width: number, height: numb
             continue
           }
           const i = tileOfCode(m, code, ms)
-          if (i >= 0) drawTile(sheet, (i % TILESET_COLUMNS) * size, Math.floor(i / TILESET_COLUMNS) * size, size, cx * size, cy * size, codeTurn(code))
+          if (i >= 0) drawTile(sheet, (i % TILE_STRIDE) * size, Math.floor(i / TILE_STRIDE) * size, size, cx * size, cy * size, codeTurn(code))
         }
       }
     }
@@ -928,5 +931,5 @@ function wallTile(m: LoadedMap, code: number, cx: number, cy: number): number {
   const format = m.formats[t]
   if (!format) return -1
   const p = format === 'lines' ? linesPiece(linesMask((x, y) => holdsAuto(m, t, x, y), cx, cy)) : fullPiece('dual')
-  return p.row * TILESET_COLUMNS + p.column
+  return p.row * TILE_STRIDE + p.column
 }

@@ -1,8 +1,15 @@
 // A tile as a map's cells hold it: one number, saying its tileset, its place in it and how it is
 // turned. What maps, painting and the editor all read, and nothing else: no map, no state.
 
-/** Tilesets are this many tiles wide, and grow only in rows: a tile keeps its column and row. */
-export const TILESET_COLUMNS = 8
+/** A tileset is this many tiles wide at least, and this many at most (`MAX_TILESET_COLUMNS`). Its
+ * width is its picture's, set when it is made and changed like its rows: a tile keeps its column
+ * and row, and the tiles past a narrower width are cut, as the rows past a shorter one are. */
+export const MIN_TILESET_COLUMNS = 4
+export const MAX_TILESET_COLUMNS = 32
+
+/** A tile's place in its tileset is `row * TILE_STRIDE + col`, whatever the tileset's width: a
+ * code never changes when a tileset is resized, so a map never needs remapping. */
+export const TILE_STRIDE = MAX_TILESET_COLUMNS
 
 /**
  * How a tile is turned on a map, 0 to 7: its quarter turns clockwise (0 to 3), plus 4 when
@@ -13,8 +20,8 @@ export type Turn = number
 
 /**
  * Where a tile's place in its tileset (`codeIndex`) holds an animation instead: from here up,
- * the place is the animation's in its map's `animations` (see `animationCode`). A tileset of
- * 512 pixels has 4096 tiles at most (4-pixel tiles), far under it.
+ * the place is the animation's in its map's `animations` (see `animationCode`). That leaves
+ * 1024 rows of 32 tiles, far more than a picture of 512 pixels has (`MAX_ART_SIZE`).
  */
 export const ANIMATION = 0x8000
 
@@ -61,7 +68,7 @@ export interface Tile {
  * hold a million cells.
  */
 export function tileCode(tileset: number, col: number, row: number, turn: Turn = 0): number {
-  return tileset * 0x80000 + turn * 0x10000 + row * TILESET_COLUMNS + col + 1
+  return tileset * 0x80000 + turn * 0x10000 + row * TILE_STRIDE + col + 1
 }
 
 /** A cell's code for an animation: its tileset (by its place in the map's `tilesets`), the animation by its place in the map's `animations`, how it is turned. */
@@ -85,7 +92,7 @@ export function codeTurn(code: number): Turn {
   return ((code - 1) >>> 16) & 7
 }
 
-/** A tile's place in its tileset, row by row (`row * TILESET_COLUMNS + col`; code not 0). */
+/** A tile's place in its tileset (`row * TILE_STRIDE + col`; code not 0). */
 export function codeIndex(code: number): number {
   return (code - 1) & 0xffff
 }

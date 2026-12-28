@@ -17,7 +17,9 @@ the game runs on, so they never disagree with it. Never edit `lucarne/`.
   set wins. So a default in the header may not be what the game uses: check the maps, or
   `lucarne.actors()`, before reasoning from it.
 - Nothing runs because of its name but `create()`, `draw()`, the game service's `ui()` and
-  `render.ts`'s `render()`.
+  `render.ts`'s `render()`; and, in the editor only, an actor's `preview()` and `gizmos()`. Give
+  every actor a `preview()`, or it shows there as a dashed frame: `preview() { this.draw() }` when
+  `draw()` needs nothing `create()` sets.
   There is no `update()`: what runs over time is a script, a `function*` started with
   `this.start()`, which yields what it waits for (`wait()`, `press('south')`, `until(…)`).
 - An actor draws only itself; only `services/game.ts` draws the ground (`draw()`) and the UI
@@ -62,7 +64,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | --- | --- |
 | [game.md](game.md) | Playing, a first actor and service, `game.json`'s screen, restarting, saves, randomness |
 | [folder.md](folder.md) | Every file of a game folder, and how the code is checked |
-| [actors.md](actors.md) | Actors, construction order, header declarations, places and links |
+| [actors.md](actors.md) | Actors, construction order, preview and gizmos in the editor, header declarations, places and links |
 | [scripts.md](scripts.md) | Scripts and their waits, exact timing, freezing, what may run where |
 | [services.md](services.md) | Services, text and fonts, the UI |
 | [texts.md](texts.md) | Everything the game says, in each of its languages (`texts.json`), the Texts page |

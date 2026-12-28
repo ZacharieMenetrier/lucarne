@@ -33,6 +33,7 @@ export default class Hero extends Actor.with({ box: sprite('hero').box('solid'),
   }
 
   draw() { screen.sprite(sprite('hero')) }        // around itself: its origin on its feet
+  preview() { this.draw() }                       // how it looks in the editor
 }
 ```
 

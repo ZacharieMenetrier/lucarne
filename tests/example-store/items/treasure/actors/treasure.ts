@@ -16,4 +16,6 @@ export default class Treasure extends Actor.with({
     if (this.opened) screen.sprite(sprite('treasure', 1))
     else screen.sprite(sprite('treasure'), shader('glint'))
   }
+
+  preview() { this.draw() }
 }

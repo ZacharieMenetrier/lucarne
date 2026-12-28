@@ -34,7 +34,7 @@ import { groupKey, groupOfKey } from '../grouping'
 import { adopt, drop, dropGroup, groupAt, groupUnder, newSpot, obstacles, putIn, repack, setFrame, tidy, walls, type Arrangement } from './groups'
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from '../color'
 import { History } from '../history'
-import { MAX_ART_SIZE, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
+import { MAX_ART_SIZE, MAX_TILESET_COLUMNS, MIN_TILESET_COLUMNS, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
 import { FONT_COLUMNS, fontCharacters, fontRows } from '../../../runtime/fonts'
 import { AUTOTILE_SIZE } from '../../../runtime/autotiles'
 import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../../../runtime/layers'
@@ -1096,10 +1096,10 @@ export class Editor extends Model {
       this.onMessage('An autotile tileset is 4 × 4 tiles, as its template: it is not resized')
       return
     }
-    // A tileset grows and shrinks at its bottom: the maps point to its tiles by row, so a
-    // row added or cut on top would move every tile under them.
-    if (isTileset(name) && corner[0] === 'n') {
-      this.onMessage('A tileset adds or removes rows at its bottom: drag a bottom corner')
+    // A tileset grows and shrinks at its bottom right corner only: its tiles keep their column
+    // and row, which a column or row added on the left or on top would move.
+    if (isTileset(name) && corner !== 'se') {
+      this.onMessage('A tileset adds or removes columns and rows at its bottom right corner')
       return
     }
     const origin = this.rectOf(name)!
@@ -1125,8 +1125,8 @@ export class Editor extends Model {
 
   /** New footprint while dragging a corner: at least 1×1 (a tile, for a tileset; a cell,
    * for a font), at most MAX_ART_SIZE, and stopped by the other sprites (they may touch). A
-   * tileset keeps its width (TILESET_COLUMNS tiles): only its rows change. A font keeps its
-   * grid of characters: its cells change, a pixel at a time. */
+   * tileset is MIN to MAX_TILESET_COLUMNS wide and as high as wanted, in whole tiles (see
+   * `startResize`). A font keeps its grid of characters: its cells change, a pixel at a time. */
   private resizeRect(d: Extract<Drag, { kind: 'resize' }>, p: Point): Rect {
     if (isFont(d.name)) {
       const rows = fontRows(this.charactersOf(d.name))
@@ -1138,10 +1138,11 @@ export class Editor extends Model {
     const tileset = isTileset(d.name)
     const step = tileset ? this.tileSize : 1
     const most = Math.floor(MAX_ART_SIZE / step) * step
+    const columns = Math.min(MAX_TILESET_COLUMNS, Math.floor(MAX_ART_SIZE / step))
     return resizeRect(d.origin, d.corner, p.x - d.start.x, p.y - d.start.y, this.around(d.name), {
       step,
-      min: { w: tileset ? d.origin.w : step, h: step },
-      max: { w: tileset ? d.origin.w : most, h: most },
+      min: { w: tileset ? MIN_TILESET_COLUMNS * step : step, h: step },
+      max: { w: tileset ? columns * step : most, h: most },
     })
   }
 
@@ -2840,12 +2841,13 @@ export class Editor extends Model {
       items.push({ kind: 'characters', name, before: this.charactersOf(name), after: characters })
       this.setCharacters(pl.sprite, characters)
     }
-    // A tileset only changes at its bottom (startResize): the tile boxes, layers and
-    // animation frames of the rows cut off go with them.
+    // A tileset only changes at its bottom right (startResize): the tile boxes, layers and
+    // animation frames of the columns and rows cut off go with them, as the tiles on the maps do.
     const rows = Math.floor(h / this.tileSize)
+    const columns = Math.floor(w / this.tileSize)
     const tileBoxes = pl.sprite.meta.boxes
     if (tileBoxes) {
-      const kept = tileBoxes.filter((b) => b.row < rows)
+      const kept = tileBoxes.filter((b) => b.row < rows && b.column < columns)
       if (kept.length !== tileBoxes.length) {
         if (kept.length) pl.sprite.meta.boxes = kept
         else delete pl.sprite.meta.boxes
@@ -2854,7 +2856,7 @@ export class Editor extends Model {
     }
     const layered = pl.sprite.meta.layers
     if (layered) {
-      const kept = layered.filter((c) => c.row < rows)
+      const kept = layered.filter((c) => c.row < rows && c.column < columns)
       if (kept.length !== layered.length) {
         if (kept.length) pl.sprite.meta.layers = kept
         else delete pl.sprite.meta.layers
@@ -2862,8 +2864,8 @@ export class Editor extends Model {
       }
     }
     const animations = pl.sprite.meta.animations
-    if (animations?.some((a) => a.frames.some((f) => f.row >= rows))) {
-      pl.sprite.meta.animations = animations.map((a) => ({ ...a, frames: a.frames.filter((f) => f.row < rows) }))
+    if (animations?.some((a) => a.frames.some((f) => f.row >= rows || f.column >= columns))) {
+      pl.sprite.meta.animations = animations.map((a) => ({ ...a, frames: a.frames.filter((f) => f.row < rows && f.column < columns) }))
       items.push({ kind: 'tileAnimations', name, before: animations, after: pl.sprite.meta.animations.map(copyAnimation) })
     }
     // A sprite's boxes stay with their pixels too, cut to the new frame (gone if outside it).

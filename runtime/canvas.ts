@@ -1,5 +1,5 @@
 // The 2D canvas painter: quads (see paint.ts) on a canvas's 2D context. The game's screen is
-// WebGL2 (gpu/webgl.ts); this one paints the editor's own pictures of actors (`drawActorOn`
+// WebGL2 (gpu/webgl.ts); this one paints what actors draw in the editor (`paintCallsOn`
 // in pictures.ts), and the tests' screens, whose fake canvases record what is drawn. It draws
 // the art as saved, and every quad through its base look: a sprite's pixels, a fill's color, a
 // text's glyphs in its color. A call with a shader of the game's gets its base look without it:

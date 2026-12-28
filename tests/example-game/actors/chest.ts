@@ -15,4 +15,5 @@ export default class Chest extends Actor.with({ box: sprite('chest').box('solid'
   showOpen() { this.isOpen = true }
 
   draw() { screen.sprite(sprite('chest', this.isOpen ? 1 : 0)) }
+  preview() { this.draw() }
 }

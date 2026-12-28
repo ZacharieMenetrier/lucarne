@@ -77,6 +77,39 @@ is smooth on any display, with no `dt` in the game's code. An actor just created
 is drawn where it is. On a 60 Hz display, each frame shows the last update as it is.
 `draw` only draws: changing the game there throws (see [What may run where](scripts.md#what-may-run-where)).
 
+## In the editor: preview and gizmos
+
+`draw()` is the game's. What an actor shows in the editor, it says with two other methods, which
+the game never calls:
+
+```ts
+export default class Guard extends Actor.with({ face: sprite('guard'), sight: number(48) }) {
+  body = animation(this.face)
+
+  draw() { screen.sprite(this.body.sprite) }
+
+  preview() { this.draw() }                                       // it looks right from the start
+  gizmos() {                                                      // how far it sees
+    screen.rect(-this.sight, -this.sight, this.sight * 2, this.sight * 2, '#41a6f630')
+  }
+}
+```
+
+- `preview()` draws the actor in the World page's list, on the maps and in the search (⌘P). An
+  actor whose look comes from its scripts, or that draws nothing (a spawner), draws something else
+  there: a sprite, an icon. Without `preview()`, the editor shows a dashed frame with its name:
+  it never calls `draw()` by itself.
+- `gizmos()` draws guides on the World page, over everything on the maps: a range, a zone, what
+  sets a trap off. **Gizmos**, at the bottom left next to Links, shows or hides everyone's.
+- Both draw with `screen`, around the actor as `draw()` does, each placed actor with the values its
+  map sets. They run on an actor built without `create()`: links read null, time is 0, `x` and `y`
+  are 0, and `use()` gives services built without `create()`. What they need must be declared, or
+  set where its field is declared. One that throws shows in red, and the actor's card says why.
+- An actor is clicked where its `preview()` draws, never on its gizmos: a range belongs in `gizmos()`.
+  A preview is cut 128 pixels to each side of its feet, 192 above and 64 below; gizmos are never cut.
+- They are inherited like any method: a class of the game's own that the others extend may hold a
+  `preview()` for all of them.
+
 ## Declarations: the code declares, the editor sets
 
 An actor's header declares what the editor can set, and nothing else is editable:
