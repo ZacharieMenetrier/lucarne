@@ -789,8 +789,8 @@ describe("a sprite's points", () => {
     const ed = new Editor(['#ff0000'])
     ed.addSprite(newSprite('hero', 8, 8), 10, 10)
     ed.activate('hero')
-    ed.addFrame()
-    ed.addFrame()
+    ed.duplicateFrame()
+    ed.duplicateFrame()
     ed.setFrameIndex(0)
     return ed
   }
@@ -1202,74 +1202,6 @@ describe('boxes of a tileset', () => {
     expect(parseTilesetTiles(text, 16)).toEqual({ boxes: [boxes[1], boxes[0]], layers: [] })
     const odd = '{ "solid": [{ "column": 1, "row": 0, "x": -2, "y": 4, "width": 30, "height": 4 }, { "column": 32, "row": 0, "x": 0, "y": 0, "width": 1, "height": 1 }, { "column": 2, "row": 0, "x": 0, "y": 0, "width": 0, "height": 4 }] }'
     expect(parseTilesetTiles(odd, 16).boxes).toEqual([{ column: 1, row: 0, tag: 0, x: 0, y: 4, width: 16, height: 4 }])
-  })
-})
-
-describe('tileset animations', () => {
-  const at = (x: number, y: number) => ({ x, y, shift: false, alt: false })
-  const click = (ed: Editor, x: number, y: number) => (ed.down(at(x, y)), ed.up(at(x, y)))
-  function tileset() {
-    const ed = new Editor(['#ff0000'])
-    ed.tileSize = 4
-    ed.addSprite(newSprite('tiles/house', 8 * 4, 8), 0, 0)
-    ed.activate('tiles/house')
-    return ed
-  }
-
-  it('are made in a tileset\'s card, of any tiles in any order, a click adding the next frame', () => {
-    const ed = tileset()
-    expect(ed.addAnimation('torch')).toBeNull()
-    expect([ed.tool, ed.animation]).toEqual(['animation', 'torch'])
-    click(ed, 9, 5)
-    click(ed, 1, 1)
-    click(ed, 9, 5)
-    expect(ed.chosenAnimation).toEqual({ name: 'torch', frames: [{ column: 2, row: 1 }, { column: 0, row: 0 }, { column: 2, row: 1 }], fps: 8 })
-    ed.setAnimationFrame(1)
-    ed.repeatAnimationFrame()
-    expect(ed.chosenAnimation!.frames.map((f) => f.column)).toEqual([2, 0, 0, 2])
-    // The last frame moved first, chosen; then deleted.
-    ed.moveAnimationFrame(3, 0)
-    expect([ed.chosenAnimation!.frames.map((f) => f.column), ed.animationFrame]).toEqual([[2, 2, 0, 0], 0])
-    ed.deleteAnimationFrame()
-    expect(ed.chosenAnimation!.frames.map((f) => f.column)).toEqual([2, 0, 0])
-    ed.setAnimationFps(30)
-    expect(ed.chosenAnimation!.fps).toBe(24)
-    ed.undo()
-    expect(ed.chosenAnimation!.fps).toBe(8)
-    expect(ed.addAnimation('torch')).toBe('There is an animation named torch already')
-    expect(ed.addAnimation('two words')).toBe("An animation's name is one word, as maps and the code write it: torch, water")
-  })
-
-  it('are renamed on every map, and not deleted while a map holds one', () => {
-    const ed = tileset()
-    const renamed: string[][] = []
-    ed.onAnimationRenamed = (...a) => renamed.push(a)
-    ed.animationUsers = (t, n) => (t === 'house' && n === 'water' ? ['town'] : [])
-    ed.addAnimation('torch')
-    expect(ed.renameAnimation('torch', 'water')).toBeNull()
-    expect(renamed).toEqual([['house', 'torch', 'water']])
-    expect(ed.deleteAnimation('water')).toBe('water is on the map town: erase it there first')
-    ed.animationUsers = () => []
-    expect(ed.deleteAnimation('water')).toBeNull()
-    expect([ed.tileAnimations, ed.tool]).toEqual([[], 'pencil'])
-  })
-
-  it('renamed, are no step of undo, as the maps that follow are not: the history follows too', () => {
-    const ed = tileset()
-    ed.addAnimation('torch')
-    click(ed, 1, 1)
-    ed.renameAnimation('torch', 'flame')
-    ed.undo()
-    expect(ed.tileAnimations).toEqual([{ name: 'flame', frames: [], fps: 8 }])
-    ed.redo()
-    expect(ed.tileAnimations.map((a) => a.name)).toEqual(['flame'])
-  })
-
-  it('are saved one line each with the tileset\'s tiles, and read back', () => {
-    const animations = [{ name: 'torch', fps: 6, frames: [{ column: 0, row: 3 }, { column: 5, row: 0 }] }]
-    const text = serializeTilesetTiles({ boxes: [], layers: [], animations })
-    expect(text).toContain('  "animations": [\n    { "name": "torch", "fps": 6, "frames": [[0, 3], [5, 0]] }\n  ]')
-    expect(parseTilesetTiles(text, 16).animations).toEqual(animations)
   })
 })
 

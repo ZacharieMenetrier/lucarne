@@ -172,7 +172,7 @@ interface FrameState {
   frame: Frame
   camX: number
   camY: number
-  /** The picture's clock, in milliseconds: what animated tiles and placed sprites show. */
+  /** The picture's clock, in milliseconds: what autotiles with frames and placed sprites show. */
   ms: number
   quads: Quads
   /** The text written on the screen, in order, when it is noted (see `writtenText`). */

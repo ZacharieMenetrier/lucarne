@@ -1,5 +1,5 @@
 // The Tiles panel of the World page: one tileset at a time, at the panel's width, to pick from: a
-// block of its tiles, one of its animations, or an autotile, taken whole. What is picked is the
+// block of its tiles, or an autotile, taken whole. What is picked is the
 // pencil's (`World.brush`). The picture fills the panel; the bar under it says which tile the
 // pointer is on, and holds the zoom.
 
@@ -36,7 +36,7 @@ const ZOOM_STEP = 1.25
 
 export class TilePicker {
   readonly root: HTMLElement
-  /** The tileset shown, and its animations. */
+  /** The tileset shown. */
   private readonly list = h('div', { className: 'world-pickers' })
   /** Chooses the tileset shown: a quiet chip in the panel's head. */
   private readonly select: HTMLSelectElement
@@ -145,14 +145,14 @@ export class TilePicker {
     const format = this.world.tilesetFormat(name)
     if (format) {
       const full = fullPiece(format)
-      const view = h('canvas', { width: 32, height: 32, className: 'world-anim-view' })
+      const view = h('canvas', { width: 32, height: 32, className: 'world-auto-view' })
       const c = view.getContext('2d')!
       c.imageSmoothingEnabled = false
       c.drawImage(sheet, full.column * t, full.row * t, t, t, 0, 0, 32, 32)
       const b = this.world.brush
-      this.list.append(h('div', { className: 'world-anims' }, h('button', {
+      this.list.append(h('div', { className: 'world-autos' }, h('button', {
         type: 'button',
-        className: `world-anim${b?.auto && b.tileset === name ? ' active' : ''}`,
+        className: `world-auto${b?.auto && b.tileset === name ? ' active' : ''}`,
         title: format === 'dual' ? `Paint ${name}: the cells painted are ${name}, its edges drawn by themselves` : `Paint ${name}: each cell joins its neighbours`,
         onclick: () => this.world.setBrush({ tileset: name, col: 0, row: 0, w: 1, h: 1, turn: 0, auto: true }),
       }, view, h('span', {}, `${name} (${format === 'dual' ? 'dual grid' : 'lines'})`))))
@@ -242,7 +242,6 @@ export class TilePicker {
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
     this.list.append(view)
-    this.renderAnimations(name)
     this.list.append(this.foot())
     this.fit()
   }
@@ -254,54 +253,6 @@ export class TilePicker {
       this.shown = want
       this.render()
     } else this.drawSheets()
-  }
-
-  /** The palette's animations playing (see `renderAnimations`), stopped when they are drawn anew. */
-  private animationTimer = 0
-
-  /**
-   * A tileset's animations, under its tiles in the palette: each playing, with its name. A
-   * click takes it, and the pencil puts it down, one cell; its tiles stay in the grid above,
-   * to place one by one.
-   */
-  private renderAnimations(tileset: string) {
-    clearInterval(this.animationTimer)
-    const list = this.metaOf(tileset)?.animations?.filter((a) => a.frames.length) ?? []
-    if (!list.length) return
-    const sheet = this.sheet(tileset)
-    if (!sheet) return
-    const t = this.world.tileSize
-    const size = 32
-    const swatches = list.map((a) => {
-      const canvas = h('canvas', { width: size, height: size, className: 'world-anim-view' })
-      const button = h('button', {
-        type: 'button',
-        className: 'world-anim',
-        title: `${a.name}: ${a.frames.length} frames at ${a.fps} per second`,
-        onclick: () => this.world.setBrush({ tileset, col: 0, row: 0, w: 1, h: 1, turn: 0, anim: a.name }),
-      }, canvas, h('span', {}, a.name))
-      return { a, canvas, button }
-    })
-    let last = ''
-    const draw = () => {
-      if (!this.list.isConnected) return
-      const b = this.world.brush
-      const now = performance.now()
-      const key = swatches.map(({ a }) => Math.floor((now * a.fps) / 1000) % a.frames.length).join() + (b?.anim ?? '')
-      if (key === last) return
-      last = key
-      for (const { a, canvas, button } of swatches) {
-        const f = a.frames[Math.floor((now * a.fps) / 1000) % a.frames.length]
-        const ctx = canvas.getContext('2d')!
-        ctx.imageSmoothingEnabled = false
-        ctx.clearRect(0, 0, size, size)
-        ctx.drawImage(sheet, f.column * t, f.row * t, t, t, 0, 0, size, size)
-        button.classList.toggle('active', b?.tileset === tileset && b.anim === a.name)
-      }
-    }
-    draw()
-    this.animationTimer = window.setInterval(draw, 1000 / 30)
-    this.list.append(h('div', { className: 'world-anims', role: 'list', 'aria-label': 'Animations' }, ...swatches.map((s) => s.button)))
   }
 
   /** Sizes the tileset pictures to the panel's whole width at the zoom, then redraws them. The
@@ -352,7 +303,7 @@ export class TilePicker {
       ctx.drawImage(sheet, 0, 0, W, picture)
       // The tiles picked stay bright, the others dim behind them (as Godot's tileset editor does),
       // so the pick shows on any picture.
-      const picked = b && b.tileset === name && b.anim === undefined && !b.auto ? b : null
+      const picked = b && b.tileset === name && !b.auto ? b : null
       if (picked) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'
         ctx.fillRect(0, 0, W, picture)
@@ -405,7 +356,7 @@ export class TilePicker {
     const b = this.world.brush
     const hv = this.hover
     if (hv) this.where.textContent = `Column ${hv.col}, row ${hv.row}`
-    else if (b && b.tileset === name && b.anim === undefined && !b.auto) this.where.textContent = `${b.w} × ${b.h} at ${b.col}, ${b.row}`
+    else if (b && b.tileset === name && !b.auto) this.where.textContent = `${b.w} × ${b.h} at ${b.col}, ${b.row}`
     else this.where.textContent = `${Math.min(MAX_TILESET_COLUMNS, Math.floor(sheet.width / t))} × ${Math.floor(sheet.height / t)} tiles`
   }
 }

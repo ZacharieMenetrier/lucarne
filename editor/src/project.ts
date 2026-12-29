@@ -701,7 +701,6 @@ export class Project {
       const meta = defaultMeta(sheet.width, sheet.height)
       if (tiles?.boxes.length) meta.boxes = tiles.boxes
       if (tiles?.layers.length) meta.layers = tiles.layers
-      if (tiles?.animations) meta.animations = tiles.animations
       return { name, meta, frames: [sheet] }
     }
     if (!png && json === null) throw new Error(`Sprite not found: ${name}`)
@@ -729,14 +728,12 @@ export class Project {
     if (isTileset(sprite.name)) {
       // An autotile's frames side by side, like a sprite's; a plain tileset is one image.
       const sheet = await encodePng(sprite.meta.format ? composeSheet(sprite) : sprite.frames[0])
-      // The JSON only says the tiles' boxes, the tiles on a layer of their own and the
-      // animations: none, no file.
+      // The JSON only says the tiles' boxes and the tiles on a layer of their own: none, no file.
       const boxes = sprite.meta.boxes ?? []
       const layers = sprite.meta.layers ?? []
-      const animations = sprite.meta.animations ?? []
       const format = sprite.meta.format
-      const some = format || boxes.length || layers.length || animations.length
-      return [[png, sheet], [json, some ? encoder.encode(serializeTilesetTiles({ boxes, layers, animations, format, frames: format ? sprite.meta.frames : undefined })) : null]]
+      const some = format || boxes.length || layers.length
+      return [[png, sheet], [json, some ? encoder.encode(serializeTilesetTiles({ boxes, layers, format, frames: format ? sprite.meta.frames : undefined })) : null]]
     }
     return [[png, await encodePng(composeSheet(sprite))], [json, encoder.encode(serializeMeta(sprite.meta))]]
   }

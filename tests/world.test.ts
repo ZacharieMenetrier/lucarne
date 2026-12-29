@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codesAt, eraseCell, holdsAnimation, newMap, paintCell, parseMap, reframe, renameAnimation, repairIds, serializeMap, tileOf, tilesAt, type GameMap, type Tile } from '../editor/src/map'
+import { codesAt, eraseCell, newMap, paintCell, parseMap, reframe, repairIds, serializeMap, tileOf, tilesAt, type GameMap, type Tile } from '../editor/src/map'
 import { tileCode } from '../runtime/tilecodes'
 import { UNDO_BYTES } from '../editor/src/history'
 import { MAX_ZOOM, MIN_ZOOM, openedZoom, steppedZoom } from '../editor/src/viewport'
@@ -99,8 +99,13 @@ describe('map files', () => {
 
   it('read broken cells as empty ones', () => {
     const m = parseMap('a', '{ "width": 3, "height": 1, "tilesets": ["t"], "cells": [[5, 0, 0], [0, -1, 0], [0, 1, 4096]] }')
-    // A row past the tiles' places would read as an animation.
+    // A row past the tiles' places would read as another tileset's.
     expect(tiles(m)).toEqual([null, null, null])
+  })
+
+  it('are refused with an animated tile, which there are no more, saying what to do', () => {
+    const text = '{ "width": 2, "height": 1, "tilesets": ["t"], "cells": [[0, "torch"], [[0, 0, 0], [0, "torch", 4]]] }'
+    expect(() => parseMap('cave', text)).toThrow('it has an animated tile, "torch" of t, and Lucarne has none any more. In maps/cave.json, put a tile in its place')
   })
 
   it('keep their tiles in place in the world when reframed', () => {
@@ -183,43 +188,6 @@ describe('layers on maps', () => {
     w.down(at(0, 0))
     w.up(at(0, 0))
     expect(tilesAt(w.maps.get('a')!, 0, 0)).toEqual([])
-  })
-})
-
-describe('animations on maps', () => {
-  it('are saved by name, turned or not, and renamed on the maps', () => {
-    const m = newMap('a', 0, 0, 2, 1)
-    put(m, 0, { tileset: 't', col: 0, row: 0, anim: 'torch' })
-    put(m, 1, { tileset: 't', col: 0, row: 0, anim: 'torch', turn: 4 })
-    const text = serializeMap(m)
-    expect(text).toContain('    [0, "torch"], [0, "torch", 4]')
-    const back = parseMap('a', text)
-    expect(tiles(back)).toEqual([{ tileset: 't', col: 0, row: 0, anim: 'torch' }, { tileset: 't', col: 0, row: 0, anim: 'torch', turn: 4 }])
-    expect(holdsAnimation(back, 't', 'torch')).toBe(true)
-    expect(renameAnimation(back, 't', 'torch', 'flame')).toBe(true)
-    expect(serializeMap(back)).toContain('    [0, "flame"], [0, "flame", 4]')
-    expect(holdsAnimation(back, 't', 'torch')).toBe(false)
-  })
-
-  it('are put down by the pencil, on their first frame\'s layer, and picked by the eyedropper', () => {
-    const w = world()
-    w.layers = ['ground', 'details']
-    w.tileLayer = (_, col) => (col === 3 ? 1 : 0)
-    w.animationOf = (_, name) => (name === 'torch' ? { name, fps: 8, frames: [{ column: 3, row: 0 }, { column: 4, row: 0 }] } : null)
-    w.addMap(newMap('a', 0, 0, 4, 2))
-    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0 })
-    w.down(at(0, 0))
-    w.up(at(0, 0))
-    w.setBrush({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0, anim: 'torch' })
-    w.down(at(0, 0))
-    w.up(at(0, 0))
-    // Over the ground tile: the torch is on the details layer.
-    expect(tilesAt(w.maps.get('a')!, 0, 0)).toEqual([{ tileset: 't', col: 0, row: 0 }, { tileset: 't', col: 0, row: 0, anim: 'torch' }])
-    w.setBrush(null)
-    w.setTool('picker')
-    w.down(at(0, 0))
-    w.up(at(0, 0))
-    expect(w.brush).toEqual({ tileset: 't', col: 0, row: 0, w: 1, h: 1, turn: 0, anim: 'torch' })
   })
 })
 

@@ -26,8 +26,8 @@ leads (see [Places](actors.md#places-and-links)).
   a dungeon entered again, a house for each player, a bridge that falls.
 - A cell holds **one tile per layer** (see [Layers](#layers)): grass, a flower over it, a roof above
   the actors. Painting a tile replaces the one of its layer in that cell and leaves the others.
-- A tileset may have **animations** (see [Animated tiles](#animated-tiles)), and an autotile tileset plays its
-  frames.
+- A tile does not move, but an [autotile](#autotiles) may have frames: water, lava. Anything else that
+  moves, a torch, a flag, is an animated sprite [placed on the map](world.md#placing-sprites-on-maps).
 
 ```json
 {
@@ -60,7 +60,6 @@ if (t && 'col' in t && t.tileset === 'farm' && t.col === 2) {
   setTile(x, y, { tileset: 'farm', col: 3, row: 0 })      // hoed soil
 }
 setTile(x, y, { tileset: 'house', col: 0, row: 2, turn: 1 })   // a door, turned
-setTile(x, y, { tileset: 'outdoor', animation: 'torch' })
 setTile(x, y, { tileset: 'water' })                      // an autotile
 clearTile(x, y, 'roofs')                                 // the roof's tile there is gone
 ```
@@ -68,8 +67,8 @@ clearTile(x, y, 'roofs')                                 // the roof's tile ther
 - A tile is named as the files name it: its tileset, then its **column and row** there,
   counted from 0 at the top left (they never move: a tileset changes its width and rows from its
   bottom right corner only, and the tiles past a smaller width or height are cut, as the rows
-  of a shorter one are; `tileAt` on a cell that shows the tile gives them too), an **animation** of
-  the tileset by its name, or the tileset alone for its **autotile**. `turn` is how it is laid
+  of a shorter one are; `tileAt` on a cell that shows the tile gives them too), or
+  the tileset alone for its **autotile**. `turn` is how it is laid
   down, as on the World page: quarter turns clockwise (0 to 3), plus 4 when mirrored first.
   `lucarne dev` writes the game's tilesets into its `lucarne/lucarne.d.ts`, so a misspelled
   one is a type error.
@@ -138,8 +137,7 @@ the actors'. A game that made none has one, `main`, and everything is on it.
 
 - **Nothing paints on a layer by choice.** A tile is on the layer its tileset gives it, the
   same in every map, set with the **Layer tool** (U): choose a layer in the tileset's card,
-  then click a tile, or drag over tiles. Painting a tile then puts it on its layer. An
-  animation is on its first frame's. An autotile is on one, all of its tiles, picked in its
+  then click a tile, or drag over tiles. Painting a tile then puts it on its layer. An autotile is on one, all of its tiles, picked in its
   card's **Layer**, as a sprite's.
 - **One layer is the default** (marked with a figure in a tileset's card): what has no layer
   of its own is on it, the actors and most tiles.
@@ -160,31 +158,13 @@ the actors'. A game that made none has one, `main`, and everything is on it.
   one): `"layers": [{ "column": 1, "row": 4, "layer": "roofs" }]`. An older tileset's tiles
   "above the actors" go on a layer `above`, which the editor adds to the game's, on top.
 
-## Animated tiles
-
-A tileset's **animation** is its own thing, named (`torch`, `water`), made of any of its
-tiles in any order (one may come back, to show longer), played at its own speed. Its tiles
-stay tiles: the World page places either.
-
-- **Making one**: the tileset's card, **Animations**, + names it, and the Animation tool takes
-  over: a click on a tile adds it as the next frame. The board marks each tile with its
-  frames' numbers ("2·4": shown second and fourth). The frames panel (A) shows the frames in
-  turn: drag to reorder, duplicate to show one again right after, delete, and the speed (frames
-  per second). The chosen row's trash deletes it (refused while a map holds it); a double click
-  renames it, on every map.
-- **On a map**, every cell of it plays in step, on the game's clock (`time.ms`, as the sprites
-  placed on the maps). It is its first frame in everything but looks: its layer, its walls
-  (walls never move; something whose wall changes, a spike trap, is an actor).
-- `tiles/<name>.json`: `"animations": [{ "name": "torch", "fps": 8, "frames": [[0, 3], [1, 3]] }]`,
-  each frame a tile's column and row.
-
 ## Autotiles
 
 An autotile tileset's tiles are laid out by the map: a cell holds the autotile itself
 (`[tileset]` in the file), and its piece is worked out as it is drawn, from the cells
 around. Its format is chosen in **New tileset** and never changes: it is made at the exact
 size of its template, 4 × 4 tiles (never resized), and the board shows the template faintly
-over it, to draw on. It may have **frames**, side by side like a sprite's (A): every piece
+over it, to draw on. It may have **frames**, side by side like a sprite's, under the board: every piece
 plays them in step, so its edges never tear.
 
 - **Dual grid** (grass, water, sand, floors): a painted cell is "this is grass". Its pieces

@@ -7,7 +7,7 @@ import { parseSettings, screenSize, serializeSettings, settingsError } from '../
 import { input } from '../runtime/input'
 import { setLayers } from '../runtime/layers'
 import { map as mapRect, mapAt, setMaps, type MapData } from '../runtime/maps'
-import { animationCode, autoCode, tileCode, turnMirrored, turnRight, turnedAround, turnedRect } from '../runtime/tilecodes'
+import { autoCode, tileCode, turnMirrored, turnRight, turnedAround, turnedRect } from '../runtime/tilecodes'
 import { inPhase } from '../runtime/phase'
 import { Runner } from '../runtime/runner'
 import { screen, setScreenSize } from '../runtime/screen'
@@ -409,6 +409,21 @@ describe('maps', () => {
     setLayers({ layers: ['main'], defaultLayer: 'main' })
   })
 
+  it('plays an autotile\'s frames, all its pieces in step, by the game\'s clock', () => {
+    const calls = screenAt(16, 16, 1)
+    const m = map('a', 0, 0, 1, 1)
+    m.planes[0][0] = autoCode(0)
+    setMaps(16, [{ name: 'ground', sheet, format: 'lines', durations: [100, 200] }], [m])
+    const shown = (ms: number) => {
+      calls.length = 0
+      paintPicture({ update: 0, ms, camera: { x: 0, y: 0, fx: 0, fy: 0 }, ground: [], actors: [], ui: [], world: '{"copies":[],"removed":[]}', cells: new Map() }, 1)
+      return calls.filter((c) => c[0] === 'image').map((c) => c[1])
+    }
+    // The second frame is one template (4 tiles) to the right.
+    const [first] = shown(0)
+    expect([shown(99), shown(100), shown(299), shown(300)]).toEqual([[first], [Number(first) + 64], [Number(first) + 64], [first]])
+  })
+
   it('an actor\'s header puts it on a layer, and a placed sprite is on its art\'s', () => {
     setLayers({ layers: ['ground', 'main', 'sky'], defaultLayer: 'main' })
     class Bird extends Actor.with({ layer: 'sky' }) {}
@@ -416,35 +431,6 @@ describe('maps', () => {
     expect(spawn(Bird).layer).toBe('sky')
     expect(spawn(Walker).layer).toBe('main')
     expect(() => Actor.with({ layer: 'space' })).toThrow('layer in the header of a class extending Actor: there is no layer "space"')
-    setLayers({ layers: ['main'], defaultLayer: 'main' })
-  })
-
-  it('plays an animation: its frame by the game\'s clock, its layer and walls its first frame\'s', () => {
-    const calls = screenAt(16, 16, 1)
-    setLayers({ layers: ['main', 'roofs'], defaultLayer: 'main' })
-    // The torch, then grass the walker stands on.
-    const m = map('a', 0, 0, 2, 1)
-    m.animations = ['torch']
-    m.planes[0][0] = animationCode(0, 0)
-    const tileset = {
-      name: 'ground', sheet,
-      animations: [{ name: 'torch', frames: [{ column: 2, row: 0 }, { column: 5, row: 1 }], fps: 4 }],
-      boxes: [{ column: 2, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }],
-      layers: [{ column: 2, row: 0, layer: 'roofs' }],
-    }
-    setMaps(16, [tileset], [m])
-    const shown = (ms: number) => {
-      calls.length = 0
-      paintPicture({ update: 0, ms, camera: { x: 0, y: 0, fx: 0, fy: 0 }, ground: [], actors: [], ui: [], world: '{"copies":[],"removed":[]}', cells: new Map() }, 1)
-      return calls.filter((c) => c[0] === 'image' && `${c[1]},${c[2]}` !== '16,32').map((c) => `${c[1]},${c[2]}`)
-    }
-    expect(shown(0)).toEqual(['32,0'])
-    expect(shown(250)).toEqual(['80,16'])
-    expect(shown(500)).toEqual(['32,0'])
-    // Its first frame's box is a wall, whatever frame shows.
-    const walker = spawn(Dot, { x: 24, y: 8 })
-    walker.box = { x: -2, y: -2, width: 4, height: 4 }
-    expect(walker.move(-16, 0)).toBe(false)
     setLayers({ layers: ['main'], defaultLayer: 'main' })
   })
 

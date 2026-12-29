@@ -21,7 +21,7 @@
 
 import { Bitmap, blit, extract } from './bitmap'
 import { readFormat, type AutotileFormat } from '../../runtime/autotiles'
-import { type TileAnimation, type TileBox, type TileCell, type TileLayer } from '../../runtime/maps'
+import { type TileBox, type TileCell, type TileLayer } from '../../runtime/maps'
 import { MAX_TILESET_COLUMNS, MIN_TILESET_COLUMNS } from '../../runtime/tilecodes'
 import type { BoxData } from '../../runtime/sprites'
 import { isLayerName } from '../../runtime/layers'
@@ -30,7 +30,7 @@ import { MAX_ART_SIZE } from '../../server/layout.mjs'
 
 export { MAX_ART_SIZE }
 
-export type { TileAnimation, TileBox, TileCell, TileLayer }
+export type { TileBox, TileCell, TileLayer }
 
 /**
  * A sprite's origin: every sprite has one, its top left until it is moved. That default is
@@ -79,8 +79,6 @@ export interface SpriteMeta {
   /** A tileset's tiles on a layer of their own (tiles/<name>.json), sorted by row then
    * column: the others are on the default layer. */
   layers?: TileLayer[]
-  /** A tileset's animations (tiles/<name>.json), in the order they were made. */
-  animations?: TileAnimation[]
   /** An autotile tileset's format (tiles/<name>.json, see runtime/autotiles.ts): it is then
    * 4 × 4 tiles, its frames side by side like a sprite's. A plain tileset has none. */
   format?: AutotileFormat
@@ -293,18 +291,9 @@ export function composeSheet(sprite: Sprite): Bitmap {
 export interface TilesetTiles {
   boxes: TileBox[]
   layers: TileLayer[]
-  animations?: TileAnimation[]
   /** An autotile's format, and its frames when it has more than one. */
   format?: AutotileFormat
   frames?: FrameMeta[]
-}
-
-/** The speed of a new animation, in frames per second: the frames panel's middle. */
-export const ANIMATION_FPS = 8
-
-/** An animation's name: one word, as maps and code write it (letters, digits, `-`, `_`). */
-export function isAnimationName(name: string) {
-  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)
 }
 
 /**
@@ -351,21 +340,12 @@ export function parseTilesetTiles(text: string, tileSize: number): TilesetTiles 
     const layer = c?.layer
     if (column >= 0 && column < MAX_TILESET_COLUMNS && row >= 0 && typeof layer === 'string' && isLayerName(layer)) layers.set(`${column},${row}`, { column, row, layer })
   }
-  const animations: TileAnimation[] = []
-  for (const a of Array.isArray((raw as { animations?: unknown })?.animations) ? ((raw as { animations: unknown[] }).animations as Record<string, unknown>[]) : []) {
-    const name = a?.name
-    if (typeof name !== 'string' || !isAnimationName(name) || animations.some((x) => x.name === name)) continue
-    const frames = (Array.isArray(a.frames) ? a.frames : []).filter((f): f is [number, number] => Array.isArray(f) && int(f[0]) >= 0 && int(f[0]) < MAX_TILESET_COLUMNS && int(f[1]) >= 0).map(([column, row]) => ({ column, row }))
-    const fps = int(a.fps)
-    animations.push({ name, frames, fps: fps >= 1 && fps <= 60 ? fps : ANIMATION_FPS })
-  }
   const format = readFormat((raw as { format?: unknown })?.format)
   const rawFrames = (raw as { frames?: unknown })?.frames
   const frames = format && Array.isArray(rawFrames) && rawFrames.length > 1 ? (rawFrames as { duration?: unknown }[]).map((f) => ({ duration: positiveInt(f?.duration, 100) })) : undefined
   return {
     boxes: sortTileBoxes([...byTile.values()]),
     layers: sortTileBoxes([...layers.values()]),
-    ...(animations.length && { animations }),
     ...(format && { format }),
     ...(frames && { frames }),
   }
@@ -377,7 +357,7 @@ export function sortTileBoxes<T extends TileCell & { tag?: number }>(boxes: T[])
 }
 
 /** tiles/<name>.json: one line per box or tile, for clean Git diffs; a list only when it has some. */
-export function serializeTilesetTiles({ boxes, layers, animations = [], format, frames }: TilesetTiles): string {
+export function serializeTilesetTiles({ boxes, layers, format, frames }: TilesetTiles): string {
   const box = (b: TileBox) =>
     `    { "column": ${b.column}, "row": ${b.row}, "tag": ${b.tag}, "x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height} }`
   const cell = (c: TileLayer) => `    { "column": ${c.column}, "row": ${c.row}, "layer": ${JSON.stringify(c.layer)} }`
@@ -386,8 +366,6 @@ export function serializeTilesetTiles({ boxes, layers, animations = [], format, 
   if (format && frames && frames.length > 1) lists.push(`  "frames": [${frames.map((f) => `{ "duration": ${f.duration} }`).join(', ')}]`)
   if (boxes.length) lists.push(['  "boxes": [', sortTileBoxes([...boxes]).map(box).join(',\n'), '  ]'].join('\n'))
   if (layers.length) lists.push(['  "layers": [', sortTileBoxes([...layers]).map(cell).join(',\n'), '  ]'].join('\n'))
-  const animation = (a: TileAnimation) => `    { "name": ${JSON.stringify(a.name)}, "fps": ${a.fps}, "frames": [${a.frames.map((f) => `[${f.column}, ${f.row}]`).join(', ')}] }`
-  if (animations.length) lists.push(['  "animations": [', animations.map(animation).join(',\n'), '  ]'].join('\n'))
   return ['{', '  "version": 1,', lists.join(',\n'), '}', ''].join('\n')
 }
 

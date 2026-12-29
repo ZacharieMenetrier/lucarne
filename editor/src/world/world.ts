@@ -45,10 +45,10 @@ import { Layout, resizeRect, type Corner, boundsOf } from '../layout'
 import { History } from '../history'
 import { sameValue } from '../actors'
 import { isPlace, type Place } from '../../../runtime/values'
-import { holdsAutoIn, type TileAnimation } from '../../../runtime/maps'
+import { holdsAutoIn } from '../../../runtime/maps'
 import { MIRRORED, turnMirrored, turnRight, turnedAround, type Turn } from '../../../runtime/tilecodes'
 import type { AutotileFormat } from '../../../runtime/autotiles'
-import { cloneMap, clonePlacement, eraseCell, holdsAnimation, holdsSprite, insideMap, newActorId, paintCells, reframe, renameActor, renameAnimation, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from '../map'
+import { cloneMap, clonePlacement, eraseCell, holdsSprite, insideMap, newActorId, paintCells, reframe, renameActor, renameSprite, renameTileset, sameCells, tilesAt, tilesetsOf, type GameMap, type Placement, type SpritePlacement, type Tile } from '../map'
 
 /** What reacts on the maps, and what the panel beside them shows. */
 export type WorldMode = 'maps' | 'tiles' | 'objects'
@@ -147,8 +147,6 @@ export interface Brush {
   w: number
   h: number
   turn: Turn
-  /** An animation of the tileset instead, by its name: one cell (`w`, `h` 1). */
-  anim?: string
   /** The tileset's autotile instead (see runtime/autotiles.ts): one cell. */
   auto?: true
 }
@@ -224,8 +222,6 @@ export class World extends Model {
   /** The layer of a tileset's tile, by its place from the bottom, as the tileset on the board
    * says now (the page knows the board): painting puts it there, the view draws it there. */
   tileLayer: (tileset: string, col: number, row: number) => number = () => this.defaultLayer
-  /** An animation of a tileset, as the tileset on the board says now (the page knows the board), or null when it has none of that name. */
-  animationOf: (tileset: string, name: string) => TileAnimation | null = () => null
   /** A tileset's autotile format, or null for a plain one (the page knows the board; see runtime/autotiles.ts). */
   tilesetFormat: (tileset: string) => AutotileFormat | null = () => null
   /** How many frames a tileset has: an autotile may have more than one, played in step. */
@@ -1359,26 +1355,6 @@ export class World extends Model {
     return changed
   }
 
-  /** An animation of a tileset was renamed: every map follows (undo keeps working). Returns the maps changed. */
-  renameAnimation(tileset: string, from: string, to: string): string[] {
-    const changed: string[] = []
-    for (const m of this.maps.values()) if (renameAnimation(m, tileset, from, to)) changed.push(m.name)
-    this.history.rewrite((c) => {
-      for (const m of c.maps) {
-        renameAnimation(m.before, tileset, from, to)
-        renameAnimation(m.after, tileset, from, to)
-      }
-      return c
-    })
-    this.emit()
-    return changed
-  }
-
-  /** The maps that hold an animation of a tileset (it cannot be deleted then). */
-  mapsHolding(tileset: string, name: string): string[] {
-    return [...this.maps.values()].filter((m) => holdsAnimation(m, tileset, name)).map((m) => m.name).sort()
-  }
-
   /** A tileset was renamed: every map follows (undo keeps working). Returns the maps changed. */
   renameTileset(from: string, to: string): string[] {
     const changed: string[] = []
@@ -1481,7 +1457,7 @@ export class World extends Model {
           at = { x: h - 1 - at.y, y: at.x }
           ;[w, h] = [h, w]
         }
-        const tile: Tile = b.auto ? { tileset: b.tileset, col: 0, row: 0, auto: true } : b.anim !== undefined ? { tileset: b.tileset, col: 0, row: 0, anim: b.anim } : { tileset: b.tileset, col: b.col + x, row: b.row + y }
+        const tile: Tile = b.auto ? { tileset: b.tileset, col: 0, row: 0, auto: true } : { tileset: b.tileset, col: b.col + x, row: b.row + y }
         // An autotile never turns: its pieces say which way it goes.
         if (b.turn && !b.auto) tile.turn = b.turn
         out.push([{ x: c.x + at.x, y: c.y + at.y }, tile])
@@ -1557,7 +1533,7 @@ export class World extends Model {
     const depth = again && tiles.length ? (this.picked!.depth + 1) % tiles.length : 0
     this.picked = name ? { name, x: c.x, y: c.y, depth } : null
     const t = tiles[depth]
-    if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0, ...(t.anim !== undefined && { anim: t.anim }), ...(t.auto && { auto: true as const }) })
+    if (t) this.setBrush({ tileset: t.tileset, col: t.col, row: t.row, w: 1, h: 1, turn: t.turn ?? 0, ...(t.auto && { auto: true as const }) })
   }
 
   /**
@@ -1585,13 +1561,8 @@ export class World extends Model {
     return holdsAutoIn((other && this.maps.get(other)) || from, tileset, cx, cy)
   }
 
-  /** The layer a tile is drawn on: its place from the bottom (see `tileLayer`). An animation is
-   * on its first frame's. */
-  layerOf = (tile: Tile) => {
-    if (tile.anim === undefined) return this.tileLayer(tile.tileset, tile.col, tile.row)
-    const first = this.animationOf(tile.tileset, tile.anim)?.frames[0]
-    return first ? this.tileLayer(tile.tileset, first.column, first.row) : this.defaultLayer
-  }
+  /** The layer a tile is drawn on: its place from the bottom (see `tileLayer`). */
+  layerOf = (tile: Tile) => this.tileLayer(tile.tileset, tile.col, tile.row)
 
   /** Chooses what the eraser takes away in the Tiles mode: a layer's place from the bottom, or every layer (null). */
   setEraseLayer(layer: number | null) {
@@ -1872,8 +1843,6 @@ export class World extends Model {
   private paintRectangle(map: GameMap, { before, start, end }: Extract<Drag, { kind: 'rect' }>) {
     // Only the cells: the actors and sprites stay the very objects selected.
     map.tilesets = [...before.tilesets]
-    if (before.animations) map.animations = [...before.animations]
-    else delete map.animations
     map.planes = before.planes.map((p) => p.slice())
     paintCells(map, this.repeatBrush(cellsIn(rectBetweenCells(start, end)), start, this.stampAt(start)), this.layerOf)
   }

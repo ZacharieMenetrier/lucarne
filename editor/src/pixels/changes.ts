@@ -2,7 +2,7 @@
 // what is done with any of them (editor.ts makes them and applies them).
 
 import type { Bitmap, Point, Rect } from '../bitmap'
-import type { FramePoints, SpriteBox, SpriteMeta, TileAnimation, TileBox, TileLayer } from '../sprite'
+import type { FramePoints, SpriteBox, SpriteMeta, TileBox, TileLayer } from '../sprite'
 
 /** Frame list of a sprite, for undoing changes to its structure. */
 export interface FrameState {
@@ -44,7 +44,6 @@ export type Change =
   | { kind: 'tileBoxes'; name: string; before: TileBox[]; after: TileBox[] }
   | { kind: 'tileLayers'; name: string; before: TileLayer[]; after: TileLayer[] }
   | { kind: 'spriteLayer'; name: string; before: string | undefined; after: string | undefined }
-  | { kind: 'tileAnimations'; name: string; before: TileAnimation[]; after: TileAnimation[] }
   | { kind: 'spriteBoxes'; name: string; before: (SpriteBox[] | undefined)[]; after: (SpriteBox[] | undefined)[] }
   | { kind: 'placeable'; name: string; after: boolean }
   | { kind: 'characters'; name: string; before: string; after: string }
@@ -92,8 +91,6 @@ export function changeBytes(c: Change): number {
     case 'frames':
     case 'sprite':
       return 100 + pixels(c.before.frames) + pixels(c.after.frames)
-    case 'tileAnimations':
-      return 100 * (1 + c.before.length + c.after.length) + 20 * [...c.before, ...c.after].reduce((n, a) => n + a.frames.length, 0)
     case 'tileBoxes':
     case 'tileLayers':
       return 100 * (1 + c.before.length + c.after.length)

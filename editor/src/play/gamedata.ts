@@ -116,7 +116,7 @@ function loadTilesets(project: Project, items: [string, SpriteFiles][]): Promise
       const format = sprite.meta.format
       // An autotile's frames side by side, played in step (see runtime/autotiles.ts).
       const sheet = toCanvas(format ? composeSheet(sprite) : sprite.frames[0])
-      return { name: tilesetName(name), sheet, boxes: sprite.meta.boxes, layers: sprite.meta.layers, animations: sprite.meta.animations, ...(format && { format, durations: sprite.meta.frames.map((f) => f.duration) }) }
+      return { name: tilesetName(name), sheet, boxes: sprite.meta.boxes, layers: sprite.meta.layers, ...(format && { format, durations: sprite.meta.frames.map((f) => f.duration) }) }
     }),
   )
 }

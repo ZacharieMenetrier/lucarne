@@ -201,11 +201,12 @@ and the base shaders are each game's own, and never in an item.
 | Symmetry, for the pencil and the eraser | Y | tool options |
 | The pencil puts down the color, or shades darker or lighter | D: shading or the color again; ⌥ while drawing: shading the other way | tool options |
 | Line, rectangle, ellipse | L, R, C; ⇧R, ⇧C filled (⇧ while dragging: snap angle, square, circle) | toolbar; outline or filled in the tool options |
-| Onion skin, while the animation panel is open | N (opens the panel) | animation panel |
+| The frame before, after (⇧: moves the frame there) | , and . | under the board |
+| Play or pause the animation, on the board | Enter | under the board |
+| Onion skin | N | under the board |
 | Origin, on a sprite (its top left until moved): click a pixel | O | its card |
 | A box, chosen in its card's Boxes: on a sprite, drag to draw it on the frame shown; on a tileset, click a tile to cover it, drag to draw part of it; click in a box to take it off | | its card |
 | A layer, chosen in a tileset's card: click a tile to put it on that layer, drag to do the same to every tile crossed (an autotile is on one, all of its tiles: its card's Layer) | U | its card |
-| An animation, chosen in a tileset's card: click a tile to add it as the next frame | | its card |
 | Select | M; drag inside to move, ⌥ + drag to copy | selection bar |
 | Delete the sprites selected in the list (no pixels selected) | Delete | a row's menu |
 | Move a sprite on the board | V, then drag it | same |
@@ -263,9 +264,14 @@ hand can be set to, so most tools show none:
 - The rectangle and the **ellipse** draw their outline or filled. While dragging, their
   size shows above the pointer: an exact circle without ⇧, on a touch screen.
 
-**Onion skin**, beside the speed in the animation panel, shows the frame before (the last
-one, under the first), faint, under the frame drawn, while the panel is open: closed, the
-image is drawn as it is.
+**The animation panel**, under the board, shows the frames of the sprite being drawn, in order, on the board's color:
+click one to draw in it, drag one to move it (the others slide aside). At its right, **+** adds a
+blank frame after the one drawn, then come duplicate and delete. **Play** plays the sprite where
+it is, on the board, until you draw; at the left are its speed (frames per second) and **onion
+skin**: the frame before (the last one, under the first), faint, under the frame drawn. The panel
+is there for every sprite, with one frame too. A sprite is one animation: a hero has `hero-idle`
+and `hero-walk`, a sprite each. An [autotile](maps.md#autotiles) has frames too; a plain tileset
+and a font have none.
 
 The brush sizes and onion skin are kept by the browser; symmetry is off when the editor opens.
 
@@ -316,24 +322,20 @@ groups cannot have the same name.
 
 **Tilesets** sit on the board and are drawn like
 sprites, with their tile grid shown; a plain one is 4 to 32 tiles wide: its columns and rows change
-from its bottom right corner (its tiles keep their column and row, and those past a smaller size are cut), and it has no frames; its picture fills the panel and scrolls with two fingers or the wheel; a pinch or ⌘, ⌥ or Ctrl + wheel zooms it, as do the − and + at the bottom of the panel, where the bar also says which tile the pointer is on, or the tiles picked (its animations are
-its own, see [Animated tiles](maps.md#animated-tiles)); an autotile is 4 × 4 tiles, its template shown faintly over
+from its bottom right corner (its tiles keep their column and row, and those past a smaller size are cut), and it has no frames; its picture fills the panel and scrolls with two fingers or the wheel; a pinch or ⌘, ⌥ or Ctrl + wheel zooms it, as do the − and + at the bottom of the panel, where the bar also says which tile the pointer is on, or the tiles picked; an autotile is 4 × 4 tiles, its template shown faintly over
 it, never resized, and may have frames (see [Autotiles](maps.md#autotiles)). While a box is chosen, the tiles'
 boxes and the boxes of each sprite's frame shown appear in their tag's color, hatched for
 the one being drawn, outlined for the others; with the Layer tool, the tiles on a layer of
 their own are marked with its place from the bottom, those on the layer chosen tinted in
-blue; with the Animation tool, the tiles of the animation chosen are marked with their
-frames' numbers.
+blue.
 
 **The image's card**, on the right under the palette, shows the image being
-drawn as a sheet: its name and size, then its settings, a row each: **Animation**, a toggle
-button that shows or hides the panel of its frames and their speed under the canvas (A),
-saying how many frames there are; a sprite's **Origin**, where it is (X and Y) and a button that
+drawn as a sheet: its name and size, then its settings, a row each: a sprite's **Origin**, where it is (X and Y) and a button that
 takes the Origin tool to click it on the sprite (O); its **Place on maps** switch, and once
 placed on maps its **Layer**, picked from the game's. Then
 what is placed on it, a section each, marked as the board marks it: a sprite's **Points**, a
-tileset's **Layers** (U, made on the Settings page) and **Animations**, and
-every image's **Boxes** (see [Points](drawing.md#points), [Layers](maps.md#layers), [Animated tiles](maps.md#animated-tiles), [Boxes and tags](boxes.md#boxes-and-tags)). A row
+tileset's **Layers** (U, made on the Settings page), and
+every image's **Boxes** (see [Points](drawing.md#points), [Layers](maps.md#layers), [Boxes and tags](boxes.md#boxes-and-tags)). A row
 chooses what it places and the tool with it. A font has no card. Opening another kind of image while one of these tools is
 in use gives the pencil back.
 

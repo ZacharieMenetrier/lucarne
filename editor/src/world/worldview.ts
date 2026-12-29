@@ -4,7 +4,7 @@
 // them, among the actors by y, the block of tiles, the sprite or the actor about to be placed, the frame of one screen of the game, and the links: an arrow
 // from an actor to where its place variable leads (see `Link` in world.ts).
 
-import { AUTO, TILE_STRIDE, codeAnimation, codeIndex, codeTileset, codeTurn } from '../../../runtime/tilecodes'
+import { AUTO, TILE_STRIDE, codeIndex, codeTileset, codeTurn } from '../../../runtime/tilecodes'
 import { eachDualPart, linesMask, linesPiece } from '../../../runtime/autotiles'
 import { drawTurned } from '../../../runtime/canvas'
 import { paintCallsOn, type Gizmos } from '../../../runtime/pictures'
@@ -61,11 +61,11 @@ export class WorldView extends Viewport {
     this.requestRender()
   }
 
-  /** The last picture showed an animation: it is drawn again soon, to play (see `drawTiles`). */
+  /** The last picture showed an autotile with frames: it is drawn again soon, to play (see `drawTiles`). */
   private animated = false
   private replay = 0
 
-  /** Draws again in a moment while animations are on screen, as long as the page shows. */
+  /** Draws again in a moment while one is on screen, as long as the page shows. */
   private playOn() {
     if (!this.animated || this.replay || !this.canvas.isConnected || this.canvas.offsetParent === null) return
     this.replay = window.setTimeout(() => {
@@ -246,7 +246,7 @@ export class WorldView extends Viewport {
         for (const [cell, tile] of world.stampAt(c)) {
           if (cell.x < map.x || cell.y < map.y || cell.x >= map.x + map.width || cell.y >= map.y + map.height) continue
           // An autotile shows as the maps under it, drawn as if it were there (see `autoPreview`).
-          const at = tile.auto ? null : tile.anim !== undefined ? this.animationTile(tile.tileset, tile.anim) : { column: tile.col, row: tile.row }
+          const at = tile.auto ? null : { column: tile.col, row: tile.row }
           if (at) drawTurned(ctx, sheet, at.column * t, at.row * t, t, t, this.ox + cell.x * tz, this.oy + cell.y * tz, tz, tz, tile.turn ?? 0)
         }
         ctx.globalAlpha = 1
@@ -449,7 +449,6 @@ export class WorldView extends Viewport {
           const sheet = code ? sheets[codeTileset(code)] : null
           if (!sheet) continue
           const tileset = map.tilesets[codeTileset(code)]
-          const k = codeAnimation(code)
           let tx: number
           let ty: number
           if (codeIndex(code) === AUTO) {
@@ -458,14 +457,6 @@ export class WorldView extends Viewport {
             const p = this.linesPieceAt(map, tileset, map.x + col, map.y + row, preview)
             tx = p.column
             ty = p.row
-          } else if (k >= 0) {
-            // An animation plays, on its first frame's layer.
-            const a = world.animationOf(tileset, map.animations?.[k] ?? '')
-            const shown = a && this.animationTile(tileset, a.name)
-            if (!a || !shown) continue
-            if (world.tileLayer(tileset, a.frames[0].column, a.frames[0].row) !== layer) continue
-            tx = shown.column
-            ty = shown.row
           } else {
             const i = codeIndex(code)
             tx = i % TILE_STRIDE
@@ -507,14 +498,6 @@ export class WorldView extends Viewport {
     eachDualPart(map, map.x + c0, map.y + r0, map.x + c1, map.y + r1, t, holds, (sx, sy, w, h, px, py) =>
       ctx.drawImage(sheet, sx, sy, w, h, x + (px - map.x * t) * z, y + (py - map.y * t) * z, w * z, h * z),
     )
-  }
-
-  /** The tile an animation of a tileset shows now (playing on the page's clock), or null when it has no frame. */
-  animationTile(tileset: string, name: string): { column: number; row: number } | null {
-    const a = this.world.animationOf(tileset, name)
-    if (!a?.frames.length) return null
-    if (a.frames.length > 1) this.animated = true
-    return a.frames[Math.floor((performance.now() * a.fps) / 1000) % a.frames.length]
   }
 
   /**

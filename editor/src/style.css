@@ -1568,14 +1568,14 @@ input[type='checkbox'] {
 
 /* --- Animation panel (bottom) ---------------------------------------------- */
 
-/* The frames of an animation: docked under the board. */
+/* The frames of an animation, docked under the board: pictures on the board's color and quiet
+   icons, no boxes. The one mark is the white ring of the frame drawn, as the palette's color. */
 #frames {
   grid-area: frames;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px 10px;
+  padding: 8px 0 10px;
   background: var(--panel);
   border-top: 1px solid var(--line);
 }
@@ -1586,7 +1586,7 @@ input[type='checkbox'] {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 6px;
+  padding: 0 10px 0 16px;
 }
 .bar-side {
   display: flex;
@@ -1595,72 +1595,117 @@ input[type='checkbox'] {
 }
 .bar-side.end {
   justify-content: flex-end;
-  gap: 6px;
+  gap: 2px;
 }
+.frames-bar button.icon-btn {
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--radius-float-in);
+  transition: color 0.12s, background-color 0.12s;
+}
+.frames-bar button.icon-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.frames-bar button.icon-btn.active {
+  color: #fff;
+  background: var(--panel-2);
+}
+.frames-bar button.icon-btn.danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+.frames-bar #play {
+  color: var(--text);
+}
+.frames-bar #play svg {
+  width: 22px;
+  height: 22px;
+}
+/* Room around the frames for the ring: the strip scrolls, and cuts what sticks out. */
 #frame-strip {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+  padding: 8px 16px 0;
   overflow-x: auto;
-  padding-bottom: 4px;
+  scrollbar-width: none;
 }
 .frame {
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 6px;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  gap: 7px;
+  scroll-margin: 0 16px;
+  color: var(--muted);
   cursor: pointer;
-}
-.frame.active {
-  border-color: var(--accent);
-}
-/* Stays inside the frame's own box: the strip scrolls, so anything outside gets cropped. */
-.frame.playing {
-  border-color: rgba(255, 205, 117, 0.55);
-  background: rgba(255, 205, 117, 0.1);
-}
-/* Linked copies: a frame with one gets a dot by its number; one without dims. */
-.frame.linked .frame-meta::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.frame.unlinked {
-  opacity: 0.35;
+  touch-action: none;
 }
 .frame-view {
   display: grid;
   place-items: center;
   width: 64px;
   height: 64px;
-  background: var(--stage-bg);
+  border-radius: 4px;
+  background: var(--board, var(--stage-bg));
+  /* Its edge on a dark board, as dark as the panel. */
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+  transition: box-shadow 0.12s;
 }
 .frame-view .thumb {
   background: none;
+}
+.frame:hover .frame-view {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--muted);
+}
+/* The frame the board shows while it plays: a thinner ring than the one drawn. */
+.frame.playing .frame-view {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--text);
+  transition: none;
+}
+.frame.active .frame-view {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+}
+.frame.active,
+.frame.playing {
+  color: var(--text);
 }
 .frame-meta {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.frame-meta input {
-  width: 52px;
-  padding: 2px 4px;
-  font: inherit;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  -webkit-user-select: text;
-  user-select: text;
+/* Linked copies: a frame with one gets a dot by its number; one without dims. */
+.frame.linked .frame-meta::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.frame.unlinked {
+  opacity: 0.35;
+}
+#frame-strip.reordering .frame {
+  transition: transform 150ms ease;
+}
+/* Dragged: a ghost follows the pointer, and its place stays empty between the others. */
+.frame.dragging {
+  opacity: 0;
+}
+.frame-ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  transform: translateY(-4px) scale(1.06);
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45));
+  cursor: grabbing;
 }
 
 button.icon-btn {
@@ -1681,42 +1726,19 @@ button.icon-btn[hidden] {
 .fps {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   font-size: 12px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .fps input {
-  width: 108px;
+  --thumb: 12px;
+  width: 96px;
 }
-.fps input:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.fps output {
-  min-width: 2ch;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.frame {
-  position: relative;
-  touch-action: none;
-}
-#frame-strip.reordering .frame {
-  transition: transform 150ms ease;
-}
-.frame.dragging {
-  opacity: 0.35;
-  border-style: dashed;
-}
-.frame-ghost {
-  position: fixed;
-  z-index: 50;
-  pointer-events: none;
-  transform: translateY(-6px) scale(1.06);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
-  border-color: var(--accent);
-  cursor: grabbing;
+/* As wide for one digit as for two: the button after it does not move. */
+.fps span {
+  min-width: 38px;
 }
 
 /* Eyedropper loupe, above the finger during a long press. */
@@ -2666,7 +2688,7 @@ label.card-prop .switch {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* What the row's thing is, quiet, at its end: the default layer, an animation's frames. */
+/* What the row's thing is, quiet, at its end: the default layer. */
 .card-point-value {
   flex: none;
   font-size: 11px;
@@ -2702,18 +2724,6 @@ label.card-prop .switch {
 .card-mark-layer {
   border-radius: 2px;
   background: var(--accent);
-}
-/* An animation: two tiles, one behind the other. */
-.card-mark-anim {
-  border-radius: 1px;
-  background: var(--accent);
-  box-shadow: 2px -2px 0 -0.5px var(--panel), 2px -2px 0 0 var(--accent);
-}
-.frame-hint {
-  align-self: center;
-  padding: 0 12px;
-  color: var(--muted);
-  font-size: 13px;
 }
 /* The default layer's: what has no layer of its own (the actors, most tiles) is on it. */
 .card-mark-default {
@@ -2904,7 +2914,7 @@ label.card-prop .switch {
   display: flex;
   flex-direction: column;
 }
-.world-anims {
+.world-autos {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -2912,14 +2922,14 @@ label.card-prop .switch {
   border-top: 1px solid var(--line);
   flex: none;
 }
-.world-anim {
+.world-auto {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 2px 8px 2px 2px;
   font-size: 13px;
 }
-.world-anim-view {
+.world-auto-view {
   width: 32px;
   height: 32px;
   image-rendering: pixelated;

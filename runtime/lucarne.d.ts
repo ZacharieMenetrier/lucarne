@@ -1104,8 +1104,8 @@ interface Frame {
  */
 type Tileset = string;
 /**
- * A tile as the game names it: a tile of a tileset by its column and row there, an animation
- * of the tileset by its name, or the tileset alone for its autotile (Dual grid, Lines). `turn`
+ * A tile as the game names it: a tile of a tileset by its column and row there, or the
+ * tileset alone for its autotile (Dual grid, Lines). `turn`
  * is how it is laid down, as on the World page: its quarter turns clockwise (0 to 3), plus 4
  * when it is mirrored left to right first; 0 if left out.
  */
@@ -1113,10 +1113,6 @@ type Tile = {
   tileset: Tileset;
   col: number;
   row: number;
-  turn?: number;
-} | {
-  tileset: Tileset;
-  animation: string;
   turn?: number;
 } | {
   tileset: Tileset;
@@ -1128,7 +1124,6 @@ type Tile = {
  *
  *   setTile(x, y, { tileset: 'farm', col: 3, row: 0 })              // hoed soil
  *   setTile(x, y, { tileset: 'house', col: 0, row: 2, turn: 1 })    // a door, turned
- *   setTile(x, y, { tileset: 'outdoor', animation: 'torch' })
  *   setTile(x, y, { tileset: 'water' })                             // an autotile
  *
  * Throws outside every map, and for a tile its tileset does not have.

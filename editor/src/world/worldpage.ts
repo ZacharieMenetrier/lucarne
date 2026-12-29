@@ -277,7 +277,6 @@ export class WorldPage {
       const meta = this.app.editor.sprites.get(tilesetKey(name))?.sprite.meta
       return meta?.format ? meta.frames.length : 1
     }
-    this.world.animationOf = (tileset, name) => this.app.editor.sprites.get(tilesetKey(tileset))?.sprite.meta.animations?.find((a) => a.name === name) ?? null
     this.world.actorLayer = (actor) => this.layerPlace(this.byName.get(actor)?.layer ?? undefined)
     this.world.spriteLayer = (name) => this.layerPlace(isStill(name) ? undefined : this.app.editor.sprites.get(name)?.sprite.meta.layer)
     this.takeLayers()
@@ -318,10 +317,6 @@ export class WorldPage {
       const changed = isTileset(from) ? this.world.renameTileset(tilesetName(from), tilesetName(to)) : this.world.renameSprite(from, to)
       for (const name of changed) this.autosave.edited(name)
       await this.flush()
-    }
-    app.editor.animationUsers = (tileset, name) => this.world.mapsHolding(tileset, name)
-    app.editor.onAnimationRenamed = (tileset, from, to) => {
-      for (const name of this.world.renameAnimation(tileset, from, to)) this.autosave.edited(name)
     }
     session.onSave(() => this.flush())
     // Another app changed the game folder (an AI, git): its maps are read again.
@@ -915,10 +910,10 @@ export class WorldPage {
     const ctx = canvas.getContext('2d')!
     ctx.imageSmoothingEnabled = false
     for (const [cell, tile] of w.stampAt({ x: 0, y: 0 })) {
-      // An animation shows its first frame, an autotile its full piece.
+      // An autotile shows its full piece.
       const format = tile.auto ? w.tilesetFormat(tile.tileset) : null
-      const at = format ? fullPiece(format) : tile.anim !== undefined ? w.animationOf(tile.tileset, tile.anim)?.frames[0] : { column: tile.col, row: tile.row }
-      if (at) drawTurned(ctx, sheet, at.column * t, at.row * t, t, t, cell.x * t * k, cell.y * t * k, t * k, t * k, tile.turn ?? 0)
+      const at = format ? fullPiece(format) : { column: tile.col, row: tile.row }
+      drawTurned(ctx, sheet, at.column * t, at.row * t, t, t, cell.x * t * k, cell.y * t * k, t * k, t * k, tile.turn ?? 0)
     }
   }
 

@@ -282,25 +282,6 @@ export class View extends Viewport {
       }
     }
 
-    // The animation chosen (Animation tool only): each of its tiles marked with its frames'
-    // numbers, in turn ("2·4": shown second and fourth), tinted.
-    if (tool === 'animation' && editor.active && isTileset(editor.active)) {
-      const a = editor.chosenAnimation
-      const v = visible.find((x) => x.name === editor.active)
-      if (a && v) {
-        const t = editor.tileSize * z
-        const byTile = new Map<string, number[]>()
-        a.frames.forEach((f, i) => {
-          const k = `${f.column},${f.row}`
-          byTile.set(k, [...(byTile.get(k) ?? []), i + 1])
-        })
-        for (const [k, frames] of byTile) {
-          const [column, row] = k.split(',').map(Number)
-          markLayer(ctx, v.x + column * t, v.y + row * t, t, lw, frames.join('·'), true)
-        }
-      }
-    }
-
     // Resize handles at the corners of every sprite (Move tool)
     if (tool === 'move') this.drawHandles([...[...editor.groups.keys()].map(groupKey), ...visible.map((v) => v.name)], editor.draggedGroup ?? editor.active, editor.resizeCorner, ink)
 

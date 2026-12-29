@@ -98,9 +98,9 @@ export abstract class Viewport {
     // A hidden canvas has no size: nothing to frame yet.
     if (w === 0 || h === 0) return
     const first = this.canvas.width === 300 && this.canvas.height === 150
-    // Keep the center in place.
+    // Keep the center in place from side to side, and the top: what comes under the canvas (the
+    // frames of a sprite, on the Pixels page) takes its room without moving what is drawn on.
     this.ox += (w - this.canvas.width) / 2
-    this.oy += (h - this.canvas.height) / 2
     this.canvas.width = w
     this.canvas.height = h
     if (first) this.fit()
@@ -282,7 +282,7 @@ const LAYER = '#41a6f6'
  * right, and with `tint` (the layer the Layer tool puts tiles on), the tile tinted and outlined,
  * so the art still shows. `lw` is a line's width.
  */
-export function markLayer(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, lw: number, place: number | string, tint: boolean) {
+export function markLayer(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, lw: number, place: number, tint: boolean) {
   if (tint) {
     ctx.fillStyle = 'rgba(65, 166, 246, 0.28)'
     ctx.fillRect(x, y, size, size)
@@ -294,7 +294,6 @@ export function markLayer(ctx: CanvasRenderingContext2D, x: number, y: number, s
   const s = Math.round(Math.min(size * 0.36, 13 * lw))
   const text = String(place)
   ctx.font = `600 ${Math.round(s * 0.75)}px system-ui, sans-serif`
-  // As wide as its text needs: an animation's frames on one tile read "2·4".
   const w = Math.min(size - 4 * lw, Math.max(s, Math.ceil(ctx.measureText(text).width) + 4 * lw))
   const right = x + size - 2 * lw
   const top = y + 2 * lw

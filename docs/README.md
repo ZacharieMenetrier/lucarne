@@ -71,7 +71,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [plugins.md](plugins.md) | Tools with a tab of their own in the editor: adding one, making one |
 | [drawing.md](drawing.md) | Sprites, animations, points, shaders on what is drawn, shadows, the camera |
 | [rendering.md](rendering.md) | How a frame reaches the screen: the pipeline, shaders, a game's own `render.ts` (targets, passes, the camera, palette shadows) |
-| [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, animated tiles, autotiles, and their files |
+| [maps.md](maps.md) | Maps, changing tiles, adding and removing maps, layers, autotiles, and their files |
 | [world.md](world.md) | The World page, placing actors and sprites on maps, ids |
 | [boxes.md](boxes.md) | Boxes and tags, walls and the collision matrix, hits and hurts |
 | [input.md](input.md) | Buttons, devices, pointers and touch, rumble |

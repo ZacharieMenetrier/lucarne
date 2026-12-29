@@ -1173,13 +1173,12 @@ describe('maps removed', () => {
 
 describe('changing tiles', () => {
   class Dot extends Actor.with({ box: { x: -2, y: -2, width: 4, height: 4 } }) {}
-  // farm: (0, 0) grass, (1, 0) a rock (a wall), (0, 1) a roof; a torch of (2, 0) and (3, 0).
+  // farm: (0, 0) grass, (1, 0) a rock (a wall), (0, 1) a roof.
   // water: a Lines autotile.
   const farm: TilesetData = {
     name: 'farm', sheet: { width: 128, height: 32 } as unknown as CanvasImageSource,
     boxes: [{ column: 1, row: 0, tag: 0, x: 0, y: 0, width: 16, height: 16 }],
     layers: [{ column: 0, row: 1, layer: 'roofs' }],
-    animations: [{ name: 'torch', frames: [{ column: 2, row: 0 }, { column: 3, row: 0 }], fps: 4 }],
   }
   const water: TilesetData = { name: 'water', sheet: { height: 64 } as unknown as CanvasImageSource, format: 'lines' }
   const data = (): GameData => {
@@ -1200,10 +1199,9 @@ describe('changing tiles', () => {
     expect(tileAt(15, 15, 'main')).toEqual({ tileset: 'farm', col: 2, row: 1, turn: 5 })
     clearTile(8, 8, 'roofs')
     expect([tileAt(8, 8, 'roofs'), tileAt(8, 8, 'main')?.tileset]).toEqual([null, 'farm'])
-    // An animation, an autotile of a tileset the map had not.
-    setTile(24, 8, { tileset: 'farm', animation: 'torch' })
+    // An autotile of a tileset the map had not.
     setTile(40, 8, { tileset: 'water' })
-    expect([tileAt(24, 8, 'main'), tileAt(40, 8, 'main')]).toEqual([{ tileset: 'farm', animation: 'torch', turn: 0 }, { tileset: 'water' }])
+    expect(tileAt(40, 8, 'main')).toEqual({ tileset: 'water' })
     // Outside every map, nothing to read.
     expect(tileAt(-8, 8, 'main')).toBe(null)
     // What the editor handed the game never changes.
@@ -1225,7 +1223,6 @@ describe('changing tiles', () => {
     expect(() => setTile(8, 8, { tileset: 'barn', col: 0, row: 0 })).toThrow("setTile(8, 8, { tileset: 'barn', … }): there is no tiles/barn.png (the tilesets: farm, water).")
     expect(() => setTile(8, 8, { tileset: 'farm', col: 8, row: 0 })).toThrow('farm has no tile at column 8, row 0 (columns 0 to 7, rows 0 to 1)')
     expect(() => setTile(8, 8, { tileset: 'farm', col: 0, row: 2 })).toThrow('farm has no tile at column 0, row 2')
-    expect(() => setTile(8, 8, { tileset: 'farm', animation: 'fire' })).toThrow('farm has no animation "fire" (its animations: torch)')
     expect(() => setTile(8, 8, { tileset: 'farm' })).toThrow('farm is no autotile')
     expect(() => setTile(8, 8, { tileset: 'farm', col: 0, row: 0, turn: 8 })).toThrow('turn is 0 to 7')
     expect(() => clearTile(8, 8, 'sky' as never)).toThrow('there is no layer "sky"')

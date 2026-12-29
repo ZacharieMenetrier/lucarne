@@ -18,13 +18,6 @@ export const TILE_STRIDE = MAX_TILESET_COLUMNS
  */
 export type Turn = number
 
-/**
- * Where a tile's place in its tileset (`codeIndex`) holds an animation instead: from here up,
- * the place is the animation's in its map's `animations` (see `animationCode`). That leaves
- * 1024 rows of 32 tiles, far more than a picture of 512 pixels has (`MAX_ART_SIZE`).
- */
-export const ANIMATION = 0x8000
-
 /** Where a tile's place in its tileset says the cell holds its tileset's autotile (see autotiles.ts). */
 export const AUTO = 0xffff
 
@@ -55,8 +48,6 @@ export interface Tile {
   col: number
   row: number
   turn?: Turn
-  /** An animation of the tileset instead, by its name (`col` and `row` are then 0). */
-  anim?: string
   /** The tileset's autotile instead (see autotiles.ts; `col` and `row` are then 0). */
   auto?: true
 }
@@ -69,17 +60,6 @@ export interface Tile {
  */
 export function tileCode(tileset: number, col: number, row: number, turn: Turn = 0): number {
   return tileset * 0x80000 + turn * 0x10000 + row * TILE_STRIDE + col + 1
-}
-
-/** A cell's code for an animation: its tileset (by its place in the map's `tilesets`), the animation by its place in the map's `animations`, how it is turned. */
-export function animationCode(tileset: number, animation: number, turn: Turn = 0): number {
-  return tileset * 0x80000 + turn * 0x10000 + ANIMATION + animation + 1
-}
-
-/** The place of an animation in its map's `animations`, or -1 for a tile (code not 0). */
-export function codeAnimation(code: number): number {
-  const i = codeIndex(code)
-  return i >= ANIMATION && i !== AUTO ? i - ANIMATION : -1
 }
 
 /** The place of a tile's tileset in its map's `tilesets` (code not 0). */

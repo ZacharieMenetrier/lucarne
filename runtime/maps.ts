@@ -18,12 +18,6 @@
 // grass on one, a flower over it on another, a roof above the actors. Painting a tile replaces
 // the one of its layer in that cell and leaves the others (the editor's `paintCell`).
 //
-// A tileset may have animations: a torch, water. Each is its own thing, named, made of any of
-// the tileset's tiles in any order, played at its own speed; its tiles stay tiles, placed one
-// by one too. A cell holding an animation shows the frame its speed says now, on the game's
-// clock, every cell of it in step. It is its first frame in everything but looks: its layer,
-// its walls (walls never move: something whose wall changes is an actor).
-//
 // A map keeps its cells in planes, each a tile per cell: a cell's tiles are on the planes, in
 // no particular order, and each is drawn on its tile's layer as the tileset says now. So a
 // tile moved to another layer on its tileset never breaks a map: at worst, a cell holds two
@@ -50,7 +44,7 @@ import { AUTOTILE_SIZE, eachDualPart, fullPiece, linesMask, linesPiece, type Aut
 import { artLayer } from './layers'
 import { checkWorld } from './phase'
 import { drawTile, drawTilePart } from './paint'
-import { animationCode, AUTO, autoCode, codeAnimation, codeIndex, codeTileset, codeTurn, tileCode, TILE_STRIDE, turnedRect, type Turn } from './tilecodes'
+import { AUTO, autoCode, codeIndex, codeTileset, codeTurn, tileCode, TILE_STRIDE, turnedRect, type Turn } from './tilecodes'
 
 /**
  * An actor placed on a map: its name (its file in actors/), where it starts (its feet), in
@@ -93,9 +87,6 @@ export interface MapData {
   height: number
   /** The tilesets its cells take their tiles from, by their place (see `tileCode`). */
   tilesets: string[]
-  /** The names of the animations its cells hold, by their place (see `animationCode`); each
-   * cell says its tileset. None if left out. */
-  animations?: string[]
   /** Its cells, in planes (at least one): each holds a tile's code (`tileCode`) per cell, row by
    * row from the top left, 0 for none. Where no plane holds a tile, the background shows. */
   planes: Uint32Array[]
@@ -127,17 +118,6 @@ export interface TileCell {
   row: number
 }
 
-/**
- * An animation of a tileset (tiles/<name>.json): its name, as maps place it, its frames, any
- * tiles of the tileset in any order (one may come back: it is shown longer), and its speed.
- */
-export interface TileAnimation {
-  name: string
-  frames: TileCell[]
-  /** Frames per second. */
-  fps: number
-}
-
 /** A tile on a layer of its own (tiles/<name>.json): the others are on the default layer. */
 export interface TileLayer extends TileCell {
   layer: string
@@ -151,8 +131,6 @@ export interface TilesetData {
   boxes?: TileBox[]
   /** The layers of its tiles that are not on the default one (none if left out). */
   layers?: TileLayer[]
-  /** Its animations (none if left out). */
-  animations?: TileAnimation[]
   /** An autotile's format (see autotiles.ts); none for a plain tileset. */
   format?: AutotileFormat
   /** An autotile's frames, side by side in `sheet`, by their durations in milliseconds; one if left out. */
@@ -249,7 +227,6 @@ interface LoadedTileset {
   solids: (TileBox[] | undefined)[]
   /** By tile (`codeIndex`): its layer, when not the default one. */
   layers: number[]
-  animations: TileAnimation[]
   format: AutotileFormat | null
   /** An autotile's frames' durations, when it has more than one. */
   durations: number[] | undefined
@@ -264,14 +241,14 @@ interface LoadedTileset {
  *
  * A map of the world shares its planes with its file, a map added too, until its first change
  * (`own`): then it takes its own. So the game never changes what the editor handed it, and a
- * map added is the map as drawn, whatever happened to the others of its file. Its lists by tileset are made again when a change adds a tileset or an animation
- * (`derive`), never changed in place: a map that shares them never sees it.
+ * map added is the map as drawn, whatever happened to the others of its file. Its lists by
+ * tileset are made again when a change adds a tileset (`derive`), never changed in place: a map that shares them never sees it.
  */
 interface LoadedMap {
   data: MapData
   /** The map of the files it is, or was added from (`dungeon` for `dungeon#3`). */
   file: string
-  /** Does it own its planes, `tilesets` and `animations`? Not until its first change. */
+  /** Does it own its planes and `tilesets`? Not until its first change. */
   own: boolean
   /**
    * The cells changed while the game plays, by their place in the planes: the text of what
@@ -285,9 +262,6 @@ interface LoadedMap {
   solids: ((TileBox[] | undefined)[] | undefined)[]
   /** By tileset, then by tile (`codeIndex`): its layer, when not the default one. */
   layers: (number[] | undefined)[]
-  /** By the place of each name in the map's `animations`, then by tileset: its frames (tiles
-   * by `codeIndex`) and how long each shows; undefined when the tileset has no such animation. */
-  animations: ({ frames: number[]; ms: number } | undefined)[][]
   /** By tileset: its autotile format, null for a plain tileset (see autotiles.ts). */
   formats: (AutotileFormat | null)[]
   /** By tileset: an autotile's frames' durations, when it has more than one. */
@@ -348,7 +322,6 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
         sheet: t.sheet,
         solids,
         layers,
-        animations: t.animations ?? [],
         format: t.format ?? null,
         durations: t.durations && t.durations.length > 1 ? t.durations : undefined,
         columns: typeof width === 'number' && width > 0 ? Math.floor(width / size) : null,
@@ -358,7 +331,7 @@ export function setMaps(tileSize: number, list: TilesetData[], mapList: MapData[
   )
   files = new Map(
     mapList.map((data) => {
-      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], animations: [], formats: [], durations: [], onLayers: 0, home: { frozen: false } })
+      const m = derive({ data, file: data.name, own: false, edited: new Map(), sheets: [], solids: [], layers: [], formats: [], durations: [], onLayers: 0, home: { frozen: false } })
       for (const plane of data.planes) for (const code of plane) if (code) m.onLayers |= 1 << layerOfCode(m, code)
       return [data.name, m]
     }),
@@ -392,7 +365,7 @@ function inWorld(f: LoadedMap): LoadedMap {
   return { ...f, own: false, edited: new Map(), home: { frozen: f.data.frozen === true } }
 }
 
-/** Makes a map's lists by tileset from its `tilesets` and `animations` (new lists: another map may share the old ones). */
+/** Makes a map's lists by tileset from its `tilesets` (new lists: another map may share the old ones). */
 function derive(m: LoadedMap): LoadedMap {
   const d = m.data
   const ts = d.tilesets.map((name) => tilesets.get(name))
@@ -401,12 +374,6 @@ function derive(m: LoadedMap): LoadedMap {
   m.layers = ts.map((t) => t?.layers)
   m.formats = ts.map((t) => t?.format ?? null)
   m.durations = ts.map((t) => t?.durations)
-  m.animations = (d.animations ?? []).map((name) =>
-    ts.map((t) => {
-      const a = t?.animations.find((x) => x.name === name)
-      return a && a.frames.length && a.fps > 0 ? { frames: a.frames.map((c) => c.row * TILE_STRIDE + c.column), ms: 1000 / a.fps } : undefined
-    }),
-  )
   return m
 }
 
@@ -535,10 +502,10 @@ function forget(name: string) {
 
 /**
  * A tile of a cell as text and online: `[tileset, index, turn]` (its place in its tileset, row
- * by row), `[tileset, animation, turn]`, or `[tileset]` for its autotile. By name, so that it
+ * by row), or `[tileset]` for its autotile. By name, so that it
  * means the same in every map.
  */
-export type CellTile = [string, number | string, number] | [string]
+export type CellTile = [string, number, number] | [string]
 
 /** The world cell under a point (game pixels): its map and its place in the planes, or null outside every map. */
 export function cellAt(x: number, y: number): { m: LoadedMap; i: number } | null {
@@ -549,9 +516,9 @@ export function cellAt(x: number, y: number): { m: LoadedMap; i: number } | null
 }
 
 /** A tileset of the game, as maps take tiles from it, or undefined. */
-export function tilesetNamed(name: string): { columns: number | null; rows: number | null; animations: readonly string[]; autotile: boolean } | undefined {
+export function tilesetNamed(name: string): { columns: number | null; rows: number | null; autotile: boolean } | undefined {
   const t = tilesets.get(name)
-  return t && { columns: t.columns, rows: t.rows, animations: t.animations.map((a) => a.name), autotile: !!t.format }
+  return t && { columns: t.columns, rows: t.rows, autotile: !!t.format }
 }
 
 /** The names of the game's tilesets, sorted. */
@@ -570,8 +537,7 @@ function codesAt(m: LoadedMap, i: number): number[] {
 function cellTile(m: LoadedMap, code: number): CellTile {
   const tileset = m.data.tilesets[codeTileset(code)]
   if (codeIndex(code) === AUTO) return [tileset]
-  const k = codeAnimation(code)
-  return [tileset, k >= 0 ? m.data.animations![k] : codeIndex(code), codeTurn(code)]
+  return [tileset, codeIndex(code), codeTurn(code)]
 }
 
 /** The tiles a cell holds, by name (see `CellTile`), each with its layer. */
@@ -579,14 +545,14 @@ export function tilesIn(m: LoadedMap, i: number): { tile: CellTile; layer: numbe
   return codesAt(m, i).map((code) => ({ tile: cellTile(m, code), layer: layerOfCode(m, code) }))
 }
 
-/** Makes a map's planes, `tilesets` and `animations` its own (see `LoadedMap`). */
+/** Makes a map's planes and `tilesets` its own (see `LoadedMap`). */
 function own(m: LoadedMap) {
   if (m.own) return
-  m.data = { ...m.data, planes: m.data.planes.map((p) => p.slice()), tilesets: [...m.data.tilesets], animations: [...(m.data.animations ?? [])] }
+  m.data = { ...m.data, planes: m.data.planes.map((p) => p.slice()), tilesets: [...m.data.tilesets] }
   m.own = true
 }
 
-/** A tile's code in a map, adding its tileset and its animation to the map's when they are not there yet. */
+/** A tile's code in a map, adding its tileset to the map's when it is not there yet. */
 function codeIn(m: LoadedMap, tile: CellTile): number {
   let t = m.data.tilesets.indexOf(tile[0])
   if (t < 0) {
@@ -596,14 +562,7 @@ function codeIn(m: LoadedMap, tile: CellTile): number {
   }
   if (tile.length === 1) return autoCode(t)
   const [, which, turn] = tile
-  if (typeof which === 'number') return tileCode(t, which % TILE_STRIDE, Math.floor(which / TILE_STRIDE), turn)
-  let k = (m.data.animations ?? []).indexOf(which)
-  if (k < 0) {
-    own(m)
-    k = m.data.animations!.push(which) - 1
-    derive(m)
-  }
-  return animationCode(t, k, turn)
+  return tileCode(t, which % TILE_STRIDE, Math.floor(which / TILE_STRIDE), turn)
 }
 
 /** Sets a cell's codes, one per plane, adding a plane when it needs one more. */
@@ -697,7 +656,7 @@ function showCell(k: string, text: string | null) {
   const i = Number(k.slice(cut + 1))
   if (!m || !(i >= 0 && i < m.data.width * m.data.height)) return
   if (text === null) {
-    // A map's tilesets and animations only grow: the file's codes mean the same in it.
+    // A map's tilesets only grow: the file's codes mean the same in it.
     writeCell(m, i, codesAt(files.get(m.file)!, i))
     cellsShown.delete(k)
   } else {
@@ -813,29 +772,19 @@ function rectOf(m: MapData): MapRect {
   return new MapRect(m.name, m.x * size, m.y * size, m.width * size, m.height * size)
 }
 
-/**
- * The tile a cell shows (its place in its tileset, code not 0): its own, or for an animation
- * its frame `ms` into it (-1 when its tileset has no such animation). An animation is its first
- * frame at 0, as its layer and its walls are.
- */
-function tileOfCode(m: LoadedMap, code: number, ms: number): number {
-  // An autotile's tiles are all on one layer: its first one's.
-  if (codeIndex(code) === AUTO) return 0
-  const k = codeAnimation(code)
-  if (k < 0) return codeIndex(code)
-  const a = m.animations[k]?.[codeTileset(code)]
-  if (!a) return -1
-  return a.frames[Math.floor(ms / a.ms) % a.frames.length]
+/** The tile whose layer is a cell's (its place in its tileset, code not 0): its own; an autotile's tiles are all on one layer, its first one's. */
+function tileOfCode(code: number): number {
+  return codeIndex(code) === AUTO ? 0 : codeIndex(code)
 }
 
 /** The layer a cell's tile is drawn on (code not 0): its tileset's word, else the default layer. */
 function layerOfCode(m: LoadedMap, code: number): number {
-  return m.layers[codeTileset(code)]?.[tileOfCode(m, code, 0)] ?? artLayer(undefined)
+  return m.layers[codeTileset(code)]?.[tileOfCode(code)] ?? artLayer(undefined)
 }
 
 /**
  * Draws the tiles of one layer (see layers.ts) seen by a camera at (camX, camY) showing
- * `width` × `height` game pixels, the animations at `ms` on the game's clock. Only the tiles on
+ * `width` × `height` game pixels, the autotiles' frames at `ms` on the game's clock. Only the tiles on
  * screen are drawn, from the tilesets themselves (no picture of the map is kept), so a tileset
  * or a map can change at any time.
  */
@@ -871,8 +820,8 @@ export function drawMaps(camX: number, camY: number, width: number, height: numb
             drawTile(sheet, frameX(m, t, ms) + p.column * size, p.row * size, size, cx * size, cy * size)
             continue
           }
-          const i = tileOfCode(m, code, ms)
-          if (i >= 0) drawTile(sheet, (i % TILE_STRIDE) * size, Math.floor(i / TILE_STRIDE) * size, size, cx * size, cy * size, codeTurn(code))
+          const i = codeIndex(code)
+          drawTile(sheet, (i % TILE_STRIDE) * size, Math.floor(i / TILE_STRIDE) * size, size, cx * size, cy * size, codeTurn(code))
         }
       }
     }
@@ -924,9 +873,9 @@ function drawDual(m: LoadedMap, t: number, x0: number, y0: number, x1: number, y
   eachDualPart(m.data, x0, y0, x1, y1, size, (cx, cy) => holdsAuto(m, t, cx, cy), (sx, sy, w, h, x, y) => drawTilePart(sheet, fx + sx, sy, w, h, x, y))
 }
 
-/** The tile whose boxes are a cell's walls: a Lines piece by its neighbours, a Dual grid cell's full piece, else what the cell shows first. */
+/** The tile whose boxes are a cell's walls: a Lines piece by its neighbours, a Dual grid cell's full piece, else its own. */
 function wallTile(m: LoadedMap, code: number, cx: number, cy: number): number {
-  if (codeIndex(code) !== AUTO) return tileOfCode(m, code, 0)
+  if (codeIndex(code) !== AUTO) return codeIndex(code)
   const t = codeTileset(code)
   const format = m.formats[t]
   if (!format) return -1

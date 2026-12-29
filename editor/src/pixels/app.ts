@@ -6,7 +6,7 @@ import { BOARD_GAP, shelfLayout } from '../board'
 import { BRUSH_SIZES, brushOffsets } from '../bitmap'
 import { BOARD_FILE, ICON_SPRITE, PALETTE_FILE, SETTINGS_FILE } from '../../../server/layout.mjs'
 import { colorToCss, hexToColor, isHex } from '../color'
-import { counted, h, openDialog, textField, toast } from '../dialog'
+import { h, openDialog, textField, toast } from '../dialog'
 import { Editor, type Shading, type ToolId } from './editor'
 import { Autosave, showSaveStatus, type SaveStatus } from '../autosave'
 import { FramesPanel } from './frames'
@@ -81,10 +81,10 @@ const SETTINGS_KEY = SETTINGS_FILE
  * grey dot, a layer a blue square (the default one a figure: the actors
  * are on it), a box a square in its tag's color (`box` alone: a new one, its tag not named yet).
  */
-type Marker = 'point' | 'layer' | 'default' | 'anim' | 'box' | string
+type Marker = 'point' | 'layer' | 'default' | 'box' | string
 
 function marker(m: Marker) {
-  const known = ['point', 'layer', 'default', 'anim', 'box'].includes(m)
+  const known = ['point', 'layer', 'default', 'box'].includes(m)
   return h('span', {
     className: `card-mark card-mark-${known ? m : 'box'}`,
     ...(known ? {} : { style: `--mark: ${m}` }),
@@ -120,7 +120,7 @@ function cardRow(r: {
   id: string
   marker: Marker
   name: string
-  /** What it is, quiet, at its end: the default layer, an animation's frames. */
+  /** What it is, quiet, at its end: the default layer. */
   value?: string
   on: boolean
   title: string
@@ -224,7 +224,7 @@ export class App {
     this.editor.layers = [...project.settings.layers]
     this.editor.defaultLayer = project.settings.defaultLayer
     this.view = new View($<HTMLCanvasElement>('canvas'), this.editor)
-    this.onion = readKept(ONION_KEY) === '1'
+    this.view.onion = readKept(ONION_KEY) === '1'
     const brush = readKeptJson(BRUSH_KEY) as Record<string, unknown> | null
     for (const t of ['pencil', 'eraser'] as const) {
       const size = brush?.[t]
@@ -255,7 +255,7 @@ export class App {
       status: (s) => this.renderStatus(s),
     })
     this.palette = new PalettePanel(project, this.editor)
-    this.frames = new FramesPanel(this.editor)
+    this.frames = new FramesPanel(this.editor, () => this.toggleOnion())
     this.list = new SpriteList({
       project,
       editor: this.editor,
@@ -616,7 +616,7 @@ export class App {
    * What is chosen now and then, not looked at, is a dropdown: one button showing the choice,
    * which opens the others under it (the size, what the pencil puts down). What is turned on
    * and off as one draws is a button of its own (symmetry, filled).
-   * Onion skin is not a tool's: it is in the animation panel (see `renderOnion`).
+   * Onion skin is not a tool's: it is beside the speed, in the animation panel (frames.ts).
    */
   private buildToolOptions() {
     const bar = $('tool-options')
@@ -686,8 +686,6 @@ export class App {
       e.preventDefault()
       e.stopImmediatePropagation()
     }, true)
-    $('onion').innerHTML = icon('onion')
-    $('onion').addEventListener('click', () => this.toggleOnion())
   }
 
   /** The dropdown of the tool options open, by its group's name: one at a time. */
@@ -705,36 +703,13 @@ export class App {
     }
   }
 
-  /**
-   * Onion skin, chosen in the animation panel: the frame before shows, faint, under the frame
-   * drawn, while the panel is open. It is how the frames are seen while drawing them one after
-   * the other, so it goes with the panel: closed, the image is drawn as it is.
-   */
-  private onion = false
-
+  /** Onion skin: the frame before shows, faint, under the frame drawn (its button is in the
+   * animation panel, beside the speed). */
   private toggleOnion() {
-    this.onion = !this.onion
-    keep(ONION_KEY, this.onion ? '1' : '')
-    // N with the panel closed: it opens, as onion skin shows only there.
-    if (this.onion && !this.frames.opened) this.frames.toggle()
+    this.view.onion = !this.view.onion
+    keep(ONION_KEY, this.view.onion ? '1' : '')
+    this.view.requestRender()
     this.render()
-  }
-
-  /** The onion skin button, and whether the board shows it. */
-  private renderOnion() {
-    const sprite = this.editor.sprite
-    const shown = this.frames.showsFrames
-    const button = $<HTMLButtonElement>('onion')
-    button.hidden = !shown
-    // Onion skin needs a frame before: a sprite with one frame has none.
-    button.disabled = !sprite || sprite.frames.length < 2
-    button.classList.toggle('active', this.onion)
-    button.setAttribute('aria-pressed', String(this.onion))
-    const on = this.onion && shown
-    if (this.view.onion !== on) {
-      this.view.onion = on
-      this.view.requestRender()
-    }
   }
 
   /** The brush sizes last kept, to keep them again only when they change. */
@@ -813,8 +788,8 @@ export class App {
   /**
    * The card of the image being drawn, docked under the palette, as a sheet: its
    * name and size; then its own settings, one a row, its name at the left and what sets it
-   * at the right (its frames, its origin, whether it is placed on maps); then what is placed
-   * on it, a list each (points, layers, animations, boxes). A font has none.
+   * at the right (its origin, whether it is placed on maps); then what is
+   * placed on it, a list each (points, layers, boxes). A font has none.
    */
   private buildCard() {
     const ed = this.editor
@@ -827,17 +802,6 @@ export class App {
       'aria-labelledby': 'image-card-place',
       onchange: () => ed.setPlaceable(place.checked),
     })
-    // How the sprite is shown, not what it is: the panel of its frames under the canvas. It
-    // says how many frames there are, which is what the panel shows.
-    const frames = h('button', {
-      type: 'button',
-      id: 'anim-toggle',
-      className: 'card-toggle',
-      title: 'Show its frames and their speed, under the canvas (A)',
-      'aria-pressed': 'false',
-      'aria-labelledby': 'image-card-frames anim-toggle-count',
-      onclick: () => this.toggleFrames(),
-    }, h('span', { html: icon('frames') }), h('span', { id: 'anim-toggle-count' }))
     // The origin, where it is (shown, not typed: it is set by clicking the sprite), and the
     // Origin tool to click it there.
     const coordinate = (axis: 'x' | 'y') =>
@@ -868,7 +832,6 @@ export class App {
         h('div', { className: 'card-prop-value' }, ...controls))
     const { card, name, aside } = sheet({ id: 'image-card', 'aria-label': 'Image', hidden: true }, null,
       h('div', { className: 'card-section card-props' },
-        prop('image-card-frames', 'Animation', '', frames),
         prop('image-card-origin', 'Origin', 'The pixel it is anchored by in the game: its top left until it is moved', coordinate('x'), coordinate('y'), pick),
         h('label', {
           id: 'image-card-place-row',
@@ -878,7 +841,6 @@ export class App {
         prop('image-card-layer', 'Layer', 'The layer it is drawn on, on the maps (layers are made in Settings)', layer)),
       this.buildPoints(),
       this.buildLayers(),
-      this.buildAnimations(),
       this.buildBoxes())
     name.id = 'image-card-name'
     aside.id = 'image-card-size'
@@ -888,67 +850,7 @@ export class App {
   /** The keys the points, layers and boxes lists were last drawn for: drawn again only when they change. */
   private pointsKey = ''
   private layersKey = ''
-  private animationsKey = ''
 
-  /**
-   * A tileset's animations, in its card: a torch, water, each its own thing, made of any of its
-   * tiles in any order and played at its own speed. A row chooses its animation and the
-   * Animation tool with it: a click on a tile adds it as the next frame, and the frames panel
-   * shows them (to reorder, repeat, delete) and the speed. + names a new one. The chosen row has
-   * its trash; a double click on its name renames it, on every map.
-   */
-  private buildAnimations() {
-    return cardList('animations', 'Animations', 'Add an animation: tiles played in turn (a torch, water)', () => this.nameAnimation(null))
-  }
-
-  private renderAnimations() {
-    const ed = this.editor
-    // Animations are a plain tileset's: an autotile has frames instead.
-    const tileset = !!ed.sprite && isTileset(ed.sprite.name) && !ed.sprite.meta.format
-    $('image-card-animations').hidden = !tileset
-    if (!tileset) return
-    const list = $('image-card-animation-list')
-    const chosen = ed.tool === 'animation' ? ed.animation : null
-    const key = JSON.stringify([ed.active, ed.tileAnimations.map((a) => [a.name, a.frames.length]), chosen])
-    if (key === this.animationsKey || isTyping(list)) return
-    this.animationsKey = key
-    list.replaceChildren(...ed.tileAnimations.map((a) => cardRow({
-      id: a.name,
-      marker: 'anim',
-      name: a.name,
-      value: counted(a.frames.length, 'frame'),
-      on: a.name === chosen,
-      title: a.name === chosen ? 'Double-click to rename it, on every map' : `Add frames to ${a.name}: click tiles, in turn`,
-      choose: () => {
-        ed.chooseAnimation(a.name)
-        this.render()
-      },
-      rename: () => this.nameAnimation(a.name),
-      deleteTitle: `Delete ${a.name} (its tiles stay)`,
-      remove: () => {
-        const why = ed.deleteAnimation(a.name)
-        if (why) toast(why)
-      },
-    })))
-  }
-
-  /** A field in the list to name a new animation (`from` null) or rename one. */
-  private nameAnimation(from: string | null) {
-    nameField({
-      list: $('image-card-animation-list'),
-      id: from,
-      marker: 'anim',
-      value: from ?? '',
-      placeholder: 'torch, water…',
-      label: from === null ? 'New animation' : `Rename ${from}`,
-      done: (name) => {
-        this.animationsKey = ''
-        const why = name ? (from === null ? this.editor.addAnimation(name) : this.editor.renameAnimation(from, name)) : null
-        if (why) toast(why)
-        this.render()
-      },
-    })
-  }
   private boxesKey = ''
 
   /**
@@ -1114,10 +1016,6 @@ export class App {
     })
   }
 
-  private toggleFrames() {
-    this.frames.toggle()
-    this.render()
-  }
 
   private renderCard() {
     const ed = this.editor
@@ -1131,13 +1029,6 @@ export class App {
     const ts = ed.tileSize
     const format = sprite.meta.format
     $('image-card-size').textContent = format ? `${format === 'dual' ? 'Dual grid' : 'Lines'} · ${w / ts} × ${hgt / ts} tiles` : tileset ? `${w} × ${hgt} · ${w / ts} × ${hgt / ts} tiles` : `${w} × ${hgt}`
-    const frames = sprite.meta.frames.length
-    // An autotile has frames, played in step; a plain tileset is one image (its animations are its own).
-    $('image-card-frames-row').hidden = tileset && !format
-    const toggle = $('anim-toggle')
-    toggle.classList.toggle('active', this.frames.opened)
-    toggle.setAttribute('aria-pressed', String(this.frames.opened))
-    $('anim-toggle-count').textContent = `${frames} frame${frames > 1 ? 's' : ''}`
     $('image-card-place-row').hidden = tileset
     card.querySelector<HTMLInputElement>('#image-card-place-row input')!.checked = ed.placeable
     $('image-card-points').hidden = tileset
@@ -1152,7 +1043,6 @@ export class App {
     if (origin) for (const axis of ['x', 'y'] as const) $(`image-card-origin-${axis}`).textContent = String(origin[axis])
     this.renderSpriteLayer()
     this.renderLayers()
-    this.renderAnimations()
     this.renderBoxes()
   }
 
@@ -1231,7 +1121,6 @@ export class App {
         if (ed.selection || ed.floating || ed.link) ed.deleteSelection()
         else if (!e.repeat && !ed.dragging) void this.list.deletePicked()
       }
-      else if (k === 'a' && !e.shiftKey) this.toggleFrames()
       else if (k === 'f' && !e.shiftKey) ed.link ? ed.unlink() : ed.linkCopies()
       else if (e.key === 'Enter' && !ed.selection && !ed.floating && !ed.link) ed.playing ? ed.stop() : ed.play()
       else if (k === ',' || k === '<') e.shiftKey ? ed.moveFrame(-1) : ed.setFrameIndex(ed.frame - 1)
@@ -1298,8 +1187,7 @@ export class App {
 
     this.palette.mark()
     this.list.mark()
-    this.frames.render()
-    this.renderOnion()
+    this.frames.render(this.view.onion)
   }
 
   private renderStatus(s: SaveStatus) {

@@ -34,7 +34,7 @@ import { groupKey, groupOfKey } from '../grouping'
 import { adopt, drop, dropGroup, groupAt, groupUnder, newSpot, obstacles, putIn, repack, setFrame, tidy, walls, type Arrangement } from './groups'
 import { TRANSPARENT, colorToHex, hexToColor, type Color } from '../color'
 import { History } from '../history'
-import { MAX_ART_SIZE, MAX_TILESET_COLUMNS, MIN_TILESET_COLUMNS, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, tilesetName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type TileAnimation, type TileBox, type TileLayer, ANIMATION_FPS, isAnimationName } from '../sprite'
+import { MAX_ART_SIZE, MAX_TILESET_COLUMNS, MIN_TILESET_COLUMNS, originOf, storeOrigin, boxTags, isFont, isPointName, isStill, isTileset, pointNames, sortBoxes, sortTileBoxes, shownName, isStillImage, type FramePoints, type Sprite, type SpriteBox, type TileBox, type TileLayer } from '../sprite'
 import { FONT_COLUMNS, fontCharacters, fontRows } from '../../../runtime/fonts'
 import { AUTOTILE_SIZE } from '../../../runtime/autotiles'
 import { DEFAULT_LAYER, MAX_LAYERS, isLayerName, type LayerSettings } from '../../../runtime/layers'
@@ -47,7 +47,7 @@ import { oklab } from '../../../runtime/palette'
 export const MIN_FPS = 2
 export const MAX_FPS = 24
 
-export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'ellipse' | 'select' | 'move' | 'origin' | 'box' | 'layer' | 'animation' | 'point'
+export type ToolId = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | 'ellipse' | 'select' | 'move' | 'origin' | 'box' | 'layer' | 'point'
 
 /** The tools that draw with a brush: a size each, and symmetry. */
 export type BrushTool = 'pencil' | 'eraser'
@@ -208,14 +208,7 @@ export class Editor extends Model {
   defaultLayer = DEFAULT_LAYER
   /** The layer the Layer tool puts tiles on, chosen in a tileset's card. */
   layer: string | null = null
-  /** The animation the Animation tool adds frames to, chosen in a tileset's card, and its
-   * frame chosen in the frames panel. */
-  animation: string | null = null
-  animationFrame = 0
-  /** The maps that hold an animation of a tileset (it cannot be deleted then; the page knows the maps). */
-  animationUsers: (tileset: string, name: string) => string[] = () => []
-  /** An animation of a tileset was renamed: the maps follow. */
-  onAnimationRenamed: (tileset: string, from: string, to: string) => void = () => {}
+
   /** The active sprite is playing its animation on the board. */
   playing = false
   playIndex = 0
@@ -727,7 +720,6 @@ export class Editor extends Model {
     if (tool === 'box') return name !== null && !isFont(name) && this.tag !== null
     // An autotile's tiles are on one layer together, chosen in its card, never tile by tile.
     if (tool === 'layer') return name !== null && isTileset(name) && !this.sprites.get(name)?.sprite.meta.format && this.layer !== null
-    if (tool === 'animation') return name !== null && isTileset(name) && this.animation !== null
     return true
   }
 
@@ -735,7 +727,6 @@ export class Editor extends Model {
   whyNot(tool: ToolId): string {
     if (tool === 'origin') return 'The origin is for sprites: a tileset or a font has none'
     if (tool === 'point') return this.point ? 'Points are for sprites: a tileset or a font has none' : "Pick a point in the sprite's card, or add one"
-    if (tool === 'animation') return this.active !== null && isTileset(this.active) ? "Pick an animation in the tileset's card, or add one" : "Animations are a tileset's: its tiles, played in turn. Pick a tileset"
     if (tool === 'layer') {
       if (this.sprite?.meta.format) return "An autotile is on one layer, all of its tiles: pick it in its card's Layer"
       return this.active !== null && isTileset(this.active) ? "Pick a layer in the tileset's card" : "The Layer tool puts a tileset's tiles on a layer. Pick a tileset"
@@ -1025,19 +1016,6 @@ export class Editor extends Model {
         const column = Math.floor(q.x / ts)
         const row = Math.floor(q.y / ts)
         this.drag = { kind: 'box', before: this.tileBoxes.map((b) => ({ ...b })), column, row, tag, start: q, moved: false }
-        break
-      }
-      case 'animation': {
-        if (!this.toolApplies('animation')) {
-          this.onMessage(this.whyNot('animation'))
-          break
-        }
-        // A click on a tile adds it as the animation's next frame.
-        const bmp = this.bmp
-        if (!bmp || q.x < 0 || q.y < 0 || q.x >= bmp.width || q.y >= bmp.height) break
-        const ts = this.tileSize
-        const a = this.chosenAnimation
-        if (a) this.changeAnimation({ ...a, frames: [...a.frames, { column: Math.floor(q.x / ts), row: Math.floor(q.y / ts) }] }, a.frames.length)
         break
       }
       case 'layer': {
@@ -1810,132 +1788,6 @@ export class Editor extends Model {
     if (!isTagName(name)) return "A box's tag is one word, as the code writes it: box('hurt')"
     if (this.tags.includes(name)) return `There is a tag named ${name} already`
     return null
-  }
-
-  // -------------------------------------------------------------------------
-  // Animations of a tileset (see runtime/maps.ts): named in its card, each made of any of its
-  // tiles in any order (a click on a tile adds it), played at its own speed. Its tiles stay
-  // tiles: the World page places either.
-
-  /** The active tileset's animations (empty for a sprite). The list is never changed in place. */
-  get tileAnimations(): TileAnimation[] {
-    return this.sprite?.meta.animations ?? []
-  }
-
-  /** The animation chosen in the active tileset's card, if it has it. */
-  get chosenAnimation(): TileAnimation | null {
-    return this.tileAnimations.find((a) => a.name === this.animation) ?? null
-  }
-
-  /** Chooses an animation in the tileset's card, and the Animation tool with it. */
-  chooseAnimation(name: string) {
-    if (!this.tileAnimations.some((a) => a.name === name)) return
-    if (this.animation !== name) this.animationFrame = 0
-    this.animation = name
-    this.setTool('animation')
-  }
-
-  /** A new animation of the active tileset, with no frame yet, chosen: a click on a tile adds one. Returns why not, or null. */
-  addAnimation(name: string): string | null {
-    const tileset = this.active
-    if (!tileset || !isTileset(tileset)) return 'Animations are a tileset\'s: pick a tileset'
-    if (!isAnimationName(name)) return "An animation's name is one word, as maps and the code write it: torch, water"
-    if (this.tileAnimations.some((a) => a.name === name)) return `There is an animation named ${name} already`
-    this.setAnimations([...this.tileAnimations, { name, frames: [], fps: ANIMATION_FPS }])
-    this.chooseAnimation(name)
-    return null
-  }
-
-  /** Renames an animation of the active tileset; the maps that hold it follow. Returns why not, or null. */
-  renameAnimation(from: string, to: string): string | null {
-    if (from === to) return null
-    if (!isAnimationName(to)) return "An animation's name is one word, as maps and the code write it: torch, water"
-    if (this.tileAnimations.some((a) => a.name === to)) return `There is an animation named ${to} already`
-    // Not a step of undo, as the maps that follow it are not: the board's history follows it
-    // too, or undoing a change from before would bring back a name the maps no longer hold.
-    const name = this.active!
-    const rename = (list: TileAnimation[]) => list.map((a) => (a.name === from ? { ...copyAnimation(a), name: to } : a))
-    this.sprite!.meta.animations = rename(this.tileAnimations)
-    this.history.rewrite((c) => eachChange(c, (c) => (c.kind === 'tileAnimations' && c.name === name ? { ...c, before: rename(c.before), after: rename(c.after) } : c)))
-    if (this.animation === from) this.animation = to
-    this.onEdit(name)
-    this.onAnimationRenamed(tilesetName(name), from, to)
-    this.emit()
-    return null
-  }
-
-  /** Deletes an animation of the active tileset: refused while a map holds it. Returns why not, or null. */
-  deleteAnimation(name: string): string | null {
-    const users = this.animationUsers(tilesetName(this.active!), name)
-    if (users.length) return `${name} is on the map${users.length > 1 ? 's' : ''} ${users.join(', ')}: erase it there first`
-    this.setAnimations(this.tileAnimations.filter((a) => a.name !== name).map(copyAnimation))
-    if (this.animation === name) {
-      this.animation = null
-      if (this.tool === 'animation') this.tool = 'pencil'
-    }
-    this.emit()
-    return null
-  }
-
-  /** Chooses a frame of the animation chosen, in the frames panel. */
-  setAnimationFrame(i: number) {
-    const a = this.chosenAnimation
-    if (!a) return
-    this.animationFrame = Math.max(0, Math.min(a.frames.length - 1, i))
-    this.emit()
-  }
-
-  /** The animation chosen's speed, in frames per second. */
-  setAnimationFps(fps: number) {
-    const a = this.chosenAnimation
-    const n = Math.max(MIN_FPS, Math.min(MAX_FPS, Math.round(fps)))
-    if (a && a.fps !== n) this.changeAnimation({ ...a, fps: n }, this.animationFrame)
-  }
-
-  /** Deletes the frame chosen of the animation chosen. */
-  deleteAnimationFrame() {
-    const a = this.chosenAnimation
-    if (!a || !a.frames.length) return
-    this.changeAnimation({ ...a, frames: a.frames.filter((_, i) => i !== this.animationFrame) }, Math.min(this.animationFrame, a.frames.length - 2))
-  }
-
-  /** Shows the frame chosen once more, right after it: held twice as long. */
-  repeatAnimationFrame() {
-    const a = this.chosenAnimation
-    const f = a?.frames[this.animationFrame]
-    if (!a || !f) return
-    const frames = [...a.frames]
-    frames.splice(this.animationFrame + 1, 0, { ...f })
-    this.changeAnimation({ ...a, frames }, this.animationFrame + 1)
-  }
-
-  /** Moves a frame of the animation chosen to another place (dragged in the frames panel). */
-  moveAnimationFrame(from: number, to: number) {
-    const a = this.chosenAnimation
-    if (!a || from === to || !a.frames[from] || !a.frames[to]) return
-    const frames = [...a.frames]
-    const [f] = frames.splice(from, 1)
-    frames.splice(to, 0, f)
-    this.changeAnimation({ ...a, frames }, to)
-  }
-
-  /** Replaces the animation chosen of the active tileset, as one undo step, and chooses a frame. */
-  private changeAnimation(next: TileAnimation, frame: number) {
-    this.setAnimations(this.tileAnimations.map((a) => (a.name === next.name ? copyAnimation(next) : copyAnimation(a))))
-    this.animationFrame = Math.max(0, frame)
-    this.emit()
-  }
-
-  /** Sets the active tileset's animations, as one undo step. */
-  private setAnimations(list: TileAnimation[]) {
-    const name = this.active
-    const sprite = this.sprite
-    if (!name || !sprite) return
-    const before = this.tileAnimations.map(copyAnimation)
-    if (list.length) sprite.meta.animations = list
-    else delete sprite.meta.animations
-    this.history.push({ kind: 'tileAnimations', name, before, after: list.map(copyAnimation) })
-    this.onEdit(name)
   }
 
   // -------------------------------------------------------------------------
@@ -2732,12 +2584,6 @@ export class Editor extends Model {
       if (cells.length) pl.sprite.meta.layers = cells
       else delete pl.sprite.meta.layers
       this.onEdit(c.name)
-    } else if (c.kind === 'tileAnimations') {
-      const list = (undo ? c.before : c.after).map(copyAnimation)
-      if (list.length) pl.sprite.meta.animations = list
-      else delete pl.sprite.meta.animations
-      if (this.animation !== null && !list.some((a) => a.name === this.animation)) this.animation = null
-      this.onEdit(c.name)
     } else if (c.kind === 'spriteLayer') {
       const layer = undo ? c.before : c.after
       if (layer) pl.sprite.meta.layer = layer
@@ -2841,8 +2687,8 @@ export class Editor extends Model {
       items.push({ kind: 'characters', name, before: this.charactersOf(name), after: characters })
       this.setCharacters(pl.sprite, characters)
     }
-    // A tileset only changes at its bottom right (startResize): the tile boxes, layers and
-    // animation frames of the columns and rows cut off go with them, as the tiles on the maps do.
+    // A tileset only changes at its bottom right (startResize): the tile boxes and
+    // layers of the columns and rows cut off go with them, as the tiles on the maps do.
     const rows = Math.floor(h / this.tileSize)
     const columns = Math.floor(w / this.tileSize)
     const tileBoxes = pl.sprite.meta.boxes
@@ -2862,11 +2708,6 @@ export class Editor extends Model {
         else delete pl.sprite.meta.layers
         items.push({ kind: 'tileLayers', name, before: layered, after: kept.map((c) => ({ ...c })) })
       }
-    }
-    const animations = pl.sprite.meta.animations
-    if (animations?.some((a) => a.frames.some((f) => f.row >= rows || f.column >= columns))) {
-      pl.sprite.meta.animations = animations.map((a) => ({ ...a, frames: a.frames.filter((f) => f.row < rows && f.column < columns) }))
-      items.push({ kind: 'tileAnimations', name, before: animations, after: pl.sprite.meta.animations.map(copyAnimation) })
     }
     // A sprite's boxes stay with their pixels too, cut to the new frame (gone if outside it).
     const boxes = this.boxesOf(pl.sprite)
@@ -2980,11 +2821,6 @@ export class Editor extends Model {
     this.shadows = { ...p.shadows }
     this.onPalette({ colors: [...p.colors], shadows: { ...p.shadows }, rows: p.rows })
   }
-}
-
-/** An animation's copy, sharing nothing with it. */
-function copyAnimation(a: TileAnimation): TileAnimation {
-  return { name: a.name, frames: a.frames.map((f) => ({ ...f })), fps: a.fps }
 }
 
 /** Is a pixel in a box? */

@@ -2,11 +2,16 @@
 
 - **One world.** Every map has its place in one world and is loaded when the game starts:
   no current map, nothing to switch. A door is an actor with a place.
-- **Animated tiles are objects of a tileset** (2026-12-07): named, any of its tiles in any
-  order, each at its own speed. Its tiles stay ordinary tiles. Its walls and layer are its first
-  frame's (walls never move).
-  **Rejected:** frames for the whole tileset (animated tiles rarely share a tempo); runs of
-  neighbouring tiles. Never propose one clock per plain tileset.
+- **No animated tiles** (2026-12-29, replacing the animations of a tileset, 2026-12-07): a tile
+  is still. Water and lava are autotiles with frames; a torch or a flag is an animated sprite
+  placed on the map, on the same clock. **Why:** no map of the games made so far had one, and
+  they cost a second way to make animations, unlike a sprite's, with its own tool, marks, names
+  and cells in the files. A map with one is refused, naming it, rather than read as empty and
+  saved without it; the `animations` of an older tileset's file are left out.
+  **Rejected:** every way tried to make both the same: a tileset's animated tiles in rows of
+  their own (cut from where they are drawn), named animations in its card, one kind of sheet
+  for sprites and tilesets. Come back to it when a map needs more moving tiles than placed
+  sprites handle.
 - **Autotiles are formats chosen when a tileset is made**: Tiles, Dual grid, Lines (4
   neighbours), only. They use the common templates (dual grid: jess::codes', as TileMapDual);
   Lines uses index = mask (up 1, right 2, down 4, left 8), as no single standard exists. An
@@ -33,7 +38,7 @@
   back with a reason); a map added keeping its map's name (two of them would be one room).
 - **Changing tiles at run time** (2026-12-11): `setTile(x, y, tile)`, `clearTile(x, y, layer)`,
   `tileAt(x, y, layer)`, by the cell under a world point. A tile is `{ tileset, col, row, turn }`,
-  `{ tileset, animation }` or `{ tileset }` (its autotile), as the files name it; the game's
+  or `{ tileset }` (its autotile), as the files name it; the game's
   tilesets are a type in its lucarne.d.ts. `setTile` paints as the pencil does (the tile's own
   layer); only `clearTile` names one, as only the eraser does. Changes live only in the running
   game; a game keeping them saves what it changed itself.

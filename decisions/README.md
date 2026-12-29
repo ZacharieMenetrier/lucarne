@@ -18,8 +18,9 @@ down a new decision here, in the file of its area, when it is made.
 | [online.md](online.md) | Online coop by streaming, the meeting point, never billed |
 | [music.md](music.md) | Recorded instruments, the Music page |
 | [sound-effects.md](sound-effects.md) | Sound effects drawn with samples, the Sounds page |
-| [tiles.md](tiles.md) | Tilesets, animated tiles, autotiles, layers, the eraser |
+| [tiles.md](tiles.md) | Tilesets, autotiles, layers, the eraser |
 | [store.md](store.md) | The store: items copied into a game, its colors, names, tags, layers and maps, licenses, code |
+| [frames.md](frames.md) | A sprite's frames: one animation per sprite, one frame on the board, all of them under it |
 | [plugins.md](plugins.md) | Tools with a tab in the editor: what one is, where they are, what they reach |
 | [drawing.md](drawing.md) | The game's screen on WebGL2, `render.ts`, shaders, game and display pixels, shadows as the game's |
 

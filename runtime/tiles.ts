@@ -6,8 +6,7 @@
 //   clearTile(x, y, 'roofs')
 //
 // A tile is named as the files name it: its tileset, then its column and row there (they never
-// move: a tileset grows only in rows), an animation of the tileset by its name, or the
-// tileset alone for its autotile. `setTile` paints as the editor's pencil does: the tile goes
+// move: a tileset grows only in rows), or the tileset alone for its autotile. `setTile` paints as the editor's pencil does: the tile goes
 // on its tileset's layer and replaces what that layer had in the cell, nothing else; only
 // `clearTile` names a layer, as only the eraser chooses one. A changed cell is like any
 // other: drawn, a wall by its boxes from the next move on, an autotile's neighbours redrawn.
@@ -28,14 +27,13 @@ import { checkChange, checkWorld } from './phase'
 export type Tileset = string
 
 /**
- * A tile as the game names it: a tile of a tileset by its column and row there, an animation
- * of the tileset by its name, or the tileset alone for its autotile (Dual grid, Lines). `turn`
+ * A tile as the game names it: a tile of a tileset by its column and row there, or the
+ * tileset alone for its autotile (Dual grid, Lines). `turn`
  * is how it is laid down, as on the World page: its quarter turns clockwise (0 to 3), plus 4
  * when it is mirrored left to right first; 0 if left out.
  */
 export type Tile =
   | { tileset: Tileset; col: number; row: number; turn?: number }
-  | { tileset: Tileset; animation: string; turn?: number }
   | { tileset: Tileset }
 
 /** What a tile is called in an error: the call, as written. */
@@ -50,7 +48,6 @@ function call(name: string, x: number, y: number, rest: string) {
  *
  *   setTile(x, y, { tileset: 'farm', col: 3, row: 0 })              // hoed soil
  *   setTile(x, y, { tileset: 'house', col: 0, row: 2, turn: 1 })    // a door, turned
- *   setTile(x, y, { tileset: 'outdoor', animation: 'torch' })
  *   setTile(x, y, { tileset: 'water' })                             // an autotile
  *
  * Throws outside every map, and for a tile its tileset does not have.
@@ -92,7 +89,6 @@ export function tileAt(x: number, y: number, layer: Layer): Tile | null {
   if (!found) return null
   const [tileset, which, turn] = found.tile
   if (which === undefined) return { tileset }
-  if (typeof which === 'string') return { tileset, animation: which, turn: turn! }
   return { tileset, col: which % TILE_STRIDE, row: Math.floor(which / TILE_STRIDE), turn: turn! }
 }
 
@@ -107,7 +103,7 @@ function cellIn(where: string, x: number, y: number) {
 /** A tile the game named, checked, as maps keep it (see `CellTile`). */
 function cellTileOf(where: (rest?: string) => string, tile: Tile): CellTile {
   if (!tile || typeof tile !== 'object' || typeof tile.tileset !== 'string') {
-    throw new Error(`${where(', …')}: a tile is { tileset, col, row }, { tileset, animation }, or { tileset } for an autotile.`)
+    throw new Error(`${where(', …')}: a tile is { tileset, col, row }, or { tileset } for an autotile.`)
   }
   const name = tile.tileset
   const at = where(`, { tileset: '${name}', … }`)
@@ -119,12 +115,6 @@ function cellTileOf(where: (rest?: string) => string, tile: Tile): CellTile {
     if (!Number.isInteger(turn) || turn < 0 || turn > 7) throw new Error(`${at}: turn is 0 to 7 (quarter turns clockwise, plus 4 when mirrored), not ${String(turn)}.`)
     return turn
   }
-  if ('animation' in tile) {
-    if (!t.animations.includes(tile.animation)) {
-      throw new Error(`${at}: ${name} has no animation "${String(tile.animation)}" (its animations: ${t.animations.join(', ') || 'none'}).`)
-    }
-    return [name, tile.animation, turned()]
-  }
   if ('col' in tile || 'row' in tile) {
     const { col, row } = tile as unknown as { col: unknown; row: unknown }
     const columns = t.columns ?? MAX_TILESET_COLUMNS
@@ -135,7 +125,7 @@ function cellTileOf(where: (rest?: string) => string, tile: Tile): CellTile {
     }
     return [name, (row as number) * TILE_STRIDE + (col as number), turned()]
   }
-  if (!t.autotile) throw new Error(`${at}: ${name} is no autotile: name a tile by its col and row, or an animation.`)
+  if (!t.autotile) throw new Error(`${at}: ${name} is no autotile: name a tile by its col and row.`)
   if ('turn' in tile && tile.turn) throw new Error(`${at}: an autotile is never turned.`)
   return [name]
 }

@@ -33,8 +33,7 @@ with.
   layer's place from the bottom. The pencil stamps the tiles picked (drag over several to
   pick a block), each on its layer; a bar beside the tools shows them as they will be stamped,
   and flips or turns them (⇧H, ⇧V, ⇧T, as a selection on the board): a block turns whole.
-  Picking tiles in a tileset starts them upright. Under the tiles, the tileset's animations
-  play, each taken with a click; an autotile tileset shows its autotile, taken whole (a Lines
+  Picking tiles in a tileset starts them upright. An autotile tileset shows its autotile, taken whole (a Lines
   one its pieces too, under it, to place by hand; a Dual grid one only the autotile). With an
   autotile, the maps show what a click would do as the pointer moves: the cell, and its
   neighbours joining it. **Fill** puts what the pencil holds over every cell joined to the
@@ -46,7 +45,7 @@ with.
 - **The eraser** takes away the tiles of the layer chosen in its bar beside the tools, or of
   **All layers**, which empties the cells ([ and ] go down and up the bar). Nothing else ever
   chooses a layer. With a layer chosen, the other layers fade: what it would take away is
-  what shows. Painting, the eyedropper picks the top tile under it (an animation, an
+  what shows. Painting, the eyedropper picks the top tile under it (an
   autotile, or a tile as it is turned); taken again on the same cell, the one under it.
 - **Objects** is for the actors and the sprites placed by themselves. Its tools are Select (V),
   the pencil (B), the eraser (E) and the eyedropper (I), which picks the actor or the sprite in
