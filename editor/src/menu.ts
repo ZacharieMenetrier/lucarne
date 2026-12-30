@@ -29,10 +29,14 @@ const EDITORS: { page: Page; label: string; title: string }[] = [
  */
 let serverPages = false
 
-/** A plugin of this computer (see server/plugins.mjs): its folder, and what its tab says. */
+/**
+ * A plugin of this computer (see server/plugins.mjs): its folder, what its tab says, and whether
+ * its tab is in the top bar. One that is not pinned opens from the Plugins page.
+ */
 export interface Plugin {
   name: string
   title: string
+  pinned: boolean
 }
 
 let plugins: Plugin[] = []
@@ -61,7 +65,7 @@ export function currentPlugin(): string | null {
   return plugins.some((p) => p.name === name) ? name : null
 }
 
-/** The plugins there now: their tabs follow, on every page. */
+/** The plugins there now: the tabs of the pinned ones follow, on every page. */
 export function setPlugins(found: Plugin[]) {
   plugins = found
   for (const show of switches) show()
@@ -170,9 +174,9 @@ export function createMenu(actions: MenuAction[] = []): HTMLElement {
 }
 
 /**
- * The switch between the editors (Pixels | World | Music | Sounds | Texts | Code, then the plugins), next to the menu:
+ * The switch between the editors (Pixels | World | Music | Sounds | Texts | Code, then the plugins pinned), next to the menu:
  * going from one to the other is what is done most, so it is always in view (on a phone, it
- * scrolls). On another page (build, community, settings), none is lit, and any goes back.
+ * scrolls). On another page (build, community, settings, a plugin not pinned), none is lit, and any goes back.
  */
 export function createEditorSwitch(): HTMLElement {
   const el = h('div', { className: 'editor-switch', role: 'radiogroup', 'aria-label': 'Editor' })
@@ -190,7 +194,7 @@ export function createEditorSwitch(): HTMLElement {
   const show = () => {
     el.replaceChildren(
       ...EDITORS.filter((e) => e.page !== 'code' || serverPages).map((e) => tab(e.page, e.label, e.title, () => goTo(e.page))),
-      ...plugins.map((p) => tab(PAGES.plugin + p.name, p.title, `Plugin: ${p.title}`, () => goToPlugin(p.name))),
+      ...plugins.filter((p) => p.pinned).map((p) => tab(PAGES.plugin + p.name, p.title, `Plugin: ${p.title}`, () => goToPlugin(p.name))),
     )
     light()
   }

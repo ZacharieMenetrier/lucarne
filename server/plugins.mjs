@@ -2,10 +2,14 @@
 // web page in it, `~/.lucarne/plugins/<name>/index.html`, and whatever that page loads: the tab is
 // called what the page's <title> says. They are this computer's, for every game, and never a
 // game's: opening a game someone else made runs no tool of theirs (decisions/plugins.md).
+// The ones pinned have their tab in the editor's top bar; the others open from the Plugins page.
+// Which are is the person's too, for every game: `.pinned.json` next to them, a list of names.
 //
-//   GET    /__lucarne/plugins                → [{ name, title }]
+//   GET    /__lucarne/plugins                → [{ name, title, pinned }]
 //   POST   /__lucarne/plugins/add?file=…     → adds the .zip sent, named as its folder or file → { name };
 //                                              409 when there is one with that name, unless &replace
+//   POST   /__lucarne/plugins/pin?name=…     → its tab is in the top bar
+//   POST   /__lucarne/plugins/unpin?name=…   → and no longer
 //   POST   /__lucarne/plugins/reveal         → shows the plugins' folder
 //   GET    /__lucarne/plugins/zip?name=…     → the plugin as a .zip, to give to someone
 //   DELETE /__lucarne/plugins?name=…         → deletes its folder
@@ -15,7 +19,8 @@
 // reaches neither the routes above nor the game folder's (fs-plugin.mjs). What it does to the game
 // goes through the editor, by messages: PAGE_API below asks, editor/src/plugins/bridge.ts answers.
 //
-// The event `lucarne:plugins`, { name }, says that a file of a plugin changed.
+// The event `lucarne:plugins` says that the plugins changed: { name } that a file of that one did,
+// {} that one was pinned or unpinned.
 
 import { watch as fsWatch } from 'node:fs'
 import fs from 'node:fs/promises'
@@ -87,12 +92,38 @@ export function withApi(html, game) {
   return html.slice(0, end) + PAGE_API(game) + html.slice(end)
 }
 
-/** Every plugin there: the folders with a page (a link to one counts), by name. */
+/** The file saying which plugins are pinned. No plugin's name starts with a dot, and none is served. */
+const pinnedFile = (dir) => path.join(dir, '.pinned.json')
+
+/** The names pinned; none when nothing was, or the file is not a list. */
+async function readPinned(dir) {
+  try {
+    const names = JSON.parse(await fs.readFile(pinnedFile(dir), 'utf8'))
+    return Array.isArray(names) ? names.filter((n) => typeof n === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** Pins or unpins a plugin. */
+async function setPinned(dir, name, pinned) {
+  const before = await readPinned(dir)
+  if (before.includes(name) === pinned) return
+  const names = before.filter((n) => n !== name)
+  if (pinned) names.push(name)
+  await fs.writeFile(pinnedFile(dir), `${JSON.stringify(names.sort())}\n`)
+}
+
+/**
+ * Every plugin there: the folders with a page (a link to one counts), by name. None is pinned
+ * until the person pins it: a tool added shows in the bar only once it is wanted there.
+ */
 export async function listPlugins(dir) {
   const names = (await fs.readdir(dir).catch(() => [])).filter((n) => NAME_RE.test(n)).sort()
+  const pinned = await readPinned(dir)
   const found = await Promise.all(names.map(async (name) => {
     const html = await fs.readFile(path.join(dir, name, 'index.html'), 'utf8').catch(() => null)
-    return html === null ? [] : [{ name, title: titleOf(html) ?? name }]
+    return html === null ? [] : [{ name, title: titleOf(html) ?? name, pinned: pinned.includes(name) }]
   }))
   return found.flat()
 }
@@ -183,6 +214,14 @@ export function lucarnePlugins(dir, game) {
       return sendJson(res, { name })
     }
 
+    if (route === 'POST /pin' || route === 'POST /unpin') {
+      const { name, folder } = folderOf(url)
+      await there(folder)
+      await setPinned(root, name, route === 'POST /pin')
+      send()
+      return sendJson(res, {})
+    }
+
     if (route === 'POST /reveal') {
       await fs.mkdir(root, { recursive: true })
       await openFolder(root)
@@ -199,10 +238,12 @@ export function lucarnePlugins(dir, game) {
     }
 
     if (route === 'DELETE ') {
-      const { folder } = folderOf(url)
+      const { name, folder } = folderOf(url)
       await there(folder)
       // Of a link, only the link goes.
       await fs.rm(folder, { recursive: true, force: true, maxRetries: 3 })
+      // Another added later with its name is not pinned for it.
+      await setPinned(root, name, false)
       return sendJson(res, {})
     }
 
@@ -240,6 +281,8 @@ export function lucarnePlugins(dir, game) {
         for (const { name } of await listPlugins(root)) known.set(name, await stateOf(path.join(root, name)))
         const watcher = fsWatch(root, { recursive: true }, (_event, file) => {
           const name = String(file ?? '').split(/[\\/]/)[0]
+          // Not `.pinned.json`, nor anything else that is no plugin.
+          if (!NAME_RE.test(name)) return
           clearTimeout(timers.get(name))
           timers.set(name, setTimeout(() => void changed(name), SETTLE_MS))
         })

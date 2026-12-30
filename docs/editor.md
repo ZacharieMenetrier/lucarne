@@ -62,7 +62,7 @@ controls below), **World** (every map at its place: [The World page](world.md)),
 ([The Code page](#the-code-page)). **Play** runs the game ([Playing a game](game.md)); the menu
 holds **Community** ([below](#the-community-page)), **Settings** (`game.json`, the layers, the
 collision matrix, GitHub) and, with `lucarne dev`, **Build** ([Building and syncing](sharing.md))
-and **Plugins** ([Plugins](plugins.md)): tools with a tab of their own, after Code.
+and **Plugins** ([Plugins](plugins.md)): tools with a page of their own, and a tab after Code for the ones you pin.
 
 The list on the left of a page and the panel on its right are resized by dragging their inner
 edge. The browser remembers both widths, the same on every page.
