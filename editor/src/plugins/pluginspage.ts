@@ -1,7 +1,8 @@
 // The plugins (with the server only, see server/plugins.mjs): the Plugins page of the menu, which
-// adds and removes them, and a page for each, its tab after the editor's own. A plugin's
-// page is loaded the first time its tab opens, and stays: going back to it finds it as it was.
-// It loads again when its files change, so it is written with its tab open.
+// adds and removes them, opens each and pins it to the top bar, and a page for each: the pinned
+// ones have their tab after the editor's own. A plugin's page is loaded the first time it opens,
+// and stays: going back to it finds it as it was. It loads again when its files change, so it is
+// written with its page open.
 
 import { confirmDialog, h, toast } from '../dialog'
 import { isEditorFile } from '../../../server/layout.mjs'
@@ -61,6 +62,12 @@ export function buildPluginsPage(project: Project, session: Session, first: Plug
     await refresh()
   }
 
+  const pin = async ({ name, pinned }: Plugin) => {
+    const res = await post(`/${pinned ? 'unpin' : 'pin'}?name=${name}`)
+    if (!res.ok) return failed(res)
+    await refresh()
+  }
+
   const file = h('input', { type: 'file', accept: '.zip', hidden: true, onchange: () => {
     const chosen = file.files?.[0]
     file.value = ''
@@ -70,6 +77,7 @@ export function buildPluginsPage(project: Project, session: Session, first: Plug
   const showList = () => {
     list.replaceChildren(...(plugins.length ? plugins.map((p) => h('div', { className: 'plugin-row' },
       h('button', { type: 'button', className: 'plugin-open', onclick: () => goToPlugin(p.name) }, h('strong', {}, p.title), h('span', { className: 'muted' }, p.name)),
+      h('button', { type: 'button', className: 'small', title: p.pinned ? 'Take its tab out of the top bar' : 'Put its tab in the top bar', onclick: () => void pin(p) }, p.pinned ? 'Unpin' : 'Pin'),
       createActionsMenu(`${p.title}: actions`, [
         { label: 'Download .zip', run: () => h('a', { href: `${ROUTE}/zip?name=${p.name}`, download: `${p.name}.zip` }).click() },
         { label: 'Delete', run: () => void remove(p), danger: true, separated: true },
@@ -80,7 +88,7 @@ export function buildPluginsPage(project: Project, session: Session, first: Plug
     h('div', { id: 'plugins-page' },
       h('header', { className: 'page-bar' }, createMenu(), createEditorSwitch(), h('span', { className: 'spacer' }), ...session.barEnd()),
       h('div', { className: 'page-body' }, h('div', { className: 'plugins' },
-        h('header', {}, h('h1', {}, 'Plugins'), h('p', { className: 'muted' }, 'Tools with a tab of their own, in every game on this computer.')),
+        h('header', {}, h('h1', {}, 'Plugins'), h('p', { className: 'muted' }, 'Tools for every game on this computer. Pin one to give it a tab in the top bar.')),
         h('div', { className: 'plugins-actions' },
           h('button', { type: 'button', className: 'primary', onclick: () => file.click() }, 'Add .zip…'),
           h('button', { type: 'button', onclick: () => void post('/reveal').then((res) => (res.ok ? undefined : failed(res))) }, 'Open the folder')),
@@ -113,9 +121,9 @@ export function buildPluginsPage(project: Project, session: Session, first: Plug
     if (isEditorFile(path)) for (const frame of frames.values()) frame.contentWindow?.postMessage({ lucarneChange: path }, '*')
   })
 
-  import.meta.hot?.on('lucarne:plugins', ({ name }: { name: string }) => {
-    const frame = frames.get(name)
-    if (frame) load(frame, name)
+  import.meta.hot?.on('lucarne:plugins', ({ name }: { name?: string }) => {
+    const frame = name ? frames.get(name) : undefined
+    if (frame) load(frame, name!)
     void refresh().catch((err: Error) => toast(err.message))
   })
 

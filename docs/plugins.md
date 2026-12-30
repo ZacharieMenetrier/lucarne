@@ -1,12 +1,14 @@
 # Plugins
 
-A plugin is a tool with a tab of its own in the editor, after Code: one that turns 3D models into
+A plugin is a tool with a page of its own in the editor: one that turns 3D models into
 sprites, one that makes maps, anything a web page can do. Plugins are on your computer, for every
 game you open, and never in a game. They need the app or `lucarne dev`.
 
-**Plugins**, in the menu (☰), lists them. **Add .zip…** adds one someone made, and replaces the
-one you have when it is a newer copy. **Open the folder** shows where they are, to make one. The ⋮
-of each gives it as a `.zip`, to share, or deletes it.
+**Plugins**, in the menu (☰), lists them: a click on one opens it. **Pin** puts its tab in the top
+bar, after Code, in every game, and **Unpin** takes it out; none is pinned until you pin it.
+**Add .zip…** adds one someone made, and replaces the one you have when it is a newer copy.
+**Open the folder** shows where they are, to make one. The ⋮ of each gives it as a `.zip`, to
+share, or deletes it.
 
 ## Making one
 
@@ -15,12 +17,12 @@ A plugin is a folder with a web page in it, and nothing else to declare:
 ```
 ~/.lucarne/plugins/        (C:\Users\you\.lucarne\plugins on Windows)
   model-to-sprite/
-    index.html             its <title> is the name of the tab
+    index.html             its <title> is the plugin's name, on the Plugins page and its tab
     …                      whatever the page loads: scripts, styles, pictures
 ```
 
-A folder put there is a tab at once, and the tab loads again each time a file of the plugin
-changes. Name the folder with lowercase letters, digits, `-` and `_`. Any tool that builds a static
+A folder put there is on the Plugins page at once, and its page loads again each time a file of
+the plugin changes. Name the folder with lowercase letters, digits, `-` and `_`. Any tool that builds a static
 page works, when its addresses are relative (with Vite, `base: './'`). A `.zip` of the folder is
 what others add.
 
