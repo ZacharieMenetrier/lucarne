@@ -81,10 +81,10 @@ declare class Input {
   pressed(button: Button): boolean;
   /**
    * What is printed on the key that presses the button, on this player's keyboard: what a
-   * prompt for the keyboard writes. `'south'` is `'Z'` on QWERTY, `'W'` on AZERTY, `'Y'` on
-   * QWERTZ; `'left'` is `'←'`, `'select'` `'Shift'`, `'start'` `'Enter'`.
+   * prompt for the keyboard writes. `'l'` is `'Q'` on QWERTY, `'A'` on AZERTY; `'south'` is
+   * `'Space'`, `'left'` `'←'`, `'select'` `'Shift'`, `'start'` `'Enter'`.
    *
-   *   if (input.device === 'keyboard') screen.text(`${input.key('south')} Talk`, 8, 8, '#fff')
+   *   if (input.device === 'keyboard') screen.text(`${input.key('east')} Talk`, 8, 8, '#fff')
    *
    * In Chrome, Edge and the desktop app, the browser says the layout. In Safari and Firefox,
    * the keys pressed say it: until a letter is pressed, the names are QWERTY's.

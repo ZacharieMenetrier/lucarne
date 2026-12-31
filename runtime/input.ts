@@ -15,10 +15,10 @@
 // in the world with the camera and `actorsIn()`.
 //
 // The keys are places too, but a prompt writes what is printed on them: `input.key(button)`
-// is the letter on the player's own keyboard ('W' for `south` on a French one). The browser
+// is the letter on the player's own keyboard ('A' for `l` on a French one). The browser
 // gives a keyboard's layout in Chromium (Chrome, Edge, the desktop app); elsewhere (Safari,
-// Firefox) the keys pressed say what they print, and one letter of AZERTY or QWERTZ pressed
-// says the rest of them. Until then, the keys are named as on QWERTY.
+// Firefox) the keys pressed say what they print, and one letter of AZERTY pressed says the
+// rest of them. Until then, the keys are named as on QWERTY.
 //
 // The state is read once per update, so it never changes in the middle of one.
 //
@@ -67,22 +67,29 @@ export type Device = 'keyboard' | 'xbox' | 'playstation' | 'nintendo' | 'gamepad
 export const DEVICES: readonly Device[] = ['keyboard', 'xbox', 'playstation', 'nintendo', 'gamepad', 'touch', 'mouse']
 
 /**
- * Physical keys (`KeyboardEvent.code`, the same places on every layout: Q W / A S / Z X on
- * QWERTY are A Z / Q S / W X on AZERTY). The left hand is on the buttons, laid out as a pad's
- * (the shoulders on top, then the face buttons), the right hand on the arrows: the layout
- * emulators use. Esc is left to the editor, which pauses with it.
+ * Physical keys (`KeyboardEvent.code`, the same places on every layout: W A S D on QWERTY
+ * are Z Q S D on AZERTY). One layout for both ways a keyboard is played. With the mouse, the
+ * left hand is on W A S D (the D-pad), its thumb on Space (`south`), the shoulders on Q and E
+ * beside it and the other face buttons on X C V under it. With the arrows, the right hand is
+ * on them and the left on the bottom row, Z X C V (the face buttons) and Space. Esc is left to
+ * the editor, which pauses with it.
  */
 const KEYS: Record<string, Button> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
   ArrowUp: 'up',
   ArrowDown: 'down',
+  KeyA: 'left',
+  KeyD: 'right',
+  KeyW: 'up',
+  KeyS: 'down',
+  Space: 'south',
   KeyZ: 'south',
   KeyX: 'east',
-  KeyA: 'west',
-  KeyS: 'north',
+  KeyC: 'west',
+  KeyV: 'north',
   KeyQ: 'l',
-  KeyW: 'r',
+  KeyE: 'r',
   ShiftLeft: 'select',
   ShiftRight: 'select',
   Enter: 'start',
@@ -111,13 +118,16 @@ const PAD: readonly (readonly [number, Button])[] = [
 ]
 
 /** The buttons on letter keys, whose names depend on the layout, in a fixed order (sent online in it). */
-export const LETTER_BUTTONS: readonly Button[] = ['south', 'east', 'west', 'north', 'l', 'r']
+export const LETTER_BUTTONS: readonly Button[] = ['east', 'west', 'north', 'l', 'r']
 
-/** The keys of the other buttons: the same on every keyboard. */
-const FIXED_KEYS: Partial<Record<Button, string>> = { left: '←', right: '→', up: '↑', down: '↓', select: 'Shift', start: 'Enter' }
+/**
+ * The keys of the other buttons: the same on every keyboard. The D-pad is named by the arrows
+ * and `south` by Space, the keys both hands' layouts share (W A S D and Z press them too).
+ */
+const FIXED_KEYS: Partial<Record<Button, string>> = { left: '←', right: '→', up: '↑', down: '↓', south: 'Space', select: 'Shift', start: 'Enter' }
 
 /** Each letter button's key on QWERTY, the names until the keyboard says otherwise. */
-const QWERTY = 'ZXASQW'
+const QWERTY = 'XCVQE'
 
 /**
  * Layouts that move the letter keys the buttons are on, told by one key pressed: the
@@ -125,10 +135,9 @@ const QWERTY = 'ZXASQW'
  * the browser's layout, or from each key pressed.
  */
 const LAYOUTS: readonly { tells: Readonly<Record<string, string>>; keys: string }[] = [
-  // AZERTY (French, Belgian): A and Q, Z and W change places; M is right of L.
-  { tells: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', Semicolon: 'M' }, keys: 'WXQSAZ' },
-  // QWERTZ (German, Swiss, Central European): Z and Y change places.
-  { tells: { KeyZ: 'Y', KeyY: 'Z' }, keys: 'YXASQW' },
+  // AZERTY (French, Belgian): A and Q, Z and W change places; M is right of L. (QWERTZ moves
+  // no letter a button is named by.)
+  { tells: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', Semicolon: 'M' }, keys: 'XCVAE' },
 ]
 
 /** How far the left stick must go to press a direction: halfway, like a D-pad pressed. */
@@ -275,10 +284,10 @@ export class Input {
 
   /**
    * What is printed on the key that presses the button, on this player's keyboard: what a
-   * prompt for the keyboard writes. `'south'` is `'Z'` on QWERTY, `'W'` on AZERTY, `'Y'` on
-   * QWERTZ; `'left'` is `'←'`, `'select'` `'Shift'`, `'start'` `'Enter'`.
+   * prompt for the keyboard writes. `'l'` is `'Q'` on QWERTY, `'A'` on AZERTY; `'south'` is
+   * `'Space'`, `'left'` `'←'`, `'select'` `'Shift'`, `'start'` `'Enter'`.
    *
-   *   if (input.device === 'keyboard') screen.text(`${input.key('south')} Talk`, 8, 8, '#fff')
+   *   if (input.device === 'keyboard') screen.text(`${input.key('east')} Talk`, 8, 8, '#fff')
    *
    * In Chrome, Edge and the desktop app, the browser says the layout. In Safari and Firefox,
    * the keys pressed say it: until a letter is pressed, the names are QWERTY's.

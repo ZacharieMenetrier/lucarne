@@ -140,7 +140,7 @@ describe('online', () => {
     onPeer!(hostEnd)
     guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend' }))
     // Their device is an Xbox pad: said with their buttons.
-    const says = (n: number, ack: number) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, f: [[0]], d: 1, k: 'ZXASQW', ack }))
+    const says = (n: number, ack: number) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, f: [[0]], d: 1, k: 'XCVQE', ack }))
     says(1, -1)
     const send = (fn?: () => void) => { step(fn); sendSnapshots(); return JSON.parse(hostEnd.sent.at(-1)!) }
     const first = send(() => players[1].input.rumble(0.5, 10))

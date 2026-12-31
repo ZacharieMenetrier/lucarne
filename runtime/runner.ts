@@ -480,7 +480,7 @@ export type Hold =
       pointers?: { x: number; y: number; down?: boolean }[]
       /** The device the game sees in `input.device` ('touch' when pointers are given). */
       device?: Device
-      /** What the keyboard prints on the letter keys, for `input.key`: 'WXQSAZ' (AZERTY), in LETTER_BUTTONS' order. */
+      /** What the keyboard prints on the letter keys, for `input.key`: 'XCVAE' (AZERTY), in LETTER_BUTTONS' order. */
       keys?: string
     }
 
@@ -497,7 +497,7 @@ function heldOf(hold: Hold): Held {
     return { id: i, x: Math.floor(p.x), y: Math.floor(p.y), down: p.down ?? true }
   })
   if (hold.keys !== undefined && (typeof hold.keys !== 'string' || [...hold.keys].length !== LETTER_BUTTONS.length)) {
-    throw new Error(`step(): keys is what the keys of ${LETTER_BUTTONS.join(', ')} print, one character each ('WXQSAZ' on AZERTY), got ${JSON.stringify(hold.keys)}.`)
+    throw new Error(`step(): keys is what the keys of ${LETTER_BUTTONS.join(', ')} print, one character each ('XCVAE' on AZERTY), got ${JSON.stringify(hold.keys)}.`)
   }
   return { buttons, pointers, device: hold.device ?? (pointers.length ? 'touch' : undefined), keys: hold.keys }
 }

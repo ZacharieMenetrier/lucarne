@@ -40,7 +40,7 @@ await lucarne.step(1, { pointers: [{ x: 40, y: 20 }] })    // a finger at (40, 2
                                     // (down: false hovers, as the mouse; a list keeps each pointer's id
                                     //  by its place, so steps that move it drag; device 'touch')
 await lucarne.step(1, { buttons: ['east'], device: 'nintendo' })   // what input.device says
-await lucarne.step(1, { keys: 'WXQSAZ' })   // an AZERTY keyboard: what input.key() says (south east west north l r)
+await lucarne.step(1, { keys: 'XCVAE' })   // an AZERTY keyboard: what input.key() says (east west north l r)
 lucarne.join()                // a player joins, as a guest online would: their number (2 to 8)
 lucarne.leave(2)              // player 2 leaves
 lucarne.language('sv')        // player 1's device says it reads Swedish, in the next Plays too; ('sv', 2): player 2's
