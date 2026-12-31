@@ -11,23 +11,24 @@ the letter printed on them, which differs between pads.
 
 | Button | Keyboard (physical keys) | Gamepad | Xbox | PlayStation | Nintendo |
 | --- | --- | --- | --- | --- | --- |
-| `left` `right` `up` `down` | arrows | D-pad, left stick | | | |
-| `south` | Z | bottom face button | A | ✕ | B |
+| `left` `right` `up` `down` | arrows, or A D W S | D-pad, left stick | | | |
+| `south` | Space, or Z | bottom face button | A | ✕ | B |
 | `east` | X | right face button | B | ○ | A |
-| `west` | A | left face button | X | □ | Y |
-| `north` | S | top face button | Y | △ | X |
-| `l` `r` | Q, W | bumpers and triggers | LB/LT, RB/RT | L1/L2, R1/R2 | L/ZL, R/ZR |
+| `west` | C | left face button | X | □ | Y |
+| `north` | V | top face button | Y | △ | X |
+| `l` `r` | Q, E | bumpers and triggers | LB/LT, RB/RT | L1/L2, R1/R2 | L/ZL, R/ZR |
 | `select` | Shift | back | View | Create | − |
 | `start` | Enter | start | Menu | Options | + |
 
-- The keys are places, not letters: on AZERTY they are W X / Q S / A Z. The left hand is on the
-  buttons, laid out as a pad's (shoulders on top), the right hand on the arrows. Esc is the
-  editor's pause.
+- One layout for both ways a keyboard is played. With the mouse (aiming, clicking), the left
+  hand is on W A S D, its thumb on Space, with Q and E beside it and X C V under it. With the
+  arrows, the right hand is on them and the left on Z X C V and Space. The keys are places,
+  not letters: on AZERTY, W A S D are Z Q S D. Esc is the editor's pause.
 - `input.key(button)` is what is printed on that key on the player's own keyboard, for a
-  prompt: `input.key('south')` is `'Z'` on QWERTY, `'W'` on AZERTY, `'Y'` on QWERTZ; the
+  prompt: `input.key('l')` is `'Q'` on QWERTY, `'A'` on AZERTY; `'south'` is `'Space'`, and the
   others are `'←'` `'→'` `'↑'` `'↓'`, `'Shift'` and `'Enter'`. Chrome, Edge and the desktop
   app know the keyboard's layout from the start. Safari and Firefox learn it from the keys
-  pressed: one letter that only AZERTY or QWERTZ prints there names all of them, and until
+  pressed: one letter that only AZERTY prints there names all of them, and until
   then the names are QWERTY's. A guest online sends theirs.
 - Every gamepad plays for the machine's player (one player per machine, see [Players](players.md#players)). A stick
   presses a direction past halfway: there is no analog value, so a game plays the same with

@@ -31,6 +31,7 @@
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
 //   listed instead (`heardSounds`), so a script still knows what was played.
 
+import { controllingPlayer } from '../world'
 import { audioContext, bufferOf, fade, soundsChannel } from './audio'
 import { checkChange } from '../phase'
 import type { Player } from '../players'
@@ -95,6 +96,8 @@ export interface Played {
   sound: Sound
   at: Where
   to: Player | null
+  /** The player whose `control()` played it: their machine guessed it and played it already (see net/replica.ts). */
+  by: Player | null
 }
 
 /** Played since the last mix (see hearing.ts). */
@@ -211,14 +214,14 @@ export class Sound {
     checkChange('play()')
     this.checkPlace('play', at)
     this.make()
-    played.push({ sound: this, at: at ?? null, to: null })
+    played.push({ sound: this, at: at ?? null, to: null, by: controllingPlayer() })
   }
 
   /** @internal Played for one player alone (`player.play(s)`). */
   playFor(player: Player) {
     checkChange('play()')
     this.make()
-    played.push({ sound: this, at: null, to: player })
+    played.push({ sound: this, at: null, to: player, by: controllingPlayer() })
   }
 
   /**

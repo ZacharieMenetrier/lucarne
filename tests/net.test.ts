@@ -5,22 +5,13 @@ import { DEFAULT_SETTINGS } from '../runtime/game'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BODY_LIMIT, Meeting } from '../server/meet.mjs'
 import handler, { Rooms, STUN } from '../server/worker.mjs'
-import { playGame, updateGame, type GameData, type GameModule } from '../runtime/engine'
-import { BUTTONS, listenInput, sampleInput } from '../runtime/input'
+import { playGame, type GameData } from '../runtime/engine'
 import { inPhase } from '../runtime/phase'
-import { net, sendPictures, setNetwork, setWatcher, shutdownNet, type Network, type Peer } from '../runtime/net/net'
-import { pictureOf } from '../runtime/pictures'
-import { addPlayer, joined, left, players, resetSeats } from '../runtime/players'
-import { screen } from '../runtime/screen'
-import { Service, use } from '../runtime/services'
+import { net, setNetwork, setWatcher, shutdownNet, type Peer } from '../runtime/net/net'
+import { addPlayer, players, resetSeats } from '../runtime/players'
+import { Service } from '../runtime/services'
 import { type Script, type ScriptHandle } from '../runtime/scripts'
 import { emptySound } from '../runtime/sound/sfx'
-import { sound } from '../runtime/sound/sounds'
-import { sprite } from '../runtime/sprites'
-import { shader } from '../runtime/shader'
-import { flag, number } from '../runtime/values'
-import { apply, diff, fromWire, toWire, type Delta } from '../runtime/net/wire'
-import { Actor, spawn } from '../runtime/world'
 import { WebNetwork } from '../runtime/net/webrtc'
 import { Playout } from '../runtime/net/playout'
 import { Guesting } from '../runtime/net/net'
@@ -87,6 +78,111 @@ const data: GameData = {
   texts: { languages: ['en', 'sv'], sections: [], texts: {}, about: {} },
 }
 
+describe('servers at the meeting point', () => {
+  const KEY = 'a1'.repeat(16)
+
+  it('gives a server the same 12-letter code every time, and to nobody without its key', async () => {
+    const m = new Meeting()
+    const { code, key } = await m.handle('host', { version: 'v1', key: KEY })
+    expect(code).toMatch(/^[A-HJ-NP-Z]{12}$/)
+    expect(key).toBe(KEY)
+    // Asked again while the room is there (the game started again, changed): the same room, for the new version.
+    await m.handle('close', { code, key })
+    expect(await m.handle('host', { version: 'v2', key: KEY })).toMatchObject({ code })
+    await expect(m.handle('join', { code, version: 'v2' })).resolves.toMatchObject({ guest: expect.any(String) })
+    await expect(m.handle('join', { code, version: 'v1' })).rejects.toMatchObject({ status: 409 })
+    // Another meeting point (this one restarted) works out the same code from the key alone.
+    expect(await new Meeting().handle('host', { version: 'v1', key: KEY })).toMatchObject({ code })
+    // The server is down: its code is not for the taking, with another key or with none.
+    await m.handle('end', { code, key })
+    const other = await m.handle('host', { version: 'v1', code, key: 'b2'.repeat(16) })
+    expect(other.code).not.toBe(code)
+    expect(other.code).toMatch(/^[A-HJ-NP-Z]{12}$/)
+    expect((await m.handle('host', { version: 'v1', code })).code).toMatch(/^[A-HJ-NP-Z]{5}$/)
+    await expect(m.handle('join', { code, version: 'v1' })).rejects.toMatchObject({ status: 404 })
+    // Back up: the room the players' games know.
+    expect(await m.handle('host', { version: 'v1', code, key: KEY })).toMatchObject({ code })
+  })
+
+  it('lists the servers of one version of a game, the fullest first, and never a room a player opened', async () => {
+    let now = 0
+    const m = new Meeting({ now: () => now })
+    const a = await m.handle('host', { version: 'v1', key: KEY })
+    const b = await m.handle('host', { version: 'v1', key: 'b2'.repeat(16) })
+    const c = await m.handle('host', { version: 'v2', key: 'c3'.repeat(16) })
+    await m.handle('host', { version: 'v1' })
+    expect(await m.handle('list', { version: 'v1' })).toEqual([a.code, b.code].sort().map((code) => ({ code, players: 0 })))
+    // A server says how many play there each time it reads its messages; nobody else does.
+    await m.handle('send', { code: b.code, from: (await m.handle('join', { code: b.code, version: 'v1' })).guest, to: 'host', data: 1 })
+    await m.handle('inbox', { code: b.code, who: 'host', key: b.key, players: 3 })
+    await expect(m.handle('inbox', { code: a.code, who: 'host', key: 'nope', players: 7 })).rejects.toMatchObject({ status: 403 })
+    expect(await m.handle('list', { version: 'v1' })).toEqual([{ code: b.code, players: 3 }, { code: a.code, players: 0 }])
+    expect(await m.handle('list', { version: 'v2' })).toEqual([{ code: c.code, players: 0 }])
+    expect(await m.handle('list', { version: 'v3' })).toEqual([])
+    // Closed to newcomers, or gone with its host: no longer listed.
+    await m.handle('close', { code: b.code, key: b.key })
+    expect(await m.handle('list', { version: 'v1' })).toEqual([{ code: a.code, players: 0 }])
+    now += 120000
+    expect(await m.handle('list', { version: 'v1' })).toEqual([])
+    await expect(m.handle('list', {})).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('tells a game its servers, and a server keeps its code when the meeting point forgot it', async () => {
+    vi.useFakeTimers()
+    const meeting = new Meeting()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const route = String(url).split('/').pop()!
+      try {
+        return new Response(JSON.stringify(await meeting.handle(route, JSON.parse(String(init!.body)))))
+      } catch (err) {
+        return new Response(JSON.stringify({ error: (err as Error).message }), { status: (err as { status: number }).status })
+      }
+    })
+    try {
+      let lost = 0
+      let playing = 2
+      const web = new WebNetwork('/meet')
+      const code = await web.host('v1', () => {}, () => lost++, { key: KEY, players: () => playing })
+      await vi.advanceTimersByTimeAsync(0)
+      const guest = new WebNetwork('/meet')
+      expect(await guest.servers('v1')).toEqual([{ code, players: 2 }])
+      expect(await guest.servers('v2')).toEqual([])
+      // The meeting point forgets the room: the server opens it again, the same, and says who plays.
+      playing = 5
+      ;(meeting as unknown as { rooms: Map<string, unknown> }).rooms.delete(code)
+      expect(await guest.servers('v1')).toEqual([])
+      await vi.advanceTimersByTimeAsync(21000)
+      expect(lost).toBe(0)
+      await vi.advanceTimersByTimeAsync(21000)
+      expect(await guest.servers('v1')).toEqual([{ code, players: 5 }])
+      web.shutdown()
+    } finally {
+      fetch.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives a script the servers, or why they could not be asked for', async () => {
+    const network = { host: async () => 'X', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: vi.fn(async (_version: string) => [{ code: 'ABCDEFGHJKLM', players: 4 }]) }
+    setNetwork(network, async () => 'v7')
+    try {
+      await playGame(data, async () => ({}), 1)
+      const s = net.servers()
+      const waiting = s.next().value as unknown as { ready(): boolean }
+      await vi.waitFor(() => expect(waiting.ready()).toBe(true))
+      expect(s.next()).toEqual({ done: true, value: [{ code: 'ABCDEFGHJKLM', players: 4 }] })
+      expect(network.servers).toHaveBeenCalledWith('v7')
+      network.servers.mockRejectedValueOnce(new Error('The meeting point could not be reached'))
+      const again = net.servers()
+      const second = again.next().value as unknown as { ready(): boolean }
+      await vi.waitFor(() => expect(second.ready()).toBe(true))
+      expect(() => again.next()).toThrow('could not be reached')
+    } finally {
+      shutdownNet()
+    }
+  })
+})
+
 describe('the meeting point, open to anyone', () => {
   const opened = async (m: Meeting) => {
     const { code, key } = await m.handle('host', { version: 'v1' })
@@ -124,6 +220,22 @@ describe('the meeting point, open to anyone', () => {
     await expect(n.handle('send', { code: room.code, from: room.guest, to: 'host', data: {} })).rejects.toMatchObject({ status: 429 })
     for (let i = 0; i < 63; i++) await n.handle('join', { code: room.code, version: 'v1' }, `c${i}`)
     await expect(n.handle('join', { code: room.code, version: 'v1' }, 'c-last')).rejects.toMatchObject({ status: 429 })
+  })
+
+  it('forgets a join once it is over: a room open for days takes new players all along', async () => {
+    let now = 0
+    const m = new Meeting({ now: () => now })
+    const { code, key } = await m.handle('host', { version: 'v1' })
+    const first = (await m.handle('join', { code, version: 'v1' }, 'a')).guest
+    for (let i = 0; i < 63; i++) await m.handle('join', { code, version: 'v1' }, `c${i}`)
+    await expect(m.handle('join', { code, version: 'v1' }, 'late')).rejects.toMatchObject({ status: 429 })
+    // The host keeps reading, so the room lives; a minute later those joins are over.
+    now += 50000
+    await m.handle('send', { code, from: first, to: 'host', data: {} })
+    await m.handle('inbox', { code, who: 'host', key })
+    now += 20000
+    expect((await m.handle('join', { code, version: 'v1' }, 'late')).guest).toMatch(/^[0-9a-f]{32}$/)
+    await expect(m.handle('send', { code, from: first, to: 'host', data: {} })).rejects.toMatchObject({ status: 403 })
   })
 
   it('opens a forgotten room again under its code, for its own host only', async () => {
@@ -198,105 +310,6 @@ describe('the meeting point as a Worker', () => {
   })
 })
 
-describe('pictures on the wire', () => {
-  it('go as text by name, and come back the same, only what changed', async () => {
-    class Hero extends Actor {
-      draw() {
-        screen.sprite(sprite('hero').at(0, 0, true))
-        screen.text('hi', 0, -8, '#fff')
-      }
-    }
-    await playGame(data, async () => ({ actors: { hero: Hero } }), 1)
-    const a = spawn(Hero, { x: 10, y: 20 })
-    spawn(Hero, { x: 40, y: 20 })
-    updateGame()
-    const first = toWire(pictureOf(players[0])!)
-    a.move(1.234, 0)
-    updateGame()
-    const second = toWire(pictureOf(players[0])!)
-    const d = diff(first, second)
-    // Only the hero that moved, and only where it is: it drew the same. (Moved between
-    // updates, it jumps: shown where it is, with no in-between.)
-    expect(d.at).toEqual([[0, 11.23, 20, 11.23, 20, 0]])
-    expect([d.calls, d.gone, d.ground, d.ui, d.world, d.cells, d.plain]).toEqual([[], [], undefined, undefined, undefined, undefined, undefined])
-    const back = apply(first, JSON.parse(JSON.stringify(d)) as Delta)
-    expect(back).toEqual(second)
-    const pic = fromWire(back, 2, new Map())
-    expect(pic.actors.map((x) => [x.x, x.calls.map((c) => c.op)])).toEqual([[11.23, ['sprite', 'text']], [40, ['sprite', 'text']]])
-    expect(pic.actors[0].calls[0]).toMatchObject({ op: 'sprite', frame: 0, flip: true })
-    // A whole picture: from nothing.
-    expect(apply(null, diff(null, second))).toEqual(second)
-    // Which maps are in the world goes when it changes, for the guest to paint them.
-    const copied = { ...second, world: '{"copies":[["room#1",41,0]],"removed":[]}' }
-    expect(diff(second, copied).world).toBe(copied.world)
-    expect(apply(second, diff(second, copied))).toEqual(copied)
-    expect(fromWire(copied, 3, new Map()).world).toBe(copied.world)
-    // Changed cells go when they change or come into sight, and a cell no longer sent is plain.
-    const dug = { ...copied, cells: new Map([['room 3', '[["farm",3,0]]'], ['room 4', '[]']]) }
-    const later = { ...copied, cells: new Map([['room 3', '[["farm",4,0]]']]) }
-    expect(diff(copied, dug).cells).toEqual([['room 3', '[["farm",3,0]]'], ['room 4', '[]']])
-    expect(diff(dug, dug).cells).toBe(undefined)
-    const d2 = diff(dug, later)
-    expect([d2.cells, d2.plain]).toEqual([[['room 3', '[["farm",4,0]]']], ['room 4']])
-    expect(apply(dug, JSON.parse(JSON.stringify(d2)) as Delta)).toEqual(later)
-    expect(fromWire(later, 4, new Map()).cells).toEqual(later.cells)
-  })
-  it('send a shader by name and the values given, a sprite among them by name, and the actor again when they change', async () => {
-    const flash = 'uniform float since;\nuniform vec4 tint = vec4(1.0);\nuniform vec2 wind;\nuniform bool on;\nuniform sampler2D mask;\nvec4 draw(vec2 at) { return tint; }\n'
-    class Hero extends Actor.with({ hitAt: number(0) }) {
-      draw() {
-        const s = shader('flash').with({ since: this.hitAt, wind: { x: 0.5, y: -1 }, on: true, mask: sprite('hero', 1).at(0, 0, true) })
-        screen.sprite(sprite('hero'), s)
-        screen.panel(sprite('hero'), 0, 0, 20, 10, s)
-        screen.rect(0, 0, 4, 4, s.with({ tint: '#ff000080' }))
-        screen.text('hi', 0, -8, s)
-        screen.clear(s)
-      }
-    }
-    await playGame({ ...data, shaders: [{ name: 'flash', source: flash }] }, async () => ({ actors: { hero: Hero } }), 1)
-    const a = spawn(Hero, { x: 10, y: 20, hitAt: 1 / 3 })
-    updateGame()
-    const first = toWire(pictureOf(players[0])!)
-    expect(JSON.parse(first.calls.get(0)!)[0]).toEqual(['s', 'hero', 0, 0, 0, 0, ['flash', { since: 0.333333, wind: { x: 0.5, y: -1 }, on: true, mask: ['hero', 1, 1] }]])
-    const calls = fromWire(first, 1, new Map()).actors[0].calls
-    expect(calls.map((c) => c.op)).toEqual(['sprite', 'panel', 'rect', 'text', 'clear'])
-    const back = calls[0].op === 'sprite' ? calls[0].shader! : null
-    expect(back?.name).toBe('flash')
-    expect(back?.values).toMatchObject({ since: 0.333333, on: true, wind: { x: 0.5, y: -1 } })
-    expect(back?.values.mask).toMatchObject({ name: 'hero', frame: 1, flipX: true })
-    expect(calls[2].op === 'rect' && typeof calls[2].color !== 'string' && calls[2].color.values.tint).toBe('#ff000080')
-    // Drawn the same: not sent again. Another value: the actor's calls go again.
-    updateGame()
-    expect(diff(first, toWire(pictureOf(players[0])!)).calls).toEqual([])
-    a.hitAt = 2
-    updateGame()
-    expect(diff(first, toWire(pictureOf(players[0])!)).calls.map(([order]) => order)).toEqual([0])
-  })
-
-  it('send screen.set values as a call, exactly, and the actor again when they change', async () => {
-    class Hero extends Actor.with({ depth: number(0) }) {
-      draw() {
-        screen.set({ depth: this.depth, lit: true })
-        screen.sprite(sprite('hero'))
-      }
-    }
-    const values = { depth: number(0), lit: flag(false) }
-    await playGame(data, async () => ({ actors: { hero: Hero }, render: () => {}, values }), 1)
-    const a = spawn(Hero, { x: 10, y: 20, depth: 1 / 3 })
-    updateGame()
-    const first = toWire(pictureOf(players[0])!)
-    // Exact, unlike a shader's six digits: a value may be what things are sorted by.
-    expect(JSON.parse(first.calls.get(0)!)[0]).toEqual(['v', { depth: 1 / 3, lit: true }])
-    const calls = fromWire(first, 1, new Map()).actors[0].calls
-    expect(calls[0]).toEqual({ op: 'set', values: { depth: 1 / 3, lit: true } })
-    updateGame()
-    expect(diff(first, toWire(pictureOf(players[0])!)).calls).toEqual([])
-    a.depth = 2
-    updateGame()
-    expect(diff(first, toWire(pictureOf(players[0])!)).calls.map(([order]) => order)).toEqual([0])
-  })
-})
-
 /** Two ends of a connection, in memory: what one sends, the other receives. */
 function pair(): [Peer & { played: string[]; controls: string[]; closed: boolean }, Peer & { played: string[]; controls: string[]; closed: boolean }] {
   const make = () => ({
@@ -337,251 +350,12 @@ function pair(): [Peer & { played: string[]; controls: string[]; closed: boolean
   return [a, b]
 }
 
-describe('hosting', () => {
-  let onPeer: ((p: Peer) => void) | null = null
-  const fake: Network = {
-    async host(_version, peer) {
-      onPeer = peer
-      return 'KXQRA'
-    },
-    closeRoom() {},
-    async join() {
-      throw new Error('not here')
-    },
-    shutdown() {},
-  }
-
-  beforeEach(() => {
-    resetSeats()
-    setNetwork(fake, async () => 'v1')
-  })
-  afterEach(() => shutdownNet())
-
-  /** An update as the runner does it: the buttons, the update, then the guests' pictures. */
-  function step(n = 1) {
-    for (let i = 0; i < n; i++) {
-      sampleInput()
-      updateGame()
-      sendPictures()
-    }
-  }
-
-  it('gives a code, turns each guest into a player, sends their picture, sounds and music, and reads their buttons', async () => {
-    const log: string[] = []
-    class Hero extends Actor {
-      draw() {
-        screen.rect(0, 0, 2, 2, '#fff')
-      }
-    }
-    class Game extends Service {
-      code = ''
-      create() {
-        this.start(this.open())
-        this.start(this.welcome())
-        this.start(this.goodbye())
-      }
-      *open(): Script {
-        this.code = yield* net.host()
-      }
-      *welcome(): Script {
-        for (;;) {
-          const p = yield* joined()
-          log.push(`joined ${p.number} ${p.id}`)
-          p.music = null
-        }
-      }
-      *goodbye(): Script {
-        for (;;) log.push(`left ${(yield* left()).number}`)
-      }
-      ui() {
-        screen.text(`P${screen.viewer.number}`, 0, 0, '#fff')
-      }
-    }
-    const mod: GameModule = { services: { game: Game }, actors: { hero: Hero } }
-    await playGame(data, async () => mod, 1)
-    await new Promise((r) => setTimeout(r, 0))
-    step(1)
-    expect([use(Game).code, net.code]).toEqual(['KXQRA', 'KXQRA'])
-
-    // A guest connects and says hello: player 2.
-    const [hostEnd, guestEnd] = pair()
-    onPeer!(hostEnd)
-    guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend', languages: ['sv-SE', 'not a tag'] }))
-    expect(guestEnd.controls.map((c) => JSON.parse(c))).toEqual([{ t: 'welcome', number: 2 }])
-    expect(players.map((p) => p.number)).toEqual([1, 2])
-    expect(players[1].seat.languages).toEqual(['sv-SE'])
-    expect(players[1].language).toBe('sv')
-    spawn(Hero, { x: 30, y: 30 })
-    inPhase('update', () => {
-      sound('beep').play()
-      players[1].music = null
-    })
-    step(2)
-    expect(log).toEqual(['joined 2 friend'])
-
-    // What the guest received: a whole picture on the reliable channel, then on the fast one
-    // the differences from it (sure to arrive), with the sounds not yet acknowledged.
-    const whole = JSON.parse(guestEnd.controls[1])
-    expect(whole).toMatchObject({ t: 'pic', u: 1, b: -1, m: null })
-    // At 1, 1, 1, the volume is not sent.
-    expect(whole.v).toBeUndefined()
-    expect(whole.s).toEqual([[1, [['beep', 1, 0, 1]]]])
-    const w = apply(null, whole.d)
-    expect(w.ui).toBe(JSON.stringify([['t', 'P2', 0, 0, '#fff', 'm5x7']]))
-    const second = JSON.parse(guestEnd.played[0])
-    expect(second).toMatchObject({ t: 'pic', u: 2, b: 1 })
-    expect(second.s).toEqual([[1, [['beep', 1, 0, 1]]]])
-
-    // The guest holds "right" and says it has picture 1: the next one is a difference from it.
-    hostEnd.onPlay(JSON.stringify({ t: 'in', n: 1, b: 0b10, ack: 1 }))
-    step(1)
-    expect(players[1].input.x).toBe(1)
-    const third = JSON.parse(guestEnd.played[1])
-    // It says which of their messages it was made with: the guest knows how long its buttons took.
-    expect(second.i).toBe(-1)
-    expect(third).toMatchObject({ u: 3, b: 1, i: 1 })
-    expect(toWire(pictureOf(players[1])!)).toEqual(apply(w, third.d))
-    // The sound heard in picture 1 is acknowledged: it is not sent again.
-    expect(third.s).toEqual([])
-
-    // What loops goes with every picture while it does, and is left out otherwise.
-    expect(third.l).toBeUndefined()
-    const rain = inPhase('update', () => players[1].loop(sound('beep')))
-    step(2)
-    expect(guestEnd.played.slice(-2).map((t) => JSON.parse(t).l)).toEqual([[['beep', 1, 0]], [['beep', 1, 0]]])
-    inPhase('update', () => rain.stop())
-
-    // The guest's volume, set by the game (their options menu), goes with their picture.
-    inPhase('update', () => (players[1].volume.music = 0.3))
-    step(1)
-    expect(JSON.parse(guestEnd.played.at(-1)!).v).toEqual([1, 0.3, 1])
-
-    // A quick tap between two updates still counts.
-    hostEnd.onPlay(JSON.stringify({ t: 'in', n: 2, b: 0b10000, ack: 3 }))
-    hostEnd.onPlay(JSON.stringify({ t: 'in', n: 3, b: 0, ack: 3 }))
-    step(1)
-    expect(players[1].input.pressed('south')).toBe(true)
-
-    // The guest leaves.
-    guestEnd.close()
-    step(1)
-    expect(log).toEqual(['joined 2 friend', 'left 2'])
-    expect(players.map((p) => p.number)).toEqual([1])
-  })
-
-  it('sends a guest away when the game says so', async () => {
-    await playGame(data, async () => ({}), 1)
-    const s = net.host()
-    s.next()
-    await new Promise((r) => setTimeout(r, 0))
-    const [hostEnd, guestEnd] = pair()
-    onPeer!(hostEnd)
-    guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend' }))
-    let closed = false
-    guestEnd.onClose = () => (closed = true)
-    inPhase('update', () => net.leave(players[1]))
-    expect(guestEnd.controls.map((c) => JSON.parse(c).t)).toEqual(['welcome', 'bye'])
-    expect(closed).toBe(true)
-    expect(players.map((p) => p.number)).toEqual([1])
-  })
-
-  /** A guest connected and said hello: their end of the connection. */
-  function guestJoins(id = 'friend') {
-    const [hostEnd, guestEnd] = pair()
-    onPeer!(hostEnd)
-    guestEnd.sendControl(JSON.stringify({ t: 'hello', id }))
-    return { hostEnd, guestEnd }
-  }
-
-  async function hostGame() {
-    await playGame(data, async () => ({}), 1)
-    const s = net.host()
-    s.next()
-    await new Promise((r) => setTimeout(r, 0))
-  }
-
-  it('keeps the latest buttons of a guest, and lets them go when the guest goes quiet', async () => {
-    let now = 1000
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
-    try {
-      await hostGame()
-      const { hostEnd } = guestJoins()
-      const send = (n: number, b: number) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, b, ack: -1 }))
-      // "right" held (3), then let go (4); the older message comes last and changes nothing.
-      send(3, 0b10)
-      step(1)
-      expect(players[1].input.x).toBe(1)
-      send(4, 0)
-      send(2, 0b10)
-      step(1)
-      expect(players[1].input.x).toBe(0)
-      // Held, then nothing more comes (a hidden page, a lost connection): let go.
-      send(5, 0b10)
-      step(1)
-      expect(players[1].input.x).toBe(1)
-      now += 100
-      step(1)
-      expect(players[1].input.x).toBe(1)
-      now += 200
-      step(1)
-      expect(players[1].input.x).toBe(0)
-      // Their pointers and device: a quick tap between two updates still counts, and what a
-      // guest could send wrong (not numbers, too many fingers, an unknown device) is left out.
-      now += 1
-      const tap = (n: number, p: unknown, d: unknown) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, b: 0, p, d, ack: -1 }))
-      tap(6, [[7, 40, 20, 1], ['x', 1, 2, 1]], 5)
-      tap(7, [[7, 41, 21, 0]], 5)
-      step(1)
-      const [finger] = players[1].input.pointers
-      expect([players[1].input.pointers.length, finger.id, finger.x, finger.y, finger.pressed, players[1].input.device]).toEqual([1, 7, 41, 21, true, 'touch'])
-      step(1)
-      expect([finger.down, finger.released]).toEqual([false, true])
-      tap(8, Array.from({ length: 50 }, (_, i) => [i, 0, 0, 1]), 99)
-      step(1)
-      expect([players[1].input.pointers.length, players[1].input.device]).toEqual([10, 'touch'])
-      // What their keys print, for the prompts the host draws for them: one character per
-      // letter button, or nothing changes.
-      const keys = (n: number, k: unknown) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, b: 0, d: 0, k, ack: -1 }))
-      keys(9, 'WXQSAZ')
-      step(1)
-      expect(players[1].input.key('south')).toBe('W')
-      keys(10, 'W\nQSAZ')
-      keys(11, 'too long!')
-      keys(12, 42)
-      step(1)
-      expect(players[1].input.key('south')).toBe('W')
-    } finally {
-      clock.mockRestore()
-    }
-  })
-
-  it('sends away a guest who cannot take their picture, and plays on', async () => {
-    await hostGame()
-    const broken = guestJoins('broken')
-    const fine = guestJoins('fine')
-    broken.hostEnd.sendPlay = () => {
-      throw new TypeError('Message too large')
-    }
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      expect(() => step(2)).not.toThrow()
-    } finally {
-      errors.mockRestore()
-    }
-    // The whole picture went (reliable), the next could not.
-    expect(broken.guestEnd.controls.map((c) => JSON.parse(c).t)).toEqual(['welcome', 'pic', 'bye'])
-    expect(fine.guestEnd.controls.map((c) => JSON.parse(c).t)).toEqual(['welcome', 'pic'])
-    expect(fine.guestEnd.played).toHaveLength(1)
-    expect(players.map((p) => p.id)).toEqual(['local', 'fine'])
-  })
-})
-
 describe('opening a room', () => {
   afterEach(() => shutdownNet())
 
   it('gives nothing to a game that stopped while the room was opening', async () => {
     let answer: (code: string) => void = () => {}
-    setNetwork({ host: () => new Promise((r) => (answer = r)), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => 'v1')
+    setNetwork({ host: () => new Promise((r) => (answer = r)), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => 'v1')
     await playGame(data, async () => ({}), 1)
     const s = net.host()
     s.next()
@@ -667,7 +441,7 @@ describe('joining', () => {
 
   it('joins from the game\'s first update, as the runner starts it', async () => {
     let connected: (p: Peer) => void = () => {}
-    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {}, servers: async () => [] }, async () => 'v1')
     class Game extends Service {
       create() {
         this.start(this.joining())
@@ -692,7 +466,7 @@ describe('joining', () => {
 
   it('lets the connection go when the script that joined was stopped', async () => {
     let connected: (p: Peer) => void = () => {}
-    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {}, servers: async () => [] }, async () => 'v1')
     const watched: Guesting[] = []
     setWatcher({ watch: (v) => watched.push(v) })
     let handle: ScriptHandle | null = null
@@ -719,7 +493,7 @@ describe('joining', () => {
 
   it('says goodbye when the game started again while the host welcomed it', async () => {
     let connected: (p: Peer) => void = () => {}
-    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {}, servers: async () => [] }, async () => 'v1')
     const watched: Guesting[] = []
     setWatcher({ watch: (v) => watched.push(v) })
     class Game extends Service {
@@ -748,7 +522,7 @@ describe('the guest\'s clock', () => {
   const STEP = 1000 / 60
   const pic = (u: number): Picture => ({ update: u, ms: 0, camera: { x: u, y: 0, fx: u - 1, fy: 0 }, ground: [], actors: [], ui: [], world: '{"copies":[],"removed":[]}', cells: new Map() })
   /** Where the camera is shown: steady motion moves it by 1 per update. */
-  const shownX = (o: Playout, now: number) => {
+  const shownX = (o: Playout<Picture>, now: number) => {
     const s = o.at(now)!
     return s.picture.camera.fx + (s.picture.camera.x - s.picture.camera.fx) * s.alpha
   }
@@ -756,7 +530,7 @@ describe('the guest\'s clock', () => {
   it('shows pictures that arrive unevenly at a steady pace, never backwards', () => {
     let seed = 7
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
-    const o = new Playout()
+    const o = new Playout<Picture>()
     // Each picture takes 30 ms, give or take 8, and every tenth one comes with the next.
     const arrivals: [number, number][] = []
     for (let u = 1; u <= 600; u++) arrivals.push([u, u * STEP + 30 + (rand() - 0.5) * 16])
@@ -786,6 +560,46 @@ describe('the guest\'s clock', () => {
     expect(o.behind).toBeLessThan(40)
   })
 
+  for (const display of ['a 60 Hz display', 'a display of another rate'] as const) {
+    it(`keeps the pace across pictures that never came, on ${display}: no stop, no leap`, () => {
+      let seed = 11
+      const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+      const o = new Playout<Picture>()
+      // Each picture takes 30 ms, give or take 3; one in eight is lost, never two in a row.
+      const arrivals: [number, number][] = []
+      for (let u = 1; u <= 600; u++) if (u % 8 !== 5) arrivals.push([u, u * STEP + 30 + (rand() - 0.5) * 6])
+      arrivals.sort((a, b) => a[1] - b[1])
+      const period = display === 'a 60 Hz display' ? STEP : undefined
+      const step = period ?? 1000 / 144
+      // What a guest shows: from where the picture shown before had the camera, to this one's place.
+      const moves: number[] = []
+      let last: number | null = null
+      let showing = -1
+      let from = 0
+      let next = 0
+      for (let frame = 0; frame * step < 600 * STEP; frame++) {
+        const now = 3 + frame * step
+        while (next < arrivals.length && arrivals[next][1] <= now) {
+          o.add(arrivals[next][0], pic(arrivals[next][0]), arrivals[next][1])
+          next++
+        }
+        if (!next) continue
+        const s = o.at(now, period)!
+        if (s.picture.update !== showing) {
+          from = showing === -1 ? s.picture.camera.x - 1 : showing
+          showing = s.picture.update
+        }
+        const x = from + (s.picture.camera.x - from) * s.alpha
+        if (last !== null) moves.push((x - last) / (step / STEP))
+        last = x
+      }
+      const settled = moves.slice(120, -60)
+      // One update of motion per update of time, give or take: a lost picture shows as nothing.
+      expect(Math.min(...settled)).toBeGreaterThan(0.4)
+      expect(Math.max(...settled)).toBeLessThan(1.6)
+    })
+  }
+
   it('shows each picture whole on a 60 Hz display, one per frame, as soon as it is due, whatever the frames\' phase', () => {
     let seed = 3
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
@@ -793,7 +607,7 @@ describe('the guest\'s clock', () => {
     for (const whole of [true, false]) {
       const ages: number[] = []
       for (let phase = 0; phase < STEP; phase += 1) {
-        const o = new Playout()
+        const o = new Playout<Picture>()
         const arrival = (u: number) => u * STEP + 20 + ((u * 7919) % 13) / 6.5 - 1
         let u = 0
         let before = -1
@@ -822,7 +636,7 @@ describe('the guest\'s clock', () => {
   })
 
   it('is not held back by a stall of the connection, but by pictures often late', () => {
-    const o = new Playout()
+    const o = new Playout<Picture>()
     let u = 0
     // Steady, then a Wi-Fi stall: six pictures come together, 100 ms late.
     const arrival = (n: number) => (n >= 300 && n < 306 ? 306 * STEP + 100 : n * STEP + 20)
@@ -837,7 +651,7 @@ describe('the guest\'s clock', () => {
       if (frame > 330) expect(o.behind).toBeLessThan(6)
     }
     // Late often (one in five, by 30 ms): it waits for them.
-    const late = new Playout()
+    const late = new Playout<Picture>()
     for (let n = 1; n <= 300; n++) {
       late.add(n, pic(n), n * STEP + 20 + (n % 5 ? 0 : 30))
       late.at(n * STEP + 20, STEP)
@@ -845,8 +659,15 @@ describe('the guest\'s clock', () => {
     expect(late.behind).toBeGreaterThan(30)
   })
 
+  it('holds two seconds of pictures at most while nothing shows them (a hidden page)', () => {
+    const o = new Playout<Picture>()
+    for (let u = 1; u <= 3000; u++) o.add(u, pic(u), u * STEP + 30)
+    expect((o as unknown as { pictures: Map<number, Picture> }).pictures.size).toBeLessThanOrEqual(122)
+    expect(o.at(3000 * STEP + 60)!.picture.update).toBeGreaterThan(2990)
+  })
+
   it('starts over after a pause of the host', () => {
-    const o = new Playout()
+    const o = new Playout<Picture>()
     for (let u = 1; u <= 60; u++) o.add(u, pic(u), u * STEP + 5)
     o.at(60 * STEP + 5)
     // Paused 3 seconds: it goes on at once from where it was, at a steady pace.
@@ -861,100 +682,6 @@ describe('the guest\'s clock', () => {
   })
 })
 
-describe('a guest', () => {
-  let now = 0
-  beforeEach(() => {
-    vi.useFakeTimers()
-    now = 0
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-  })
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.useRealTimers()
-  })
-
-  it('builds pictures on a whole one, keeps in touch, and notices a host gone quiet', async () => {
-    await playGame(data, async () => ({}), 1)
-    const [hostEnd, guestEnd] = pair()
-    const view = new Guesting(guestEnd, 2)
-    let why: string | null = null
-    view.onEnd = (w) => (why = w)
-    const first = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
-    const second = { ...first, cam: [4, 0, 0, 0] as [number, number, number, number] }
-    // A difference from a picture it has not got yet waits for nothing: it is left.
-    guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(first, second), s: [], m: null }))
-    expect(view.picture).toBe(null)
-    guestEnd.onControl(JSON.stringify({ t: 'pic', u: 1, b: -1, d: diff(null, first), s: [], m: null }))
-    guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(first, second), s: [], m: null }))
-    expect(view.picture!.camera.x).toBe(4)
-    // Hidden (no frames), it still tells the host it is there.
-    now += 600
-    vi.advanceTimersByTime(500)
-    expect(hostEnd.played.map((p) => JSON.parse(p).t)).toEqual(['in'])
-    // The host's beats keep it; silence does not.
-    for (let i = 0; i < 10; i++) {
-      now += 500
-      guestEnd.onPlay('{"t":"beat"}')
-      vi.advanceTimersByTime(500)
-    }
-    expect(why).toBe(null)
-    let hostHeard = false
-    hostEnd.onClose = () => (hostHeard = true)
-    now += 5500
-    vi.advanceTimersByTime(1000)
-    expect(why).toBe('lost')
-    expect(hostHeard).toBe(true)
-  })
-
-  it('sends a press at once, and knows how long its buttons take to be seen', async () => {
-    await playGame(data, async () => ({}), 1)
-    const listeners = new Map<string, (e: unknown) => void>()
-    const w = window as unknown as { addEventListener: unknown }
-    const before = w.addEventListener
-    w.addEventListener = (type: string, fn: (e: unknown) => void) => listeners.set(type, fn)
-    const key = (type: string) => listeners.get(type)!({ code: 'KeyZ', key: 'z', target: null, preventDefault() {} })
-    try {
-      listenInput({ canvas: fakeCanvas(10, 10).canvas, width: 10, height: 10 })
-      const [hostEnd, guestEnd] = pair()
-      const view = new Guesting(guestEnd, 2)
-      const sent = () => hostEnd.played.map((p) => JSON.parse(p) as { n: number; b: number })
-      now = 1000
-      view.sendInput(now)
-      // A press between two frames leaves now, not at the next frame; held, it repeats nothing.
-      now = 1003
-      key('keydown')
-      key('keydown')
-      now = 1005
-      key('keyup')
-      expect(sent().map((m) => [m.n, m.b])).toEqual([[1, 0], [2, 1 << BUTTONS.indexOf('south')], [3, 0]])
-      // The host's picture made with the press comes back 40 ms after it left, and is shown.
-      const pic = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
-      now = 1043
-      guestEnd.onControl(JSON.stringify({ t: 'pic', u: 1, b: -1, i: 2, d: diff(null, pic), s: [], m: null }))
-      view.shownAt(now, 1000 / 60)
-      expect(view.delay).toBe(40)
-      view.leave()
-      // Gone, it sends nothing more.
-      key('keydown')
-      expect(sent()).toHaveLength(3)
-    } finally {
-      w.addEventListener = before
-      listenInput(null)
-    }
-  })
-
-  it('closes at once when the host says goodbye', async () => {
-    await playGame(data, async () => ({}), 1)
-    const [hostEnd, guestEnd] = pair()
-    const view = new Guesting(guestEnd, 2)
-    let why: string | null = null
-    view.onEnd = (w) => (why = w)
-    hostEnd.close('{"t":"bye"}')
-    expect(why).toBe('closed')
-    expect(guestEnd.closed).toBe(true)
-  })
-})
-
 describe('keeping in touch with guests', () => {
   let now = 0
   let onPeer: ((p: Peer) => void) | null = null
@@ -963,7 +690,7 @@ describe('keeping in touch with guests', () => {
     now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     resetSeats()
-    setNetwork({ host: async (_v, p) => ((onPeer = p), 'KXQRA'), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async (_v, p) => ((onPeer = p), 'KXQRA'), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => 'v1')
     await playGame(data, async () => ({}), 1)
     const s = net.host()
     s.next()
@@ -1020,7 +747,7 @@ describe('the game\'s side of playing online', () => {
 
   it('works out the version only when going online, once', async () => {
     let asked = 0
-    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => (asked++, 'v1'))
+    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => (asked++, 'v1'))
     await playGame(data, async () => ({}), 1)
     expect(asked).toBe(0)
     for (let i = 0; i < 2; i++) {
@@ -1034,7 +761,7 @@ describe('the game\'s side of playing online', () => {
 
   it('sends a player away, never player 1', async () => {
     resetSeats()
-    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => 'v1')
     await playGame(data, async () => ({}), 1)
     expect(() => inPhase('update', () => net.leave(players[0]))).toThrow('player 1')
     // A player the AI handle added (no guest behind it) just leaves.
@@ -1044,37 +771,6 @@ describe('the game\'s side of playing online', () => {
     expect(players.map((p) => p.number)).toEqual([1])
     // Gone already: nothing to do.
     inPhase('update', () => net.leave(added))
-  })
-})
-
-describe('a guest\'s sounds', () => {
-  it('play with the picture they go with, not when it came', async () => {
-    vi.useFakeTimers()
-    try {
-      await playGame(data, async () => ({}), 1)
-      const beep = sound('beep')
-      const played = vi.spyOn(beep, 'sound').mockImplementation(() => {})
-      const looped = vi.spyOn(beep, 'hearLoop').mockImplementation(() => {})
-      const [, guestEnd] = pair()
-      const view = new Guesting(guestEnd, 2)
-      const w = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
-      const now = performance.now()
-      guestEnd.onControl(JSON.stringify({ t: 'pic', u: 1, b: -1, d: diff(null, w), s: [], m: null }))
-      guestEnd.onPlay(JSON.stringify({ t: 'pic', u: 2, b: 1, d: diff(w, w), s: [[2, [['beep', 1, 0, 1]]]], m: null, l: [['beep', 0.5, 0.2]] }))
-      expect(played).not.toHaveBeenCalled()
-      // Shown on the guest's own clock: picture 1 first, then 2, with its beep.
-      expect(view.shownAt(now)!.picture.update).toBe(1)
-      expect(played).not.toHaveBeenCalled()
-      let shown = 1
-      for (let t = now; shown < 2 && t < now + 1000; t += 1000 / 60) shown = view.shownAt(t)!.picture.update
-      expect(shown).toBe(2)
-      expect(played).toHaveBeenCalledTimes(1)
-      expect(looped).toHaveBeenCalledWith(0.5, 0.2)
-      view.leave()
-    } finally {
-      vi.restoreAllMocks()
-      vi.useRealTimers()
-    }
   })
 })
 

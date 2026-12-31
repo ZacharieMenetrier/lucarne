@@ -103,3 +103,24 @@ export function nextSeed(seed: number): number {
   z ^= z + Math.imul(z ^ (z >>> 7), z | 61)
   return (z ^ (z >>> 14)) >>> 0
 }
+
+/**
+ * @internal Runs `fn` with `random` seeded by `seed`, then gives `random` back as it was. What a
+ * player's `control()` picks is the same on the server and on the machine that guesses ahead
+ * (see net/replica.ts), and never moves the game's own sequence.
+ */
+export function seeded<T>(seed: number, fn: () => T): T {
+  const sa = a
+  const sb = b
+  const sc = c
+  const sd = d
+  seedRandom(seed)
+  try {
+    return fn()
+  } finally {
+    a = sa
+    b = sb
+    c = sc
+    d = sd
+  }
+}

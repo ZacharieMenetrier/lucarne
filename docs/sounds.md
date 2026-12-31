@@ -165,8 +165,8 @@ player.volume.sounds = 0
 - **The steps are even to the ear**: 0.5 is half way down a slider, 20 dB under 1, as the
   Sounds page's volumes (40 dB from 1 to just above 0). A game's slider of ten steps sets
   0, 0.1, … 1.
-- **A guest hears theirs on their own machine**: their options menu, drawn by the host's game,
-  sets their `player.volume`, and the host sends it with their picture.
+- **A guest hears theirs on their own machine**: their options menu, run by the server's game,
+  sets their `player.volume`, and the server sends it to them.
 - **Nothing remembers it**: a fresh game starts at 1. A game with a volume setting keeps it
   in its saves and sets it again when it starts, or when a player joins, under their id:
 

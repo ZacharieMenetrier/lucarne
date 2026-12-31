@@ -105,7 +105,7 @@ describe('the language a player reads', () => {
 })
 
 describe('joining and leaving', () => {
-  it('gives each player who joins to the game once, at the next update, numbered from 2', async () => {
+  it('gives each player to the game once, at the next update: the one at this machine first, the others numbered from 2', async () => {
     const seen: number[] = []
     class Game extends Service {
       create() {
@@ -125,9 +125,11 @@ describe('joining and leaving', () => {
     expect(players.map((p) => p.number)).toEqual([1, 2, 3])
     expect(seen).toEqual([])
     step(1)
-    expect(seen).toEqual([2])
+    expect(seen).toEqual([1])
     step(1)
-    expect(seen).toEqual([2, 3])
+    expect(seen).toEqual([1, 2])
+    step(1)
+    expect(seen).toEqual([1, 2, 3])
     expect(waitingScripts()).toEqual([{ by: 'service game', waiting: 'joined' }])
   })
 
@@ -158,16 +160,16 @@ describe('joining and leaving', () => {
     addPlayer('a', none)
     removePlayer(2)
     step(2)
-    expect(log).toEqual([])
+    expect(log).toEqual(['joined local'])
     const b = addPlayer('b', none)
     step(1)
     removePlayer(b.number)
     step(1)
-    expect(log).toEqual(['joined b', 'left b'])
+    expect(log).toEqual(['joined local', 'joined b', 'left b'])
     expect(players.map((p) => p.number)).toEqual([1])
   })
 
-  it('keeps the players online across a new start: they join again, in number order', async () => {
+  it('keeps the players online across a new start: everyone joins again, in number order', async () => {
     await play({})
     addPlayer('a', none)
     addPlayer('b', none)
@@ -182,7 +184,7 @@ describe('joining and leaving', () => {
     }
     await play({ services: { game: Game } })
     step(3)
-    expect(seen).toEqual(['a', 'b'])
+    expect(seen).toEqual(['local', 'a', 'b'])
     expect(players.map((p) => p.id)).toEqual(['local', 'a', 'b'])
   })
 })

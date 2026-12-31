@@ -191,3 +191,17 @@ export function createServices() {
 export function gameService(): (Service & { draw?(): void; ui?(): void }) | null {
   return serviceNamed('game') as (Service & { draw?(): void; ui?(): void }) | null
 }
+
+/** @internal The name of a service (its file's), for what is sent online. */
+export function serviceName(s: Service): string {
+  return s[engineState].name
+}
+
+/**
+ * @internal Every service anew, built and not created: a guest online shows the server's, whose
+ * fields it is sent (see net/replica.ts).
+ */
+export function rebuildServices() {
+  instances = new Map()
+  buildServices()
+}

@@ -100,7 +100,8 @@ async function playAlone(params: URLSearchParams) {
   // A line of the code opens in the editor, which is another page here (see `openPlace`).
   setOpenCode((path, line = 1, col = 1) => location.assign(`${location.pathname}?open=${encodeURIComponent(`${path}:${line}:${col}`)}`))
   const seed = Number(params.get('seed'))
-  await player.play(params.has('seed') && Number.isInteger(seed) && seed >= 0 ? { seed } : {})
+  // ?play&host: this page is a server with nobody at it (`lucarne host`, server/host.mjs).
+  await player.play({ ...(params.has('seed') && Number.isInteger(seed) && seed >= 0 ? { seed } : {}), host: params.has('host') })
 }
 
 main().catch((err: Error) => {

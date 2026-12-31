@@ -156,18 +156,28 @@ describe('gamepads', () => {
 })
 
 describe('the keyboard', () => {
-  it('is laid out as a pad: shoulders on top, the face buttons, Shift and Enter', () => {
+  it('has the D-pad on the arrows and W A S D, south on Space and Z, the rest around them', () => {
     const listeners = new Map<string, (e: unknown) => void>()
     const w = window as unknown as { addEventListener: unknown }
     const before = w.addEventListener
     w.addEventListener = (type: string, fn: (e: unknown) => void) => listeners.set(type, fn)
     try {
       listenInput({ canvas: fakeCanvas(10, 10).canvas, width: 10, height: 10 })
-      for (const code of ['KeyQ', 'KeyW', 'KeyA', 'KeyS', 'KeyZ', 'KeyX', 'ShiftLeft', 'Enter', 'ArrowUp', 'KeyD']) {
-        listeners.get('keydown')!({ code, target: null, preventDefault() {} })
+      const down = (...codes: string[]) => {
+        for (const code of codes) listeners.get('keydown')!({ code, target: null, preventDefault() {} })
+        const held = [...readLocal().buttons]
+        for (const code of codes) listeners.get('keyup')!({ code, target: null, preventDefault() {} })
+        return held
       }
+      expect(down('KeyW', 'KeyA')).toEqual(['up', 'left'])
+      expect(down('KeyS', 'KeyD')).toEqual(['down', 'right'])
+      expect(down('ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight')).toEqual(['up', 'left', 'down', 'right'])
+      expect(down('Space')).toEqual(['south'])
+      expect(down('KeyZ')).toEqual(['south'])
+      expect(down('KeyQ', 'KeyE', 'KeyX', 'KeyC', 'KeyV', 'ShiftLeft', 'Enter')).toEqual(['l', 'r', 'east', 'west', 'north', 'select', 'start'])
+      expect(down('KeyF', 'KeyR')).toEqual([])
+      listeners.get('keydown')!({ code: 'KeyW', target: null, preventDefault() {} })
       const read = readLocal()
-      expect([...read.buttons]).toEqual(['l', 'r', 'west', 'north', 'south', 'east', 'select', 'start', 'up'])
       expect(read.device).toBe('keyboard')
     } finally {
       w.addEventListener = before
@@ -191,20 +201,20 @@ describe('the names of the keys', () => {
         p.feed(readLocal())
         return (['south', 'east', 'west', 'north', 'l', 'r', 'left', 'select', 'start'] as const).map((b) => p.key(b))
       }
-      expect(names()).toEqual(['Z', 'X', 'A', 'S', 'Q', 'W', '←', 'Shift', 'Enter'])
+      expect(names()).toEqual(['Space', 'X', 'C', 'V', 'Q', 'E', '←', 'Shift', 'Enter'])
       // The X of QWERTY says nothing: X is X on AZERTY too.
       key('KeyX', 'x')
-      expect(names().slice(0, 6).join('')).toBe('ZXASQW')
-      // The key where QWERTY has Q prints A: AZERTY. A dead key or a name is no letter.
+      expect(names().slice(1, 6).join('')).toBe('XCVQE')
+      // The key where QWERTY has W prints Z: AZERTY, whose Q key prints A. A dead key or a name is no letter.
       key('BracketLeft', 'Dead')
-      key('KeyQ', 'a')
-      expect(names().slice(0, 6).join('')).toBe('WXQSAZ')
+      key('KeyW', 'z')
+      expect(names().slice(0, 6).join(' ')).toBe('Space X C V A E')
       // The browser's layout, read when the game listens, says better than any guess.
-      nav.keyboard = { getLayoutMap: async () => new Map([['KeyZ', 'y'], ['KeyX', 'x'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyQ', 'q'], ['KeyW', 'w']]) }
+      nav.keyboard = { getLayoutMap: async () => new Map([['KeyX', 'x'], ['KeyC', 'j'], ['KeyV', 'k'], ['KeyQ', "'"], ['KeyE', '.']]) }
       listenInput({ canvas: fakeCanvas(10, 10).canvas, width: 10, height: 10 })
       await Promise.resolve()
       await Promise.resolve()
-      expect(names().slice(0, 6).join('')).toBe('YXASQW')
+      expect(names().slice(1, 6).join('')).toBe("XJK'.")
     } finally {
       delete nav.keyboard
       w.addEventListener = before
@@ -214,10 +224,11 @@ describe('the names of the keys', () => {
 
   it('are what the player sends, checked by the type', () => {
     const p = new Input()
-    p.feed({ buttons: [], keys: 'WXQSAZ' })
-    expect(p.key('south')).toBe('W')
+    p.feed({ buttons: [], keys: 'XCVAE' })
+    expect(p.key('l')).toBe('A')
     p.feed({ buttons: [] })
     expect(p.key('l')).toBe('A')
+    expect(p.key('south')).toBe('Space')
     expect(() => p.key('jump' as never)).toThrow('no such button')
   })
 })

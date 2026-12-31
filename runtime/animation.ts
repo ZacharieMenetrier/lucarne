@@ -18,7 +18,7 @@
 
 import { currentPhase } from './phase'
 import { Waiting, ownerState, type OwnerState, type Task, type Waitable } from './scripts'
-import { Sprite, type Art } from './sprites'
+import { Sprite, findSprite, type Art } from './sprites'
 import { TICK_RATE, currentUpdate, time } from './time'
 
 export interface AnimationOptions {
@@ -256,4 +256,32 @@ export function animation(s: Sprite, options?: AnimationOptions): Animation {
 /** Is it an animation (for the AI handle, which shows what it plays)? */
 export function isAnimation(v: unknown): v is Animation {
   return v instanceof Playing
+}
+
+/** @internal An animation as sent online: what it plays, how, and where it is in it (see net/state.ts). */
+export type AnimationState = [art: string, speed: number, x: number, y: number, flipX: number, anchorPos: number, anchorAt: number, playId: number]
+
+/** @internal What an animation is now, to send. */
+export function animationState(a: Animation): AnimationState {
+  const p = a as unknown as { art: Art; _speed: number; _x: number; _y: number; _flipX: boolean; anchorPos: number; anchorAt: number; playId: number }
+  return [p.art.name, p._speed, p._x, p._y, p._flipX ? 1 : 0, p.anchorPos, p.anchorAt, p.playId]
+}
+
+/**
+ * @internal An animation as the server has it: `into` set so (it stays the same object), or a
+ * new one on `owner`'s clock (the game's without one). Null when its sprite is not in this game.
+ */
+export function animationFrom(s: AnimationState, into: unknown, owner: OwnerState | null): Animation | null {
+  const art = findSprite(s[0])?.art
+  if (!art) return null
+  const a = (into instanceof Playing ? into : new Playing(findSprite(s[0])!, owner ?? 'game', 1)) as unknown as { art: Art; _speed: number; _x: number; _y: number; _flipX: boolean; anchorPos: number; anchorAt: number; playId: number }
+  a.art = art
+  a._speed = s[1]
+  a._x = s[2]
+  a._y = s[3]
+  a._flipX = s[4] === 1
+  a.anchorPos = s[5]
+  a.anchorAt = s[6]
+  a.playId = s[7]
+  return a as unknown as Animation
 }

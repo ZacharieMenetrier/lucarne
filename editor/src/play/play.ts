@@ -26,9 +26,10 @@ import { pictureImage, writtenText } from '../../../runtime/frame'
 import { feltLog } from '../../../runtime/rumble'
 import { heardLog, heardSounds } from '../../../runtime/sound/hearing'
 import { loopsAt } from '../../../runtime/sound/sounds'
-import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setLocalPlayer } from '../../../runtime/players'
+import { addPlayer, playerNumbered, players, removePlayer, resetSeats, setHeadless, setLocalPlayer } from '../../../runtime/players'
 import { readLanguages } from '../../../runtime/language'
-import { netStats, resetNet, setNetwork } from '../../../runtime/net/net'
+import { hostAlone, netStats, resetNet, setNetwork } from '../../../runtime/net/net'
+import { lineNow, setLine, type Line } from '../../../runtime/net/line'
 import { WebNetwork } from '../../../runtime/net/webrtc'
 import { time } from '../../../runtime/time'
 import { camera } from '../../../runtime/camera'
@@ -90,6 +91,8 @@ export class Player {
   private readonly boxesButton: HTMLButtonElement
   private boxesShown = false
   private readonly message: HTMLElement
+  /** This page is a server with nobody at it (`lucarne host`): ?play&host. */
+  private hosting = false
   private readonly pauseButton: HTMLButtonElement
   private readonly stepButton: HTMLButtonElement
   private readonly restartButton: HTMLButtonElement
@@ -238,7 +241,7 @@ export class Player {
   }
 
   /** Builds (on Mac), loads and starts the game, with `seed` (a fresh one when none is given). */
-  play(options: { seed?: number } = {}): Promise<void> {
+  play(options: { seed?: number; host?: boolean } = {}): Promise<void> {
     if (this.loading) return this.loading
     this.loading = this.start(options).finally(() => {
       this.loading = null
@@ -248,7 +251,8 @@ export class Player {
     return this.loading
   }
 
-  private async start(options: { seed?: number }) {
+  private async start(options: { seed?: number; host?: boolean }) {
+    this.hosting = options.host === true
     this.cancelled = false
     ;(document.activeElement as HTMLElement | null)?.blur()
     this.runner?.stop()
@@ -271,6 +275,8 @@ export class Player {
           return
         }
         // A new Play: nobody is online, and this machine is player 1, with its own id.
+        // (A server with nobody at it has no player 1: the first who joins is.)
+        setHeadless(options.host === true)
         setLocalPlayer(localPlayerId(), this.languages ?? readLanguages(navigator.languages))
         resetSeats()
         resetNet()
@@ -282,10 +288,14 @@ export class Player {
           this.renderBar()
         })
         await this.run(data, async () => importGame(code), options.seed)
+        if (options.host && this.runner) serveAlone(() => this.runner !== null)
       })
     } catch (err) {
       this.say(`The game could not start:\n\n${describe(err)}`, true)
     }
+    // Whatever kept the game from starting (its type errors too) is on this page, which nobody reads.
+    if (this.hosting && !this.runner) void tellServer({ error: this.message.innerText || 'The game could not start.' })
+
   }
 
   /** Runs a game: its data, how its code is imported, and the seed (fresh when none). */
@@ -427,7 +437,10 @@ export class Player {
     const net = netStats()
     this.online.hidden = net.role === null
     if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${counted(net.guests, 'guest')} · ${net.bytes} B/update`
-    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.delay} ms delay · ${net.behind} ms buffered · ${net.bytes} B/update`
+    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.ping} ms ping · ${net.ahead} ahead · ${net.behind} ms buffered · ${net.bytes} B/update`
+    // A line made bad on purpose (lucarne.line) says so, or a slow game would be blamed on the network.
+    const line = lineNow()
+    if (line && net.role) this.online.textContent += ` · line ${line.latency ?? 0}${line.jitter ? `–${(line.latency ?? 0) + line.jitter}` : ''} ms${line.loss ? `, ${Math.round(line.loss * 100)}% lost` : ''}`
     const t = this.runner?.timings
     if (!t || this.runner?.paused) return
     if (t.frame > 0) this.hz.textContent = `${Math.round(1000 / t.frame)} Hz`
@@ -510,6 +523,8 @@ export class Player {
 
   /** Shows a message in the game's place (text, or what to show as it is), or the game again (null). */
   private say(text: string | HTMLElement | null, error = false) {
+    // A server with nobody at it has nobody to read it: the command that runs it prints it.
+    if (error && this.hosting) void tellServer({ error: typeof text === 'string' ? text : (text?.textContent ?? '') })
     this.message.hidden = text === null
     this.message.classList.toggle('error', error)
     this.message.replaceChildren(typeof text === 'string' || text === null ? h('pre', {}, text ?? '') : text)
@@ -668,7 +683,8 @@ export async function fetchGameCode(storage: Storage): Promise<{ code: string; t
  *   lucarne.language('sv')        // player 1's device says it reads Swedish, in the next Plays too; ('sv', 2): player 2's
  *   lucarne.players()             // [{ number: 1, id, languages: ['sv-SE', 'en'], camera: { x, y, map }, music: 'forest', loops: ['rain'] }, …]
  *   lucarne.heard(2)              // the sounds player 2 heard during the last steps
- *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen, in ms
+ *   lucarne.line({ latency: 80, jitter: 30, loss: 0.1 })   // this window's messages leave late (ms), unevenly, some never: a far-away player; null: as they are
+ *   lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, ping, ahead }: bytes per update; on a guest, how late it shows the others and its ping (ms), and how many updates ahead it shows its own player
  *   lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, … }]
  *   lucarne.boxes()               // [{ actor: 'hero', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]: physics boxes, and the areas the last update occupied
  *   lucarne.services()            // { inventory: { coins: 3, items: ['key'] }, … }
@@ -737,6 +753,9 @@ function installHandle(player: Player) {
     players: () => players.map((p) => ({ number: p.number, id: p.id, languages: [...p.seat.languages], camera: { x: p.camera.x, y: p.camera.y, map: p.camera.map }, music: p.music?.name ?? null, loops: loopsAt(p) })),
     heard: (n = 1) => heardLog(numbered(n).number),
     online: netStats,
+    line(to: Line | null) {
+      setLine(to)
+    },
     actors: describeActors,
     boxes: describeBoxes,
     services: describeServices,
@@ -773,4 +792,36 @@ function installHandle(player: Player) {
 
 export function describe(err: unknown) {
   return describeGameError(err)
+}
+
+/** What a server with nobody at it tells the command that runs it (`lucarne host`, server/host.mjs). */
+function tellServer(report: { code?: string; failed?: string; players?: number; error?: string; said?: string; alive?: true }) {
+  return fetch('/__lucarne/hosting', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) }).catch(() => {})
+}
+
+/** Opens the game to players for as long as it runs, and says its code and how many play. */
+/** A server says it is running every this many seconds. */
+const ALIVE_TICKS = 5
+
+function serveAlone(running: () => boolean) {
+  // What the engine and the game say when something goes wrong (a player let go) has nobody to
+  // read it on this page: the command prints it.
+  const error = console.error
+  console.error = (...values: unknown[]) => {
+    error(...values)
+    void tellServer({ said: values.map((v) => (v instanceof Error ? v.message : String(v))).join(' ') })
+  }
+  // The server's key is its computer's (host.mjs keeps it): it opens the same room every time.
+  void fetch('/__lucarne/hosting').then((res) => res.json()).then(
+    ({ key }: { key: string }) => running() && hostAlone(key, (code) => void tellServer({ code }), (failed) => void tellServer({ failed })),
+    () => void tellServer({ error: 'The server\'s key could not be read.' }),
+  )
+  let said = -1
+  let told = 0
+  const timer = setInterval(() => {
+    if (!running()) clearInterval(timer)
+    else if (players.length !== said) void tellServer({ players: (said = players.length) })
+    // Still running: a page the command hears nothing from for long is started again (host.mjs).
+    else if (++told % ALIVE_TICKS === 0) void tellServer({ alive: true })
+  }, 1000)
 }

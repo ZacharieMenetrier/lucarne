@@ -45,7 +45,7 @@ describe('a plugin', () => {
       fs.writeFileSync(path.join(root, name, 'index.html'), html)
     }
     fs.mkdirSync(path.join(root, 'empty'))
-    expect(await listPlugins(root)).toEqual([{ name: 'no-title', title: 'no-title' }, { name: 'tool', title: 'My tool' }])
+    expect(await listPlugins(root)).toEqual([{ name: 'no-title', title: 'no-title', pinned: false }, { name: 'tool', title: 'My tool', pinned: false }])
     expect(await listPlugins(path.join(root, 'none'))).toEqual([])
     expect(titleOf('<title>\n Maps &amp; more </title>')).toBe('Maps & more')
   })
@@ -75,7 +75,7 @@ describe('the routes', () => {
     const { ask, sent, close } = await server()
     expect((await ask('POST', '/plugins/add?file=my-tool.zip', { body: zip({ 'index.html': PAGE }) })).status).toBe(200)
     expect((await ask('GET', '/plugins/zip?name=../x')).status).toBe(400)
-    expect(JSON.parse((await ask('GET', '/plugins')).data)).toEqual([{ name: 'my-tool', title: 'My tool' }])
+    expect(JSON.parse((await ask('GET', '/plugins')).data)).toEqual([{ name: 'my-tool', title: 'My tool', pinned: false }])
 
     const shared = (await ask('GET', '/plugins/zip?name=my-tool')).data
     expect(unzip(shared).map(([name]) => name)).toEqual(['my-tool/index.html'])
@@ -105,6 +105,46 @@ describe('the routes', () => {
     expect((await ask('GET', '/plugin/tool/a.js')).headers).toMatchObject({ 'content-type': expect.stringContaining('javascript'), 'access-control-allow-origin': '*' })
     for (const url of ['/plugin/tool/../secret.txt', '/plugin/tool/%2e%2e/secret.txt', '/plugin/tool/..%5csecret.txt', '/plugin/secret.txt', '/plugin/tool/none.js']) expect((await ask('GET', url)).status).toBe(404)
     expect((await ask('PUT', '/plugin/tool/a.js')).status).toBe(405)
+    close()
+  })
+})
+
+describe('pinning', () => {
+  const pinned = async (ask) => JSON.parse((await ask('GET', '/plugins')).data).filter((p) => p.pinned).map((p) => p.name)
+
+  it('puts a plugin in the top bar, until it is unpinned or deleted', async () => {
+    const { ask, sent, close } = await server()
+    for (const name of ['maps', 'tool']) await ask('POST', `/plugins/add?file=${name}.zip`, { body: zip({ 'index.html': PAGE }) })
+    expect(await pinned(ask)).toEqual([])
+
+    expect((await ask('POST', '/plugins/pin?name=tool')).status).toBe(200)
+    expect((await ask('POST', '/plugins/pin?name=maps')).status).toBe(200)
+    expect(await pinned(ask)).toEqual(['maps', 'tool'])
+    // Every editor open hears of it, and no plugin's page loads again for it.
+    expect(sent).toContain(undefined)
+    // A newer copy of it stays where it was.
+    await ask('POST', '/plugins/add?file=tool.zip&replace', { body: zip({ 'index.html': PAGE, 'a.js': '1' }) })
+    expect(await pinned(ask)).toEqual(['maps', 'tool'])
+
+    expect((await ask('POST', '/plugins/unpin?name=maps')).status).toBe(200)
+    expect(await pinned(ask)).toEqual(['tool'])
+    await ask('DELETE', '/plugins?name=tool')
+    await ask('POST', '/plugins/add?file=tool.zip', { body: zip({ 'index.html': PAGE }) })
+    expect(await pinned(ask)).toEqual([])
+    close()
+  })
+
+  it('is of a plugin there, and survives a file that is no list', async () => {
+    const { ask, close } = await server()
+    expect((await ask('POST', '/plugins/pin?name=none')).status).toBe(404)
+    expect((await ask('POST', '/plugins/pin?name=../x')).status).toBe(400)
+    fs.mkdirSync(path.join(root, 'tool'))
+    fs.writeFileSync(path.join(root, 'tool', 'index.html'), PAGE)
+    fs.writeFileSync(path.join(root, '.pinned.json'), '{')
+    expect(await pinned(ask)).toEqual([])
+    expect((await ask('GET', '/plugin/.pinned.json')).status).toBe(404)
+    await ask('POST', '/plugins/pin?name=tool')
+    expect(await pinned(ask)).toEqual(['tool'])
     close()
   })
 })

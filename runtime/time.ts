@@ -47,6 +47,12 @@ export function resetTime() {
   updating = false
 }
 
+/** @internal A guest online shows the server's world: its clock is the server's (see net/replica.ts). */
+export function setUpdate(n: number) {
+  update = n
+  updating = false
+}
+
 /** An update starts. */
 export function beginUpdate() {
   update++

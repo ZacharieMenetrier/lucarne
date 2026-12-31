@@ -17,7 +17,8 @@
 //   7. Each placed actor's create() runs, in the same order.
 //   8. The first pictures are recorded (see pictures.ts), and the runner paints player 1's.
 //
-// One update (`updateGame`): it begins; the waiting scripts wake (see scripts.ts), a frozen
+// One update (`updateGame`): it begins; each player's actors run their `control()` (see
+// world.ts); the waiting scripts wake (see scripts.ts), a frozen
 // actor's skipped; the cameras follow; removed actors leave the lists, and the update ends.
 // Then each player's picture is recorded and their sounds mixed. There is no actor loop: what
 // actors do each update is their scripts, woken.
@@ -45,12 +46,15 @@ import { mixSounds, resetHearing } from './sound/hearing'
 import { pictureOf, recordPictures, resetPictures } from './pictures'
 import { paintPicture, useRender, type Frame } from './frame'
 import { newArt, type ShaderData } from './paint'
-import { players, seatPlayers } from './players'
+import { localPlayer, players, seatPlayers } from './players'
 import { setSprites, type SpriteData } from './sprites'
 import { setTags } from './tags'
 import { resetScripts, wakeScripts } from './scripts'
 import { resetTime } from './time'
-import { endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, startUpdate } from './world'
+import { endWorldUpdate, placeActors, registerActors, resetActorClasses, resetWorld, runControls, startUpdate } from './world'
+import { controlFrames } from './net/net'
+import { resetSeen } from './net/seen'
+import { resetSnapshots } from './net/snapshot'
 
 /** Everything a game is besides its code, as the editor reads it from the game folder. */
 export interface GameData {
@@ -105,6 +109,9 @@ export function loadGame(data: GameData = {}, seed = 0) {
   resetPictures()
   resetHearing()
   resetRumbles()
+  // What was sent to the players online, and where its actors were, was of the game before.
+  resetSnapshots()
+  resetSeen()
   seatPlayers()
   seedRandom(seed)
   setScreenSize(screenSize(settings))
@@ -162,7 +169,8 @@ export function startGame() {
 /** Records every player's picture, mixes their sounds and settles their rumbles: after the start and every update. */
 export function recordGame() {
   const g = gameService()
-  recordPictures(players, g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
+  // A player online draws their own screen, on their machine (net/replica.ts): not here.
+  recordPictures(players.filter((p) => !p.remote), g?.draw ? () => g.draw!() : undefined, g?.ui ? () => g.ui!() : undefined)
   mixSounds()
   settleRumbles()
 }
@@ -179,6 +187,7 @@ export function updateGame(): boolean {
   startUpdate()
   startCameras()
   const ok = inPhase('update', () => {
+    runControls(controlFrames)
     if (!wakeScripts()) return false
     followCameras()
     endWorldUpdate()
@@ -190,7 +199,8 @@ export function updateGame(): boolean {
 
 /** Paints player 1's last picture, `alpha` of the way between the last two updates. */
 export function drawGame(alpha: number) {
-  const pic = players[0] && pictureOf(players[0])
+  const p = localPlayer()
+  const pic = p && pictureOf(p)
   if (pic) paintPicture(pic, alpha)
 }
 

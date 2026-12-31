@@ -1,7 +1,8 @@
 // Connections between browsers: WebRTC data channels, found through a meeting point (see
 // server/meet.mjs). Each connection has two channels: `ctl`, reliable and in order, for
-// hello and goodbye; `play`, which never resends and keeps no order, for pictures and
-// buttons (a late picture is worth nothing: the next one is already on its way).
+// hello, goodbye and each player's first snapshot; `play`, which never resends and keeps no
+// order, for snapshots and buttons (a late snapshot is worth nothing: the next one is already
+// on its way). Long messages are deflated (packed.ts).
 //
 // The meeting point only passes the first messages (the offer, the answer, the addresses
 // each browser can be reached at); then the two browsers talk directly. It also gives STUN
@@ -9,6 +10,7 @@
 // do not let them reach each other cannot play together, and the join says so.
 
 import type { Network, Peer } from './net'
+import { WORTH, pack, unpack } from './packed'
 
 /**
  * The meeting point every game meets through: in the editor, on any machine, and in web
@@ -41,6 +43,8 @@ interface Room {
   /** The version of the game it was opened for: to open it again, the same. */
   version: string
   live: boolean
+  /** A server's room: how many play there, told to the meeting point for its list. */
+  players?: () => number
 }
 
 /**
@@ -92,34 +96,64 @@ class Link implements Peer {
     /** Closes the connection for good, and forgets it (see `WebNetwork.connect`). */
     private readonly release: () => void,
   ) {
-    ctl.onmessage = (e) => this.onControl(String(e.data))
-    play.onmessage = (e) => this.onPlay(String(e.data))
+    // Long messages come deflated, as bytes (see packed.ts); bytes that are not are let go.
+    ctl.binaryType = play.binaryType = 'arraybuffer'
+    ctl.onmessage = (e) => this.take(e.data, (text) => this.onControl(text))
+    play.onmessage = (e) => this.take(e.data, (text) => this.onPlay(text))
     // Closed by the other side without a last word, or the connection failed: lost. (A last
     // word reached this side first, and the game already closed this side with it.)
-    const lost = () => {
-      if (!this.closed) {
-        this.closed = true
-        this.onClose()
-      }
-      release()
-    }
-    ctl.onclose = lost
+    ctl.onclose = this.lost
     pc.addEventListener('connectionstatechange', () => {
-      if (pc.connectionState === 'failed') lost()
+      if (pc.connectionState === 'failed') this.lost()
     })
   }
 
-  /** Throws when the message cannot go (larger than the other browser takes). */
-  sendControl(text: string) {
-    if (this.ctl.readyState !== 'open') return
-    this.ctl.send(text)
+  private readonly lost = () => {
+    if (!this.closed) {
+      this.closed = true
+      this.onClose()
+    }
+    this.release()
   }
 
-  /** Throws when the message cannot go (larger than the other browser takes): the host lets that guest go. */
+  private most = Infinity
+
+  limit(most: number) {
+    this.most = most
+  }
+
+  private take(data: unknown, give: (text: string) => void) {
+    if (typeof data === 'string') give(data)
+    else if (data instanceof ArrayBuffer) void unpack(data, this.most).then((text) => this.closed || give(text), () => {})
+  }
+
+  /**
+   * Sends on a channel: a short message at once, a long one deflated, a moment later (so two
+   * long ones may arrive in the other order: each snapshot says which one it is). A message
+   * that cannot go (larger than the other browser takes) throws when short, and ends the
+   * connection when long: the other side is let go either way.
+   */
+  private send(channel: RTCDataChannel, text: string) {
+    if (text.length < WORTH) return channel.send(text)
+    void pack(text).then((bytes) => {
+      if (this.closed || channel.readyState !== 'open') return
+      try {
+        channel.send(bytes as ArrayBuffer)
+      } catch {
+        this.lost()
+      }
+    })
+  }
+
+  sendControl(text: string) {
+    if (this.ctl.readyState !== 'open') return
+    this.send(this.ctl, text)
+  }
+
   sendPlay(text: string) {
-    // A full buffer means the other side does not keep up: this picture is skipped.
+    // A full buffer means the other side does not keep up: this snapshot is skipped.
     if (this.play.readyState !== 'open' || this.play.bufferedAmount > 256 * 1024) return
-    this.play.send(text)
+    this.send(this.play, text)
   }
 
   close(lastWord?: string) {
@@ -173,14 +207,15 @@ export class WebNetwork implements Network {
 
   constructor(private readonly base: string) {}
 
-  async host(version: string, onPeer: (peer: Peer) => void, onLost: () => void): Promise<string> {
+  async host(version: string, onPeer: (peer: Peer) => void, onLost: () => void, server?: { key: string; players: () => number }): Promise<string> {
     let answer: { code: string; key: string; ice: RTCIceServer[] }
     try {
-      answer = await ask(this.base, 'host', { version })
+      // A server asks with its key, and gets the one room that key opens.
+      answer = await ask(this.base, 'host', server ? { version, key: server.key } : { version })
     } catch (err) {
       throw new Error(refusal(err))
     }
-    const room: Room = { ...answer, version, live: true }
+    const room: Room = { ...answer, version, live: true, players: server?.players }
     if (this.shut) {
       // The game stopped while the meeting point answered.
       void ask(this.base, 'end', { code: room.code, key: room.key }).catch(() => {})
@@ -198,7 +233,7 @@ export class WebNetwork implements Network {
     while (room.live) {
       let messages: { from: string; data: Signal }[]
       try {
-        messages = await ask(this.base, 'inbox', { code: room.code, who: 'host', key: room.key })
+        messages = await ask(this.base, 'inbox', { code: room.code, who: 'host', key: room.key, players: room.players?.() })
       } catch (err) {
         const status = (err as { status?: number }).status
         if (status === 404 || status === 403) {
@@ -287,6 +322,14 @@ export class WebNetwork implements Network {
     room.live = false
     this.rooms.delete(room)
     void ask(this.base, 'end', { code: room.code, key: room.key }).catch(() => {})
+  }
+
+  async servers(version: string): Promise<{ code: string; players: number }[]> {
+    try {
+      return await ask(this.base, 'list', { version })
+    } catch (err) {
+      throw new Error(refusal(err))
+    }
   }
 
   async join(code: string, version: string): Promise<Peer> {

@@ -7,8 +7,14 @@ Decided and built 2026-12-06:
   (`'keyboard'`, `'xbox'`, `'playstation'`, `'nintendo'`, `'gamepad'`, `'touch'`, `'mouse'`)
   and draws its own prompts.
 - **All digital**, like a SNES: no analog values. A stick presses a direction past halfway.
-- **Keyboard**: arrows, and the physical keys Q W / A S / Z X for `l` `r` / `west` `north` /
-  `south` `east`, Shift `select`, Enter `start`. WASD and Space are not used.
+- **Keyboard** (2026-12-31): the D-pad is the arrows and W A S D, `south` is Space and Z,
+  `east` `west` `north` are X C V, `l` `r` are Q E, Shift `select`, Enter `start`. One layout
+  serves a hand on the mouse (W A S D, Space) and a hand on the arrows (Z X C V). Before, the
+  left hand had the buttons on Q W / A S / Z X and W A S D was unused: a game aimed with the
+  mouse could not be played, since the arrows are under the hand that holds it. Prompts name
+  the D-pad by the arrows and `south` by Space, the keys both layouts share. **Rejected:** a
+  game choosing its keys (every game would, differently); a second layout switched on by the
+  mouse (the same key would mean two things).
 - **Pointers**: `input.pointers` (fingers, and the mouse, which hovers), in game pixels, per
   player, sent online. `yield* tap(area)` waits for a tap and takes it, as `press` does.
 - **`input.hold(...buttons)`**: game code holds buttons for the next update, so a game's own
