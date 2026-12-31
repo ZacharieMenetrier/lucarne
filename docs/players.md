@@ -193,6 +193,9 @@ code, on these building blocks:
   the players stay). `net.code` is the code while it works: null after `net.close()`, and when
   the meeting point forgot the room (the host's page was hidden a long while). Hosting again
   then gives a new code, and the players online stay.
+- `yield* net.servers()` gives the [servers](#a-server-with-nobody-at-it) of this game that
+  are up, as `{ code, players }`, the fullest first: a game lists them in its own menu or
+  joins one by itself, with no code to type. A game a player hosts is never listed.
 - `yield* net.join(code)` joins the game hosted under that code: this machine's own game stops,
   and the script never goes on. It throws when it cannot, saying why for a person to read: no
   game with that code, another version of the game (both copies must be the same: code, sprites,
@@ -223,12 +226,15 @@ its first update, until it is stopped: a game that is there day and night.
 
 ```bash
 lucarne host ../my-game
-#   Players join with the code KXQRA
+#   Players join with the code HKMRWTBXCQPN
 #   2 playing
 ```
 
 - It prints the code players join with (`net.join(code)`, from the game's web build or from
-  the editor's Play, with the same files), and how many play. It runs the game in a browser
+  the editor's Play, with the same files), and how many play. The code is 12 letters and the
+  server's for good: the same at every run on that computer, and nobody else's even while
+  the server is down, so a game may have it written in its code. `net.servers()` finds the
+  server with no code at all. It runs the game in a browser
   without a window: the computer needs Chrome, Edge or Chromium. The game's saves stay from
   one run to the next.
 - `players` is empty when the game starts: the first to join is player 1, and they may leave
@@ -238,8 +244,7 @@ lucarne host ../my-game
   to the player who is not `remote`: here, nobody.
 - It stays up: when the game stops with an error, the browser exits or the page no longer
   answers, it says why and starts the game again (a little later each time it fails in a
-  row). The players go back to their own game; the new room has a new code, printed like the
-  first.
+  row). The players go back to their own game, and join again under the same code.
 - Nothing relays a game, so the players' networks must let them reach that computer directly
   (as with any host).
 

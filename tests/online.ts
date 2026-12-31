@@ -205,6 +205,7 @@ export async function host(sim: Sim, game: Game, data: GameData, options: { head
       throw new Error('not here')
     },
     shutdown() {},
+    servers: async () => [],
   }
   m.net.setNetwork(network, async () => 'v1')
   const mod = game(m.lucarne)

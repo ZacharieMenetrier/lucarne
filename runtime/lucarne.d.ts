@@ -985,12 +985,19 @@ export declare const screen: {
    */
   set(values: Partial<RenderValues>): void;
 };
+/** A server players can join: a game run by `lucarne host`, for this version of the game. */
+interface Server {
+  /** What `net.join()` takes. */
+  readonly code: string;
+  /** How many play there, as of a few seconds ago. */
+  readonly players: number;
+}
 /** Why the last session of this machine as a guest ended, for the game to say. */
 type Ended = 'closed' | 'lost';
 export declare const net: {
   /**
    * Opens this game to guests: waits until the meeting point gives it a code, and returns it
-   * (5 letters, no I or O). From then on, anyone with the code joins, until `net.close()` or
+   * (5 letters, no I or O; a server run by `lucarne host` has 12, and keeps them for good). From then on, anyone with the code joins, until `net.close()` or
    * the game stops. Hosting again returns the same code (after `net.close()`, a new one).
    */
   host(): Script<string>;
@@ -1001,6 +1008,14 @@ export declare const net: {
    * while it joins (a "cancel" in the game's menu) cancels the join.
    */
   join(code: string): Script<void>;
+  /**
+   * The servers of this game that are up (each a game run by `lucarne host`, from the same
+   * files as this one), the fullest first: an empty list when there is none. Join one with
+   * `net.join(server.code)`; a game lists them in its own menu, or joins the first by itself.
+   * A game a player hosts is never listed: only its code leads to it. Throws when the meeting
+   * point cannot be reached: the message says why.
+   */
+  servers(): Script<Server[]>;
   /** Takes no more guests: the code stops working. The players online stay. */
   close(): void;
   /**
@@ -1247,4 +1262,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, Loop, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, Loop, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Server, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

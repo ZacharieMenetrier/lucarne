@@ -9,16 +9,23 @@
 // browser keeps its own folder (~/.lucarne/host/<game>), where the game's saves stay from one
 // run to the next.
 //
+// A server has one code for good: players' games join it by themselves, with no code to type
+// (`net.join('…')` in the game's code, or `net.servers()`). The code comes from a key made
+// the first time and kept in the server's folder (`key`): the meeting point gives that room to
+// whoever has the key, and to nobody else (meet.mjs). The page asks this command for it
+// (GET /__lucarne/hosting). Deleting the file gives the server a new code.
+//
 // The page tells this command what happens (POST /__lucarne/hosting): the code, how many
 // play, an error that stopped the game, and every few seconds that it is still running.
 //
 // A server stays up. Once the game has opened its room, whatever stops it (an error in the
 // game's code, the browser ending, a page that no longer answers) is said, and the game starts
-// again by itself with a new room: at once the first time, then after longer waits while it
+// again by itself, in the same room: at once the first time, then after longer waits while it
 // keeps stopping, so a game that cannot run does not spin. Before its first room, a mistake
 // ends the command instead: there is someone at the terminal to read it.
 
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -48,8 +55,18 @@ function browsers() {
   return (process.env.PATH ?? '').split(path.delimiter).flatMap((dir) => names.map((name) => path.join(dir, name)))
 }
 
-/** The routes the page reports to: each report is given to `told`. */
-function hostingRoutes(told) {
+/** The server's key (see the top of this file): read from its folder, or made and kept there. */
+async function keyOf(profile) {
+  const file = path.join(profile, 'key')
+  const kept = (await fs.readFile(file, 'utf8').catch(() => '')).trim()
+  if (/^[0-9a-f]{32}$/.test(kept)) return kept
+  const key = randomBytes(16).toString('hex')
+  await fs.writeFile(file, `${key}\n`, { mode: 0o600 })
+  return key
+}
+
+/** The routes the page reports to (each report is given to `told`), and reads its key from. */
+function hostingRoutes(told, key) {
   return {
     name: 'lucarne-hosting',
     configureServer(server) {
@@ -59,6 +76,16 @@ function hostingRoutes(told) {
           if (text.length < 65536) text += chunk
         })
         req.on('end', () => {
+          if (req.method === 'GET') {
+            // The key is the server's alone: only its own page reads it, never another site's.
+            const site = req.headers['sec-fetch-site']
+            if (site !== undefined && site !== 'same-origin') {
+              res.statusCode = 403
+              return res.end()
+            }
+            res.setHeader('Content-Type', 'application/json')
+            return res.end(JSON.stringify({ key }))
+          }
           try {
             if (req.method === 'POST') told(JSON.parse(text))
           } catch {
@@ -75,7 +102,7 @@ function hostingRoutes(told) {
 /**
  * Runs the game of `gameDir` as a server with nobody at it. `say` gets each line for the
  * person. Resolves with `{ code, url, close }` once the game is open to players (`code` is what
- * they join with first; `say` gets each later one), and rejects when it cannot start: no
+ * they join with, the same at every run), and rejects when it cannot start: no
  * browser, a mistake in the game, the meeting point out of reach. From then on it runs until
  * `close()`, starting the game again whenever it stops.
  * @param {{ gameDir: string, localMeet?: boolean, profile?: string, say?: (line: string) => void }} options
@@ -87,6 +114,7 @@ export async function host({ gameDir, localMeet = false, profile, say = () => {}
   if (!exe) throw new Error('lucarne host runs the game in Chrome, Edge or Chromium, without a window, and found none of them on this computer. Install one, then run it again.')
   profile ??= path.join(os.homedir(), '.lucarne', 'host', path.basename(path.resolve(gameDir)))
   await fs.mkdir(profile, { recursive: true })
+  const key = await keyOf(profile)
 
   let opened
   let failed
@@ -132,14 +160,14 @@ export async function host({ gameDir, localMeet = false, profile, say = () => {}
     else if (typeof report.failed === 'string') say(`  The room could not be opened (${report.failed}): trying again.`)
     else if (typeof report.code === 'string' && report.code !== code) {
       code = report.code
+      say(first === null ? `  Players join with the code ${code}` : `  Open again, under the code ${code}`)
       first ??= code
-      say(`  Players join with the code ${code}`)
       opened(code)
     } else if (Number.isInteger(report.players)) say(`  ${report.players} playing`)
     else if (typeof report.said === 'string') say(`  ${report.said}`)
   }
 
-  const server = await start({ gameDir, port: 0, localMeet, hosting: hostingRoutes(told), cacheDir: path.join(profile, 'vite') })
+  const server = await start({ gameDir, port: 0, localMeet, hosting: hostingRoutes(told, key), cacheDir: path.join(profile, 'vite') })
   const { port } = server.httpServer.address()
 
   function run() {

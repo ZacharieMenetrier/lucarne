@@ -33,7 +33,8 @@ editor, the tests): change both together.
   call (`npx wrangler deploy`); see `decisions/online.md` for why there is no relay.
 - **`lucarne host`** is `host.mjs`: the game's page (`?play&host`) in the computer's own Chrome,
   Edge or Chromium, without a window, served by `start.mjs`; the page tells the command its code
-  and its players (`/__lucarne/hosting`), and that it is alive: once a room was open, the
+  and its players (`/__lucarne/hosting`), and that it is alive; the command keeps the server's
+  key (`~/.lucarne/host/<game>/key`), which gives it the same code at every run (`meet.mjs`): once a room was open, the
   command starts the game again whenever it stops. The engine has one way to run a game, a
   browser page, and a server is one more (`decisions/online.md`).
 - **The store** is `store.mjs`. It serves a local store with `lucarne dev --local-store <folder>`

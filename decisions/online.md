@@ -97,9 +97,21 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09. R
 
 - **`lucarne host` restarts the game by itself** (2026-12-31) when it stops, the browser exits
   or the page reports nothing for 30 seconds, waiting longer each time in a row (to a minute).
-  A server nobody watches must come back. The new room has a new code: the old one named a
-  room that is gone. **Rejected:** a flag to turn it off; keeping the code (the meeting point
-  would have to hold rooms for hosts that may never return).
+  A server nobody watches must come back. **Rejected:** a flag to turn it off.
+
+- **A server has one code for good, and is listed** (2026-12-31). The code is the first 12
+  letters of the SHA-256 of a key kept on the server's computer: the meeting point gives that
+  room to whoever has the key and stores nothing, so the code survives the server's restarts
+  and the meeting point's, and nobody can take it while the server is down. A game joins it
+  by itself (`net.join('…')`), or asks for the servers of its version (`net.servers()`) and
+  lists or joins them. Only servers are listed: a room a player opened is found by its code
+  alone, as friends expect. **Rejected:** a 5-letter code asked for again (anyone could open
+  it first while the server was down, and the players' games would join theirs); reserved
+  codes kept by the meeting point (storage, and rooms held for servers that never return); a
+  flag on `lucarne host` to choose between a short and a fixed code (a server is always the
+  one players come back to); a server's name or description in the list (a game that wants
+  them puts them in its own fields, seen once joined); listing players' rooms (a game with a
+  public lobby runs a server).
 
 **Why:** a fast game must answer the player's buttons at once and still be fair, with no
 networking code in the game. A guaranteed zero bill matters more than reaching every network.

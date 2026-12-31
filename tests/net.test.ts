@@ -78,6 +78,111 @@ const data: GameData = {
   texts: { languages: ['en', 'sv'], sections: [], texts: {}, about: {} },
 }
 
+describe('servers at the meeting point', () => {
+  const KEY = 'a1'.repeat(16)
+
+  it('gives a server the same 12-letter code every time, and to nobody without its key', async () => {
+    const m = new Meeting()
+    const { code, key } = await m.handle('host', { version: 'v1', key: KEY })
+    expect(code).toMatch(/^[A-HJ-NP-Z]{12}$/)
+    expect(key).toBe(KEY)
+    // Asked again while the room is there (the game started again, changed): the same room, for the new version.
+    await m.handle('close', { code, key })
+    expect(await m.handle('host', { version: 'v2', key: KEY })).toMatchObject({ code })
+    await expect(m.handle('join', { code, version: 'v2' })).resolves.toMatchObject({ guest: expect.any(String) })
+    await expect(m.handle('join', { code, version: 'v1' })).rejects.toMatchObject({ status: 409 })
+    // Another meeting point (this one restarted) works out the same code from the key alone.
+    expect(await new Meeting().handle('host', { version: 'v1', key: KEY })).toMatchObject({ code })
+    // The server is down: its code is not for the taking, with another key or with none.
+    await m.handle('end', { code, key })
+    const other = await m.handle('host', { version: 'v1', code, key: 'b2'.repeat(16) })
+    expect(other.code).not.toBe(code)
+    expect(other.code).toMatch(/^[A-HJ-NP-Z]{12}$/)
+    expect((await m.handle('host', { version: 'v1', code })).code).toMatch(/^[A-HJ-NP-Z]{5}$/)
+    await expect(m.handle('join', { code, version: 'v1' })).rejects.toMatchObject({ status: 404 })
+    // Back up: the room the players' games know.
+    expect(await m.handle('host', { version: 'v1', code, key: KEY })).toMatchObject({ code })
+  })
+
+  it('lists the servers of one version of a game, the fullest first, and never a room a player opened', async () => {
+    let now = 0
+    const m = new Meeting({ now: () => now })
+    const a = await m.handle('host', { version: 'v1', key: KEY })
+    const b = await m.handle('host', { version: 'v1', key: 'b2'.repeat(16) })
+    const c = await m.handle('host', { version: 'v2', key: 'c3'.repeat(16) })
+    await m.handle('host', { version: 'v1' })
+    expect(await m.handle('list', { version: 'v1' })).toEqual([a.code, b.code].sort().map((code) => ({ code, players: 0 })))
+    // A server says how many play there each time it reads its messages; nobody else does.
+    await m.handle('send', { code: b.code, from: (await m.handle('join', { code: b.code, version: 'v1' })).guest, to: 'host', data: 1 })
+    await m.handle('inbox', { code: b.code, who: 'host', key: b.key, players: 3 })
+    await expect(m.handle('inbox', { code: a.code, who: 'host', key: 'nope', players: 7 })).rejects.toMatchObject({ status: 403 })
+    expect(await m.handle('list', { version: 'v1' })).toEqual([{ code: b.code, players: 3 }, { code: a.code, players: 0 }])
+    expect(await m.handle('list', { version: 'v2' })).toEqual([{ code: c.code, players: 0 }])
+    expect(await m.handle('list', { version: 'v3' })).toEqual([])
+    // Closed to newcomers, or gone with its host: no longer listed.
+    await m.handle('close', { code: b.code, key: b.key })
+    expect(await m.handle('list', { version: 'v1' })).toEqual([{ code: a.code, players: 0 }])
+    now += 120000
+    expect(await m.handle('list', { version: 'v1' })).toEqual([])
+    await expect(m.handle('list', {})).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('tells a game its servers, and a server keeps its code when the meeting point forgot it', async () => {
+    vi.useFakeTimers()
+    const meeting = new Meeting()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const route = String(url).split('/').pop()!
+      try {
+        return new Response(JSON.stringify(await meeting.handle(route, JSON.parse(String(init!.body)))))
+      } catch (err) {
+        return new Response(JSON.stringify({ error: (err as Error).message }), { status: (err as { status: number }).status })
+      }
+    })
+    try {
+      let lost = 0
+      let playing = 2
+      const web = new WebNetwork('/meet')
+      const code = await web.host('v1', () => {}, () => lost++, { key: KEY, players: () => playing })
+      await vi.advanceTimersByTimeAsync(0)
+      const guest = new WebNetwork('/meet')
+      expect(await guest.servers('v1')).toEqual([{ code, players: 2 }])
+      expect(await guest.servers('v2')).toEqual([])
+      // The meeting point forgets the room: the server opens it again, the same, and says who plays.
+      playing = 5
+      ;(meeting as unknown as { rooms: Map<string, unknown> }).rooms.delete(code)
+      expect(await guest.servers('v1')).toEqual([])
+      await vi.advanceTimersByTimeAsync(21000)
+      expect(lost).toBe(0)
+      await vi.advanceTimersByTimeAsync(21000)
+      expect(await guest.servers('v1')).toEqual([{ code, players: 5 }])
+      web.shutdown()
+    } finally {
+      fetch.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives a script the servers, or why they could not be asked for', async () => {
+    const network = { host: async () => 'X', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: vi.fn(async (_version: string) => [{ code: 'ABCDEFGHJKLM', players: 4 }]) }
+    setNetwork(network, async () => 'v7')
+    try {
+      await playGame(data, async () => ({}), 1)
+      const s = net.servers()
+      const waiting = s.next().value as unknown as { ready(): boolean }
+      await vi.waitFor(() => expect(waiting.ready()).toBe(true))
+      expect(s.next()).toEqual({ done: true, value: [{ code: 'ABCDEFGHJKLM', players: 4 }] })
+      expect(network.servers).toHaveBeenCalledWith('v7')
+      network.servers.mockRejectedValueOnce(new Error('The meeting point could not be reached'))
+      const again = net.servers()
+      const second = again.next().value as unknown as { ready(): boolean }
+      await vi.waitFor(() => expect(second.ready()).toBe(true))
+      expect(() => again.next()).toThrow('could not be reached')
+    } finally {
+      shutdownNet()
+    }
+  })
+})
+
 describe('the meeting point, open to anyone', () => {
   const opened = async (m: Meeting) => {
     const { code, key } = await m.handle('host', { version: 'v1' })
@@ -250,7 +355,7 @@ describe('opening a room', () => {
 
   it('gives nothing to a game that stopped while the room was opening', async () => {
     let answer: (code: string) => void = () => {}
-    setNetwork({ host: () => new Promise((r) => (answer = r)), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => 'v1')
+    setNetwork({ host: () => new Promise((r) => (answer = r)), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => 'v1')
     await playGame(data, async () => ({}), 1)
     const s = net.host()
     s.next()
@@ -336,7 +441,7 @@ describe('joining', () => {
 
   it('joins from the game\'s first update, as the runner starts it', async () => {
     let connected: (p: Peer) => void = () => {}
-    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {}, servers: async () => [] }, async () => 'v1')
     class Game extends Service {
       create() {
         this.start(this.joining())
@@ -361,7 +466,7 @@ describe('joining', () => {
 
   it('lets the connection go when the script that joined was stopped', async () => {
     let connected: (p: Peer) => void = () => {}
-    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {}, servers: async () => [] }, async () => 'v1')
     const watched: Guesting[] = []
     setWatcher({ watch: (v) => watched.push(v) })
     let handle: ScriptHandle | null = null
@@ -388,7 +493,7 @@ describe('joining', () => {
 
   it('says goodbye when the game started again while the host welcomed it', async () => {
     let connected: (p: Peer) => void = () => {}
-    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'X', closeRoom() {}, join: () => new Promise((r) => (connected = r)), shutdown() {}, servers: async () => [] }, async () => 'v1')
     const watched: Guesting[] = []
     setWatcher({ watch: (v) => watched.push(v) })
     class Game extends Service {
@@ -585,7 +690,7 @@ describe('keeping in touch with guests', () => {
     now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     resetSeats()
-    setNetwork({ host: async (_v, p) => ((onPeer = p), 'KXQRA'), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async (_v, p) => ((onPeer = p), 'KXQRA'), closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => 'v1')
     await playGame(data, async () => ({}), 1)
     const s = net.host()
     s.next()
@@ -642,7 +747,7 @@ describe('the game\'s side of playing online', () => {
 
   it('works out the version only when going online, once', async () => {
     let asked = 0
-    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => (asked++, 'v1'))
+    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => (asked++, 'v1'))
     await playGame(data, async () => ({}), 1)
     expect(asked).toBe(0)
     for (let i = 0; i < 2; i++) {
@@ -656,7 +761,7 @@ describe('the game\'s side of playing online', () => {
 
   it('sends a player away, never player 1', async () => {
     resetSeats()
-    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} }, async () => 'v1')
+    setNetwork({ host: async () => 'KXQRA', closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] }, async () => 'v1')
     await playGame(data, async () => ({}), 1)
     expect(() => inPhase('update', () => net.leave(players[0]))).toThrow('player 1')
     // A player the AI handle added (no guest behind it) just leaves.

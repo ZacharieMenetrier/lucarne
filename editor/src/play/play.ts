@@ -811,7 +811,11 @@ function serveAlone(running: () => boolean) {
     error(...values)
     void tellServer({ said: values.map((v) => (v instanceof Error ? v.message : String(v))).join(' ') })
   }
-  hostAlone((code) => void tellServer({ code }), (failed) => void tellServer({ failed }))
+  // The server's key is its computer's (host.mjs keeps it): it opens the same room every time.
+  void fetch('/__lucarne/hosting').then((res) => res.json()).then(
+    ({ key }: { key: string }) => running() && hostAlone(key, (code) => void tellServer({ code }), (failed) => void tellServer({ failed })),
+    () => void tellServer({ error: 'The server\'s key could not be read.' }),
+  )
   let said = -1
   let told = 0
   const timer = setInterval(() => {

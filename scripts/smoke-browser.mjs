@@ -84,7 +84,10 @@ export default class Online extends Service {
 
   *connect() {
     const room = saves.read('smoke-room')
-    if (typeof room === 'string' && room !== 'host') yield* net.join(room)
+    if (room !== 'server') return
+    // No code to type: the game finds the server by itself.
+    const [server] = yield* net.servers()
+    if (server) yield* net.join(server.code)
   }
 }
 `)
@@ -96,12 +99,21 @@ export default class Online extends Service {
   guest = await guestBrowser.newPage()
   await guest.goto(`${alone.url}/?play&seed=42`)
   await guest.waitForFunction(() => window.lucarne?.services().online)
-  await guest.evaluate(async (room) => {
-    await window.lucarne.saves.set('smoke-room', room)
+  await guest.evaluate(async () => {
+    await window.lucarne.saves.set('smoke-room', 'server')
     await window.lucarne.play({ seed: 42 })
-  }, alone.code)
+  })
   await guest.waitForFunction(() => window.lucarne.online().role === 'guest' && window.lucarne.players().length === 1 && window.lucarne.players()[0].number === 1)
-  console.log('A Chromium process joined a server with nobody at it (lucarne host), as player 1.')
+  console.log('A Chromium process found a server with nobody at it (lucarne host) in the list and joined it, as player 1.')
+
+  // Stopped and run again, the server has the code it had.
+  const kept = alone.code
+  if (!/^[A-HJ-NP-Z]{12}$/.test(kept)) throw new Error(`A server's code is 12 letters, not ${kept}.`)
+  await guestBrowser.close()
+  await alone.close()
+  alone = await hostAlone({ gameDir, localMeet: true, profile: hostDir, say: console.log })
+  if (alone.code !== kept) throw new Error(`The server came back under ${alone.code}, not ${kept}.`)
+  console.log('The server kept its code when it was run again.')
 } catch (error) {
   for (const [label, page] of [['Host', host], ['Guest', guest]]) {
     if (!page) continue

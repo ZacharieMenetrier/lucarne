@@ -133,7 +133,7 @@ describe('online', () => {
 
   it('goes to the guest who feels it, until they have it', async () => {
     let onPeer: ((p: Peer) => void) | null = null
-    setNetwork({ host: async (_: string, peer: (p: Peer) => void) => { onPeer = peer; return 'KXQRA' }, closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {} } as unknown as Network, async () => 'v1')
+    setNetwork({ host: async (_: string, peer: (p: Peer) => void) => { onPeer = peer; return 'KXQRA' }, closeRoom() {}, join: async () => { throw new Error('no') }, shutdown() {}, servers: async () => [] } as unknown as Network, async () => 'v1')
     net.host().next()
     await new Promise((r) => setTimeout(r, 0))
     const [hostEnd, guestEnd] = pair()

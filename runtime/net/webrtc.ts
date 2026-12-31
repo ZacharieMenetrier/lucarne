@@ -43,6 +43,8 @@ interface Room {
   /** The version of the game it was opened for: to open it again, the same. */
   version: string
   live: boolean
+  /** A server's room: how many play there, told to the meeting point for its list. */
+  players?: () => number
 }
 
 /**
@@ -205,14 +207,15 @@ export class WebNetwork implements Network {
 
   constructor(private readonly base: string) {}
 
-  async host(version: string, onPeer: (peer: Peer) => void, onLost: () => void): Promise<string> {
+  async host(version: string, onPeer: (peer: Peer) => void, onLost: () => void, server?: { key: string; players: () => number }): Promise<string> {
     let answer: { code: string; key: string; ice: RTCIceServer[] }
     try {
-      answer = await ask(this.base, 'host', { version })
+      // A server asks with its key, and gets the one room that key opens.
+      answer = await ask(this.base, 'host', server ? { version, key: server.key } : { version })
     } catch (err) {
       throw new Error(refusal(err))
     }
-    const room: Room = { ...answer, version, live: true }
+    const room: Room = { ...answer, version, live: true, players: server?.players }
     if (this.shut) {
       // The game stopped while the meeting point answered.
       void ask(this.base, 'end', { code: room.code, key: room.key }).catch(() => {})
@@ -230,7 +233,7 @@ export class WebNetwork implements Network {
     while (room.live) {
       let messages: { from: string; data: Signal }[]
       try {
-        messages = await ask(this.base, 'inbox', { code: room.code, who: 'host', key: room.key })
+        messages = await ask(this.base, 'inbox', { code: room.code, who: 'host', key: room.key, players: room.players?.() })
       } catch (err) {
         const status = (err as { status?: number }).status
         if (status === 404 || status === 403) {
@@ -319,6 +322,14 @@ export class WebNetwork implements Network {
     room.live = false
     this.rooms.delete(room)
     void ask(this.base, 'end', { code: room.code, key: room.key }).catch(() => {})
+  }
+
+  async servers(version: string): Promise<{ code: string; players: number }[]> {
+    try {
+      return await ask(this.base, 'list', { version })
+    } catch (err) {
+      throw new Error(refusal(err))
+    }
   }
 
   async join(code: string, version: string): Promise<Peer> {

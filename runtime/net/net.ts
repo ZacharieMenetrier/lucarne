@@ -96,9 +96,12 @@ export interface Network {
   /**
    * Opens a room for this version of the game: its code. Each guest comes through `onPeer`.
    * `onLost`: the meeting point forgot the room (the host did not ask it for a long while), so
-   * the code stopped working.
+   * the code stopped working. `server`: a server with nobody at it, which has one code for
+   * good (its `key` opens it) and is listed with how many play there.
    */
-  host(version: string, onPeer: (peer: Peer) => void, onLost: () => void): Promise<string>
+  host(version: string, onPeer: (peer: Peer) => void, onLost: () => void, server?: { key: string; players: () => number }): Promise<string>
+  /** The servers open for this version of the game, the fullest first. */
+  servers(version: string): Promise<Server[]>
   /** No more guests: the code stops working, and hosting again opens a new room. */
   closeRoom(): void
   /** Connects to the host of the room `code`; rejects with what went wrong, for a person to read. */
@@ -183,6 +186,14 @@ class Pending<T> extends Waiting {
   }
 }
 
+/** A server players can join: a game run by `lucarne host`, for this version of the game. */
+export interface Server {
+  /** What `net.join()` takes. */
+  readonly code: string
+  /** How many play there, as of a few seconds ago. */
+  readonly players: number
+}
+
 /** Why the last session of this machine as a guest ended, for the game to say. */
 export type Ended = 'closed' | 'lost'
 let ended: Ended | null = null
@@ -190,7 +201,7 @@ let ended: Ended | null = null
 export const net = {
   /**
    * Opens this game to guests: waits until the meeting point gives it a code, and returns it
-   * (5 letters, no I or O). From then on, anyone with the code joins, until `net.close()` or
+   * (5 letters, no I or O; a server run by `lucarne host` has 12, and keeps them for good). From then on, anyone with the code joins, until `net.close()` or
    * the game stops. Hosting again returns the same code (after `net.close()`, a new one).
    */
   *host(): Script<string> {
@@ -222,6 +233,23 @@ export const net = {
     const w = new Pending<void>('net.join()', (self) => joinRoom(code, self))
     yield w
     if (w.error) throw w.error
+  },
+
+  /**
+   * The servers of this game that are up (each a game run by `lucarne host`, from the same
+   * files as this one), the fullest first: an empty list when there is none. Join one with
+   * `net.join(server.code)`; a game lists them in its own menu, or joins the first by itself.
+   * A game a player hosts is never listed: only its code leads to it. Throws when the meeting
+   * point cannot be reached: the message says why.
+   */
+  *servers(): Script<Server[]> {
+    const w = new Pending<Server[]>('net.servers()', async () => {
+      if (!network) throw new Error('Playing online is not available here.')
+      return network.servers(await gameVersion())
+    })
+    yield w
+    if (w.error) throw w.error
+    return w.value!
   },
 
   /** Takes no more guests: the code stops working. The players online stay. */
@@ -505,12 +533,12 @@ let sequence = 0
 /** Bytes sent to guests (or received by this guest) per update, averaged: the play bar shows it. */
 let bytesPerUpdate = 0
 
-async function openRoom(): Promise<string> {
+async function openRoom(key?: string): Promise<string> {
   if (!network) throw new Error('Playing online is not available here.')
   const started = session
   const code = await network.host(await gameVersion(), welcome, () => {
     if (hosting?.code === code) hosting.open = false
-  })
+  }, key === undefined ? undefined : { key, players: () => guests.size })
   if (started !== session) throw new Error('net.host(): the game stopped.')
   hosting = { code, open: true }
   return code
@@ -518,15 +546,16 @@ async function openRoom(): Promise<string> {
 
 /**
  * @internal A server with nobody at it (`lucarne host`) is open by itself, for as long as it
- * runs: no script asks. `said` gets the code, and each new one (the meeting point forgot the
- * room and gave its code away); `failed` why a room could not be opened, tried again a moment later.
+ * runs: no script asks. `key` is the server's own, kept by its computer: it opens the same room,
+ * under the same code, every time. `said` gets the code; `failed` why the room could not be
+ * opened, tried again a moment later.
  */
-export function hostAlone(said: (code: string) => void, failed: (why: string) => void) {
+export function hostAlone(key: string, said: (code: string) => void, failed: (why: string) => void) {
   const started = session
   const keep = () => {
     if (started !== session) return
     if (!hosting?.open && !opening) {
-      const made = (opening = openRoom())
+      const made = (opening = openRoom(key))
       made.then(said, (err: Error) => started === session && failed(err.message)).finally(() => {
         if (opening === made) opening = null
       })

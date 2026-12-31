@@ -134,12 +134,30 @@ create() {
 
 ```bash
 lucarne host ../my-game
-#   Players join with the code KXQRA
+#   Players join with the code HKMRWTBXCQPN
 #   2 playing
 ```
 
 The game runs with no window and no player of its own, open from its first update. Players
-join with the code from the game's web build (or from Play), built from the same files.
+join from the game's web build (or from Play), built from the same files, and need no code
+to type. The game finds the server:
+
+```ts
+*play(): Script {
+  const servers = yield* net.servers()     // [{ code, players }], the fullest first
+  if (servers.length) yield* net.join(servers[0].code)
+  else this.message = 'No server is up'
+}
+```
+
+- `net.servers()` gives every server of this game that is up (anyone's `lucarne host` of the
+  same files), with how many play there as of a few seconds ago. List them in a menu of the
+  game's own, or join one without asking. A game a player hosts is never in the list: only
+  its code leads to it.
+- **A server keeps its code for good**: 12 letters, the same at every run on that computer.
+  To send every player to one server of your own, whoever else hosts the game, write its code
+  in the game: `yield* net.join('HKMRWTBXCQPN')`. Nobody else can open a room under that
+  code, also while the server is down (the join then says there is no game with it).
 
 - The computer needs Chrome, Edge or Chromium.
 - `players` starts empty and the game never calls `net.host()`. A game that follows step 1
@@ -147,8 +165,9 @@ join with the code from the game's web build (or from Play), built from the same
 - **It stays up.** If the game stops with an error, the browser dies or the page freezes, the
   reason is printed and the game starts again, by itself, a little later each time it fails
   in a row. The players are sent back to their own game.
-- **A restart gives a new code**, printed like the first, and the players join again with it. The code is the room's, and the room
-  went with the game. Saves stay.
+- **After a restart the code is the same**, and the players join again with it. Saves stay.
+- The code comes from a key kept in `~/.lucarne/host/<game>/key`. Copy that file to move the
+  server to another computer with its code; delete it for a new code.
 - Nothing relays a game: the players' networks must let them reach that computer directly, as
   with any host. A home computer behind an ordinary router is usually fine; some company and
   mobile networks are not.
@@ -202,7 +221,8 @@ itself the [online-test skill](../.agents/skills/online-test/SKILL.md).
 | A thing is missing on the guest's screen | Not a field, `#private`, or far from their camera and named by no field | Make it a field; name far actors in a service's field |
 | The guest stops: "…reading 'x' of null" in `ui()` | The code assumes an actor that this player is not sent | Read through a field that names it, or guard the `null` |
 | A sound plays late for the one who made it | Played by a script | Play it in `control()` |
-| "No game with that code" | Mistyped, the host closed, or `lucarne host` restarted | Read the code again from the host |
+| "No game with that code" | Mistyped, the host closed, or the server is down | Read the code again from the host; start the server |
+| `net.servers()` is empty though a server runs | The server runs other files than this copy of the game | Build and host from the same files |
 | "Another version of the game" | The two copies differ in some file | Build and host from the same files |
 | "No connection" | The two networks do not let the machines connect directly | Host from another network; nothing relays a game |
 | The host's game freezes for everyone | The host's window is hidden: a hidden page gets no frames | Keep it visible, or use `lucarne host` |
