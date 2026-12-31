@@ -156,6 +156,9 @@ export interface Held {
   keys?: string
 }
 
+/** @internal Nothing held. */
+export const NO_HELD: Held = Object.freeze({ buttons: Object.freeze([]) as unknown as Button[] })
+
 /**
  * A finger on the screen, or the mouse: where it is, on the screen, in game pixels. The same
  * object for as long as it touches, so a script can follow a drag:
@@ -554,9 +557,15 @@ export function setSource(who: Input, source: (() => Held) | null) {
   }
 }
 
+/** @internal What this machine's player holds now: what a script holds for them (`forceInput`), else their own devices. */
+export function heldLocal(): Held {
+  return forced.get(input) ?? readLocal()
+}
+
 /** Reads every player's buttons and pointers: called by the loop before each update. */
 export function sampleInput() {
-  input.feed(forced.get(input) ?? readLocal())
+  // Player 1 plays from another machine on a server with nobody at it: then it is a source.
+  if (!sources.has(input)) input.feed(forced.get(input) ?? readLocal())
   for (const [who, source] of sources) who.feed(forced.get(who) ?? source())
 }
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fakeCanvas } from './browser'
 import { playGame, updateGame, type GameData } from '../runtime/engine'
 import { input, sampleInput, type Held } from '../runtime/input'
-import { Guesting, sendPictures, setNetwork, setWatcher, shutdownNet, net, type Network, type Peer } from '../runtime/net/net'
+import { Guesting, sendSnapshots, setNetwork, setWatcher, shutdownNet, net, type Network, type Peer } from '../runtime/net/net'
 import { diff } from '../runtime/net/wire'
 import { inPhase } from '../runtime/phase'
 import { addPlayer, players, resetSeats } from '../runtime/players'
@@ -140,9 +140,9 @@ describe('online', () => {
     onPeer!(hostEnd)
     guestEnd.sendControl(JSON.stringify({ t: 'hello', id: 'friend' }))
     // Their device is an Xbox pad: said with their buttons.
-    const says = (n: number, ack: number) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, b: 0, d: 1, k: 'ZXASQW', ack }))
+    const says = (n: number, ack: number) => hostEnd.onPlay(JSON.stringify({ t: 'in', n, f: [[0]], d: 1, k: 'ZXASQW', ack }))
     says(1, -1)
-    const send = (fn?: () => void) => { step(fn); sendPictures(); return JSON.parse(hostEnd.sent.at(-1)!) }
+    const send = (fn?: () => void) => { step(fn); sendSnapshots(); return JSON.parse(hostEnd.sent.at(-1)!) }
     const first = send(() => players[1].input.rumble(0.5, 10))
     expect(players[1].input.device).toBe('xbox')
     expect(first.r).toEqual([[first.u, 0.5, 10]])
@@ -153,16 +153,15 @@ describe('online', () => {
     expect(told).toEqual([])
   })
 
-  it('is felt by the guest with its picture, once', () => {
+  it('is felt by the guest with its snapshot, once', () => {
     take()
     const [hostEnd, guestEnd] = pair()
     const view = new Guesting(guestEnd, 2)
-    const pic = { ms: 0, cam: [0, 0, 0, 0] as [number, number, number, number], ground: '[]', ui: '[]', world: '{"copies":[],"removed":[]}', cells: new Map(), at: new Map(), calls: new Map() }
-    hostEnd.sendControl(JSON.stringify({ t: 'pic', u: 1, b: -1, d: diff(null, pic), s: [], m: null, r: [[1, 0.5, 6]] }))
+    hostEnd.sendControl(JSON.stringify({ t: 'snap', u: 1, b: -1, k: 1, e: 1, i: 0, c: 0, d: diff(null, new Map([['P', '[[1,"host",[]],[2,"friend",[]]]'], ['W', '{"copies":[],"removed":[]}']])), m: null, r: [[1, 0.5, 6]] }))
     expect(told).toEqual([])
     const now = performance.now()
-    view.shownAt(now + 100, 1000 / 60)
-    view.shownAt(now + 120, 1000 / 60)
+    view.show(now + 100, 1000 / 60)
+    view.show(now + 120, 1000 / 60)
     expect(told).toEqual([[100, 0.5]])
     view.leave()
     expect(told.at(-1)).toBe('still')

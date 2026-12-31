@@ -7,7 +7,7 @@
 // Steam Deck has none, and plays it on its trackpads), so a game says how hard and how long.
 
 import { isPad, padInHand, type Rumble } from './input'
-import { players, type Player } from './players'
+import { localPlayer, players, type Player } from './players'
 import { TICK_RATE } from './time'
 import { isQuiet } from './sound/sounds'
 
@@ -36,7 +36,8 @@ export function feltBy(p: Player): Rumble | null {
 
 /** This machine's gamepad gives what player 1 felt start in the last update. */
 export function feelLocal() {
-  const r = players[0] && feltBy(players[0])
+  const p = localPlayer()
+  const r = p && feltBy(p)
   if (r && !isQuiet()) feel(r)
 }
 

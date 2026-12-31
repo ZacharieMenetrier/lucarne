@@ -16,8 +16,11 @@ in `code/` that extends `Actor` is an actor that is never placed (it can be spaw
   are drawn from the top of the world down, by `y`: the lower one is in front. An actor
   without `draw()` draws nothing. `draw()` runs once after each update, for the actors near a
   player's camera: what it draws is recorded, and every displayed frame paints it between the
-  last two updates (motion stays smooth at 120 Hz). That recording is what a guest online is
-  sent.
+  last two updates (motion stays smooth at 120 Hz). Online, it runs on each player's own
+  machine, on their copy of the actor: it draws from the actor's fields ([Online](players.md#online)).
+- `control(input)` runs every update for an actor that belongs to a player (`actor.player`),
+  with that player's buttons: where a hero reads them
+  ([A player's own actors](players.md#a-players-own-actors-control)).
 - `spawn(Hero, { x: 160, y: 90, speed: 2 })` creates one, with its position and declared
   values only; never `new`, which throws. `create()` has run when `spawn` returns, and the
   scripts it started have run to their first `yield`.

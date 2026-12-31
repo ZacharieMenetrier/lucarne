@@ -4,14 +4,17 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright'
+import { host as hostAlone } from '../server/host.mjs'
 import { start } from '../server/start.mjs'
 
 const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lucarne-browser-'))
+const hostDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lucarne-host-'))
 let server
 let hostBrowser
 let guestBrowser
 let host
 let guest
+let alone
 
 // Separate processes keep both pages active. Loopback peers can connect without other networks.
 const launch = {
@@ -69,6 +72,36 @@ export default class Online extends Service {
     guest.waitForFunction(() => window.lucarne.online().role === 'guest'),
   ])
   console.log('A second Chromium process joined the host through the local meeting point.')
+
+  // A server with nobody at it (`lucarne host`), on the same game: the guest joins it as player 1.
+  await guestBrowser.close()
+  await hostBrowser.close()
+  await fs.rm(path.join(gameDir, 'services/online.ts'))
+  await fs.writeFile(path.join(gameDir, 'services/online.ts'), `import { Service, net, saves } from 'lucarne'
+
+export default class Online extends Service {
+  create() { this.start(this.connect()) }
+
+  *connect() {
+    const room = saves.read('smoke-room')
+    if (typeof room === 'string' && room !== 'host') yield* net.join(room)
+  }
+}
+`)
+  // The server and the players meet at the same place: here, the server's own meeting point.
+  await server.close()
+  server = null
+  alone = await hostAlone({ gameDir, localMeet: true, profile: hostDir, say: console.log })
+  guestBrowser = await chromium.launch(launch)
+  guest = await guestBrowser.newPage()
+  await guest.goto(`${alone.url}/?play&seed=42`)
+  await guest.waitForFunction(() => window.lucarne?.services().online)
+  await guest.evaluate(async (room) => {
+    await window.lucarne.saves.set('smoke-room', room)
+    await window.lucarne.play({ seed: 42 })
+  }, alone.code)
+  await guest.waitForFunction(() => window.lucarne.online().role === 'guest' && window.lucarne.players().length === 1 && window.lucarne.players()[0].number === 1)
+  console.log('A Chromium process joined a server with nobody at it (lucarne host), as player 1.')
 } catch (error) {
   for (const [label, page] of [['Host', host], ['Guest', guest]]) {
     if (!page) continue
@@ -77,7 +110,8 @@ export default class Online extends Service {
   }
   throw error
 } finally {
-  await Promise.allSettled([hostBrowser?.close(), guestBrowser?.close()])
+  await Promise.allSettled([hostBrowser?.close(), guestBrowser?.close(), alone?.close()])
   await server?.close()
-  await fs.rm(gameDir, { recursive: true, force: true })
+  // On Windows the server lets go of its files a moment after it closes.
+  for (const dir of [gameDir, hostDir]) await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {})
 }

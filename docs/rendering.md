@@ -9,8 +9,8 @@ after.
 `draw()` and `ui()` run once per update and player, and what they draw is kept: the
 player's **picture** of that update. Every displayed frame then renders the last picture,
 between the last two updates (an actor between where it was and where it is, the camera
-too), so motion stays smooth on any display, and a guest online renders the pictures the
-host sends the same way ([Players](players.md)).
+too), so motion stays smooth on any display. A guest online runs `draw()` and `ui()` itself,
+on its copy of the game's actors and services, and renders the same way ([Players](players.md#online)).
 
 The screen is drawn with **WebGL2**, which every current browser has. In a browser without
 it, the game says so and does not start; there is no other way to show it.
@@ -127,9 +127,7 @@ the engine's.
 A mistake blocks Play as a type error does, with the line of the game's file
 ([Checking the code](folder.md#checking-the-code)): `lucarne dev` reads each shader as it
 changes, and the browser compiles them before the game starts. The version guests must have
-to play online includes the shaders ([Players](players.md)). Online, a call with a shader
-travels as its name and the values given (a sprite by name); the guest draws it through its
-own copy of the shader.
+to play online includes the shaders ([Players](players.md)): a guest draws with its own copy.
 
 On the editor's own canvases (the actors' previews and gizmos on the World page) a call with a game's
 shader is drawn without it: its sprite as saved, a text's characters as the font has them, a

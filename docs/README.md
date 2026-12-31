@@ -76,6 +76,7 @@ error blocks Play, `lucarne.typeErrors()` lists them), and `http://localhost:517
 | [boxes.md](boxes.md) | Boxes and tags, walls and the collision matrix, hits and hurts |
 | [input.md](input.md) | Buttons, devices, pointers and touch, rumble |
 | [players.md](players.md) | Players, each one's screen, playing online |
+| [online.md](online.md) | Making a game play online, step by step: `control()`, the game's own screens, a server that is always up, trying it on a bad line, what to do when something is off |
 | [music.md](music.md) | The Music page, songs, instruments, playing music |
 | [sounds.md](sounds.md) | The Sounds page, sound effects, volume |
 | [testing.md](testing.md) | Playing and checking a game from a script (`window.lucarne`), `log()` |

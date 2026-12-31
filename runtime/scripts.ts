@@ -179,8 +179,33 @@ function isGenerator(v: unknown): v is Generator<unknown, unknown, unknown> {
   return typeof v === 'object' && v !== null && (v as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === 'Generator'
 }
 
+/** What `start()` gives on a guest online: a script that never runs and never ends. */
+class Never extends Waiting implements ScriptHandle {
+  readonly done = false
+  stop() {}
+  ready() {
+    return false
+  }
+  label() {
+    return 'script'
+  }
+}
+const NEVER = new Never()
+
+/**
+ * A guest online runs no script: the server does, and sends what they change (see
+ * net/replica.ts). `start()` there starts nothing.
+ */
+let inert = false
+
+/** @internal Scripts start nothing from now on (a guest online), until the scripts are forgotten. */
+export function setScriptsInert(on: boolean) {
+  inert = on
+}
+
 /** Starts a script owned by `owner`: it runs now until its first `yield`. See `Actor.start`. */
 export function startScript(owner: OwnerState, script: unknown): ScriptHandle {
+  if (inert) return NEVER
   if (typeof script === 'function') throw new Error('start() takes a running script: this.start(this.patrol()), with the ().')
   if (!isGenerator(script)) throw new Error(`start() takes a script, made by calling a function*: this.start(this.patrol()). Got ${describeValue(script)}.`)
   if (startedGenerators.has(script)) throw new Error('This script was started already: call its function* again for another one.')
@@ -714,6 +739,7 @@ export function scriptsGeneration() {
 /** Forgets every script, without running their finally blocks: the world is thrown away. */
 export function resetScripts() {
   generation++
+  inert = false
   waiting = []
   seq = 0
   pressWaits = 0

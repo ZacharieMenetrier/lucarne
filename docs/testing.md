@@ -46,7 +46,8 @@ lucarne.leave(2)              // player 2 leaves
 lucarne.language('sv')        // player 1's device says it reads Swedish, in the next Plays too; ('sv', 2): player 2's
 lucarne.players()             // [{ number: 1, id, languages: ['sv-SE', 'en'], camera: { x, y, map }, music: 'forest', loops: ['rain'] }, …]
 lucarne.heard(2)              // the sounds player 2 heard during the last steps
-lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, delay }: bytes per update; a guest's buffer, and its buttons' time to be seen (ms)
+lucarne.line({ latency: 80, jitter: 30, loss: 0.1 })   // this window's messages leave late (ms), unevenly, some never: play as a far-away player; null: the real line
+lucarne.online()              // { role: 'host' | 'guest' | null, code, guests, bytes, behind, ping, ahead }: bytes per update; on a guest, how late it shows the others and its ping (ms), and how many updates ahead it shows its own player
 lucarne.actors()              // [{ actor: 'hero', id: 'k3f9a2x1', map: 'town', x: 267, y: 120, speed: 1.25,
                               //    body: { sprite: 'hero-walk', frame: 2, speed: 1 }, box: { …, tag: 'solid' }, … }]
 lucarne.boxes()               // [{ actor: 'slime', id, kind: 'box' | 'area', tag: 'hurt', x, y, width, height }]:
@@ -89,7 +90,8 @@ while the panel is closed.
 - Values are kept as they are at that moment.
 - A line that logs at every update stays one row, with its last values and how many times (×86).
 - Each Play starts it empty; it keeps the last 1,000 rows.
-- Online, the host runs the game: what it logs shows on the host's machine.
+- Online, the server runs the game: what its scripts log shows on its machine (`lucarne host`
+  prints nothing of it). A guest's own `draw()`, `ui()` and `control()` log on the guest's.
 - An exported game logs nothing. `console` is a build error.
 
 `lucarne.log()` gives the same rows to a script, and `lucarne.step()` those of its own updates,

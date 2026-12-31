@@ -16,7 +16,7 @@
 
 import { hearVolumes } from './audio'
 import { mapAt } from '../maps'
-import { players, type Player } from '../players'
+import { localPlayer, players, type Player } from '../players'
 import { screen } from '../screen'
 import { currentLoops, hearLoops, isQuiet, takePlayed, type HeardLoop, type Sound, type Where } from './sounds'
 import { hearMusic } from './music'
@@ -34,6 +34,8 @@ export interface Heard {
   volume: number
   pan: number
   start: boolean
+  /** The player whose `control()` played it, if one did (see `Played.by`). */
+  by?: Player | null
 }
 
 interface Ringing {
@@ -129,7 +131,7 @@ export function mixSounds() {
       ring.set(e.sound, { at: e.at, until: now + Math.ceil(e.sound.seconds * TICK_RATE), volume, pan })
       // Played twice in one update: heard once, the last one.
       for (let i = heard.length - 1; i >= 0; i--) if (heard[i].sound === e.sound) heard.splice(i, 1)
-      heard.push({ sound: e.sound, volume, pan, start: true })
+      heard.push({ sound: e.sound, volume, pan, start: true, by: e.by })
     }
     out.set(p, heard)
     const looped = loopsFor(p)
@@ -160,7 +162,7 @@ export function loopsBy(p: Player): readonly HeardLoop[] {
 
 /** This machine plays what player 1 heard in the last update, and their music, at their volume. */
 export function hearLocal() {
-  const p = players[0]
+  const p = localPlayer()
   if (!p || isQuiet()) return
   hearVolumes(p.volume)
   for (const h of heardBy(p)) {

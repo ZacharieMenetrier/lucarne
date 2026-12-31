@@ -22,11 +22,17 @@ hears; `net/` is playing online.
   record calls (`screen.ts`, `pictures.ts`); every displayed frame makes a frame of them between
   the last two updates (`frame.ts`) and renders it through `render.ts`, the pipeline (the
   engine's, or a game's own copy, in the `render` phase), into quads (`paint.ts`) that WebGL2
-  paints (`gpu/`, shaders in `shaders/`). A guest online
-  receives exactly that recording (`net/wire.ts`), so everything drawn goes through `screen`,
+  paints (`gpu/`, shaders in `shaders/`). Everything drawn goes through `screen`,
   by name (sprites, fonts), never as pixels. The 2D canvas painter (`canvas.ts`) is the
   editor's, for its pictures of actors; the game's screen never uses it. No WebGL type
   reaches `lucarne.d.ts`.
+- **Online, the server's state is copied, never its drawing** (`net/`, `decisions/online.md`).
+  A guest has replica actors and services whose fields the server's snapshots set
+  (`net/state.ts`, `snapshot.ts`, `replica.ts`), runs `draw()` and `ui()` on them, and guesses
+  its own actors ahead with `control()`. So whatever a `draw()` reads must be a field that
+  `state.ts` can send; a new engine-level fact about an actor or a player that a guest must
+  see goes in a snapshot part; and module state a `control()` can change is put back when the
+  guess is replayed.
 - **Errors name the game's code**: the actor or service (`guard k3f9a2x1`, `service
   dialogue`), the line, and what to do instead; the seed goes under every error.
 - **It must hold a large game**: 150 maps, 15,000 actors. Nothing loops over every actor per

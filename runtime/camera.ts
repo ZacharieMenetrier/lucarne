@@ -110,6 +110,34 @@ export function addCamera(): Camera {
   return c
 }
 
+/** @internal A camera is a player's again: player 1's, on a server whose player 1 comes and goes. */
+export function useCamera(c: Camera): Camera {
+  if (!cameras.includes(c)) cameras.unshift(c)
+  return c
+}
+
+/**
+ * @internal A guest online guesses ahead: its camera goes where the server's logic would put
+ * it once its actor is where the guess says, `(dx, dy)` from where the server had it. Without
+ * a `look` that is the follow itself; with one (the server's, which only it can run), the
+ * same move as the actor, inside its map.
+ */
+export function leadCamera(c: Camera, looks: boolean, dx: number, dy: number) {
+  const actor = c.target
+  if (!actor) return
+  if (!looks) {
+    centerOn(c, actor)
+    return
+  }
+  c.x += dx
+  c.y += dy
+  const m = mapAt(actor.x, actor.y)
+  if (m) {
+    c.x = within(c.x, m.x, m.x + m.width - screen.width)
+    c.y = within(c.y, m.y, m.y + m.height - screen.height)
+  }
+}
+
 /** @internal A player left: their camera no longer follows anything. */
 export function dropCamera(c: Camera) {
   cameras = cameras.filter((x) => x !== c)

@@ -41,8 +41,13 @@ const IDLE_MS = 60000
 export const BODY_LIMIT = 64 * 1024
 /** Rooms open at once. */
 const MAX_ROOMS = 5000
-/** Joins one room takes, tries included: far more than its 8 players. */
+/** Joins one room takes at once, tries included: far more than its 8 players. */
 const MAX_JOINS = 64
+/**
+ * How long a join is remembered: two machines meet in seconds, and talk directly from then on.
+ * A room open for days (a server with nobody at it) takes new players all along.
+ */
+const JOIN_MS = 60000
 /** Messages waiting in one inbox: a join sends about ten. */
 const MAX_QUEUE = 100
 /** What one address may do per minute: open rooms, and try codes. */
@@ -58,7 +63,7 @@ export class Meeting {
     this.ice = ice
     this.random = random
     this.now = now
-    /** code → { version, key, open, seen, guests: Set<guest>, boxes: Map<who, { queue, waiting }> } */
+    /** code → { version, key, open, seen, guests: Map<guest, when they joined>, boxes: Map<who, { queue, waiting }> } */
     this.rooms = new Map()
     /** `${route} ${client}` → { count, since }: what each address did this minute. */
     this.counts = new Map()
@@ -117,7 +122,7 @@ export class Meeting {
 
   async open(code, version, key) {
     if (this.rooms.size >= MAX_ROOMS) throw failure(503, 'The meeting point is full: try again later.')
-    this.rooms.set(code, { version, key, open: true, seen: this.now(), guests: new Set(), boxes: new Map() })
+    this.rooms.set(code, { version, key, open: true, seen: this.now(), guests: new Map(), boxes: new Map() })
     return { code, key, ice: this.ice }
   }
 
@@ -125,9 +130,16 @@ export class Meeting {
     const room = this.rooms.get(normalize(code))
     if (!room || !room.open) throw failure(404, 'no-room')
     if (room.version !== version) throw failure(409, 'version')
+    const now = this.now()
+    // The joins that are over are forgotten, with their messages.
+    for (const [name, since] of room.guests) {
+      if (now - since <= JOIN_MS) break
+      room.guests.delete(name)
+      room.boxes.delete(name)
+    }
     if (room.guests.size >= MAX_JOINS) throw failure(429, 'Too many joins for that game.')
     const guest = secret()
-    room.guests.add(guest)
+    room.guests.set(guest, now)
     return { guest, ice: this.ice }
   }
 

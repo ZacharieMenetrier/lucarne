@@ -13,16 +13,16 @@
 // imports its code anew.
 
 import { drawGame, emptyWorld, updateGame } from './engine'
-import { sendPictures, setWatcher, shutdownNet, type Guesting, type Watcher } from './net/net'
-import { attachScreen, paintPicture, painterOf } from './frame'
+import { sendSnapshots, setWatcher, shutdownNet, type Guesting, type Watcher } from './net/net'
+import { attachScreen, painterOf } from './frame'
 import type { Painter } from './paint'
 import { TICK_RATE } from './time'
-import { placeSprites, showWorld } from './world'
+import { placeSprites } from './world'
 import { resetMaps } from './maps'
 import { LETTER_BUTTONS, checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
 import { renewAudio } from './sound/audio'
-import { restartWanted } from './scripts'
+import { restartWanted, setScriptsInert } from './scripts'
 import { makeSounds, quietSounds, stopSounds } from './sound/sounds'
 import { feelLocal, stopRumble } from './rumble'
 import { hearLocal } from './sound/hearing'
@@ -87,6 +87,8 @@ export class Runner implements Watcher {
   readonly timings = { update: 0, draw: 0, frame: 0 }
   /** This machine shows another's game (see net.ts), or null. */
   private guesting: Guesting | null = null
+  /** As a guest: how far the displayed frame is between this machine's own last two updates (0 to 1). */
+  private mine = 1
   /**
    * The page goes away (closed, reloaded): guests and the host hear a goodbye now. A browser
    * drops its connections without a word, and the other side would wait out a silence.
@@ -183,8 +185,9 @@ export class Runner implements Watcher {
   }
 
   /**
-   * This machine joined another's game: its own game stops, and it paints the pictures the
-   * host sends, and sends its buttons. When the visit ends, its game starts again.
+   * This machine joined another's game: its own game stops, and it shows its copy of the
+   * server's world (net/replica.ts), drawn here, and sends its buttons. When the visit ends, its
+   * game starts again.
    */
   watch(view: Guesting) {
     this.generation++
@@ -192,8 +195,10 @@ export class Runner implements Watcher {
     stopSounds()
     stopRumble()
     stopMusic()
-    // The game's sprites, fonts, maps and sounds stay: the host's pictures are painted with them.
+    // The game's code, sprites, fonts, maps and sounds stay: the copy of the server's world is made of them.
     emptyWorld()
+    // No script runs here from now on: the server runs them.
+    setScriptsInert(true)
     // The host's maps are shown, without the copies and changes this game made (see `showWorld`).
     resetMaps()
     placeSprites()
@@ -212,7 +217,8 @@ export class Runner implements Watcher {
       // The display's period too: on one that updates fall on evenly, a guest shows whole pictures.
       if (last) this.measure(time - last)
       last = time
-      view.sendInput(time)
+      // This machine's own updates: its buttons are read, sent, and guessed ahead with.
+      this.mine = view.advance(time, this.period)
       this.present()
       this.frame = requestAnimationFrame(frame)
     }
@@ -376,7 +382,7 @@ export class Runner implements Watcher {
     hearLocal()
     feelLocal()
     if (restartWanted()) this.restart()
-    else sendPictures()
+    else sendSnapshots()
     return true
   }
 
@@ -385,15 +391,15 @@ export class Runner implements Watcher {
     const start = performance.now()
     const view = this.guesting
     if (view) {
-      // The host's pictures, on this machine's own steady clock (see playout.ts). Now, not
-      // when the frame began: a picture that came in between is shown on this frame.
-      const shown = view.shownAt(performance.now(), this.period)
-      if (shown) {
-        // The maps it shows, and the changed cells, are made before it is painted, as the host had them.
-        showWorld(shown.picture.world, shown.picture.cells)
-        // A game's own render.ts may throw: it stops the game here as on the host.
-        if (!this.guard(() => paintPicture(shown.picture, shown.alpha))) return false
-      }
+      // The others on this machine's own steady clock (see playout.ts), its own player now. Now,
+      // not when the frame began: a snapshot that came in between is shown on this frame. The
+      // game's draw(), ui() and control() run here, and its render.ts: one that throws stops
+      // the game here as on the server.
+      const ok = this.guard(() => {
+        const alpha = view.show(performance.now(), this.period)
+        if (alpha !== null) view.replica.paint(alpha, this.mine)
+      })
+      if (!ok) return false
       average(this.timings, 'draw', performance.now() - start)
       return true
     }

@@ -251,6 +251,194 @@ export declare function mapAt(x: number, y: number): MapRect | null;
  * where to put the hero, or the edges to keep it in. Throws if the game has no such map.
  */
 export declare function map(name: string): MapRect;
+/** One of the game's songs (songs/<name>.json): what `player.music` takes. */
+declare class Song {
+  readonly name: string;
+}
+/** The song named `name` (songs/<name>.json). */
+export declare function song(name: string): Song;
+/** A sound playing over and over, from `sound(…).loop()` or `player.loop()`, until `stop()`. */
+declare class Loop {
+  /** The sound it plays. */
+  readonly sound: Sound;
+  private readonly key;
+  /** Stops it, with a quick fade. Stopped already, or its actor removed: nothing happens. */
+  stop(): void;
+}
+declare class Sound {
+  readonly name: string;
+  private buffers;
+  private last;
+  private playing;
+  /** Its loop, once made (null: nothing is drawn): the first time round, then from `start` on, repeated. */
+  private loopMade;
+  /** How its loop is heard now, null when it is not; and what plays it, null until it is made. */
+  private loopHeard;
+  private loopPlaying;
+  /**
+   * Plays the sound from its start (if it was still ringing for a player, it starts over).
+   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
+   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
+   * there.
+   */
+  play(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): void;
+  /**
+   * Plays the sound over and over, until the loop it gives is stopped: a campfire, an engine
+   * running. It is heard from where `play()` would be: everywhere, at an actor, or at a point.
+   * Removing the actor stops it; freezing never does. An actor may have several loops, one of
+   * each sound: looping a sound where it loops already gives that same loop. The same sound at
+   * several actors is heard as one.
+   *
+   *   const motor = sound('motor').loop(this)
+   *   yield* this.cross()
+   *   motor.stop()
+   */
+  loop(at?: {
+    readonly x: number;
+    readonly y: number;
+  }): Loop;
+  private checkPlace;
+  private ringLoop;
+  /** Any take but the last one played. */
+  private pick;
+}
+/** The sound named `name` (sounds/<name>.json). */
+export declare function sound(name: string): Sound;
+/**
+ * One of the game's languages. In a game folder, lucarne.d.ts lists the game's own (see
+ * server/gametypes.mjs): `'en' | 'sv'`.
+ */
+type Language = string;
+/**
+ * The game's texts, by name, each with the values it takes. In a game folder, lucarne.d.ts
+ * lists the game's own (see server/gametypes.mjs): `'coins': { n: number }`.
+ */
+type Texts = Record<string, Record<string, string | number>>;
+/** The texts among `K` that take values (none of them is the note a game without texts has). */
+type WithValues<K extends keyof Texts> = { [P in K]: {} extends Texts[P] ? never : P; }[K];
+/** The values a text takes: none to give when it has none. */
+type TextValues<K extends keyof Texts> = [WithValues<K>] extends [never] ? [values?: Texts[K]] : [values: Texts[K]];
+/**
+ * The name of a text that takes no values: what an actor's `text()` holds, and what a game's own
+ * dialogue is given to say (`say(...texts: TextName[])`), for `player.text()` to read.
+ */
+type TextName = { [K in keyof Texts]: {} extends Texts[K] ? K : [Texts[K]] extends [never] ? K : never; }[keyof Texts];
+/**
+ * The game's languages, in the order the Texts page has them: the first is the one it is written
+ * in. For a language menu (`player.language = languages[i]`).
+ */
+export declare const languages: readonly Language[];
+/**
+ * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
+ * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
+ *
+ *   player.volume.music = 0.5
+ *
+ * Each player has their own, heard on their machine: a guest's options menu, drawn by the
+ * host's game, sets theirs. Nothing remembers it: a fresh game starts at 1. A game that lets
+ * players change it keeps it in its saves and sets it again when it starts (or when they
+ * join, under `player.id`).
+ */
+declare class Volume {
+  private levels;
+  /** All of it: the music and the sounds. */
+  get all(): number;
+  set all(v: number);
+  /** The songs (`player.music`). */
+  get music(): number;
+  set music(v: number);
+  /** The sounds (`sound(…).play()` and `loop()`). */
+  get sounds(): number;
+  set sounds(v: number);
+}
+/** Someone playing: player 1 at the machine running the game, the others online. */
+declare class Player {
+  /** What this player holds and presses. Player 1's is `input`. */
+  readonly input: Input;
+  /** What this player's screen shows. Player 1's is `camera`. */
+  readonly camera: Camera;
+  /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
+  readonly volume: Volume;
+  private song;
+  /** The language the game set, null: their device's; and which that is, worked out once. */
+  private chosen;
+  private picked;
+  /**
+   * Do they play from another machine, online? False for the player at the machine that runs
+   * the game: the one its own menus are for (a game hosted with `lucarne host` has none).
+   */
+  get remote(): boolean;
+  /**
+   * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
+   * The machine running the game is 1.
+   */
+  get number(): number;
+  /**
+   * Who they are, the same every time they play on that machine: keep their own things in the
+   * game's saves under it (`saves.write(\`player-${player.id}\`, …)`), to find them when they
+   * come back.
+   */
+  get id(): string;
+  /**
+   * The song this player hears (null: none). Setting the song already playing changes
+   * nothing; another one fades the old one out quickly and starts from its beginning.
+   * Music for everyone is a loop over `players`.
+   */
+  get music(): Song | null;
+  set music(s: Song | null);
+  /**
+   * The language this player reads, one of the game's (`languages`, the Texts page): the
+   * one that fits their device best, until the game sets another. A language menu is the
+   * game's own:
+   *
+   *   player.language = 'sv'
+   *
+   * As the volume, nothing remembers it: a game keeps the choice in its saves, and sets it
+   * again when it starts. null: their device's again.
+   */
+  get language(): Language;
+  set language(l: Language | null);
+  /**
+   * A text of the game in the language this player reads, by its name on the Texts page
+   * (texts.json), with the values it takes. In the game's first language while it has no translation.
+   *
+   *   screen.text(screen.viewer.text('coins', { n: 3 }), 8, 8, '#f4f4f4')     // '3 mynt'
+   *
+   * `{n}` chooses the form of a text that changes with a number (1 coin, 2 coins).
+   */
+  text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string;
+  /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
+  play(s: Sound): void;
+  /**
+   * Plays a sound over and over for this player alone, centered, wherever their screen is,
+   * until the loop it gives is stopped: rain, wind. Looping one that loops for them already
+   * gives that same loop. A sound that comes from somewhere loops there: `sound(…).loop(this)`.
+   *
+   *   const rain = player.loop(sound('rain'))
+   *   rain.stop()
+   */
+  loop(s: Sound): Loop;
+  /** Waits until this player presses the button (as `press()` does for player 1). */
+  press(button: Button): Waitable;
+  /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
+  tap(area?: ScreenArea): Script<Pointer>;
+  /** Whose a wait is, for `lucarne.scripts()`: nobody's name for player 1. */
+  private whose;
+}
+export declare const players: readonly Player[];
+/**
+ * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
+ * Each player is given once (one script usually waits for them, in a loop). Everyone joins:
+ * when the game starts, the player at this machine (player 1, also in `players[0]` from the
+ * start), then each one who comes online. After `game.restart()`, everyone still there joins
+ * again, in number order. So a game welcomes every player in one place.
+ */
+export declare function joined(): Script<Player>;
+/** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
+export declare function left(): Script<Player>;
 /**
  * One frame of a sprite, at a place: what `sprite()` and `anim.sprite` give, and what
  * `screen.sprite()` draws. It never changes; `at()` gives another.
@@ -303,30 +491,6 @@ export declare function sprite(name: string, frame?: number): Sprite;
  * game's own (see server/gametypes.mjs): `'water' | 'main' | 'roofs'`.
  */
 type Layer = string;
-/**
- * One of the game's languages. In a game folder, lucarne.d.ts lists the game's own (see
- * server/gametypes.mjs): `'en' | 'sv'`.
- */
-type Language = string;
-/**
- * The game's texts, by name, each with the values it takes. In a game folder, lucarne.d.ts
- * lists the game's own (see server/gametypes.mjs): `'coins': { n: number }`.
- */
-type Texts = Record<string, Record<string, string | number>>;
-/** The texts among `K` that take values (none of them is the note a game without texts has). */
-type WithValues<K extends keyof Texts> = { [P in K]: {} extends Texts[P] ? never : P; }[K];
-/** The values a text takes: none to give when it has none. */
-type TextValues<K extends keyof Texts> = [WithValues<K>] extends [never] ? [values?: Texts[K]] : [values: Texts[K]];
-/**
- * The name of a text that takes no values: what an actor's `text()` holds, and what a game's own
- * dialogue is given to say (`say(...texts: TextName[])`), for `player.text()` to read.
- */
-type TextName = { [K in keyof Texts]: {} extends Texts[K] ? K : [Texts[K]] extends [never] ? K : never; }[keyof Texts];
-/**
- * The game's languages, in the order the Texts page has them: the first is the one it is written
- * in. For a language menu (`player.language = languages[i]`).
- */
-export declare const languages: readonly Language[];
 /** What a declaration holds, which says how the editor edits it. */
 type Kind = 'number' | 'string' | 'text' | 'flag' | 'place' | 'oneOf' | 'link' | 'sprite';
 /**
@@ -432,6 +596,24 @@ export declare class Actor {
   constructor();
   /** Called once, in the world, when its values are set. Scripts start here. */
   create?(): void;
+  /**
+   * What its player does with it, every update: called with their buttons while `player` is
+   * set (and the actor is not frozen), before the scripts wake.
+   *
+   *   control(input: Input) {
+   *     this.move(input.x * this.speed, input.y * this.speed)
+   *     if (input.pressed('south')) spawn(Bullet, { x: this.x, y: this.y })
+   *   }
+   *
+   * Online, the server runs it, and the player's own machine runs it too, at once, without
+   * waiting for the server: it guesses ahead, and is put right when the server answers by
+   * playing the buttons since again. So it must give the same result from the same start: it
+   * reads `input` (never `player.input` of another), the actor's fields and the world, and
+   * keeps what it needs in fields, never in a script's variables. `random()` picks the same
+   * numbers on both machines here. What it spawns belongs to the same player, and what it plays
+   * is heard at once.
+   */
+  control?(input: Input): void;
   /** Draws the actor, around (0, 0). Only draws: changes nothing in the game. */
   draw?(): void;
   /**
@@ -476,6 +658,16 @@ export declare class Actor {
   set layer(v: Layer);
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null;
+  /**
+   * The player who controls it, or null: its `control()` runs with their buttons every update,
+   * and online their machine guesses it ahead (see `control`). An actor spawned inside a
+   * `control()` gets the same player.
+   *
+   *   const hero = spawn(Hero, { x: 40, y: 96 })
+   *   hero.player = player
+   */
+  get player(): Player | null;
+  set player(p: Player | null);
   /** The name of the map under its feet now, or null outside every map. */
   get map(): string | null;
   /** Was it removed from the world? */
@@ -657,164 +849,6 @@ declare class Camera {
 }
 /** Player 1's camera: what the screen of the machine running the game shows. */
 export declare const camera: Camera;
-/** One of the game's songs (songs/<name>.json): what `player.music` takes. */
-declare class Song {
-  readonly name: string;
-}
-/** The song named `name` (songs/<name>.json). */
-export declare function song(name: string): Song;
-/** A sound playing over and over, from `sound(…).loop()` or `player.loop()`, until `stop()`. */
-declare class Loop {
-  /** The sound it plays. */
-  readonly sound: Sound;
-  private readonly key;
-  /** Stops it, with a quick fade. Stopped already, or its actor removed: nothing happens. */
-  stop(): void;
-}
-declare class Sound {
-  readonly name: string;
-  private buffers;
-  private last;
-  private playing;
-  /** Its loop, once made (null: nothing is drawn): the first time round, then from `start` on, repeated. */
-  private loopMade;
-  /** How its loop is heard now, null when it is not; and what plays it, null until it is made. */
-  private loopHeard;
-  private loopPlaying;
-  /**
-   * Plays the sound from its start (if it was still ringing for a player, it starts over).
-   * With no place, every player hears it, centered. At an actor (`play(this)`), each player
-   * hears it from where that actor is, while it rings; at a point (`play({ x, y })`), from
-   * there.
-   */
-  play(at?: {
-    readonly x: number;
-    readonly y: number;
-  }): void;
-  /**
-   * Plays the sound over and over, until the loop it gives is stopped: a campfire, an engine
-   * running. It is heard from where `play()` would be: everywhere, at an actor, or at a point.
-   * Removing the actor stops it; freezing never does. An actor may have several loops, one of
-   * each sound: looping a sound where it loops already gives that same loop. The same sound at
-   * several actors is heard as one.
-   *
-   *   const motor = sound('motor').loop(this)
-   *   yield* this.cross()
-   *   motor.stop()
-   */
-  loop(at?: {
-    readonly x: number;
-    readonly y: number;
-  }): Loop;
-  private checkPlace;
-  private ringLoop;
-  /** Any take but the last one played. */
-  private pick;
-}
-/** The sound named `name` (sounds/<name>.json). */
-export declare function sound(name: string): Sound;
-/**
- * How loud a player hears the game: all of it, the music and the sounds, each from 0 (silent)
- * to 1 (as made, where each starts). The steps are even to the ear: 0.5 is half way down.
- *
- *   player.volume.music = 0.5
- *
- * Each player has their own, heard on their machine: a guest's options menu, drawn by the
- * host's game, sets theirs. Nothing remembers it: a fresh game starts at 1. A game that lets
- * players change it keeps it in its saves and sets it again when it starts (or when they
- * join, under `player.id`).
- */
-declare class Volume {
-  private levels;
-  /** All of it: the music and the sounds. */
-  get all(): number;
-  set all(v: number);
-  /** The songs (`player.music`). */
-  get music(): number;
-  set music(v: number);
-  /** The sounds (`sound(…).play()` and `loop()`). */
-  get sounds(): number;
-  set sounds(v: number);
-}
-/** Someone playing: player 1 at the machine running the game, the others online. */
-declare class Player {
-  /** What this player holds and presses. Player 1's is `input`. */
-  readonly input: Input;
-  /** What this player's screen shows. Player 1's is `camera`. */
-  readonly camera: Camera;
-  /** How loud they hear the game: all of it, the music, the sounds (see `Volume`). */
-  readonly volume: Volume;
-  private song;
-  /** The language the game set, null: their device's; and which that is, worked out once. */
-  private chosen;
-  private picked;
-  /**
-   * Their number, 1 to 8: the smallest free one when they joined, theirs until they leave.
-   * The machine running the game is 1.
-   */
-  get number(): number;
-  /**
-   * Who they are, the same every time they play on that machine: keep their own things in the
-   * game's saves under it (`saves.write(\`player-${player.id}\`, …)`), to find them when they
-   * come back.
-   */
-  get id(): string;
-  /**
-   * The song this player hears (null: none). Setting the song already playing changes
-   * nothing; another one fades the old one out quickly and starts from its beginning.
-   * Music for everyone is a loop over `players`.
-   */
-  get music(): Song | null;
-  set music(s: Song | null);
-  /**
-   * The language this player reads, one of the game's (`languages`, the Texts page): the
-   * one that fits their device best, until the game sets another. A language menu is the
-   * game's own:
-   *
-   *   player.language = 'sv'
-   *
-   * As the volume, nothing remembers it: a game keeps the choice in its saves, and sets it
-   * again when it starts. null: their device's again.
-   */
-  get language(): Language;
-  set language(l: Language | null);
-  /**
-   * A text of the game in the language this player reads, by its name on the Texts page
-   * (texts.json), with the values it takes. In the game's first language while it has no translation.
-   *
-   *   screen.text(screen.viewer.text('coins', { n: 3 }), 8, 8, '#f4f4f4')     // '3 mynt'
-   *
-   * `{n}` chooses the form of a text that changes with a number (1 coin, 2 coins).
-   */
-  text<K extends keyof Texts>(name: K, ...values: TextValues<K>): string;
-  /** Plays a sound for this player alone, as loud as a sound on screen, centered. */
-  play(s: Sound): void;
-  /**
-   * Plays a sound over and over for this player alone, centered, wherever their screen is,
-   * until the loop it gives is stopped: rain, wind. Looping one that loops for them already
-   * gives that same loop. A sound that comes from somewhere loops there: `sound(…).loop(this)`.
-   *
-   *   const rain = player.loop(sound('rain'))
-   *   rain.stop()
-   */
-  loop(s: Sound): Loop;
-  /** Waits until this player presses the button (as `press()` does for player 1). */
-  press(button: Button): Waitable;
-  /** Waits until this player taps the screen, in `area` or anywhere, and gives that pointer (as `tap()` does for player 1). */
-  tap(area?: ScreenArea): Script<Pointer>;
-  /** Whose a wait is, for `lucarne.scripts()`: nobody's name for player 1. */
-  private whose;
-}
-export declare const players: readonly Player[];
-/**
- * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
- * Each player is given once (one script usually waits for them, in a loop). After
- * `game.restart()`, the players still online join again, in number order. Player 1 never
- * joins: they are there from the start (`players[0]`).
- */
-export declare function joined(): Script<Player>;
-/** Waits for the next player who leaves, and gives them: `const player = yield* left()`. */
-export declare function left(): Script<Player>;
 interface TextOptions {
   /** The font to write with (the game's font by default). */
   font?: Font;

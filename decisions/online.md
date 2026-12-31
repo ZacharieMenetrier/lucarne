@@ -1,12 +1,38 @@
 # Online
 
-Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09.
+Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09. Rebuilt
+2026-12-31 as a server whose players guess ahead.
 
-- **The host streams.** The host runs the only copy of the game; guests send their buttons and
-  receive their picture (the `screen` calls of each update, only what changed), the sounds with
-  where they play, and the music. Guests draw with their own copy of the assets, and joining
-  checks both copies match. Anyone joins at any time, a bad connection only hurts its owner,
-  and the session ends when the host leaves.
+- **The server decides, each player's machine guesses ahead** (2026-12-31, replacing "the
+  host streams" of 2026-12-05). One machine runs the game: every script, every rule. It sends
+  each player the state of what they see (actors' and services' fields, only what changed
+  since the snapshot they confirmed); their machine keeps copies, runs `draw()` and `ui()` on
+  them, and runs the `control(input)` of its own actors at once, replayed from each snapshot
+  with the buttons the server has not run yet. The server runs the same `control()` with the
+  same buttons, numbered, one per update; while it does, the others stand where that player's
+  screen showed them (hits are judged as seen). Anyone joins at any time, a bad connection only
+  hurts its owner, nobody's machine decides anything, and a game for one player plays online
+  as it is.
+  - *`control()` is the one method that runs every update*, against "there is no `update()`":
+    a guess must be replayed, and a generator script cannot be copied or run twice. What a
+    button does at once is a plain method on fields; everything else stays in scripts, on the
+    server only.
+  - *Everyone joins through `joined()`*, the machine's own player first, so one loop welcomes
+    players whether the game is hosted from a window or by `lucarne host`.
+  - *Guests are sent what is near their camera*, their own actors and what fields name; a
+    `#private` field never leaves the server. So a guest cannot show, or be made to reveal,
+    what it was not sent.
+  - *`lucarne host` is the game's page in a browser without a window* (the computer's own
+    Chrome, Edge or Chromium). **Rejected:** a server in Node: it needs the game's data loaded
+    without a DOM and a WebRTC library, a second way to run a game to keep in step with the
+    first, for what a headless page already does.
+  - **Rejected:** the pictures streamed, as before (a guest could not act before the host
+    answered: fine for a slow game, not for a fast one, and everything a player did waited a
+    round trip); lockstep (needs determinism, desyncs, joining only at a restart); rollback of
+    the whole game on every machine (generator scripts cannot be copied, and every machine
+    would know everything); prediction of scripts; an option per actor or per game for any of
+    it; smoothing a correction over several frames (a hero that is wrong is put right at
+    once: a slide hides where they are).
 - **One player per machine, at most 8.** No couch coop, no split screen. `players`, `joined()`,
   `left()`, `player.number` (the smallest free, 1 the machine running the game), `player.id`
   (random per machine, kept), `player.input`, `player.camera`, `player.music`,
@@ -24,32 +50,60 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09.
   lock the feature until the next day; it can never cost money. Two players whose networks
   refuse a direct connection cannot play together, and the join says so.
 
-- **Maps travel as what differs from the files** (2026-12-11). A guest draws the maps from its
-  own files. Each picture says which maps are in the world (the copies and where, the maps of
-  the files removed), as one text sent when it changes, and holds the changed cells its camera
-  sees (and one cell around, for autotiles), keyed by map and cell, diffed against the picture
-  the guest acknowledged like actors. A cell no longer sent is as its file has it. A game that
-  changes no tile sends nothing for its maps.
-  **Rejected:** the world's operations replayed on guests over the reliable channel (two worlds
-  kept in step drift once one operation is missed, and pictures would wait on it); the maps'
-  draw calls in every picture (about 15 KB a picture, every scroll resending everything); every
-  visible cell, changed or not (cheap with diffs, but a screenful each time a map is entered).
-  Revisit if guests ever simulate (prediction needs the whole world).
+- **Maps travel as what differs from the files** (2026-12-11). A guest has the maps of its
+  own files. Each snapshot says which maps are in the world (the copies and where, the maps of
+  the files removed), as one text sent when it changes, and holds the changed cells near the
+  guest's camera, keyed by map and cell. A cell no longer sent is as its file has it. A game
+  that changes no tile sends nothing for its maps.
 
-- **Guests wait for nothing they need not** (2026-12-14). A key or a touch leaves the moment
-  it changes (gamepads, only read, at each frame). The guest's clock waits for 97% of recent
-  pictures, not the slowest (a Wi-Fi stall would keep every picture 50 to 100 ms late for
-  seconds), and on a display whose frames fall evenly on updates (60, 120 Hz) shows each
-  picture whole, as the host does, instead of between two (half an update sooner on average).
-  Each picture says which of the guest's messages of buttons it was made with: the play bar
-  shows the delay a guest feels, measured.
-  **Rejected:** prediction on guests (a guest runs no code: it cannot know what a button does);
-  a low-latency canvas (`desynchronized`: ignored on macOS and by Safari, tearing on Windows).
+- **Guests wait for nothing they need not** (2026-12-14, kept). The guest's clock for the
+  others waits for 97% of recent snapshots, not the slowest. Each message of buttons carries
+  the five before it: one lost is in the next, with no resend to wait for. Long messages are
+  deflated (a quarter of the size for a crowded room).
+  **Rejected:** a low-latency canvas (`desynchronized`: ignored on macOS and by Safari,
+  tearing on Windows).
 
-**Why:** elegance and low friction over the best possible feel; Lucarne is not for fighting
-games. A guaranteed zero bill matters more than reaching every network.
+- **A missing snapshot is bridged, never waited for** (2026-12-31). When the snapshot due is
+  not there, the guest shows the next one part of the way, or carries what moves on for one
+  update when there is none yet: a lost packet shows as nothing rather than as a stop and a
+  leap. **Rejected:** a larger margin so that it is rarely missing (everyone later, always);
+  guessing further than one update (a turn then shows as a jump back).
 
-**Rejected:** lockstep (needs determinism, desyncs, joining only at a restart); rollback
-(generator scripts cannot be copied); per-gigabyte relays such as Cloudflare TURN. If a relay
+- **The server keeps as few buttons in hand as the line allows** (2026-12-31). One message per
+  player, up to four while theirs arrive in bursts (each update it had none counts, and is
+  forgotten over a few seconds). A guest is told how many wait beyond that, and skips a frame
+  of buttons when some always do (its clock runs faster than the server's).
+  **Rejected:** a fixed, larger buffer (every player later for the sake of the worst line); a
+  setting; dropping the buttons that pile up (presses lost).
+
+- **A guest's messages are held to what a guest may say** (2026-12-31): which buttons it holds,
+  numbered, and which snapshot it has. Anything too long, too frequent, not a message, or
+  confirming a snapshot never sent is passed over; no position, hit or field is ever taken
+  from a guest.
+
+- **The server numbers a guest's buttons, the guest never does** (2026-12-31, after a review):
+  `random()` in `control()` is seeded by how many of that player's messages the server ran,
+  told in each snapshot. Numbered by the guest, a changed client picked its luck. Silence is
+  counted in the server's updates with no new buttons (not on a clock: a server that stood
+  still silences nobody; not by any message: the same one again says nothing). Buttons that
+  arrive in a rush after a silence are let go rather than played late. The update a guest
+  says it saw the others at is held to what a screen can be behind. A guest is sent a made-up
+  name for each other player, never their id. **Rejected:** trusting any of these from the
+  guest because honest clients send them right.
+
+- **What a player leaves behind plays on** (2026-12-31): their actors' `control()` runs with
+  nothing held. **Rejected:** stopping them (a bullet hangs in the air for ever); removing
+  them (the game decides what goes, in `left()`).
+
+- **`lucarne host` restarts the game by itself** (2026-12-31) when it stops, the browser exits
+  or the page reports nothing for 30 seconds, waiting longer each time in a row (to a minute).
+  A server nobody watches must come back. The new room has a new code: the old one named a
+  room that is gone. **Rejected:** a flag to turn it off; keeping the code (the meeting point
+  would have to hold rooms for hosts that may never return).
+
+**Why:** a fast game must answer the player's buttons at once and still be fair, with no
+networking code in the game. A guaranteed zero bill matters more than reaching every network.
+
+**Rejected:** per-gigabyte relays such as Cloudflare TURN. If a relay
 ever returns, it must have a hard bandwidth cap (a self-hosted coturn under a fixed-price
 server's traffic).

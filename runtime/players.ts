@@ -26,7 +26,7 @@ import { Waiting, pressOf, tapOf, type ScreenArea, type Script, type Waitable } 
 import { Song } from './sound/music'
 import type { Loop, Sound } from './sound/sounds'
 import { languages, textIn, type Language, type TextValues, type Texts } from './texts'
-import { Camera, addCamera, camera, dropCamera } from './camera'
+import { Camera, addCamera, camera, dropCamera, useCamera } from './camera'
 
 /** At most this many players, one per machine: a fixed convention, not a setting. */
 export const MAX_PLAYERS = 8
@@ -39,6 +39,8 @@ export interface Seat {
   readonly source: (() => Held) | null
   /** The languages their device says they read, best first (see language.ts). */
   languages: readonly string[]
+  /** Plays from another machine, online: that machine draws their screen, not this one. */
+  readonly remote?: boolean
 }
 
 /**
@@ -108,6 +110,14 @@ export class Player {
     this.seat = seat
     this.input = inputOf
     this.camera = cameraOf
+  }
+
+  /**
+   * Do they play from another machine, online? False for the player at the machine that runs
+   * the game: the one its own menus are for (a game hosted with `lucarne host` has none).
+   */
+  get remote(): boolean {
+    return this.seat.remote === true
   }
 
   /**
@@ -245,17 +255,21 @@ export function localLanguages() {
 
 /**
  * @internal The players of a fresh game (called by `loadGame`, after the world and the input
- * are reset): player 1, and the ones online, who join again.
+ * are reset): player 1, and the ones online. All of them join (`joined()`).
  */
 export function seatPlayers() {
   list.length = 0
   joinQueue.length = 0
   leftQueue.length = 0
+  local = headless ? 0 : 1
   for (const seat of seats) {
+    // A server with nobody at it has no player of its own: its first seat stays empty.
+    if (headless && seat.source === null) continue
     const p = seat.number === 1 ? new Player(seat, input, camera) : new Player(seat, new Input(), addCamera())
     if (seat.source) setSource(p.input, seat.source)
     list.push(p)
-    if (seat.number !== 1) joinQueue.push(p)
+    // Everyone joins a fresh game, this machine's own player first: a game has one way to welcome a player.
+    joinQueue.push(p)
   }
 }
 
@@ -264,19 +278,22 @@ export function seatPlayers() {
  * adds. Returns their player, in `players` at once and given by `joined()` at the next update.
  * `languages` are the ones their device says they read. Throws when the game is full.
  */
-export function addPlayer(id: string, source: () => Held, languages: readonly string[] = []): Player {
-  if (seats.length >= MAX_PLAYERS) throw new Error(`The game is full: ${MAX_PLAYERS} players at most.`)
-  let number = 2
-  while (seats.some((s) => s.number === number)) number++
+export function addPlayer(id: string, source: () => Held, languages: readonly string[] = [], remote = false): Player {
+  const taken = seats.filter((s) => !headless || s.source !== null)
+  if (taken.length >= MAX_PLAYERS) throw new Error(`The game is full: ${MAX_PLAYERS} players at most.`)
+  let number = headless ? 1 : 2
+  while (taken.some((s) => s.number === number)) number++
   // Two windows of one machine share its id (two players at one Mac, to try a game online):
   // the later one is told apart, `<id>-2`, so that what a game keeps under a player's id is
   // never shared by two players (which window is which goes by the order they join).
   let unique = id
   for (let k = 2; seats.some((s) => s.id === unique); k++) unique = `${id}-${k}`
-  const seat: Seat = { number, id: unique, source, languages }
+  const seat: Seat = { number, id: unique, source, languages, remote }
   seats.push(seat)
-  seats.sort((a, b) => a.number - b.number)
-  const p = new Player(seat, new Input(), addCamera())
+  // This machine's own seat first, then by number.
+  seats.sort((a, b) => Number(a.source !== null) - Number(b.source !== null) || a.number - b.number)
+  // `input` and `camera` are player 1's, wherever they play from.
+  const p = number === 1 ? new Player(seat, input, useCamera(camera)) : new Player(seat, new Input(), addCamera())
   setSource(p.input, source)
   list.push(p)
   list.sort((a, b) => a.number - b.number)
@@ -286,8 +303,8 @@ export function addPlayer(id: string, source: () => Held, languages: readonly st
 
 /** @internal Someone leaves (a guest closed the connection). The game hears of it through `left()`. */
 export function removePlayer(number: number) {
-  if (number === 1) throw new Error('Player 1 is the machine running the game: they never leave.')
-  seats = seats.filter((s) => s.number !== number)
+  if (number === 1 && !headless) throw new Error('Player 1 is the machine running the game: they never leave.')
+  seats = seats.filter((s) => s.number !== number || s.source === null)
   const i = list.findIndex((p) => p.number === number)
   if (i < 0) return
   const p = list[i]
@@ -299,6 +316,48 @@ export function removePlayer(number: number) {
   // Never given to the game: it never hears of them.
   if (queued >= 0) joinQueue.splice(queued, 1)
   else leftQueue.push(p)
+}
+
+/** A server with nobody at it (`lucarne host`): no player 1 of its own, every player joins. */
+let headless = false
+/** The number of the player at this machine: 1, a guest's own number, or 0 on a server with nobody at it. */
+let local = 1
+
+/** @internal This machine runs the game for others only (see server/host.mjs), from the next game on. */
+export function setHeadless(on: boolean) {
+  headless = on
+}
+
+/** @internal Is this a server with nobody at it? */
+export function isHeadless() {
+  return headless
+}
+
+/** @internal The player at this machine, whose screen it draws and whose sounds it plays, or null. */
+export function localPlayer(): Player | null {
+  return local ? (list.find((p) => p.number === local) ?? null) : null
+}
+
+/**
+ * @internal A guest online shows the server's players: these, by number and id, this machine's
+ * own being `mine`. A player still there stays the same object.
+ */
+export function showPlayers(shown: readonly { number: number; id: string }[], mine: number) {
+  local = mine
+  for (const p of [...list]) {
+    if (shown.some((s) => s.number === p.number && s.id === p.id)) continue
+    list.splice(list.indexOf(p), 1)
+    p.here = false
+    dropCamera(p.camera)
+  }
+  for (const s of shown) {
+    if (list.some((p) => p.number === s.number)) continue
+    const seat: Seat = { number: s.number, id: s.id, source: null, languages: s.number === mine ? seats[0].languages : [], remote: s.number !== mine }
+    list.push(s.number === 1 ? new Player(seat, input, useCamera(camera)) : new Player(seat, new Input(), addCamera()))
+  }
+  list.sort((a, b) => a.number - b.number)
+  joinQueue.length = 0
+  leftQueue.length = 0
 }
 
 /** @internal The player with that number, if in the game. */
@@ -327,9 +386,10 @@ const LEFT = new Arrival(leftQueue, 'left')
 
 /**
  * Waits for the next player who joins, and gives them: `const player = yield* joined()`.
- * Each player is given once (one script usually waits for them, in a loop). After
- * `game.restart()`, the players still online join again, in number order. Player 1 never
- * joins: they are there from the start (`players[0]`).
+ * Each player is given once (one script usually waits for them, in a loop). Everyone joins:
+ * when the game starts, the player at this machine (player 1, also in `players[0]` from the
+ * start), then each one who comes online. After `game.restart()`, everyone still there joins
+ * again, in number order. So a game welcomes every player in one place.
  */
 export function* joined(): Script<Player> {
   yield JOINED
