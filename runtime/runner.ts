@@ -17,7 +17,7 @@ import { sendSnapshots, setWatcher, shutdownNet, type Guesting, type Watcher } f
 import { attachScreen, painterOf } from './frame'
 import type { Painter } from './paint'
 import { TICK_RATE } from './time'
-import { placeSprites } from './world'
+import { placeSprites, setMachine } from './world'
 import { resetMaps } from './maps'
 import { LETTER_BUTTONS, checkButton, forceInput, listenInput, sampleInput, type Button, type Device, type Held, type Input } from './input'
 import { nextSeed } from './random'
@@ -197,7 +197,9 @@ export class Runner implements Watcher {
     stopMusic()
     // The game's code, sprites, fonts, maps and sounds stay: the copy of the server's world is made of them.
     emptyWorld()
-    // No script runs here from now on: the server runs them.
+    // This machine is a guest's from now on: what it spawns lives here, under its player's
+    // number, and the game is the server's to start again.
+    setMachine(view.number)
     setScriptsInert(true)
     // The host's maps are shown, without the copies and changes this game made (see `showWorld`).
     resetMaps()
@@ -217,8 +219,9 @@ export class Runner implements Watcher {
       // The display's period too: on one that updates fall on evenly, a guest shows whole pictures.
       if (last) this.measure(time - last)
       last = time
-      // This machine's own updates: its buttons are read, sent, and guessed ahead with.
-      this.mine = view.advance(time, this.period)
+      // This machine's own updates: its buttons are read and sent, and what lives here runs
+      // with them (the game's scripts: one that throws stops the game here as on the server).
+      if (!this.guard(() => void (this.mine = view.advance(time, this.period)))) return
       this.present()
       this.frame = requestAnimationFrame(frame)
     }
@@ -393,7 +396,7 @@ export class Runner implements Watcher {
     if (view) {
       // The others on this machine's own steady clock (see playout.ts), its own player now. Now,
       // not when the frame began: a snapshot that came in between is shown on this frame. The
-      // game's draw(), ui() and control() run here, and its render.ts: one that throws stops
+      // game's draw() and ui() run here, and the scripts of its own actors, and its render.ts: one that throws stops
       // the game here as on the server.
       const ok = this.guard(() => {
         const alpha = view.show(performance.now(), this.period)

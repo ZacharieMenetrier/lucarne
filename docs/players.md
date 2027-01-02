@@ -22,8 +22,7 @@ export default class Game extends Service {
   *welcome(): Script {
     for (;;) {
       const player = yield* joined()          // everyone joins here: player 1 first
-      const hero = spawn(Hero, { x: 40, y: 96 })
-      hero.player = player                    // theirs: its control() gets their buttons
+      const hero = spawn(Hero, { x: 40, y: 96, player })   // theirs: it reads this.player.input
       player.camera.follow(hero)
       this.heroes.set(player.number, hero)
     }
@@ -72,30 +71,41 @@ export default class Game extends Service {
 - Each player's things are the game's to keep: in its saves, under their id
   (`saves.write(\`player-${player.id}\`, …)`), they are there when that player comes back.
 
-## A player's own actors: `control()`
+## A player's own actors
 
-An actor belongs to a player once `actor.player = player`. If it has a `control(input)`
-method, the engine calls it every update, before the scripts, with that player's input:
+An actor belongs to a player when it is spawned with one, `spawn(Hero, { x, y, player })`,
+and for good: `actor.player` is that player, on every machine (`null` for the others). It is
+an ordinary actor, which reads their buttons in its scripts:
 
 ```ts
 // actors/hero.ts
-import { Actor, screen, sound, spawn, type Input } from 'lucarne'
+import { Actor, screen, sound, spawn, wait, type Script } from 'lucarne'
 import Bullet from './bullet'
 
 export default class Hero extends Actor.with({ box: { x: -4, y: -4, width: 8, height: 8 } }) {
   hp = 3
-  reload = 0
   facing = 1
 
-  control(input: Input) {
-    if (input.x) this.facing = Math.sign(input.x)
-    this.move(input.x * 2, input.y * 2)
-    if (this.reload > 0) this.reload--
-    else if (input.down('south')) {
-      this.reload = 8
-      spawn(Bullet, { x: this.x, y: this.y, vx: this.facing * 5 })   // the player's too
-      sound('shot').play(this)
+  create() {
+    this.start(this.play())
+  }
+
+  *play(): Script {
+    for (;;) {
+      const input = this.player!.input
+      if (input.x) this.facing = Math.sign(input.x)
+      this.move(input.x * 2, input.y * 2)
+      if (input.pressed('south')) {
+        spawn(Bullet, { x: this.x, y: this.y, vx: this.facing * 5 })
+        sound('shot').play(this)
+      }
+      yield wait()
     }
+  }
+
+  /** Asked by what hits it (see below). */
+  hurt(by: number) {
+    this.hp -= by
   }
 
   draw() {
@@ -104,70 +114,77 @@ export default class Hero extends Actor.with({ box: { x: -4, y: -4, width: 8, he
 }
 ```
 
-Online, this is what makes a player's own hero answer at once, whatever their connection:
-their machine runs `control()` the moment a button is pressed, without waiting for the
-server (see [Online](#online)). Alone, it is simply where a hero's buttons are read. Write
-what a player does with their buttons there, and everything else in scripts, as ever.
-
-- It runs once per update for each actor of each player, in creation order, before any script
-  wakes. It gets the player's `input` (the same as `this.player.input`).
-- **What it needs to remember is in fields**, counted in updates: a reload, a dash under way,
-  a jump's speed. It cannot wait (`yield`): what a press starts over time is a counter it
-  steps, or a script it starts (`this.start(…)`), which then runs on the server alone.
-- An actor spawned inside `control()` belongs to the same player, and has its own `control()`
-  run from the next update (a bullet flies by its `control()`).
-- `random()` inside `control()` gives the same numbers on the server and on the player's
-  machine.
-- It may change anything: other actors (a hit: `enemy.hurt()`), services (a score), tiles. The
-  server's is what counts; the player's machine shows its own guess until the server's answer
-  comes, a moment later.
-- When its player leaves, the actor goes on with nothing held: a bullet in the air lands. The game removes what should go with them, in `left()`.
-- Leave `control()` out, and the actor still plays online: it moves when the server says so,
-  a moment after the button.
+Alone, that is all there is to it. Online, it is what makes a player's own hero answer at
+once, whatever their connection: the actor **lives on that player's machine** (see
+[Online](#online)).
 
 ## Online
 
-One machine is the **server**: it runs the game, every script and every rule, and decides
-everything. Each other player's machine has a copy of the part of the world they see, kept
-up to date by the server, draws it itself, and sends its buttons. A game needs no networking
-code, and a game for one player plays online as it is.
+One machine is the **server**: it runs the game, its services and everything that is nobody's
+(enemies, doors, pickups). **A player's own actors live on that player's machine**: the
+server spawns them, their machine runs their `create()` and their scripts, with the buttons
+just pressed, and everything they spawn lives there too. Each machine has a **copy** of what
+lives elsewhere, kept up to date from where it lives, a moment late, and draws it itself. A
+game for one player plays online as it is, all of it on the server.
 
-A player never waits for the server to see what they do. Their machine runs the `control()`
-of their own actors at once, with the buttons just pressed (a guess), and the server runs the
-same `control()` with the same buttons when they arrive. Nearly always the two agree, and
-nothing shows. When they do not (another player pushed them, a wall the server moved), the
-server's word wins: the player's machine starts again from it and plays its latest buttons
-again, and their hero is where it should be within an update or two, moved there in one step.
+So a player never waits to see what they do, and nothing is ever put right afterwards: their
+hero is where their machine says. The rule that comes with it:
 
-What follows from it, for the game's code:
+> Read everything. Change only what lives on your machine. To change the rest, ask it.
 
-- **Scripts run on the server only.** On a player's machine, `create()` never runs and no
-  script does: actors and services are copies, their fields set to what the server has.
-  `draw()` and `ui()` run there, reading those fields, and `control()` for the player's own.
+```ts
+ask(monster).hurt(2)                               // runs monster.hurt(2) where the monster lives
+const opened = yield* ask(door).open(this.key)     // and waits for what it returned
+yield* ask(hero).stunned(30)                       // a script: started as the hero's own, waited to its end
+ask(use(Game)).scored(this.player!.number)         // a service lives on the server
+```
+
+- **`ask(thing).method(...args)`** calls a method of the game's own (not the engine's
+  `move`, `remove`…) on an actor or a service, on the machine it lives on. When it lives
+  here, the method is called at once, as `thing.method()` would be: the same code is right
+  alone and online, whoever runs it.
+- **The answer** is what the method returned: wait for it with `yield*` in a script (one way
+  there and back on the line), or go on without it. A thing that is gone, or whose player
+  left meanwhile, answers `undefined`.
+- **What can be given and returned**: what fields can hold (below), but no function, signal
+  or script. An actor arrives as that machine's copy of it, or the actor itself.
+- **Questions arrive once, in the order asked**, whatever the line loses; a player's question
+  to another player's actor goes through the server.
+- **Changing a copy stops the game**, at the line that did it, naming where the actor lives:
+  `move`, `place`, `remove`, `start`, setting `x`, `y`, `box` or `layer`. A plain field
+  written on a copy cannot be seen: it is undone by the next word from the actor's machine.
+- **What the server spawns for a player is set up by the actor itself**, in its `create()`,
+  from `this.player`: on the server it is a copy from the start.
+
+What else follows, for the game's code:
+
+- **Where scripts run.** A service's, and those of actors that are nobody's: on the server. A
+  player's own actors': on their machine. On a copy, `create()` never runs and no script
+  does: its fields are set to what its machine has, and `draw()` and `ui()` read them.
 - **What the screen shows is in fields**: of the actors (their header's values, their plain
   fields) and of the services. Numbers, text, booleans, lists, plain objects, `Map` and `Set`,
   other actors, services, players, sprites, animations, sounds and songs, objects of the game's
   own classes: all are sent. A signal, a script's handle or a function stays as the copy made
   it. A field that holds itself (a loop of objects) stops the game, naming the field.
-- **A `#private` field never leaves the server**: the cards in another player's hand, where
-  the treasure is. A player's machine cannot show what it was never sent.
-- **Each player is sent what is near their screen**: the actors around their camera, their
-  own, and the ones a field or a service names (a scoreboard's list). So the size of the world
-  costs nothing, and a player's machine knows nothing of what is far away.
-- **An actor players see is a file of `actors/`**: their machine makes its copy from the
+- **A `#private` field never leaves its machine**: the cards in another player's hand, where
+  the treasure is. A machine cannot show what it was never sent.
+- **Each player is sent what is near their screen**: the actors around their camera, and the
+  ones a field or a service names (a scoreboard's list). So the size of the world costs
+  nothing, and a player's machine knows nothing of what is far away.
+- **An actor players see is a file of `actors/`**: each machine makes its copy from the
   class of that name. A class of `code/` is fine as the one an actor extends.
-- **Hits are judged as the player saw them.** A player's screen shows the others a moment in
-  the past (the time the server's word takes to come). While their `control()` runs on the
-  server, the others are where that player's screen showed them when they pressed: a shot that
-  hit on their screen hits. Nothing to write: `touching()`, `actorsIn()` and positions read so.
-  One that `control()` pushes meanwhile (a knockback) is pushed as much from where it really is.
-- **A sound played in `control()`** is heard by that player at once, and once.
-- **Nobody cheats by sending faster.** The server runs each player's buttons once, one
-  message per update of time, and counts them itself (`random()` in `control()` is seeded by
-  that count, never by a number the guest chose). A player whose buttons stop coming for a
-  quarter of a second (their page hidden, a failing connection) holds nothing, and what is
-  theirs goes on with nothing held: a hero never keeps walking on its own, a bullet never
-  hangs in the air.
+- **Hits are judged where the bullet lives**, against what that player sees: a shot that hit
+  on their screen asks the target, which decides at home (it may be dead or safe by then).
+- **A sound a player's actor plays** is heard by that player at once, and by the others when
+  the server hears of it.
+- **Every player's buttons are on the server too** (`player.input`, a moment late): a
+  service's menu reads them there. A player whose machine goes silent for a quarter of a
+  second (their page hidden, a failing connection) holds nothing there, and their actors
+  stand where they were.
+- **When a player leaves**, their actors and what those spawned go with them.
+- **Online is for friends.** A player's machine says where its own actors are and what they
+  hit, and nothing checks it. The server never takes from a player what lives elsewhere; keep
+  there what the game must be able to trust (the score, who won).
 
 What the engine does not do is the game's screens around it: hosting, a code to give,
 joining, saying why a visit ended. Every game wants them differently, so they are its own

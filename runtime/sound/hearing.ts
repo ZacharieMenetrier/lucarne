@@ -34,7 +34,7 @@ export interface Heard {
   volume: number
   pan: number
   start: boolean
-  /** The player whose `control()` played it, if one did (see `Played.by`). */
+  /** The player whose machine played it, and heard it there already, if one did (see `Played.by`). */
   by?: Player | null
 }
 

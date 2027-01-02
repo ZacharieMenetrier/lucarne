@@ -1,12 +1,20 @@
-// Playing online: one machine is the server, and decides everything. It runs the only real
-// copy of the game: every script, every rule. Each player's machine is sent the part of the
-// world they see, as state (snapshot.ts), builds a copy of it and draws it itself
-// (replica.ts), and sends its buttons, one message for each of its own updates.
+// Playing online: one machine is the server. It runs the world: every service, and every
+// actor that is nobody's. Each player's machine is sent the part of the world they see, as
+// state (snapshot.ts), builds a copy of it and draws it itself (replica.ts).
 //
-// A player never waits for the server to see what they do: their machine runs the
-// `control()` of their own actors at once, with the buttons it just sent (the guess), and the
-// server runs the same `control()` with the same buttons when they arrive. When the two
-// disagree, the server's state wins and the buttons since are played again from it.
+// A player's own actors live on their own machine (world.ts, "Where an actor lives"): the
+// server spawns one for them (`spawn(Hero, { player })`), their machine runs its `create()`
+// and its scripts, with their buttons, at once, and sends what its actors are now with each
+// of its updates; the server holds copies of them (away.ts) and sends them on to the others.
+// So a player never waits for the server to see what they do, and nothing is guessed. The
+// price: a player's machine is believed. Playing online is for friends.
+//
+// Each machine changes only what lives on it. What wants another's thing changed asks it
+// (ask.ts): the questions and the answers travel with the messages below, each kept until the
+// other side says it has it, and run once, in order.
+//
+// A guest still sends its buttons, one message for each of its own updates: the server's
+// scripts read every player's (`player.input`), for the game's menus.
 //
 // The server is the machine that hosts: the player who called `net.host()`, or a server with
 // nobody at it (`lucarne host`, server/host.mjs), where every player joins. The game has no
@@ -24,15 +32,9 @@
 //     }
 //   }
 //
-// Each message of buttons is numbered and run once, in order, one per update: the server and
-// the guess then agree on what each press did. Messages arrive unevenly, so the server keeps
-// one in hand when it can; when none is there, that player's actors wait an update, and catch
-// it up later (never more updates than the time that passed: a machine sending faster gains
-// nothing).
-//
-// Hits are judged as the player saw them (see "Seen then" below): while a player's
-// `control()` runs on the server, the other players' actors are where that player's screen
-// showed them when they pressed.
+// Messages arrive unevenly, so the server keeps one in hand when it can, and takes one per
+// update: what a guest's actors were at that update of theirs is what the others are shown,
+// at an even pace.
 //
 // When the server stops, or sends a player away (`net.leave(player)`), or the connection is
 // lost, that machine's own game starts again from scratch, and `net.ended` says why.
@@ -45,14 +47,18 @@ import { hearMusic, stopMusic } from '../sound/music'
 import { checkChange } from '../phase'
 import { Playout } from './playout'
 import { readLanguages } from '../language'
-import { Player, addPlayer, isHeadless, localId, localLanguages, playerNumbered, removePlayer } from '../players'
-import { Waiting, scriptsGeneration, type Script } from '../scripts'
-import { TICK_RATE, currentUpdate } from '../time'
-import { findSound, hearLoops, type HeardLoop } from '../sound/sounds'
-import { Replica, ownedIn, type Frame, type Snap } from './replica'
-import { resetSnapshots, snapshotFor } from './snapshot'
+import { Player, addPlayer, isHeadless, localId, localLanguages, localPlayer, playerNumbered, removePlayer } from '../players'
+import { Waiting, scriptsGeneration, wakeScripts, type Script } from '../scripts'
+import { TICK_RATE, currentUpdate, setUpdate } from '../time'
+import { findSound, hearLoops, isQuiet, playedBy, takePlayed, type HeardLoop, type Where } from '../sound/sounds'
+import { Replica, ownedIn, type Snap } from './replica'
+import { localParts, resetSnapshots, snapshotFor } from './snapshot'
 import { apply, diff, type Delta, type Parts } from './wire'
-import { rewind, restore, remember, resetSeen } from './seen'
+import { NO_ANSWER, answerAsk, askedWhere, setAskCarrier } from '../ask'
+import { inPhase } from '../phase'
+import { placeFor } from '../sound/hearing'
+import { Actor, actorNumbered, endWorldUpdate, startUpdate, trackOf } from '../world'
+import { Away } from './away'
 import { lined } from './line'
 
 // --- What carries the messages -----------------------------------------------------
@@ -319,8 +325,8 @@ const IN_HAND = 1
 const MOST_IN_HAND = 4
 /** Messages a guest may send between two updates: more are not read (see `Guest.heard`). */
 const MOST_HEARD = 60
-/** A message of buttons is short: a longer one is not read. */
-const LONGEST_MESSAGE = 8192
+/** A guest's message is its buttons and what its few actors are: a longer one is not read. */
+const LONGEST_MESSAGE = 65536
 /** The updates a guest's actors may catch up at most (after waiting for buttons), and how many more per update. */
 const MOST_OWED = SILENT + 1
 const CATCH_UP = 2
@@ -335,16 +341,51 @@ const MOST_BEHIND = 3
 const HELLO_MS = 5000
 /** The connections that have not said hello yet, at most: more are refused. */
 const MOST_STRANGERS = 8
-/**
- * How far back a guest's screen may have shown the others, in updates before the last
- * snapshot they confirmed: the most their clock waits for uneven snapshots (playout.ts).
- */
-const MOST_SHOWN_BEHIND = 10
 /** Snapshots and what goes with them are kept this many updates for a guest who acknowledges none. */
 const KEPT = 120
 /** A guest whose clock runs ahead skips an update after this many snapshots said so, sooner when far ahead. */
 const EASE_AFTER = 30
 const EASE_SOON = 10
+
+/** A message of buttons: what the player held for one update of their own machine. */
+interface Frame {
+  n: number
+  held: Held
+}
+
+/** What one machine asks or tells another, numbered: kept until the other side says it has it, and sent again with every message until then. */
+class Outbox {
+  private n = 0
+  private readonly list: [number, unknown[]][] = []
+  push(e: unknown[]) {
+    this.list.push([++this.n, e])
+  }
+  /** The other side has them up to `n`. */
+  acked(n: unknown) {
+    if (typeof n !== 'number') return
+    while (this.list.length && this.list[0][0] <= n) this.list.shift()
+  }
+  /** The ones to send now (the oldest first, a message's worth). */
+  pending(): [number, unknown[]][] | undefined {
+    return this.list.length ? this.list.slice(0, 32) : undefined
+  }
+}
+
+/** What the other machine asked or told, taken once each, in order. */
+class Inbox {
+  /** The last one taken. */
+  done = 0
+  take(list: unknown): unknown[][] {
+    const out: unknown[][] = []
+    if (!Array.isArray(list)) return out
+    for (const e of list) {
+      if (!Array.isArray(e) || e[0] !== this.done + 1 || !Array.isArray(e[1])) continue
+      this.done++
+      out.push(e[1])
+    }
+    return out
+  }
+}
 
 /** A guest of this game, as the server knows it. */
 class Guest {
@@ -352,17 +393,38 @@ class Guest {
   number = 0
   /** Their messages of buttons not run yet, by number, and the update their screen showed the others at when each left. */
   private readonly frames = new Map<number, Held>()
-  private readonly shownAt = new Map<number, number>()
-  /**
-   * The messages of buttons run, counted: what seeds `random` in their `control()`s and names
-   * what those spawn. Each snapshot says it, so their machine counts on from it; a number of
-   * the guest's own choosing would let it choose its luck.
-   */
-  count = 0
+  /** What lives on their machine, as the server holds it (once they said hello). */
+  away: Away | null = null
+  /** What their actors were at each of their updates, by the number of its message of buttons, as it came. */
+  private readonly states = new Map<number, Parts>()
+  /** The last of those that came whole or could be made from one that had: the next ones are differences from it. */
+  have = 0
+  /** What their actors are at the update the server took last, and whether the copies still have to be set from it. */
+  state: Parts | null = null
+  fresh = false
+  /** The game (see `scriptsGeneration`) all of that is of. */
+  game = -1
+
+  /** The game started again: what was held of their machine was of the world before. */
+  renew() {
+    this.game = scriptsGeneration()
+    this.away = new Away(this.number)
+    this.states.clear()
+    this.state = null
+    this.fresh = false
+  }
+  /** What the server asks and tells their machine, and what it asked and told. */
+  readonly out = new Outbox()
+  readonly inbox = new Inbox()
+  /** What they asked and told, not dealt with yet (see `hearGuests`). */
+  readonly events: unknown[][] = []
+  /** The questions sent to their machine, by number: what to do with each answer. */
+  readonly waiting = new Map<number, (value: string) => void>()
+  asked = 0
   /** Updates since a message of buttons that was new came, and whether that is too long (`SILENT`). */
   private quiet = 0
   silent = false
-  /** The last message of buttons run: each snapshot says it, and the guest plays the ones since again. */
+  /** The last message of buttons taken: each snapshot says it (their machine times the way there and back by it). */
   used = 0
   /** The messages this update runs, in order: none when none came (their actors wait). */
   run: Frame[] = []
@@ -419,7 +481,6 @@ class Guest {
     if (this.silent) {
       for (const n of this.frames.keys()) if (n > this.used) this.used = n
       this.frames.clear()
-      this.shownAt.clear()
       this.owed = 0
       this.spare = 0
       this.held = { buttons: [], device: this.device, keys: this.keys }
@@ -430,7 +491,6 @@ class Guest {
       const order = [...this.frames.keys()].sort((a, b) => a - b)
       for (const n of order.slice(0, late)) {
         this.frames.delete(n)
-        this.shownAt.delete(n)
         this.used = n
       }
     }
@@ -445,8 +505,13 @@ class Guest {
       const held = this.frames.get(n)!
       this.frames.delete(n)
       this.used = n
-      this.run.push({ n, held, shown: this.shownAt.get(n) })
-      this.shownAt.delete(n)
+      this.run.push({ n, held })
+      // What their actors were at that update of theirs: what the others are shown.
+      const state = this.states.get(n)
+      if (state) {
+        this.state = state
+        this.fresh = true
+      }
       this.held = held
       most--
       // Behind (their actors waited for buttons): caught up while more are waiting than kept in hand.
@@ -461,9 +526,8 @@ class Guest {
       this.rough = Math.min(this.rough + 1, MOST_IN_HAND)
     }
     this.spare = Math.max(0, this.frames.size - hand)
-    // The first of them is read now, as every player's buttons; the others are fed in turn as
-    // their control()s run (`controlFrames`). With none, they hold what they held.
-    return this.run.length ? this.run[0].held : this.held
+    // What the scripts read them hold: the last taken. With none, what they held.
+    return this.held
   }
 
   /**
@@ -473,11 +537,22 @@ class Guest {
    * place in DEVICES, `keys` what their letter keys print (LETTER_BUTTONS' order). What a guest
    * sends is checked: they could send anything.
    */
-  input(n: unknown, frames: unknown, device: unknown, keys: unknown, ack: unknown, shown: unknown) {
+  input(n: unknown, frames: unknown, device: unknown, keys: unknown, ack: unknown, state: unknown, from: unknown, game: unknown, events: unknown, got: unknown) {
     // Only a snapshot that was sent can be confirmed: anything else would make every next one whole.
     if (typeof ack === 'number' && ack > this.ack && this.sent.has(ack)) this.ack = ack
+    this.out.acked(got)
+    for (const e of this.inbox.take(events)) this.events.push(e)
     if (typeof n !== 'number' || !Number.isSafeInteger(n) || !Array.isArray(frames)) return
-    const sh = typeof shown === 'number' && Number.isFinite(shown) ? shown : undefined
+    // What their actors are at that update: whole, or the difference from one that came.
+    // (Of this game: what they were in the game before a restart is of no use.)
+    if (state !== null && typeof state === 'object' && game === scriptsGeneration() && n > this.used && !this.states.has(n)) {
+      const base = from === -1 ? null : typeof from === 'number' ? this.states.get(from) : undefined
+      if (base !== undefined) {
+        this.states.set(n, apply(base, state as Delta))
+        if (n > this.have) this.have = n
+        for (const k of this.states.keys()) if (k < this.have - KEPT) this.states.delete(k)
+      }
+    }
     const d = typeof device === 'number' ? DEVICES[device] : undefined
     // A character per key, as a prompt writes it: anything else is not a keyboard's.
     const k = typeof keys === 'string' && [...keys].length === LETTER_BUTTONS.length && !/[\s\p{C}]/u.test(keys) ? keys : undefined
@@ -498,8 +573,6 @@ class Guest {
         }
       }
       this.frames.set(at, { buttons: BUTTONS.filter((_, b) => bits & (1 << b)), pointers, device: this.device, keys: this.keys })
-      // A message sent again left an update earlier each time: the others were shown one earlier too.
-      if (sh !== undefined) this.shownAt.set(at, sh - i)
       // Only buttons that are new say the guest is there: the same ones again say nothing.
       this.quiet = 0
     }
@@ -518,9 +591,15 @@ class Guest {
 
   gone() {
     if (!guests.delete(this)) return
+    // What lived on their machine goes with them, and what was asked of it is answered with nothing.
+    this.away?.clear()
+    for (const done of this.waiting.values()) done(NO_ANSWER)
+    this.waiting.clear()
     if (this.number && playerNumbered(this.number)) removePlayer(this.number)
   }
 }
+
+const NONE: ReadonlySet<number> = new Set()
 
 let hosting: { code: string; open: boolean } | null = null
 /** The room being opened, while the meeting point has not answered. */
@@ -604,6 +683,7 @@ function welcome(peer: Peer) {
         peer.close(JSON.stringify({ t: 'refused', why: (err as Error).message }))
         return
       }
+      g.renew()
       peer.sendControl(JSON.stringify({ t: 'welcome', number: g.number }))
     } else if (msg.t === 'bye') {
       // They left: their side waits for this one to close.
@@ -614,7 +694,7 @@ function welcome(peer: Peer) {
   peer.onPlay = (text) => {
     g.aliveAt = performance.now()
     const msg = g.listens(text) ? read(text) : null
-    if (msg?.t === 'in') g.input(msg.n, msg.f, msg.d, msg.k, msg.ack, msg.sh)
+    if (msg?.t === 'in') g.input(msg.n, msg.f, msg.d, msg.k, msg.ack, msg.o, msg.ob, msg.g, msg.e, msg.ea)
   }
   peer.onClose = () => g.gone()
 }
@@ -643,53 +723,67 @@ function beatGuests() {
   }
 }
 
-function guestOf(p: Player): Guest | null {
-  if (!p.remote) return null
-  for (const g of guests) if (g.number === p.number) return g
+function guestNumbered(number: number): Guest | null {
+  for (const g of guests) if (g.number === number) return g
   return null
 }
 
-/** The machine's own player has one message of buttons per update, numbered 0 (nothing guesses it). */
-const OWN = [0]
-
 /**
- * The messages of buttons a player's `control()`s run with in this update (see `runControls`
- * in world.ts): a guest's, each fed to their input in turn, with the others where their screen
- * showed them (seen.ts).
+ * Each update of the server, before the scripts wake (engine.ts): the copies of what lives on
+ * each guest's machine are set from what it sent for the update taken, and what the guests
+ * asked and told is dealt with.
  */
-export function* controlFrames(p: Player): Iterable<number> {
-  const g = guestOf(p)
-  if (!g) {
-    yield* OWN
-    return
-  }
-  // Silent: what is theirs plays on with nothing held, as a player's who left (a bullet in
-  // the air lands, a cooldown runs out). Their machine guesses nothing meanwhile.
-  if (g.silent) {
-    yield 0
-    return
-  }
-  // The others are where their screen showed them when each message left: no further back
-  // than a screen can be behind the last snapshot they confirmed, whatever the message says.
-  const now = currentUpdate()
-  const least = g.ack === -1 ? now : now - (sequence - g.ack) - MOST_SHOWN_BEHIND
-  for (let i = 0; i < g.run.length; i++) {
-    const f = g.run[i]
-    // The first is in their input already (`take`, as every player's buttons are read).
-    if (i) p.input.feed(f.held)
-    if (f.shown !== undefined) rewind(p, Math.max(f.shown, least))
-    try {
-      yield ++g.count
-    } finally {
-      restore()
+export function hearGuests() {
+  for (const g of guests) {
+    if (!g.number) continue
+    if (g.game !== scriptsGeneration()) g.renew()
+    if (g.fresh && g.state && g.away) {
+      g.fresh = false
+      g.away.adopt(g.state)
     }
+    if (!g.events.length) continue
+    for (const e of g.events.splice(0)) heardFrom(g, e)
   }
 }
+
+/** Something a guest's machine asked or told. What it sends is checked: it could send anything. */
+function heardFrom(g: Guest, e: unknown[]) {
+  if (e[0] === 'a' && typeof e[1] === 'number' && typeof e[2] === 'string' && typeof e[3] === 'string' && typeof e[4] === 'string') {
+    // A question: for something of the server's, answered here; for another guest's, passed on.
+    const id = e[1]
+    const reply = (value: string) => g.out.push(['r', id, value])
+    const where = askedWhere(e[2])
+    if (where === null) reply(NO_ANSWER)
+    else if (where === 0) answerAsk(e[2], e[3], e[4], reply)
+    else carry(where, e[2], e[3], e[4], reply)
+  } else if (e[0] === 'r' && typeof e[1] === 'number' && typeof e[2] === 'string') {
+    const done = g.waiting.get(e[1])
+    g.waiting.delete(e[1])
+    done?.(e[2])
+  } else if (e[0] === 's' && typeof e[1] === 'string') {
+    // A sound their machine played: the others hear it (they heard it there).
+    const sound = findSound(e[1])
+    const by = playerNumbered(g.number)
+    if (!sound || !by) return
+    const at: Where = typeof e[2] === 'number' ? actorNumbered(e[2]) : Array.isArray(e[2]) && Number.isFinite(e[2][0]) && Number.isFinite(e[2][1]) ? { x: e[2][0], y: e[2][1] } : null
+    playedBy(sound, at, typeof e[3] === 'number' && e[3] ? playerNumbered(e[3]) : null, by)
+  }
+}
+
+/** Takes a question to the machine it is for (ask.ts): on a guest, through the server. */
+function carry(lives: number, ref: string, method: string, args: string, done: (value: string) => void) {
+  if (watching) return watching.ask(ref, method, args, done)
+  const g = guestNumbered(lives)
+  if (!g) return done(NO_ANSWER)
+  const id = ++g.asked
+  g.waiting.set(id, done)
+  g.out.push(['a', id, ref, method, args])
+}
+setAskCarrier(carry)
 
 /** After each update: every guest gets their snapshot, what they heard and felt, their music, their loops and their volume. */
 export function sendSnapshots() {
   if (!guests.size) return
-  remember()
   const seq = ++sequence
   const tick = currentUpdate()
   const epoch = scriptsGeneration()
@@ -698,13 +792,13 @@ export function sendSnapshots() {
     const p = g.number ? playerNumbered(g.number) : null
     if (!p) continue
     // What the game holds that cannot be sent stops the game, naming the field: never one guest alone.
-    const parts = snapshotFor(p, seq)
+    const parts = snapshotFor(p, seq, g.away?.refused ?? NONE)
     try {
       // From the last snapshot they confirmed, else from the last whole one (on its way, sure
       // to arrive), else a whole snapshot, on the reliable channel.
       const from = g.sent.has(g.ack) ? g.ack : g.sent.has(g.whole) ? g.whole : -1
       const base = from === -1 ? null : g.sent.get(from)!
-      // What their own control() played, their machine played already (see replica.ts).
+      // What their own machine played, it played already.
       const heard = heardBy(p).filter((h) => h.by !== p).map((h) => [h.sound.name, Math.round(h.volume * 100) / 100, Math.round(h.pan * 100) / 100, h.start ? 1 : 0] as [string, number, number, number])
       g.sounds.push([seq, heard])
       while (g.sounds.length && (g.sounds[0][0] <= g.ack || g.sounds.length > KEPT)) g.sounds.shift()
@@ -715,7 +809,7 @@ export function sendSnapshots() {
       const volume = v.all === 1 && v.music === 1 && v.sounds === 1 ? undefined : [v.all, v.music, v.sounds].map((x) => Math.round(x * 100) / 100)
       const loops = loopsBy(p)
       const sounds = g.sounds.filter(([, list]) => list.length)
-      const packet = JSON.stringify({ t: 'snap', u: seq, b: from, k: tick, e: epoch, i: g.used, c: g.count, q: g.spare || undefined, d: diff(base, parts), s: sounds.length ? sounds : undefined, m: p.music?.name ?? null, l: loops.length ? loops : undefined, v: volume, r: g.rumbles.length ? g.rumbles : undefined })
+      const packet = JSON.stringify({ t: 'snap', u: seq, b: from, k: tick, e: epoch, i: g.used, h: g.have, x: g.out.pending(), xa: g.inbox.done, q: g.spare || undefined, d: diff(base, parts), s: sounds.length ? sounds : undefined, m: p.music?.name ?? null, l: loops.length ? loops : undefined, v: volume, r: g.rumbles.length ? g.rumbles : undefined })
       if (base) g.peer.sendPlay(packet)
       else {
         g.peer.sendControl(packet)
@@ -750,14 +844,13 @@ export function shutdownNet() {
   opening = null
   session++
   resetSnapshots()
-  resetSeen()
   watching?.leave()
   network?.shutdown()
 }
 
 /** How the connection is doing, for the play bar. */
-export function netStats(): { role: 'host' | 'guest' | null; code: string | null; guests: number; bytes: number; behind: number; ping: number; ahead: number } {
-  return { role: hosting ? 'host' : watching ? 'guest' : null, code: net.code, guests: guests.size, bytes: Math.round(bytesPerUpdate), behind: watching?.behind ?? 0, ping: watching?.ping ?? 0, ahead: watching?.ahead ?? 0 }
+export function netStats(): { role: 'host' | 'guest' | null; code: string | null; guests: number; bytes: number; behind: number; ping: number } {
+  return { role: hosting ? 'host' : watching ? 'guest' : null, code: net.code, guests: guests.size, bytes: Math.round(bytesPerUpdate), behind: watching?.behind ?? 0, ping: watching?.ping ?? 0 }
 }
 
 // --- Joining -----------------------------------------------------------------------------
@@ -804,15 +897,14 @@ async function joinRoom(code: string, asked: Pending<void>): Promise<void> {
   }
   ended = null
   const view = new Guesting(peer, number)
-  watching = view
   runner.watch(view)
 }
 
-/** This machine as a guest: its copy of the server's world, its guess, and the buttons it sends. */
+/** This machine as a guest: its copy of the server's world, the actors that live here, and what it sends. */
 export class Guesting {
   /** Called once when the visit ends. */
   onEnd: (why: Ended) => void = () => {}
-  /** The copy of the server's world, and the guess (see replica.ts). */
+  /** The copy of the server's world, around what lives here (see replica.ts). */
   readonly replica: Replica
   private latest: Snap | null = null
   /** The snapshots that came, by number: the next ones are differences from one of them. */
@@ -822,8 +914,20 @@ export class Guesting {
   private shown: Snap | null = null
   /** Something changed since the copy was last built: a snapshot came, or buttons were read. */
   private stale = true
-  /** This machine's messages of buttons the server has not run yet (and the last it ran), oldest first. */
+  /** This machine's last messages of buttons, oldest first: each message carries them again. */
   private readonly frames: Frame[] = []
+  /** What this machine's actors were at each of its updates, by the number of its message, until the server has a later one. */
+  private readonly states = new Map<number, Parts>()
+  /** The last of those the server said it has: the next ones are differences from it. */
+  private serverHas = 0
+  /** What this machine asks and tells the server, and what the server asked and told. */
+  private readonly out = new Outbox()
+  private readonly inbox = new Inbox()
+  private readonly events: unknown[][] = []
+  private readonly waiting = new Map<number, (value: string) => void>()
+  private asked = 0
+  /** This machine's clock was set on the server's (at the first snapshot). */
+  private timed = false
   /** Each message of buttons is numbered, from 1. */
   private inputs = 0
   /** This machine's own updates: when the last one was, and the time owed to the next. */
@@ -860,6 +964,7 @@ export class Guesting {
     readonly number: number,
   ) {
     this.replica = new Replica(number)
+    watching = this
     peer.onPlay = (text) => this.hear(text)
     peer.onControl = (text) => this.hear(text)
     peer.onClose = () => this.end('lost')
@@ -888,10 +993,14 @@ export class Guesting {
       // The server waits for this side to close.
       this.peer.close()
       this.end('closed')
-    } else if (msg?.t === 'snap' && [msg.u, msg.b, msg.k, msg.e, msg.i, msg.c].every(Number.isInteger)) this.receive(msg as unknown as Packet, text.length)
+    } else if (msg?.t === 'snap' && [msg.u, msg.b, msg.k, msg.e, msg.i].every(Number.isInteger)) this.receive(msg as unknown as Packet, text.length)
   }
 
   private receive(msg: Packet, size: number) {
+    // What the server has of this machine's, and what it asks and tells: in any snapshot, late or not.
+    if (typeof msg.h === 'number' && msg.h > this.serverHas) this.serverHas = msg.h
+    this.out.acked(msg.xa)
+    for (const e of this.inbox.take(msg.x)) this.events.push(e)
     const newest = this.latest?.seq ?? -1
     // Late: not shown. A whole snapshot is kept all the same: the next ones are made from it.
     if (msg.u <= newest && msg.b !== -1) return
@@ -902,7 +1011,7 @@ export class Guesting {
     if (msg.u <= newest) return
     for (const k of this.have.keys()) if (k < msg.u - KEPT) this.have.delete(k)
     const now = performance.now()
-    const snap: Snap = { seq: msg.u, tick: msg.k, epoch: msg.e, ack: msg.i, count: msg.c, parts, mine: ownedIn(parts, this.number) }
+    const snap: Snap = { seq: msg.u, tick: msg.k, epoch: msg.e, parts, mine: ownedIn(parts, this.number) }
     this.latest = snap
     this.stale = true
     this.playout.add(msg.u, snap, now)
@@ -928,8 +1037,6 @@ export class Guesting {
         this.spare = Infinity
       }
     }
-    // The buttons the server ran are no longer played again (the last one says what was held before).
-    while (this.frames.length && this.frames[0].n < msg.i) this.frames.shift()
     for (const [seq, list] of msg.s ?? []) {
       if (seq <= this.soundsDone) continue
       this.sounds.set(seq, list)
@@ -949,8 +1056,8 @@ export class Guesting {
   }
 
   /**
-   * This machine's own updates up to `now`, 60 a second: each reads the buttons held, numbers
-   * them, sends them and keeps them to be played again. `whole`: the display's frames fall on
+   * This machine's own updates up to `now`, 60 a second: each reads the buttons held, runs
+   * what lives here with them, and sends both. `whole`: the display's frames fall on
    * updates evenly, and each frame is exactly one or more of them (see `pace` in runner.ts).
    * Returns how far `now` is between the last update and the next, 0 to 1.
    */
@@ -967,18 +1074,67 @@ export class Guesting {
     return period === STEP ? 1 : Math.min(1, Math.max(0, this.owed / STEP))
   }
 
-  /** One update of this machine: the buttons held now are the next message. */
+  /** One update of this machine: the buttons held now are the next message, and what lives here runs with them. */
   press(now: number) {
     if (this.over) return
     const held = heldLocal()
     this.frames.push({ n: ++this.inputs, held: { buttons: [...held.buttons], pointers: (held.pointers ?? []).map((p) => ({ ...p })), device: held.device, keys: held.keys } })
-    // The server stopped answering: the oldest are let go, the guess goes no further.
-    while (this.frames.length > KEPT) this.frames.shift()
+    while (this.frames.length > RESENT + 1) this.frames.shift()
     this.stale = true
+    this.update(held)
     this.send(now)
   }
 
-  /** Sends the last messages of buttons (the newest, and the ones before it again), and what this machine has and shows. */
+  /**
+   * One update of what lives on this machine: the server's questions are answered, the
+   * scripts of its actors wake (the only ones there are here), and what they played is heard
+   * at once and told to the server, for the others.
+   */
+  private update(held: Held) {
+    const latest = this.latest
+    if (!latest) return
+    // This machine's clock: its own updates, counted from the server's, and never behind it.
+    if (!this.timed || currentUpdate() < latest.tick) setUpdate(latest.tick)
+    this.timed = true
+    const p = localPlayer()
+    p?.input.feed(held)
+    startUpdate()
+    inPhase('update', () => {
+      for (const e of this.events.splice(0)) this.heard(e)
+      wakeScripts()
+      endWorldUpdate()
+    })
+    for (const e of takePlayed()) {
+      if (p && (!e.to || e.to === p) && !isQuiet()) {
+        const { volume, pan } = placeFor(p, e.at)
+        if (volume > 0) e.sound.sound(volume, pan)
+      }
+      const at = e.at instanceof Actor ? trackOf(e.at).order : e.at ? [e.at.x, e.at.y] : null
+      this.out.push(['s', e.sound.name, at, e.to?.number ?? 0])
+    }
+    this.states.set(this.inputs, localParts())
+  }
+
+  /** Something the server asked or told. */
+  private heard(e: unknown[]) {
+    if (e[0] === 'a' && typeof e[1] === 'number' && typeof e[2] === 'string' && typeof e[3] === 'string' && typeof e[4] === 'string') {
+      const id = e[1]
+      answerAsk(e[2], e[3], e[4], (value) => this.out.push(['r', id, value]))
+    } else if (e[0] === 'r' && typeof e[1] === 'number' && typeof e[2] === 'string') {
+      const done = this.waiting.get(e[1])
+      this.waiting.delete(e[1])
+      done?.(e[2])
+    }
+  }
+
+  /** A question for something that lives elsewhere: the server answers it, or passes it on. */
+  ask(ref: string, method: string, args: string, done: (value: string) => void) {
+    const id = ++this.asked
+    this.waiting.set(id, done)
+    this.out.push(['a', id, ref, method, args])
+  }
+
+  /** Sends the last messages of buttons (the newest, and the ones before it again), what this machine's actors are, what it asks and tells, and what it has. */
   private send(now: number) {
     if (this.over) return
     this.lastSent = now
@@ -996,8 +1152,13 @@ export class Guesting {
       this.sentAt.set(this.inputs, performance.now())
       this.sentAt.delete(this.inputs - 240)
     }
+    // What lives here, as the difference from what the server has (whole when that is too old
+    // to count on: it keeps them a while only).
+    const state = this.states.get(this.inputs)
+    const had = this.inputs - this.serverHas < KEPT / 2 ? this.states.get(this.serverHas) : undefined
+    for (const n of this.states.keys()) if (n < this.serverHas && n !== this.inputs) this.states.delete(n)
     try {
-      this.peer.sendPlay(JSON.stringify({ t: 'in', n: this.inputs, f: list, d: held?.device ? DEVICES.indexOf(held.device) : undefined, k: held?.keys, ack: this.latest?.seq ?? -1, sh: this.shown?.tick }))
+      this.peer.sendPlay(JSON.stringify({ t: 'in', n: this.inputs, f: list, d: held?.device ? DEVICES.indexOf(held.device) : undefined, k: held?.keys, ack: this.latest?.seq ?? -1, o: state ? diff(had ?? null, state) : undefined, ob: had ? this.serverHas : -1, g: this.latest?.epoch, e: this.out.pending(), ea: this.inbox.done }))
     } catch {
       // The connection is closing: the visit ends with it.
     }
@@ -1015,7 +1176,7 @@ export class Guesting {
     if (snap !== this.shown || this.stale) {
       this.shown = snap
       this.stale = false
-      this.replica.build(snap, this.latest, this.frames)
+      this.replica.build(snap, this.latest)
     }
     const u = snap.seq
     // In update order (the order they came). Half a second late is too late: they are dropped.
@@ -1059,11 +1220,6 @@ export class Guesting {
     return Math.round(this.way)
   }
 
-  /** How many messages of buttons the guess plays again: how far ahead of the server this machine shows its own player. */
-  get ahead() {
-    return this.replica.ahead
-  }
-
   /** This machine leaves (■, or the window closes). */
   leave() {
     if (this.over) return
@@ -1096,8 +1252,11 @@ interface Packet {
   k: number
   e: number
   i: number
-  /** How many messages of buttons of this player the server has run. */
-  c: number
+  /** The last update of this machine's whose actors the server has. */
+  h?: number
+  /** What the server asks and tells (see `Outbox`), and the last it took of this machine's. */
+  x?: unknown
+  xa?: unknown
   /** The messages of buttons the server has beyond the ones it keeps in hand, when there are any. */
   q?: number
   d: Delta

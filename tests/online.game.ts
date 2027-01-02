@@ -22,19 +22,25 @@ export const data: GameData = {
 
 /** A small arena: each player has a hero that walks and shoots, and a monster walks by a script. */
 export const arena: Game = (lu) => {
-  const { Actor, Service, game, spawn, joined, left, screen, number, sound, sprite, animation, wait, random, find } = lu
+  const { Actor, Service, game, spawn, joined, left, screen, number, sound, sprite, animation, wait, random, find, ask } = lu
+  type Script<R = void> = import('../runtime/index').Script<R>
   class Bullet extends Actor.with({ vx: number(0) }) {
     life = 0
-    control() {
-      this.move(this.vx, 0)
-      for (const m of this.touching(Monster)) {
-        m.hits++
-        // A hit pushes it a little.
-        m.y += 3
-        this.remove()
-        return
+    create() {
+      this.start(this.fly())
+    }
+    *fly(): Script {
+      for (;;) {
+        this.move(this.vx, 0)
+        for (const m of this.touching(Monster)) {
+          // The monster is the server's: it is asked, and deals with it there.
+          ask(m).hit(3)
+          this.remove()
+          return
+        }
+        if (++this.life >= 20) return this.remove()
+        yield wait()
       }
-      if (++this.life >= 20) this.remove()
     }
     draw() {
       screen.rect(-1, -1, 2, 2, '#ffffff')
@@ -45,11 +51,17 @@ export const arena: Game = (lu) => {
     create() {
       this.start(this.walk())
     }
-    *walk(): import('../runtime/index').Script {
+    *walk(): Script {
       for (;;) {
         this.x += this.pace
         yield wait()
       }
+    }
+    /** A hit pushes it a little. Returns how many it took. */
+    hit(push: number): number {
+      this.hits++
+      this.y += push
+      return this.hits
     }
     draw() {
       screen.rect(-4, -4, 8, 8, '#00ff00')
@@ -60,24 +72,50 @@ export const arena: Game = (lu) => {
     shots = 0
     ran = 0
     luck = 0
+    stunned = 0
+    asked: unknown[] = []
     body = animation(sprite('hero'))
     bag = { coins: 0, names: ['a'] }
-    control(input: import('../runtime/index').Input) {
-      this.ran++
-      this.luck = random()
-      this.move(input.x * this.speed, input.y * this.speed)
-      if (input.pressed('south')) {
-        this.shots++
-        spawn(Bullet, { x: this.x, y: this.y, vx: 4 })
-        sound('beep').play(this)
+    create() {
+      this.start(this.play())
+    }
+    *play(): Script {
+      for (;;) {
+        const input = this.player!.input
+        this.ran++
+        this.luck = random()
+        if (this.stunned > 0) this.stunned--
+        else this.move(input.x * this.speed, input.y * this.speed)
+        if (input.pressed('south')) {
+          this.shots++
+          spawn(Bullet, { x: this.x, y: this.y, vx: 4 })
+          sound('beep').play(this)
+        }
+        if (input.pressed('east')) this.bag.coins++
+        // A question for the server's service, and its answer waited for.
+        if (input.pressed('north')) this.asked.push(yield* ask(services()).scored(2))
+        yield wait()
       }
-      if (input.pressed('east')) this.bag.coins++
+    }
+    /** Asked by another machine: hurt, pushed and stunned, here where it lives. */
+    hurt(by: number, push: number) {
+      this.hp -= by
+      this.x += push
+      this.stunned = 10
+      return this.hp
+    }
+    /** A script, asked: started as its own, answered when it ends. */
+    *rest(updates: number): Script<string> {
+      this.stunned = updates
+      yield wait(updates)
+      return 'rested'
     }
     draw() {
       screen.sprite(this.body.sprite)
       if (screen.viewer === this.player) screen.rect(-1, -12, 2, 2, '#ffff00')
     }
   }
+  const services = (): InstanceType<typeof Game> => lu.use(Game)
   class Game extends Service {
     score = 0
     again = false
@@ -90,9 +128,16 @@ export const arena: Game = (lu) => {
       void this.#secret
     }
     add(p: import('../runtime/index').Player) {
-      const h = spawn(Hero, { x: 40 * p.number, y: 60 + p.number })
-      h.player = p
-      this.heroes.set(p.number, h)
+      this.heroes.set(p.number, spawn(Hero, { x: 40 * p.number, y: 60 + p.number, player: p }))
+    }
+    /** Asked by a player's machine. */
+    scored(points: number): number {
+      this.score += points
+      return this.score
+    }
+    /** Asked with actors: the ones it is given are this machine's copies of them (or its own). */
+    between(a: Hero | null, b: Hero | null): (Hero | number | null)[] {
+      return [b, a, a?.player?.number ?? null, b?.player?.number ?? null]
     }
     *welcome(): import('../runtime/index').Script {
       for (;;) this.add(yield* joined())

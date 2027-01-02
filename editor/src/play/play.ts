@@ -437,7 +437,7 @@ export class Player {
     const net = netStats()
     this.online.hidden = net.role === null
     if (net.role === 'host') this.online.textContent = `${net.code ? `Code ${net.code} · ` : ''}${counted(net.guests, 'guest')} · ${net.bytes} B/update`
-    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.ping} ms ping · ${net.ahead} ahead · ${net.behind} ms buffered · ${net.bytes} B/update`
+    else if (net.role === 'guest') this.online.textContent = `Guest · ${net.ping} ms ping · ${net.behind} ms buffered · ${net.bytes} B/update`
     // A line made bad on purpose (lucarne.line) says so, or a slow game would be blamed on the network.
     const line = lineNow()
     if (line && net.role) this.online.textContent += ` · line ${line.latency ?? 0}${line.jitter ? `–${(line.latency ?? 0) + line.jitter}` : ''} ms${line.loss ? `, ${Math.round(line.loss * 100)}% lost` : ''}`

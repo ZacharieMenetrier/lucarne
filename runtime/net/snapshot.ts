@@ -1,7 +1,7 @@
 // What the server sends a player after each update: the part of the world they see, as named
 // pieces of text (see wire.ts, which sends only the ones that changed).
 //
-//   k<n>      actor n's kind: its class, id, layer, box, player and which spawn it is
+//   k<n>      actor n's kind: its class, id, layer, box, player and the machine it lives on
 //   a<n>      where it is, where it was, and its clock
 //   s<n>      its fields (see state.ts)
 //   v<name>   a service's fields
@@ -10,10 +10,14 @@
 //   G         the game: frozen or not
 //   W         which maps are in the world
 //   c<cell>   a cell the game changed, that their camera sees
+//   R         the actors of their own machine that the server took out (away.ts)
 //
-// An actor is numbered by its creation order. A player is sent the actors near their camera,
-// the ones they control, and the ones those and the services name in their fields (a hero's
-// target, the game's boss), so that the copies find each other: never the whole world.
+// An actor is numbered by the machine that spawned it (world.ts, `MACHINE`). A player is sent
+// the actors near their camera and the ones those and the services name in their fields (a
+// hero's target, the game's boss), so that the copies find each other: never the whole world.
+// What lives on their own machine is not sent back to them, but for the actors the server
+// spawned for them, sent as they were when spawned: their machine builds them from that, runs
+// them from then on, and sends the same parts for them the other way (`localParts`).
 
 import { shownAt } from '../camera'
 import { editedCells, worldText } from '../maps'
@@ -22,7 +26,7 @@ import { screen } from '../screen'
 import { isAllFrozen } from '../scripts'
 import { serviceNamed, serviceNames } from '../services'
 import { currentUpdate } from '../time'
-import { actorName, actorNumbered, controlledBy, drawMargin, trackOf, tracksNear, type Track } from '../world'
+import { MACHINE, actorName, actorNumbered, drawMargin, localTracks, sentAwayTracks, trackOf, tracksNear, type Track } from '../world'
 import { fieldsText } from './state'
 import type { Parts } from './wire'
 
@@ -44,25 +48,45 @@ let made = new Map<number, Entry>()
 let shared: Parts = new Map()
 let sharedNames: number[] = []
 
+/** What each actor the server spawned for a player was when spawned: what their machine builds it from. */
+let births = new Map<number, Entry>()
+
 function entryOf(k: Track): Entry {
   let e = made.get(k.order)
   if (e) return e
+  e = describe(k)
+  made.set(k.order, e)
+  return e
+}
+
+function describe(k: Track): Entry {
   const name = actorName(k.type)
   if (!name) throw new Error(`${k.label()} cannot be sent to the players online: its class is in code/. An actor players see is a file of actors/ (actors/${k.type.name.toLowerCase()}.ts).`)
   const b = k.box
   const now = currentUpdate()
   const clock = k.running ? k.ran - k.ranAt : k.ran
   const names = new Set<number>()
-  e = {
-    kind: JSON.stringify([name, k.id, k.layer, b ? [b.x, b.y, b.width, b.height, b.slot] : 0, k.player?.here ? k.player.number : 0, k.born ?? 0]),
+  return {
+    kind: JSON.stringify([name, k.id, k.layer, b ? [b.x, b.y, b.width, b.height, b.slot] : 0, k.player?.here ? k.player.number : 0, k.lives]),
     // Where it is, and whether it was put there at once (`place`): never where it was before.
     // A player's machine shows it from where it last showed it, whichever snapshot that was.
     at: JSON.stringify(k.jumpedAt === now ? [k.x, k.y, clock, k.running ? 1 : 0, 1] : [k.x, k.y, clock, k.running ? 1 : 0]),
     state: fieldsText(k.actor, k.label(), names),
     names: [...names],
   }
-  made.set(k.order, e)
-  return e
+}
+
+/** On a guest: the actors that live on this machine, as the parts it sends the server. */
+export function localParts(): Parts {
+  const parts: Parts = new Map()
+  for (const k of localTracks()) {
+    if (k.removed) continue
+    const e = describe(k)
+    parts.set(`k${k.order}`, e.kind)
+    parts.set(`a${k.order}`, e.at)
+    parts.set(`s${k.order}`, e.state)
+  }
+  return parts
 }
 
 /**
@@ -100,8 +124,8 @@ function sharedParts() {
 
 const near: Track[] = []
 
-/** The snapshot of the world as it is now, for one player. */
-export function snapshotFor(p: Player, update: number): Parts {
+/** The snapshot of the world as it is now, for one player; `refused`: see away.ts. */
+export function snapshotFor(p: Player, update: number, refused: ReadonlySet<number>): Parts {
   if (madeAt !== update) {
     madeAt = update
     made = new Map()
@@ -117,18 +141,32 @@ export function snapshotFor(p: Player, update: number): Parts {
   const top = Math.min(at.y, fromY) - margin
   const right = Math.max(at.x, fromX) + screen.width + margin
   const bottom = Math.max(at.y, fromY) + screen.height + margin
-  parts.set('C', JSON.stringify([c.x, c.y, c.fromX, c.fromY, c.jumped ? 1 : 0, c.offset.x, c.offset.y, c.target && !c.target.removed ? trackOf(c.target).order : -1, c.aim ? 1 : 0, c.inMap]))
+  // (With where the server has what it follows: their machine leads the camera from there when that is their own.)
+  const target = c.target && !c.target.removed ? trackOf(c.target) : null
+  parts.set('C', JSON.stringify([c.x, c.y, c.fromX, c.fromY, c.jumped ? 1 : 0, c.offset.x, c.offset.y, target ? target.order : -1, c.aim ? 1 : 0, c.inMap, target ? target.x : 0, target ? target.y : 0]))
+  if (refused.size) parts.set('R', JSON.stringify([...refused]))
 
   const sent = new Set<number>()
   const queue: [Track, number][] = []
   const add = (k: Track, depth: number) => {
     if (k.removed || sent.has(k.order)) return
     sent.add(k.order)
-    queue.push([k, depth])
+    if (k.lives !== p.number) {
+      queue.push([k, depth])
+      return
+    }
+    // Their own: not sent back, but what the server spawned for them, as it was then.
+    if (k.order >= MACHINE) return
+    let e = births.get(k.order)
+    if (!e) births.set(k.order, (e = describe(k)))
+    parts.set(`k${k.order}`, e.kind)
+    parts.set(`a${k.order}`, e.at)
+    parts.set(`s${k.order}`, e.state)
   }
   near.length = 0
   for (const k of tracksNear(left, top, right, bottom, near)) add(k, 0)
-  for (const k of controlledBy(p)) add(k, 0)
+  for (const k of sentAwayTracks()) if (k.lives === p.number) add(k, 0)
+  if (births.size > 64) for (const o of births.keys()) if (!actorNumbered(o)) births.delete(o)
   if (c.target) add(trackOf(c.target), 0)
   const named = (n: number, depth: number) => {
     const a = actorNumbered(n)
@@ -153,4 +191,5 @@ export function snapshotFor(p: Player, update: number): Parts {
 export function resetSnapshots() {
   madeAt = -1
   made = new Map()
+  births = new Map()
 }

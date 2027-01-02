@@ -28,12 +28,10 @@ describe('a guest whose clock is not the server\'s', () => {
       sim.run(500)
       const hero = heroOf(server, 2)
       let pressed = 0
-      let most = 0
       const press = g.view.press.bind(g.view)
       g.view.press = (now) => {
         press(now)
         pressed++
-        most = Math.max(most, g.view.ahead)
       }
       for (let i = 0; i < 1800; i++) {
         g.hold(...(i % 90 < 30 ? (['right'] as const) : (['left'] as const)))
@@ -42,11 +40,14 @@ describe('a guest whose clock is not the server\'s', () => {
       }
       g.hold()
       sim.run(1000)
-      // Every press was run by the server, once: the hero is where its presses put it.
-      expect(heroOf(g, 2).x).toBe(hero.x)
+      // The server has the hero where its own machine has it, and heard of every update of it
+      // (its machine skips one now and then, to keep the server's pace).
+      expect(hero.x).toBe(heroOf(g, 2).x)
+      expect(heroOf(g, 2).ran - hero.ran).toBeLessThan(12)
+      expect(heroOf(g, 2).ran - hero.ran).toBeGreaterThanOrEqual(0)
       expect(hero.ran).toBeGreaterThanOrEqual(pressed - 5)
-      // The guess never ran away: the way there and back, and a little.
-      expect(most).toBeLessThan(14)
+      // Nothing piled up on the way: the server is a few updates behind, no more.
+      expect(server.m.players.playerNumbered(2)!.input.x).toBe(0)
     })
   }
 })

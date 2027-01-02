@@ -1,5 +1,5 @@
-// What an actor or a service is, as text: the fields the server sends to the machines of the
-// players who see it, and how such a machine sets them on its own copy.
+// What an actor or a service is, as text: the fields the machine it lives on sends to the
+// machines that show it, and how such a machine sets them on its own copy.
 //
 // A game declares nothing for this. Every plain field is sent, as it is: numbers, text, lists
 // and plain objects, Maps and Sets; an actor, a service or a player by who it is (the copy on
@@ -102,6 +102,24 @@ export function fieldsText(owner: object, who: string, names: Set<number> | null
     inside.length = 0
   }
   return JSON.stringify(out)
+}
+
+/**
+ * Any value as text, to send by itself (what is asked of an actor on another machine, and its
+ * answer). Unlike a field, it has no copy to stay as it is on: what cannot be sent is refused,
+ * `what` naming it.
+ */
+export function valueText(v: unknown, what: string): string {
+  let text: string
+  try {
+    text = JSON.stringify(enc(v))
+  } catch (err) {
+    throw new Error(`${what} cannot be sent to another machine: ${(err as Error).message}.`)
+  } finally {
+    inside.length = 0
+  }
+  if (text.includes('{"$":"x"}')) throw new Error(`${what} cannot be sent to another machine: it holds a function, a signal, a script or a camera. Send plain values, actors, players, sprites and sounds.`)
+  return text
 }
 
 // --- On the player's machine ---------------------------------------------------------

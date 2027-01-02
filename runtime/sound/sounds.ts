@@ -31,7 +31,6 @@
 //   game (`lucarne.step` runs many updates at once: they would all sound together). Those are
 //   listed instead (`heardSounds`), so a script still knows what was played.
 
-import { controllingPlayer } from '../world'
 import { audioContext, bufferOf, fade, soundsChannel } from './audio'
 import { checkChange } from '../phase'
 import type { Player } from '../players'
@@ -96,7 +95,7 @@ export interface Played {
   sound: Sound
   at: Where
   to: Player | null
-  /** The player whose `control()` played it: their machine guessed it and played it already (see net/replica.ts). */
+  /** The player whose machine played it, online: they heard it there already (see net/net.ts). */
   by: Player | null
 }
 
@@ -214,14 +213,14 @@ export class Sound {
     checkChange('play()')
     this.checkPlace('play', at)
     this.make()
-    played.push({ sound: this, at: at ?? null, to: null, by: controllingPlayer() })
+    played.push({ sound: this, at: at ?? null, to: null, by: null })
   }
 
   /** @internal Played for one player alone (`player.play(s)`). */
   playFor(player: Player) {
     checkChange('play()')
     this.make()
-    played.push({ sound: this, at: null, to: player, by: controllingPlayer() })
+    played.push({ sound: this, at: null, to: player, by: null })
   }
 
   /**
@@ -331,6 +330,11 @@ export class Sound {
 let loaded = new Map<string, Sound>()
 let quiet = false
 let worker: Worker | null = null
+
+/** @internal On the server: a sound a guest's machine played, for the others to hear. */
+export function playedBy(sound: Sound, at: Where, to: Player | null, by: Player) {
+  played.push({ sound, at, to, by })
+}
 
 /** @internal What was played since the last call (see hearing.ts). */
 export function takePlayed(): Played[] {

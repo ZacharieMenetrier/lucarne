@@ -4,8 +4,8 @@
 //
 // The game runs in a browser without a window (Chrome, Edge or Chromium, whichever this
 // computer has), on the page the editor plays games on: the same engine, the same code and
-// the same connections as on a player's machine, so what the server decides is what a player's
-// machine guesses, and there is no second engine to keep in step (decisions/online.md). The
+// the same connections as on a player's machine, so there is no second engine to keep in step
+// (decisions/online.md). The
 // browser keeps its own folder (~/.lucarne/host/<game>), where the game's saves stay from one
 // run to the next.
 //

@@ -26,13 +26,14 @@ hears; `net/` is playing online.
   by name (sprites, fonts), never as pixels. The 2D canvas painter (`canvas.ts`) is the
   editor's, for its pictures of actors; the game's screen never uses it. No WebGL type
   reaches `lucarne.d.ts`.
-- **Online, the server's state is copied, never its drawing** (`net/`, `decisions/online.md`).
-  A guest has replica actors and services whose fields the server's snapshots set
-  (`net/state.ts`, `snapshot.ts`, `replica.ts`), runs `draw()` and `ui()` on them, and guesses
-  its own actors ahead with `control()`. So whatever a `draw()` reads must be a field that
-  `state.ts` can send; a new engine-level fact about an actor or a player that a guest must
-  see goes in a snapshot part; and module state a `control()` can change is put back when the
-  guess is replayed.
+- **Online, every actor lives on one machine, and the others copy its state, never its
+  drawing** (`net/`, `decisions/online.md`). A player's own actors live on their machine and
+  run there (`world.ts`, "Where an actor lives"); the rest lives on the server. Each machine
+  has replica actors and services whose fields snapshots set (`net/state.ts`, `snapshot.ts`,
+  `replica.ts`, `away.ts`), and runs `draw()` and `ui()` on them. So whatever a `draw()`
+  reads must be a field that `state.ts` can send; a new engine-level fact about an actor or a
+  player that another machine must see goes in a snapshot part; a new operation that changes
+  an actor calls `checkHere` (a copy is changed by asking, `ask.ts`).
 - **Errors name the game's code**: the actor or service (`guard k3f9a2x1`, `service
   dialogue`), the line, and what to do instead; the seed goes under every error.
 - **It must hold a large game**: 150 maps, 15,000 actors. Nothing loops over every actor per

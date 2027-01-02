@@ -1,22 +1,41 @@
 # Online
 
 Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09. Rebuilt
-2026-12-31 as a server whose players guess ahead.
+2026-12-31 as a server whose players guess ahead, and 2027-01-02 as actors that each live on
+one machine.
 
-- **The server decides, each player's machine guesses ahead** (2026-12-31, replacing "the
-  host streams" of 2026-12-05). One machine runs the game: every script, every rule. It sends
-  each player the state of what they see (actors' and services' fields, only what changed
-  since the snapshot they confirmed); their machine keeps copies, runs `draw()` and `ui()` on
-  them, and runs the `control(input)` of its own actors at once, replayed from each snapshot
-  with the buttons the server has not run yet. The server runs the same `control()` with the
-  same buttons, numbered, one per update; while it does, the others stand where that player's
-  screen showed them (hits are judged as seen). Anyone joins at any time, a bad connection only
-  hurts its owner, nobody's machine decides anything, and a game for one player plays online
-  as it is.
-  - *`control()` is the one method that runs every update*, against "there is no `update()`":
-    a guess must be replayed, and a generator script cannot be copied or run twice. What a
-    button does at once is a plain method on fields; everything else stays in scripts, on the
-    server only.
+- **Every actor lives on one machine** (2027-01-02, replacing "the server decides, each
+  player's machine guesses ahead" of 2026-12-31, itself replacing "the host streams" of
+  2026-12-05). The server runs the game: its services and every actor that is nobody's. A
+  player's own actors (`spawn(Hero, { x, y, player })`, and what they spawn) live on that
+  player's machine, with their ordinary scripts and the buttons just pressed. Each machine
+  tells the server the state of what lives on it; the server sends each player the state of
+  what they see (only what changed since what they confirmed); every machine keeps copies
+  and runs `draw()` and `ui()` on them. A machine reads everything and changes only what
+  lives on it; the rest it asks: `ask(thing).method(...)` runs the game's own method where
+  the thing lives, and a script may wait for the answer. Anyone joins at any time, a player
+  never waits to see what they do, and a game for one player plays online as it is.
+  - *A hero is an ordinary actor.* `control()`, the one method that ran every update so that
+    a guess could be replayed, is gone with the guess: there is no second loop beside scripts.
+  - *`player` is given at `spawn`, for good*: where an actor lives never changes, so nothing
+    is handed from one machine to another.
+  - *Changing a copy throws* for what the engine can see (`move`, `place`, `remove`,
+    `start`, `x`, `y`, `box`, `layer`), naming where the actor lives. A plain field written on
+    a copy cannot be seen, and is undone by the next state from its machine.
+  - *`ask` is the same line everywhere*: called at once when the thing lives here. Questions
+    are numbered, sent again until confirmed, and run once, in order; a thing that is gone
+    answers `undefined`.
+  - *Cheating is easy, and that is accepted*: a player's machine says where its actors are
+    and what they hit. Online is for friends. The server still never takes from a guest the
+    state of what lives elsewhere.
+  - *Services live on the server*, menus included, for now: they read each player's buttons
+    there, a moment late.
+  - **Rejected:** the guess of 2026-12-31 (`control()` was a second way to write a hero, what
+    it read had to be fields, and a hero that the server disagreed with was put back);
+    scripts guessed ahead by rewinding them (built and dropped 2027-01-01: generators cannot
+    be copied, so every script had to be rewritten by the build); actors handed over to the
+    player nearest them (where an actor lives would change under its scripts); checking what
+    a guest says of its own actors (a second judge of every rule of every game).
   - *Everyone joins through `joined()`*, the machine's own player first, so one loop welcomes
     players whether the game is hosted from a window or by `lucarne host`.
   - *Guests are sent what is near their camera*, their own actors and what fields name; a
@@ -30,9 +49,7 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09. R
     answered: fine for a slow game, not for a fast one, and everything a player did waited a
     round trip); lockstep (needs determinism, desyncs, joining only at a restart); rollback of
     the whole game on every machine (generator scripts cannot be copied, and every machine
-    would know everything); prediction of scripts; an option per actor or per game for any of
-    it; smoothing a correction over several frames (a hero that is wrong is put right at
-    once: a slide hides where they are).
+    would know everything); an option per actor or per game for any of it.
 - **One player per machine, at most 8.** No couch coop, no split screen. `players`, `joined()`,
   `left()`, `player.number` (the smallest free, 1 the machine running the game), `player.id`
   (random per machine, kept), `player.input`, `player.camera`, `player.music`,
@@ -76,24 +93,23 @@ Decided 2026-12-05, built the same day; the meeting point deployed 2026-12-09. R
   **Rejected:** a fixed, larger buffer (every player later for the sake of the worst line); a
   setting; dropping the buttons that pile up (presses lost).
 
-- **A guest's messages are held to what a guest may say** (2026-12-31): which buttons it holds,
-  numbered, and which snapshot it has. Anything too long, too frequent, not a message, or
-  confirming a snapshot never sent is passed over; no position, hit or field is ever taken
-  from a guest.
+- **A guest's messages are held to what a guest may say** (2026-12-31, widened 2027-01-02):
+  which buttons it holds, numbered, which snapshot it has, the state of the actors that live
+  on its machine, and its questions and answers. Anything too long, too frequent, not a
+  message, or confirming a snapshot never sent is passed over; the state of an actor that
+  lives elsewhere is never taken from a guest, and a question runs only a method of the
+  game's own.
 
-- **The server numbers a guest's buttons, the guest never does** (2026-12-31, after a review):
-  `random()` in `control()` is seeded by how many of that player's messages the server ran,
-  told in each snapshot. Numbered by the guest, a changed client picked its luck. Silence is
-  counted in the server's updates with no new buttons (not on a clock: a server that stood
-  still silences nobody; not by any message: the same one again says nothing). Buttons that
-  arrive in a rush after a silence are let go rather than played late. The update a guest
-  says it saw the others at is held to what a screen can be behind. A guest is sent a made-up
-  name for each other player, never their id. **Rejected:** trusting any of these from the
-  guest because honest clients send them right.
+- **Silence is counted by the server** (2026-12-31, after a review): in its own updates with
+  no new buttons (not on a clock: a server that stood still silences nobody; not by any
+  message: the same one again says nothing). Buttons that arrive in a rush after a silence
+  are let go rather than played late. A guest is sent a made-up name for each other player,
+  never their id. **Rejected:** trusting any of these from the guest because honest clients
+  send them right.
 
-- **What a player leaves behind plays on** (2026-12-31): their actors' `control()` runs with
-  nothing held. **Rejected:** stopping them (a bullet hangs in the air for ever); removing
-  them (the game decides what goes, in `left()`).
+- **A player who leaves takes their actors with them** (2027-01-02, replacing "what a player
+  leaves behind plays on"): what lived on their machine has nowhere to run. The game removes
+  what it kept of them in `left()`.
 
 - **`lucarne host` restarts the game by itself** (2026-12-31) when it stops, the browser exits
   or the page reports nothing for 30 seconds, waiting longer each time in a row (to a minute).

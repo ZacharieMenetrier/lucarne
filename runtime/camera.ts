@@ -117,8 +117,9 @@ export function useCamera(c: Camera): Camera {
 }
 
 /**
- * @internal A guest online guesses ahead: its camera goes where the server's logic would put
- * it once its actor is where the guess says, `(dx, dy)` from where the server had it. Without
+ * @internal A guest's own actor lives on its machine, ahead of what the server knows of it:
+ * its camera goes where the server's logic would put it once the server knows where the actor
+ * is, `(dx, dy)` from where the server had it. Without
  * a `look` that is the follow itself; with one (the server's, which only it can run), the
  * same move as the actor, inside its map.
  */

@@ -31,10 +31,8 @@ import { clearLine, collide, type Box, type Rect, type Rects } from './collision
 import { Grid, type Listed } from './grid'
 import { addFromFile, dropMap, homeOf, map, mapAt, maybeMap, onFreezeMap, onRemoveMap, placedSprites, placements, placementsIn, setWorld, showCells, solidsIn, type Home, type MapRect, type Placement } from './maps'
 import { turnedAround, type Turn } from './tilecodes'
-import { authored, blame, checkChange, checkWorld, currentPhase } from './phase'
-import { NO_HELD, type Input } from './input'
+import { blame, checkChange, checkWorld, currentPhase } from './phase'
 import type { Player } from './players'
-import { seeded } from './random'
 import { asOwner, engineState, isAllFrozen, setAllFrozen, startScript, stopScripts, type OwnerState, type ScriptHandle, type Task } from './scripts'
 import { Sprite, findSprite } from './sprites'
 import { artLayer, defaultLayer, layerIndex, layerName, type Layer } from './layers'
@@ -88,17 +86,15 @@ export class Track implements Listed, OwnerState {
   running = true
   /** The update under way was counted in `ran` before it was frozen, during it. */
   countedAt = -1
-  /** The player who controls it (`actor.player`), or null. */
+  /** The player it is (`actor.player`), or null. */
   player: Player | null = null
   /**
-   * Spawned by a player's `control()`: `"<their message of buttons>:<which spawn of it>"`. The
-   * machine that guessed it ahead knows its own guess by it (see net/replica.ts).
+   * The machine it lives on online, by its player's number (0: the server): the one machine
+   * that runs its `create()` and its scripts. See "Where an actor lives".
    */
-  born: string | null = null
-  /** On a guest online: a copy of an actor of the server's world. */
+  lives = 0
+  /** A copy of an actor that lives on another machine: it runs nothing here, and is set from what that machine sends. */
   replica = false
-  /** On a guest online: spawned by a guess, until the server's own comes. */
-  ghost = false
 
   constructor(readonly type: Function) {}
 
@@ -393,25 +389,6 @@ export class Actor {
   /** Called once, in the world, when its values are set. Scripts start here. */
   create?(): void
 
-  /**
-   * What its player does with it, every update: called with their buttons while `player` is
-   * set (and the actor is not frozen), before the scripts wake.
-   *
-   *   control(input: Input) {
-   *     this.move(input.x * this.speed, input.y * this.speed)
-   *     if (input.pressed('south')) spawn(Bullet, { x: this.x, y: this.y })
-   *   }
-   *
-   * Online, the server runs it, and the player's own machine runs it too, at once, without
-   * waiting for the server: it guesses ahead, and is put right when the server answers by
-   * playing the buttons since again. So it must give the same result from the same start: it
-   * reads `input` (never `player.input` of another), the actor's fields and the world, and
-   * keeps what it needs in fields, never in a script's variables. `random()` picks the same
-   * numbers on both machines here. What it spawns belongs to the same player, and what it plays
-   * is heard at once.
-   */
-  control?(input: Input): void
-
   /** Draws the actor, around (0, 0). Only draws: changes nothing in the game. */
   draw?(): void
 
@@ -437,6 +414,7 @@ export class Actor {
   }
   set x(v: number) {
     checkChange('setting x')
+    checkHere(this[track])
     checkPosition(this, 'x', v)
     const k = this[track]
     moving(k)
@@ -449,6 +427,7 @@ export class Actor {
   }
   set y(v: number) {
     checkChange('setting y')
+    checkHere(this[track])
     checkPosition(this, 'y', v)
     const k = this[track]
     moving(k)
@@ -471,6 +450,7 @@ export class Actor {
   }
   set box(v: Box | BoxInit | null) {
     checkChange('setting box')
+    checkHere(this[track])
     const k = this[track]
     k.box = boxReach(checkBox(v, `${nameOf(this)}.box = ${JSON.stringify(v)}`))
     relist(k)
@@ -488,6 +468,7 @@ export class Actor {
   }
   set layer(v: Layer) {
     checkChange('setting layer')
+    checkHere(this[track])
     this[track].layer = layerIndex(v, `${nameOf(this)}.layer = ${JSON.stringify(v)}`)
   }
 
@@ -497,20 +478,14 @@ export class Actor {
   }
 
   /**
-   * The player who controls it, or null: its `control()` runs with their buttons every update,
-   * and online their machine guesses it ahead (see `control`). An actor spawned inside a
-   * `control()` gets the same player.
+   * The player it is, or null: given when it is spawned, for good. Online it lives on that
+   * player's machine: its `create()` and its scripts run there, at once, with their buttons
+   * (`this.player.input`), and every other machine shows a copy of it.
    *
-   *   const hero = spawn(Hero, { x: 40, y: 96 })
-   *   hero.player = player
+   *   const hero = spawn(Hero, { x: 40, y: 96, player })
    */
   get player(): Player | null {
     return this[track].player
-  }
-  set player(p: Player | null) {
-    checkChange('setting player')
-    if (p !== null && (typeof p !== 'object' || typeof (p as Player).number !== 'number')) throw new Error(`${nameOf(this)}.player = ${String(p)}: a player, as joined() gave it (or players[0]), or null.`)
-    setPlayer(this[track], p)
   }
 
   /** The name of the map under its feet now, or null outside every map. */
@@ -650,14 +625,9 @@ export class Actor {
     const k = this[track]
     if (k.removed) return
     checkChange('remove()')
-    k.removed = true
-    k.inWorld = false
-    grid.set(k, null)
-    removedClasses.add(this.constructor)
-    anyRemoved = true
-    if (k.id !== null && ids.get(k.id) === this) ids.delete(k.id)
-    controlled.delete(k)
-    stopScripts(k)
+    // The server may take out what lives on a player's machine (they left, the round is over).
+    if (thisMachine !== 0) checkHere(k)
+    takeOut(this)
   }
 
   /**
@@ -723,6 +693,14 @@ export function schemaOf(Type: Function): Schema {
 /** Throws when the actor was removed: what it is asked to do would be lost. */
 function checkLive(actor: Actor) {
   if (actor[track].removed) throw new Error(`${nameOf(actor)} was removed: keep its id, or check .removed.`)
+  checkHere(actor[track])
+}
+
+/** What lives on another machine is changed there only (see "Where an actor lives"). */
+function checkHere(k: Track) {
+  if (!k.replica) return
+  const where = k.lives ? `player ${k.lives}'s machine` : 'the server'
+  throw new Error(`${k.label()} lives on ${where}: here it is a copy, which only shows what that machine sends. Ask it to change itself: ask(actor).method(), with the method in its own class.`)
 }
 
 // A position or a box that is no number (NaN, from a division by zero) would take the actor
@@ -752,8 +730,8 @@ function typeName(Type: Function) {
   return actorName(Type) ?? Type.name
 }
 
-/** What `spawn` can set on an actor: its position, and what its header declares. */
-export type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & { x?: number; y?: number }
+/** What `spawn` can set on an actor: its position, its player, and what its header declares. */
+export type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & { x?: number; y?: number; player?: Player | null }
 
 /**
  * Creates an actor in the world: its declared defaults, then `values`, then its `create()`.
@@ -767,7 +745,13 @@ export function spawn<T extends Actor>(Type: abstract new (...a: any) => T, valu
   const all = defaultsOf(schema)
   let x = 0
   let y = 0
+  let player: Player | null = null
   for (const [name, v] of Object.entries(values ?? {})) {
+    if (name === 'player') {
+      if (v !== null && (typeof v !== 'object' || typeof (v as Player).number !== 'number')) throw new Error(`spawn(${Type.name}): player is a player, as joined() gave it (or players[0]), or null, not ${String(v)}.`)
+      player = v as Player | null
+      continue
+    }
     if (name === 'x' || name === 'y') {
       if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`spawn(${Type.name}): ${name} is a number, not ${String(v)}.`)
       if (name === 'x') x = v
@@ -781,14 +765,19 @@ export function spawn<T extends Actor>(Type: abstract new (...a: any) => T, valu
     }
     all[name] = d.kind === 'link' ? linkId(v, `spawn(${Type.name}).${name}`) : checkSpawnValue(Type, d, v)
   }
+  // A guest's machine spawns what lives on it, for its own player or for nobody.
+  if (thisMachine !== 0 && player?.remote) throw new Error(`spawn(${Type.name}): player ${player.number} plays on another machine, and this one cannot spawn there. Ask the server: ask(service).method().`)
   const actor = make(Type as unknown as typeof Actor, { x, y, id: null, values: all, picture: false })
-  // Spawned by a player's control(): theirs too, and known by which spawn of which buttons it is.
-  if (controlling) {
-    const k = actor[track]
-    k.born = `${controlFrame}:${controlSpawns++}`
-    k.ghost = controlling.replica || controlling.ghost
-    if (k.ghost) ghosts.push(actor)
-    setPlayer(k, controlling.player)
+  const k = actor[track]
+  k.player = player
+  // Another player's, on the server: it lives on their machine, which is sent it, runs its
+  // create() and its scripts, and says what becomes of it. Here it is a copy from the start.
+  if (thisMachine === 0 && player?.remote && player.here) {
+    k.lives = player.number
+    k.replica = true
+    sentAway.add(k)
+    join(actor)
+    return actor as unknown as T
   }
   join(actor)
   createActor(actor)
@@ -842,7 +831,11 @@ function make(Type: typeof Actor, m: Omit<Making, 'track'> & { id: string | null
 function join(actor: Actor) {
   const k = actor[track]
   k.inWorld = true
-  k.order = k.ghost ? GHOSTS + created++ : created++
+  // Each machine numbers what it spawns in a range of its own: the same number on every machine.
+  k.order = thisMachine * MACHINE + created++
+  if (!k.replica) k.lives = thisMachine
+  if (thisMachine !== 0) local.add(k)
+  numbered.set(k.order, actor)
   actors.push(actor)
   const list = byClass.get(actor.constructor)
   if (list) list.push(actor)
@@ -855,99 +848,90 @@ function join(actor: Actor) {
   relist(k)
 }
 
-// --- Players' actors -----------------------------------------------------------------
+// --- Where an actor lives --------------------------------------------------------------
 //
-// An actor with a `player` and a `control()` is run every update with that player's buttons,
-// before the scripts wake. It is the one piece of a game that runs on two machines: the
-// server's, which decides, and the player's own, which guesses ahead (net/replica.ts). So it
-// is a method called with everything it may depend on, never a script: a script cannot be put
-// back where it was to play the buttons again.
+// Online every actor lives on one machine, which alone runs its `create()` and its scripts
+// and changes it: the server, or the machine of the player it was spawned for (and what that
+// machine's scripts spawn). Every other machine has a copy of it (`Track.replica`), built
+// without `create()`, whose place and fields are set from what its own machine sends
+// (net/replica.ts on a guest, net/away.ts on the server). So a player's own actors answer
+// their buttons at once, with ordinary scripts, and nothing is guessed. A copy can be read,
+// never changed: what wants it changed asks it (ask.ts).
 
-/** The actors with a player and a `control()`. */
-let controlled = new Set<Track>()
-/** The actor whose `control()` runs now, the message of buttons it runs with, and its spawns so far. */
-let controlling: Track | null = null
-let controlFrame = 0
-let controlSpawns = 0
-/** A guess's own actors come after every copy of the server's, whatever their number. */
-const GHOSTS = 1e9
+/** This machine online, by its player's number: 0 the server (and any game that is not online). */
+let thisMachine = 0
+/** A machine numbers what it spawns from its number times this. */
+export const MACHINE = 1e9
+/** On a guest: the actors that live here. */
+const local = new Set<Track>()
+/** Every actor in the world by its number: what a message online names. */
+const numbered = new Map<number, Actor>()
+/** On the server: the actors it spawned for players on other machines. */
+const sentAway = new Set<Track>()
 
-/** @internal The player whose `control()` runs now, or null. */
-export function controllingPlayer(): Player | null {
-  return controlling?.player ?? null
+/** @internal On the server: the actors it spawned for players on other machines. */
+export function sentAwayTracks(): ReadonlySet<Track> {
+  return sentAway
 }
 
-/** The actors a guess spawned since they were last taken. */
-let ghosts: Actor[] = []
-
-/** @internal The actors spawned by a guess since the last call: they live until the next guess (net/replica.ts). */
-export function takeGhosts(): Actor[] {
-  const out = ghosts
-  ghosts = []
-  return out
+/** @internal This machine becomes a guest's (its player's number), or the server again (0). */
+export function setMachine(n: number) {
+  thisMachine = n
+  created = 0
 }
 
-/** @internal Sets who controls an actor, with no check: a copy's, as the server says. */
+/** @internal This machine online: 0 the server, else its player's number. */
+export function machineHere(): number {
+  return thisMachine
+}
+
+/** @internal On a guest: the actors that live on this machine, in creation order. */
+export function localTracks(): Track[] {
+  return [...local].sort((a, b) => a.order - b.order)
+}
+
+/** @internal Sets whose an actor is, with no check: a copy's, as its machine says. */
 export function setActorPlayer(k: Track, p: Player | null) {
-  setPlayer(k, p)
-}
-
-function setPlayer(k: Track, p: Player | null) {
   k.player = p
-  if (p && typeof k.actor.control === 'function') controlled.add(k)
-  else controlled.delete(k)
 }
 
-/** @internal The actors a player controls, in creation order (all of them without a player given). */
-export function controlledBy(p: Player | null): Track[] {
-  const out: Track[] = []
-  for (const k of controlled) {
-    if (k.removed) controlled.delete(k)
-    else if (!p || k.player === p) out.push(k)
-  }
-  return out.sort((a, b) => a.order - b.order)
+/** Takes an actor out of the world. */
+function takeOut(actor: Actor) {
+  const k = actor[track]
+  k.removed = true
+  k.inWorld = false
+  grid.set(k, null)
+  removedClasses.add(actor.constructor)
+  anyRemoved = true
+  if (k.id !== null && ids.get(k.id) === actor) ids.delete(k.id)
+  if (numbered.get(k.order) === actor) numbered.delete(k.order)
+  local.delete(k)
+  sentAway.delete(k)
+  stopScripts(k)
 }
 
-/**
- * @internal Runs one player's `control()`s for an update, with their buttons as their input
- * holds them: `frame` is the message of buttons it is (0 for the machine's own player), which
- * seeds `random` and names what is spawned, the same on the server and on the machine guessing.
- */
-export function controlPlayer(p: Player, frame: number, list: Track[] = controlledBy(p)) {
-  controlSpawns = 0
-  let n = 0
-  for (const k of list) {
-    if (k.removed || k.player !== p || !k.running) continue
-    const before = controlling
-    controlling = k
-    controlFrame = frame
-    try {
-      seeded((Math.imul(p.number, 0x9e3779b1) ^ Math.imul(frame, 0x85ebca6b) ^ n++) >>> 0, () => authored(k.label(), () => k.actor.control!(p.input)))
-    } finally {
-      controlling = before
-    }
-  }
+/** @internal Takes an actor out with no check: a copy its own machine removed, or one of this machine's the server took out. */
+export function removeCopy(actor: Actor) {
+  if (!actor[track].removed) takeOut(actor)
 }
 
 /**
- * @internal Every player's `control()`s for this update (see engine.ts): `framesOf` gives the
- * messages of buttons each player's run with, one after the other (net/net.ts): usually one.
+ * @internal On a guest: builds an actor the server spawned for this machine's player, under
+ * the server's number, as it was when spawned. It lives here: once its fields are set,
+ * `createAdopted` runs its `create()`.
  */
-export function runControls(framesOf: (p: Player) => Iterable<number>) {
-  if (!controlled.size) return
-  const all = controlledBy(null)
-  const seen = new Set<Player>()
-  for (const k of all) {
-    const p = k.player!
-    if (seen.has(p)) continue
-    seen.add(p)
-    // A player who left holds nothing, and what was theirs plays on: a bullet in flight lands,
-    // a hero the game keeps stands where it is. Nothing of theirs stops in mid-air for ever.
-    if (!p.here) {
-      p.input.feed(NO_HELD)
-      controlPlayer(p, 0, all)
-    } else for (const frame of framesOf(p)) controlPlayer(p, frame, all)
-  }
+export function adoptActor(Type: typeof Actor, order: number, id: string | null, x: number, y: number, values: Record<string, unknown>, player: Player | null): Actor {
+  const actor = makeReplica(Type, order, id, x, y, values, thisMachine)
+  const k = actor[track]
+  k.replica = false
+  k.player = player
+  local.add(k)
+  return actor
+}
+
+/** @internal Runs the `create()` of an actor made by `adoptActor`. */
+export function createAdopted(actor: Actor) {
+  createActor(actor)
 }
 
 // --- Copies of the server's actors (a guest online, see net/replica.ts) -----------------
@@ -957,12 +941,14 @@ export function runControls(framesOf: (p: Player) => Iterable<number>) {
  * the server's number for it: its header's values, then its class's fields, and no `create()`
  * (what `create()` did on the server is in the fields it is sent).
  */
-export function makeReplica(Type: typeof Actor, order: number, id: string | null, x: number, y: number, values: Record<string, unknown>): Actor {
+export function makeReplica(Type: typeof Actor, order: number, id: string | null, x: number, y: number, values: Record<string, unknown>, lives: number): Actor {
   const actor = make(Type, { x, y, id, values: { ...defaultsOf(schemaOf(Type)), ...values }, picture: false })
   const k = actor[track]
   k.replica = true
+  k.lives = lives
   k.inWorld = true
   k.order = order
+  numbered.set(order, actor)
   actors.push(actor)
   const list = byClass.get(actor.constructor)
   if (list) {
@@ -979,18 +965,19 @@ export function makeReplica(Type: typeof Actor, order: number, id: string | null
   return actor
 }
 
-/** @internal The actor the server numbered so (its creation order), or null: what a message online names. */
+/** @internal The actor numbered so (see `MACHINE`), or null: what a message online names. */
 export function actorNumbered(order: number): Actor | null {
-  let lo = 0
-  let hi = actors.length - 1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    const o = actors[mid][track].order
-    if (o === order) return actors[mid][track].removed ? null : actors[mid]
-    if (o < order) lo = mid + 1
-    else hi = mid - 1
-  }
-  return null
+  return numbered.get(order) ?? null
+}
+
+/** @internal Puts a copy where its own machine says it is: shown on the way there, or there at once (`jumped`). */
+export function putCopy(k: Track, x: number, y: number, jumped: boolean) {
+  if (k.x === x && k.y === y) return
+  if (jumped) k.jumpedAt = currentUpdate()
+  else moving(k)
+  k.x = x
+  k.y = y
+  relist(k)
 }
 
 /** @internal Lists an actor again where it is: its place or its box was set on its track. */
@@ -1344,9 +1331,10 @@ export function resetWorld() {
   lastStep = 0
   moved.length = 0
   created = 0
-  controlled = new Set()
-  controlling = null
-  ghosts = []
+  thisMachine = 0
+  local.clear()
+  numbered.clear()
+  sentAway.clear()
   anyRemoved = false
   removedClasses.clear()
 }

@@ -175,37 +175,21 @@ let allFrozen = false
 /** `game.restart()` was called: the update stops, and the runner starts the game again. */
 let restartAsked = false
 
-function isGenerator(v: unknown): v is Generator<unknown, unknown, unknown> {
+/** @internal Is it a running script (what calling a function* gives)? */
+export function isGenerator(v: unknown): v is Generator<unknown, unknown, unknown> {
   return typeof v === 'object' && v !== null && (v as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === 'Generator'
 }
 
-/** What `start()` gives on a guest online: a script that never runs and never ends. */
-class Never extends Waiting implements ScriptHandle {
-  readonly done = false
-  stop() {}
-  ready() {
-    return false
-  }
-  label() {
-    return 'script'
-  }
-}
-const NEVER = new Never()
-
-/**
- * A guest online runs no script: the server does, and sends what they change (see
- * net/replica.ts). `start()` there starts nothing.
- */
+/** On a guest online: the game is the server's to start again. */
 let inert = false
 
-/** @internal Scripts start nothing from now on (a guest online), until the scripts are forgotten. */
+/** @internal This machine is a guest online from now on, until the scripts are forgotten. */
 export function setScriptsInert(on: boolean) {
   inert = on
 }
 
 /** Starts a script owned by `owner`: it runs now until its first `yield`. See `Actor.start`. */
 export function startScript(owner: OwnerState, script: unknown): ScriptHandle {
-  if (inert) return NEVER
   if (typeof script === 'function') throw new Error('start() takes a running script: this.start(this.patrol()), with the ().')
   if (!isGenerator(script)) throw new Error(`start() takes a script, made by calling a function*: this.start(this.patrol()). Got ${describeValue(script)}.`)
   if (startedGenerators.has(script)) throw new Error('This script was started already: call its function* again for another one.')
@@ -656,6 +640,7 @@ function held(o: OwnerState) {
 /** `game.restart()`: ends the calling script now, and the update with it. */
 export function askRestart(): never {
   if (!running || currentPhase() !== 'update') throw new Error('game.restart() works in a script, once the game has started (not in create()).')
+  if (inert) throw new Error('game.restart() starts the server\'s game again, and this machine is a guest: ask a service, which lives on the server (ask(service).method()).')
   restartAsked = true
   throw RESTART
 }

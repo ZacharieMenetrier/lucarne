@@ -18,9 +18,9 @@ in `code/` that extends `Actor` is an actor that is never placed (it can be spaw
   player's camera: what it draws is recorded, and every displayed frame paints it between the
   last two updates (motion stays smooth at 120 Hz). Online, it runs on each player's own
   machine, on their copy of the actor: it draws from the actor's fields ([Online](players.md#online)).
-- `control(input)` runs every update for an actor that belongs to a player (`actor.player`),
-  with that player's buttons: where a hero reads them
-  ([A player's own actors](players.md#a-players-own-actors-control)).
+- `spawn(Hero, { x, y, player })` makes it that player's, for good (`actor.player`): it reads
+  their buttons in its scripts, and online it lives on their machine
+  ([A player's own actors](players.md#a-players-own-actors)).
 - `spawn(Hero, { x: 160, y: 90, speed: 2 })` creates one, with its position and declared
   values only; never `new`, which throws. `create()` has run when `spawn` returns, and the
   scripts it started have run to their first `yield`.

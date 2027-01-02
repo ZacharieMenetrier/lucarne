@@ -18,9 +18,15 @@ const busy: Game = (lu) => {
   const { Actor, Service, spawn, joined, screen, number, sprite, animation, wait, random } = lu
   class Bullet extends Actor.with({ vx: number(0) }) {
     life = 0
-    control() {
-      this.move(this.vx, 0)
-      if (++this.life >= 30) this.remove()
+    create() {
+      this.start(this.fly())
+    }
+    *fly(): import('../../runtime/index').Script {
+      while (++this.life < 30) {
+        this.move(this.vx, 0)
+        yield wait()
+      }
+      this.remove()
     }
     draw() {
       screen.rect(-1, -1, 2, 2, '#ffffff')
@@ -49,12 +55,19 @@ const busy: Game = (lu) => {
     hp = 3
     reload = 0
     body = animation(sprite('body'))
-    control(input: import('../../runtime/index').Input) {
-      this.move(input.x * 2, input.y * 2)
-      if (this.reload > 0) this.reload--
-      else if (input.down('south')) {
-        this.reload = 6
-        spawn(Bullet, { x: this.x, y: this.y, vx: 4 })
+    create() {
+      this.start(this.play())
+    }
+    *play(): import('../../runtime/index').Script {
+      for (;;) {
+        const input = this.player!.input
+        this.move(input.x * 2, input.y * 2)
+        if (this.reload > 0) this.reload--
+        else if (input.down('south')) {
+          this.reload = 6
+          spawn(Bullet, { x: this.x, y: this.y, vx: 4 })
+        }
+        yield wait()
       }
     }
     draw() {
@@ -70,7 +83,7 @@ const busy: Game = (lu) => {
     *welcome(): import('../../runtime/index').Script {
       for (;;) {
         const p = yield* joined()
-        spawn(Hero, { x: 40 + p.number * 20, y: 90 }).player = p
+        spawn(Hero, { x: 40 + p.number * 20, y: 90, player: p })
         this.scores.set(p.number, 0)
       }
     }
@@ -139,8 +152,8 @@ describe('online', () => {
       packed += typeof sent === 'string' ? sent.length : sent.byteLength
     }
     say('the server, snapshots for 7 guests, per update', sending, 4)
-    say('a guest, one frame (its update, the guess, the copy)', frames, 4)
-    console.log(`${'online: sent to one guest, per update'.padEnd(72)} ${((g.serverLine.bytes - bytes) / (g.serverLine.sent - sent)).toFixed(0).padStart(9)} bytes  (${(packed / packets.length).toFixed(0)} on the wire, deflated; guessing ${g.view.ahead} updates ahead)`)
+    say('a guest, one frame (its update, its own actors, the copy)', frames, 4)
+    console.log(`${'online: sent to one guest, per update'.padEnd(72)} ${((g.serverLine.bytes - bytes) / (g.serverLine.sent - sent)).toFixed(0).padStart(9)} bytes  (${(packed / packets.length).toFixed(0)} on the wire, deflated)`)
     for (const x of guests) x.leave()
     server.stop()
     vi.restoreAllMocks()

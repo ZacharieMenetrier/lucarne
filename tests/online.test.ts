@@ -1,6 +1,7 @@
 // Playing online, whole: a server and its guests, each a copy of the engine, over connections
-// that are late, uneven and lossy (see online.ts). What a guest shows, what it guesses, how it
-// is put right, and what the server lets it do. The long ones are in online.long.test.ts.
+// that are late, uneven and lossy (see online.ts). What a guest shows, what lives on its own
+// machine and how the others see it, how machines ask each other, and what the server lets a
+// guest do. The long ones are in online.long.test.ts.
 
 import './browser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,34 +19,70 @@ async function start(options: { headless?: boolean; seed?: number } = {}) {
 const friend = on.friend
 afterEach(on.end)
 
+const gameOf = (m: Host | Guest) => m.m.services.use(m.mod.services!.game as any) as any
+const all = (m: Host | Guest, name: string) => m.m.world.worldActors().filter((a) => a instanceof (m.mod.actors![name] as any) && !a.removed) as any[]
+
 describe('a guest', () => {
   it('has a copy of the world it sees: the same actors, with their fields, and the services', async () => {
     await start()
     const g = await friend({ latency: 30 })
     sim.run(300)
-    const theirs = heroOf(server, 2)
-    const copy = heroOf(g, 2)
+    const theirs = heroOf(server, 1)
+    const copy = heroOf(g, 1)
     expect(theirs).toBeTruthy()
     expect(copy).toBeTruthy()
     expect([copy.x, copy.y, copy.hp, copy.speed]).toEqual([theirs.x, theirs.y, 3, 2])
     expect(copy.bag).toEqual({ coins: 0, names: ['a'] })
-    // The other player's hero too, and who plays it.
-    expect(heroOf(g, 1).player.number).toBe(1)
+    expect(copy.player.number).toBe(1)
     expect(g.m.players.players.map((p) => p.number)).toEqual([1, 2])
     expect(g.m.players.localPlayer()!.number).toBe(2)
-    // A service's fields, an actor in them by who it is; a #private field never leaves the server.
-    const Game = g.mod.services!.game as any
-    const game = g.m.services.use(Game) as any
-    expect(game.heroes.get(2)).toBe(copy)
+    // A service's fields, an actor in them by who it is: the copy, or this machine's own.
+    expect(gameOf(g).heroes.get(1)).toBe(copy)
+    expect(gameOf(g).heroes.get(2)).toBe(heroOf(g, 2))
     // It draws itself here: its own marker over its own hero only.
     const pic = g.view.picture!
     expect(pic.actors.length).toBe(2)
     expect(pic.actors.map((d) => d.calls.length).sort()).toEqual([1, 2])
   })
+
+  it('passes over what is not a snapshot', async () => {
+    await start()
+    const g = await friend({ latency: 10 })
+    sim.run(200)
+    g.hold('right')
+    for (const text of ['', 'null', '{', '7', '{"t":"snap"}', '{"t":"snap","u":"x","b":-1,"k":0,"e":0,"i":0,"d":{}}', '{"t":"snap","u":1e9,"b":123456,"k":0,"e":0,"i":0,"d":{"s":"no"}}']) g.serverLine.sendPlay(text)
+    sim.run(500)
+    g.hold()
+    sim.run(500)
+    expect(g.ended).toBe(null)
+    expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
+  })
 })
 
-describe('the guess', () => {
-  it('shows a press at once, whatever the delay, and the server agrees when it hears of it', async () => {
+describe('a player’s own actor', () => {
+  it('lives on their machine: the server spawns it, their machine runs its create() and its scripts', async () => {
+    await start()
+    const g = await friend({ latency: 100 })
+    sim.run(400)
+    const mine = heroOf(g, 2)
+    const theirs = heroOf(server, 2)
+    // The same actor on both, by number; the server's is a copy, and ran nothing itself.
+    expect(g.m.world.trackOf(mine).order).toBe(server.m.world.trackOf(theirs).order)
+    expect(g.m.world.trackOf(mine).replica).toBe(false)
+    expect(server.m.world.trackOf(theirs).replica).toBe(true)
+    expect(server.m.world.trackOf(theirs).tasks).toBe(null)
+    expect(mine.player).toBe(g.m.players.localPlayer())
+    expect(theirs.player.number).toBe(2)
+    // Its script counts here, and the server hears of it.
+    expect(mine.ran).toBeGreaterThan(10)
+    expect(theirs.ran).toBeGreaterThan(5)
+    expect(theirs.ran).toBeLessThanOrEqual(mine.ran)
+    // The server's own player's hero lives on the server, as always.
+    expect(server.m.world.trackOf(heroOf(server, 1)).replica).toBe(false)
+    expect(g.m.world.trackOf(heroOf(g, 1)).replica).toBe(true)
+  })
+
+  it('answers a press at once, whatever the delay, and the server follows', async () => {
     await start()
     const g = await friend({ latency: 100 })
     sim.run(400)
@@ -59,153 +96,356 @@ describe('the guess', () => {
     sim.run(500)
     g.hold()
     sim.run(600)
-    // Every message of buttons ran once on the server, in order: both end at the same place.
     expect(heroOf(server, 2).x).toBeGreaterThan(x0 + 40)
     expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
-    // Its buttons are on their way for about 200 ms: it shows its own hero that many updates ahead.
-    expect(g.view.ahead).toBeGreaterThanOrEqual(11)
-    expect(g.view.ahead).toBeLessThanOrEqual(15)
+    expect(heroOf(g, 2).y).toBe(heroOf(server, 2).y)
   })
 
-  it('never differs from the server while nobody else touches the hero: nothing to put right', async () => {
-    await start()
-    const g = await friend({ latency: 60, jitter: 10 })
-    sim.run(300)
-    // Where the guess had the hero after each message of buttons, against the server's answer.
-    const guessed = new Map<number, string>()
-    const wrong: number[] = []
-    let checked = 0
-    const turns: (('left' | 'right' | 'up' | 'down')[])[] = [['right'], ['right', 'down'], [], ['left'], ['up', 'left'], ['right']]
-    for (let i = 0; i < 90; i++) {
-      g.hold(...turns[Math.floor(i / 15)])
-      sim.run(STEP)
-      const hero = heroOf(g, 2)
-      const frames = (g.view as any).frames as { n: number }[]
-      guessed.set(frames[frames.length - 1].n, `${hero.x},${hero.y},${hero.luck}`)
-      const latest = (g.view as any).latest as { ack: number; parts: Map<string, string>; mine: Set<number> }
-      const order = [...latest.mine][0]
-      const [x, y] = JSON.parse(latest.parts.get(`a${order}`)!) as number[]
-      // Even what it picked at random is what the server picked.
-      const { luck } = JSON.parse(latest.parts.get(`s${order}`)!) as { luck: number }
-      const was = guessed.get(latest.ack)
-      if (was !== undefined) checked++
-      if (was !== undefined && was !== `${x},${y},${luck}`) wrong.push(latest.ack)
+  it('is never put back: it moves one step per update of its machine, on any line', async () => {
+    for (const line of [{ latency: 0 }, { latency: 150, jitter: 50, loss: 0.05 }, { latency: 300, jitter: 100, loss: 0.2 }, { latency: 80, stalls: [700, 180] as [number, number] }]) {
+      await start()
+      const g = await friend(line)
+      sim.run(600)
+      g.hold('right')
+      const xs: number[] = []
+      for (let i = 0; i < 120; i++) {
+        sim.run(STEP)
+        xs.push(heroOf(g, 2).x)
+      }
+      const steps = xs.slice(1).map((x, i) => x - xs[i])
+      // Its speed, every update: never a step back, never a leap.
+      expect(new Set(steps), JSON.stringify(line)).toEqual(new Set([2]))
+      g.hold()
+      sim.run(2500)
+      expect(heroOf(server, 2).x, JSON.stringify(line)).toBe(heroOf(g, 2).x)
+      on.end()
     }
-    expect(wrong).toEqual([])
-    expect(checked).toBeGreaterThan(60)
   })
 
-  it('is put right when the server moved the hero, in a step and never a jump', async () => {
+  it('is seen by the others moving evenly, a little late', async () => {
+    await start()
+    const a = await friend({ latency: 60, jitter: 20 })
+    const b = await friend({ latency: 40, jitter: 20 }, 9)
+    sim.run(500)
+    a.hold('right')
+    sim.run(400)
+    const onServer: number[] = []
+    const onOther: number[] = []
+    for (let i = 0; i < 90; i++) {
+      sim.run(STEP)
+      onServer.push(heroOf(server, 2).x)
+      onOther.push(heroOf(b, 2).x)
+    }
+    for (const xs of [onServer, onOther]) {
+      const steps = xs.slice(1).map((x, i) => x - xs[i])
+      expect(Math.min(...steps)).toBeGreaterThanOrEqual(0)
+      expect(Math.max(...steps)).toBeLessThanOrEqual(6)
+      // Mostly its own pace: one update of its machine per update of theirs.
+      expect(steps.filter((s) => s === 2).length).toBeGreaterThan(60)
+    }
+    expect(heroOf(b, 2).x).toBeLessThan(heroOf(a, 2).x)
+    a.hold()
+    sim.run(1000)
+    expect(heroOf(b, 2).x).toBe(heroOf(a, 2).x)
+    expect(heroOf(server, 2).x).toBe(heroOf(a, 2).x)
+  })
+
+  it('spawns what lives on its machine too: there at once, once on every machine, under one number', async () => {
     await start()
     const g = await friend({ latency: 80 })
-    sim.run(300)
-    g.hold('right')
-    sim.run(300)
-    // The server pushes the hero down, while the guest keeps walking.
-    heroOf(server, 2).y += 20
-    const seen: number[] = []
-    for (let i = 0; i < 30; i++) {
-      sim.run(STEP)
-      seen.push(heroOf(g, 2).y)
-    }
-    g.hold()
-    sim.run(600)
-    expect(heroOf(g, 2).y).toBe(heroOf(server, 2).y)
-    expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
-    // It went there once the answer came, and stayed.
-    expect(new Set(seen).size).toBe(2)
-  })
-
-  it('holds over a bad connection: late, uneven, a fifth of the messages lost', async () => {
-    await start()
-    const g = await friend({ latency: 120, jitter: 60, loss: 0.2 })
-    sim.run(500)
-    const before = heroOf(server, 2).ran
-    // Each message of buttons this machine made, and how many held right.
-    let pressed = 0
-    let rights = 0
-    const press = g.view.press.bind(g.view)
-    g.view.press = (now) => {
-      press(now)
-      pressed++
-      const frames = (g.view as any).frames as { held: { buttons: string[] } }[]
-      if (frames[frames.length - 1].held.buttons.includes('right')) rights++
-    }
-    for (let i = 0; i < 180; i++) {
-      g.hold(...(i % 40 < 25 ? (['right'] as const) : (['down'] as const)))
-      sim.run(STEP)
-    }
-    g.hold()
-    sim.run(1500)
-    const theirs = heroOf(server, 2)
-    const copy = heroOf(g, 2)
-    expect([copy.x, copy.y]).toEqual([theirs.x, theirs.y])
-    // Each message carries the ones before it again: none of these was lost for good.
-    expect(rights).toBeGreaterThan(100)
-    expect(theirs.x).toBe(40 * 2 + 2 * rights)
-    expect(theirs.ran - before).toBeGreaterThanOrEqual(pressed - 30)
-  })
-
-  it('spawns at once what a press spawns, and lets the server\'s own take its place: never two, never none', async () => {
-    await start()
-    const g = await friend({ latency: 90 })
-    sim.run(300)
-    const Bullet = g.mod.actors!.bullet as any
-    expect(g.all(Bullet).length).toBe(0)
+    const other = await friend({ latency: 30 }, 9)
+    sim.run(400)
     g.hold('south')
-    sim.run(STEP * 2 + 1)
+    sim.run(STEP + 1)
     g.hold()
-    // There at once, on this machine only.
-    expect(g.all(Bullet).length).toBe(1)
-    expect(server.m.world.worldActors().filter((a) => a instanceof (server.mod.actors!.bullet as any)).length).toBe(0)
-    const counts = new Set<number>()
-    let lastX = (g.all(Bullet)[0] as any).x
-    let back = 0
-    for (let i = 0; i < 15; i++) {
+    // There at once on the machine that shot.
+    expect(all(g, 'bullet').length).toBe(1)
+    expect(all(server, 'bullet').length).toBe(0)
+    const order = g.m.world.trackOf(all(g, 'bullet')[0]).order
+    expect(order).toBeGreaterThanOrEqual(2e9)
+    let most = 0
+    let seen = 0
+    let seenByOther = 0
+    for (let i = 0; i < 40; i++) {
       sim.run(STEP)
-      counts.add(g.all(Bullet).length)
-      const x = (g.all(Bullet)[0] as any)?.x ?? lastX
-      if (x < lastX) back++
-      lastX = x
+      most = Math.max(most, all(g, 'bullet').length, all(server, 'bullet').length, all(other, 'bullet').length)
+      const theirs = all(server, 'bullet')[0]
+      if (theirs) {
+        seen++
+        expect(server.m.world.trackOf(theirs).order).toBe(order)
+        expect(server.m.world.trackOf(theirs).replica).toBe(true)
+      }
+      if (all(other, 'bullet').length) seenByOther++
     }
-    // One bullet all along, flying on, while the guess gave way to the server's.
-    expect([...counts]).toEqual([1])
-    expect(back).toBe(0)
+    expect(most).toBe(1)
+    expect(seen).toBeGreaterThan(10)
+    expect(seenByOther).toBeGreaterThan(10)
+    sim.run(600)
+    // It flew its 20 updates and removed itself: gone everywhere.
+    for (const m of [g, server, other]) expect(all(m, 'bullet').length).toBe(0)
     expect(heroOf(server, 2).shots).toBe(1)
-    sim.run(600)
-    expect(g.all(Bullet).length).toBe(0)
-    expect(heroOf(g, 2).shots).toBe(1)
+    expect(heroOf(other, 2).shots).toBe(1)
   })
 
-  it('plays what a press plays once, at once: the server does not send it back', async () => {
-    await start()
-    const g = await friend({ latency: 90 })
-    sim.run(300)
-    const beep = g.m.sounds.findSound('beep')!
-    const played = vi.spyOn(beep, 'sound').mockImplementation(() => {})
-    g.hold('south')
-    sim.run(STEP * 2 + 1)
-    g.hold()
-    expect(played).toHaveBeenCalledTimes(1)
-    sim.run(800)
-    expect(played).toHaveBeenCalledTimes(1)
-    // The server's own player heard it, from where the hero is.
-    expect(server.m.hearing.heardLog).toBeTypeOf('function')
-  })
-
-  it('puts back what a guess changed in the others when the server did not agree', async () => {
+  it('plays what it plays at once, once, and the others hear it too', async () => {
     await start()
     const g = await friend({ latency: 60 })
-    sim.run(300)
-    // The guest's own code changes a copy of something that is not theirs: gone at the next guess.
-    heroOf(g, 1).hp = 0
-    g.hold('east')
-    sim.run(STEP * 3)
-    g.hold()
-    expect(heroOf(g, 1).hp).toBe(3)
+    const other = await friend({ latency: 20 }, 9)
     sim.run(400)
-    expect(heroOf(g, 2).bag.coins).toBe(1)
-    expect(heroOf(server, 2).bag.coins).toBe(1)
+    const mine = vi.spyOn(g.m.sounds.findSound('beep')!, 'sound')
+    const theirs = vi.spyOn(other.m.sounds.findSound('beep')!, 'sound')
+    g.hold('south')
+    sim.run(STEP + 1)
+    g.hold()
+    expect(mine).toHaveBeenCalledTimes(1)
+    sim.run(800)
+    // Not sent back to the one who played it; the other player heard it once.
+    expect(mine).toHaveBeenCalledTimes(1)
+    expect(theirs).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes when the server removes it, and is gone on the server when its machine removes it', async () => {
+    await start()
+    const g = await friend({ latency: 50 })
+    sim.run(400)
+    const mine = heroOf(g, 2)
+    // The server takes it out (the round is over): their machine removes it.
+    heroOf(server, 2).remove()
+    sim.run(400)
+    expect(mine.removed).toBe(true)
+    expect(heroOf(g, 2)).toBeUndefined()
+    expect(heroOf(server, 2)).toBeUndefined()
+    // A new one for them, which their own script then removes: gone on the server too.
+    gameOf(server).add(server.m.players.playerNumbered(2))
+    sim.run(400)
+    const again = heroOf(g, 2)
+    expect(again).toBeTruthy()
+    expect(again).not.toBe(mine)
+    expect(heroOf(server, 2)).toBeTruthy()
+    g.m.phase.inPhase('update', () => again.remove())
+    sim.run(400)
+    expect(heroOf(server, 2)).toBeUndefined()
+    expect(heroOf(g, 2)).toBeUndefined()
+  })
+
+  it('takes out of a guest’s machine what the server removed of its spawns', async () => {
+    await start()
+    const g = await friend({ latency: 50 })
+    sim.run(400)
+    g.hold('south')
+    sim.run(STEP + 1)
+    g.hold()
+    sim.run(150)
+    const theirs = all(server, 'bullet')[0]
+    expect(theirs).toBeTruthy()
+    const mine = all(g, 'bullet')[0]
+    server.m.phase.inPhase('update', () => theirs.remove())
+    sim.run(200)
+    // Refused: removed on the machine it lived on, before its 20 updates, and not made again on the server.
+    expect(mine.removed).toBe(true)
+    expect(mine.life).toBeLessThan(20)
+    expect(all(server, 'bullet').length).toBe(0)
+  })
+})
+
+describe('a copy', () => {
+  it('cannot be changed: what tries is told to ask', async () => {
+    await start()
+    const g = await friend({ latency: 20 })
+    sim.run(300)
+    const copy = heroOf(g, 1)
+    const away = heroOf(server, 2)
+    const inUpdate = (m: Host | Guest, fn: () => void) => () => m.m.phase.inPhase('update', fn)
+    expect(inUpdate(g, () => copy.move(1, 0))).toThrow(/lives on the server: here it is a copy.*ask\(actor\)/)
+    expect(inUpdate(g, () => (copy.x = 5))).toThrow(/lives on the server/)
+    expect(inUpdate(g, () => copy.remove())).toThrow(/lives on the server/)
+    expect(inUpdate(g, () => copy.start(copy.play()))).toThrow(/lives on the server/)
+    expect(inUpdate(server, () => away.place(1, 2))).toThrow(/lives on player 2's machine/)
+    // A guest's machine spawns for its own player only, and does not start the game again.
+    expect(inUpdate(g, () => g.m.lucarne.spawn(g.mod.actors!.hero as any, { player: g.m.players.playerNumbered(1) } as any))).toThrow(/player 1 plays on another machine/)
+  })
+
+  it('shows what its machine says, whatever a script here wrote on it', async () => {
+    await start()
+    const g = await friend({ latency: 40 })
+    sim.run(300)
+    // A field written on a copy (no check can see it) is undone at the next snapshot shown.
+    heroOf(g, 1).hp = 99
+    sim.run(200)
+    expect(heroOf(g, 1).hp).toBe(3)
+  })
+})
+
+describe('asking', () => {
+  it('a thing that lives here is simply called, at once', async () => {
+    await start()
+    sim.run(100)
+    const hero = heroOf(server, 1)
+    let got: unknown = 'nothing'
+    server.m.phase.inPhase('update', () => {
+      const answer = server.m.lucarne.ask(hero).hurt(1, 5)
+      expect(hero.hp).toBe(2)
+      got = answer[Symbol.iterator]().next()
+    })
+    // Its answer is there without waiting.
+    expect(got).toEqual({ done: true, value: 2 })
+  })
+
+  it('the server asks a player’s actor, which deals with it on its machine', async () => {
+    await start()
+    const g = await friend({ latency: 70, jitter: 20, loss: 0.1 })
+    sim.run(500)
+    const x = heroOf(g, 2).x
+    const answers: unknown[] = []
+    const Asker = server.m.lucarne
+    class Probe extends Asker.Service {
+      *go(): any {
+        answers.push(yield* Asker.ask(heroOf(server, 2) as any).hurt(1, 30))
+        answers.push(yield* Asker.ask(heroOf(server, 2) as any).rest(20))
+      }
+    }
+    void Probe
+    // Asked from a script of the server's own service.
+    const game = gameOf(server)
+    server.m.phase.inPhase('update', () => game.start(Probe.prototype.go.call(game)))
+    sim.run(1500)
+    // Hurt and pushed where it lives, once (whatever the line lost); the answers came back.
+    expect(heroOf(g, 2).hp).toBe(2)
+    expect(heroOf(g, 2).x).toBe(x + 30)
+    expect(heroOf(server, 2).hp).toBe(2)
+    expect(heroOf(server, 2).x).toBe(x + 30)
+    expect(answers).toEqual([2, 'rested'])
+  })
+
+  it('a player’s actor asks the server’s, and waits for the answer', async () => {
+    await start()
+    const g = await friend({ latency: 60, loss: 0.1 })
+    sim.run(400)
+    g.hold('north')
+    sim.run(STEP + 1)
+    g.hold()
+    const ran = heroOf(g, 2).ran
+    sim.run(60)
+    // Its script waits for the answer meanwhile.
+    expect(heroOf(g, 2).ran).toBe(ran)
+    sim.run(800)
+    expect(gameOf(server).score).toBe(2)
+    expect(heroOf(g, 2).asked).toEqual([2])
+    expect(heroOf(g, 2).ran).toBeGreaterThan(ran + 10)
+    // The bullet of a guest's machine hits the server's monster: it asks, the monster counts.
+    const Monster = server.mod.actors!.monster as any
+    const m = server.m.lucarne.spawn(Monster, { x: heroOf(g, 2).x + 30, y: heroOf(g, 2).y, pace: 0 } as any) as any
+    sim.run(300)
+    g.hold('south')
+    sim.run(STEP + 1)
+    g.hold()
+    sim.run(800)
+    expect(m.hits).toBe(1)
+    expect(m.y).toBe(heroOf(g, 2).y + 3)
+    expect(all(g, 'bullet').length).toBe(0)
+    expect(all(g, 'monster')[0].hits).toBe(1)
+  })
+
+  it('a player’s actor asks another player’s: the server passes it on, and the answer back', async () => {
+    await start()
+    const a = await friend({ latency: 40 })
+    const b = await friend({ latency: 90, jitter: 20 }, 9)
+    sim.run(500)
+    const answers: unknown[] = []
+    const lu = a.m.lucarne
+    const mine = heroOf(a, 2)
+    const theirs = heroOf(a, 3)
+    a.m.phase.inPhase('update', () =>
+      mine.start(
+        (function* (): any {
+          answers.push(yield* lu.ask(theirs).hurt(2, -7))
+        })(),
+      ),
+    )
+    const x = heroOf(b, 3).x
+    sim.run(1200)
+    expect(answers).toEqual([1])
+    expect(heroOf(b, 3).hp).toBe(1)
+    expect(heroOf(b, 3).x).toBe(x - 7)
+    expect(heroOf(a, 3).hp).toBe(1)
+    expect(heroOf(server, 3).hp).toBe(1)
+  })
+
+  it('carries actors, each found again on the machine asked, and in its answer', async () => {
+    await start()
+    const g = await friend({ latency: 40 })
+    sim.run(400)
+    const answers: unknown[][] = []
+    const lu = g.m.lucarne
+    const mine = heroOf(g, 2)
+    g.m.phase.inPhase('update', () =>
+      mine.start(
+        (function* (): any {
+          answers.push((yield* lu.ask(gameOf(g)).between(mine, heroOf(g, 1))) as unknown[])
+        })(),
+      ),
+    )
+    sim.run(600)
+    // Its own hero and the copy of the server's, there and back.
+    expect(answers).toEqual([[heroOf(g, 1), mine, 2, 1]])
+    expect(answers[0][0]).toBe(heroOf(g, 1))
+    expect(answers[0][1]).toBe(mine)
+    // One the server spawned itself, and one this machine spawned.
+    const monster = server.m.lucarne.spawn(server.mod.actors!.monster as any, { x: 10, y: 20, pace: 0 } as any)
+    sim.run(300)
+    g.hold('south')
+    sim.run(STEP + 1)
+    g.hold()
+    sim.run(100)
+    const got: unknown[][] = []
+    g.m.phase.inPhase('update', () =>
+      mine.start(
+        (function* (): any {
+          got.push((yield* lu.ask(gameOf(g)).between(all(g, 'monster')[0], all(g, 'bullet')[0])) as unknown[])
+        })(),
+      ),
+    )
+    const bullet = all(g, 'bullet')[0]
+    sim.run(150)
+    expect(bullet).toBeTruthy()
+    expect(got[0].slice(0, 2)).toEqual([bullet, all(g, 'monster')[0]])
+    void monster
+  })
+
+  it('refuses what is not a method of the game, and what cannot be sent', async () => {
+    await start()
+    const g = await friend({ latency: 20 })
+    sim.run(300)
+    const lu = g.m.lucarne
+    const copy = heroOf(g, 1)
+    const inUpdate = (fn: () => void) => () => g.m.phase.inPhase('update', fn)
+    expect(inUpdate(() => (lu.ask(copy) as any).nothing())).toThrow(/has no method nothing\(\) of its own/)
+    expect(inUpdate(() => (lu.ask(copy) as any).move(1, 1))).toThrow(/has no method move\(\) of its own/)
+    expect(inUpdate(() => (lu.ask(copy) as any).hp)).toThrow(/has no method hp\(\)/)
+    expect(inUpdate(() => (lu.ask(copy) as any).hurt(() => 1, 0))).toThrow(/cannot be sent to another machine/)
+  })
+
+  it('answers nothing for what is gone, and when the player asked has left', async () => {
+    await start()
+    const g = await friend({ latency: 50 })
+    sim.run(400)
+    const answers: unknown[] = []
+    const lu = server.m.lucarne
+    const game = gameOf(server)
+    const away = heroOf(server, 2)
+    server.m.phase.inPhase('update', () =>
+      game.start(
+        (function* (): any {
+          answers.push(yield* lu.ask(away).rest(600))
+          answers.push('after')
+        })(),
+      ),
+    )
+    sim.run(300)
+    expect(answers).toEqual([])
+    g.leave()
+    sim.run(300)
+    expect(answers).toEqual([undefined, 'after'])
   })
 })
 
@@ -217,19 +457,28 @@ describe('what the latest snapshot names', () => {
     // Another player joins: the service's map names their hero in the latest snapshot, a moment
     // before the snapshot shown for the others has that hero.
     const holes: number[] = []
-    const Game = a.mod.services!.game as any
     const show = a.view.show.bind(a.view)
     a.view.show = (now, period) => {
       const alpha = show(now, period)
-      const heroes = (a.m.services.use(Game) as any).heroes as Map<number, unknown>
-      for (const [n, h] of heroes) if (h === null || h === undefined) holes.push(n)
+      for (const [n, h] of gameOf(a).heroes as Map<number, unknown>) if (h === null || h === undefined) holes.push(n)
       return alpha
     }
     const b = await friend({ latency: 60 }, 9)
+    // And for the one who joins: their own hero, built on their machine, is in the map from the first frame.
+    const mine: unknown[] = []
+    const showB = b.view.show.bind(b.view)
+    b.view.show = (now, period) => {
+      const alpha = showB(now, period)
+      const heroes = gameOf(b).heroes as Map<number, unknown>
+      if (heroes.has(3)) mine.push(heroes.get(3))
+      return alpha
+    }
     sim.run(500)
+    expect(mine.length).toBeGreaterThan(10)
+    expect(mine.every((h) => h === heroOf(b, 3))).toBe(true)
     expect(holes).toEqual([])
-    expect((a.m.services.use(Game) as any).heroes.get(3)).toBe(heroOf(a, 3))
-    expect(a.all(a.mod.actors!.hero as any).length).toBe(3)
+    expect(gameOf(a).heroes.get(3)).toBe(heroOf(a, 3))
+    expect(all(a, 'hero').length).toBe(3)
     void b
   })
 })
@@ -254,79 +503,25 @@ describe('the others', () => {
     sim.run(500)
     expect(heroOf(g, 1).x).toBe(heroOf(server, 1).x)
   })
-
-  it('are hit where the player saw them when they pressed', async () => {
-    await start()
-    // A monster walks past, fast; the guest shoots when it is right in front on their screen.
-    const Monster = server.mod.actors!.monster as any
-    const monster = server.m.lucarne.spawn(Monster, { x: 0, y: 62, pace: 3 }) as any
-    const g = await friend({ latency: 120 })
-    sim.run(200)
-    const copyOf = () => g.all(g.mod.actors!.monster as any)[0] as any
-    for (let i = 0; i < 200 && copyOf().x < heroOf(g, 2).x + 8; i++) sim.run(STEP)
-    // On the server it is far past by now: a bullet flying from the hero would never reach it.
-    expect(monster.x - copyOf().x).toBeGreaterThan(20)
-    g.hold('south')
-    sim.run(STEP * 2 + 1)
-    g.hold()
-    sim.run(700)
-    expect(monster.hits).toBe(1)
-  })
-
-  it('are pushed from where they are, not from where the player saw them', async () => {
-    await start()
-    const Monster = server.mod.actors!.monster as any
-    const monster = server.m.lucarne.spawn(Monster, { x: 0, y: 62, pace: 3 }) as any
-    const g = await friend({ latency: 100 })
-    sim.run(200)
-    const copyOf = () => g.all(g.mod.actors!.monster as any)[0] as any
-    for (let i = 0; i < 200 && copyOf().x < heroOf(g, 2).x + 8; i++) sim.run(STEP)
-    g.hold('south')
-    sim.run(STEP * 2 + 1)
-    g.hold()
-    // The hit pushes it down; it walks on to the right all the while, and is never taken back.
-    let back = 0
-    let last = monster.x
-    for (let i = 0; i < 40; i++) {
-      sim.run(STEP)
-      if (monster.x < last) back++
-      last = monster.x
-    }
-    expect(monster.hits).toBe(1)
-    expect(monster.y).toBe(65)
-    expect(back).toBe(0)
-    sim.run(500)
-    expect(copyOf().y).toBe(65)
-  })
 })
 
 describe('the server', () => {
-  it('runs each player\'s buttons once per update of time: a machine sending faster gains nothing', async () => {
-    await start()
-    const g = await friend({ latency: 20 })
-    sim.run(300)
-    const hero = heroOf(server, 2)
-    const from = hero.ran
-    // Twice as many messages of buttons as there are updates.
-    g.hold('right')
-    for (let i = 0; i < 120; i++) {
-      sim.run(STEP)
-      g.view.press(sim.now)
-    }
-    expect(hero.ran - from).toBeLessThanOrEqual(120 + 35)
-  })
-
-  it('takes a player out when they leave, and their copies with them', async () => {
+  it('takes a player out when they leave, and what lived on their machine with them', async () => {
     await start()
     const a = await friend({ latency: 20 })
     const b = await friend({ latency: 40 }, 9)
     sim.run(300)
     expect(b.m.players.players.map((p) => p.number)).toEqual([1, 2, 3])
+    a.hold('south')
+    sim.run(STEP * 3)
     a.leave()
     sim.run(300)
     expect(server.m.players.players.map((p) => p.number)).toEqual([1, 3])
     expect(b.m.players.players.map((p) => p.number)).toEqual([1, 3])
+    expect(heroOf(server, 2)).toBeUndefined()
     expect(heroOf(b, 2)).toBeUndefined()
+    expect(all(server, 'bullet').length).toBe(0)
+    expect(all(b, 'bullet').length).toBe(0)
     expect(a.ended).toBe('closed')
   })
 
@@ -351,8 +546,24 @@ describe('the server', () => {
     sim.run(300)
     expect(server.m.players.players.map((p) => p.number)).toEqual([2])
     const c = await friend({ latency: 30 }, 3)
-    sim.run(200)
+    sim.run(300)
     expect(c.number).toBe(1)
+    // Their hero is a new one, and theirs: nothing of the player before is left under the number.
+    expect(heroOf(c, 1).ran).toBeLessThan(40)
+    expect(server.m.world.trackOf(heroOf(server, 1)).lives).toBe(1)
+  })
+
+  it('reads every player’s buttons, for its own scripts (the game’s menus)', async () => {
+    await start()
+    const g = await friend({ latency: 40 })
+    sim.run(300)
+    g.hold('left', 'east')
+    sim.run(200)
+    const input = server.m.players.playerNumbered(2)!.input
+    expect([input.x, input.down('east')]).toEqual([-1, true])
+    g.hold()
+    sim.run(200)
+    expect([input.x, input.down('east')]).toEqual([0, false])
   })
 
   it('sends little: nothing for what stays as it is, a few bytes for what moves', async () => {
@@ -362,14 +573,176 @@ describe('the server', () => {
     sim.run(500)
     const sent = g.serverLine.sent
     const bytes = g.serverLine.bytes
+    const up = g.line.sent
+    const upBytes = g.line.bytes
     sim.run(1000)
-    // 40 actors on screen, none moving: only the two heroes' counter and random number, not their fields again.
+    // 40 actors on screen, none moving: only the heroes' counter and random number, not their fields again.
     expect((g.serverLine.bytes - bytes) / (g.serverLine.sent - sent)).toBeLessThan(150)
+    // And from the guest: its buttons, and the little that changed of its hero.
+    expect((g.line.bytes - upBytes) / (g.line.sent - up)).toBeLessThan(150)
     server.hold('right')
     const sent2 = g.serverLine.sent
     const bytes2 = g.serverLine.bytes
     sim.run(1000)
     expect((g.serverLine.bytes - bytes2) / (g.serverLine.sent - sent2)).toBeLessThan(180)
+  })
+
+  it('starts again with the game: a new world, the same players, their actors anew on their machines', async () => {
+    await start()
+    const g = await friend({ latency: 70, jitter: 20, loss: 0.1 })
+    sim.run(300)
+    g.hold('right')
+    sim.run(500)
+    expect(heroOf(g, 2).x).toBeGreaterThan(100)
+    const old = heroOf(g, 2)
+    gameOf(server).again = true
+    sim.run(100)
+    await server.restarted()
+    sim.run(800)
+    g.hold()
+    sim.run(800)
+    expect(heroOf(server, 2)).toBeTruthy()
+    expect(heroOf(g, 2)).not.toBe(old)
+    expect(old.removed).toBe(true)
+    expect([heroOf(g, 2).x, heroOf(g, 2).y]).toEqual([heroOf(server, 2).x, heroOf(server, 2).y])
+    expect(all(g, 'hero').length).toBe(2)
+    // It runs again, from the start.
+    expect(heroOf(g, 2).ran).toBeGreaterThan(20)
+    expect(heroOf(g, 2).ran).toBeLessThan(110)
+  })
+
+  it('holds still what is a player’s while their machine says nothing, and goes on when it is back', async () => {
+    await start()
+    const g = await friend({ latency: 30 })
+    sim.run(300)
+    g.hold('right')
+    sim.run(300)
+    // Their page is hidden: nothing comes any more.
+    const press = g.view.press
+    g.view.press = () => {}
+    sim.run(400)
+    const x = heroOf(server, 2).x
+    expect(server.m.players.playerNumbered(2)!.input.down('right')).toBe(false)
+    sim.run(400)
+    expect(heroOf(server, 2).x).toBe(x)
+    g.view.press = press
+    sim.run(500)
+    expect(heroOf(server, 2).x).toBeGreaterThan(x + 30)
+    g.hold()
+    sim.run(500)
+    expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
+  })
+})
+
+describe('what a guest sends', () => {
+  it('never sets what lives on the server, or on another player’s machine', async () => {
+    await start()
+    const g = await friend({ latency: 10 })
+    const other = await friend({ latency: 10 }, 9)
+    sim.run(300)
+    const Monster = server.mod.actors!.monster as any
+    const monster = server.m.lucarne.spawn(Monster, { x: 10, y: 20, pace: 0 } as any) as any
+    const o = (a: unknown) => server.m.world.trackOf(a as any).order
+    const kind = (lives: number) => JSON.stringify(['hero', null, 0, 0, 2, lives])
+    // A changed client: it says the monster, the server's hero and the other guest's are its own.
+    const parts: [string, string][] = []
+    for (const a of [monster, heroOf(server, 1), heroOf(server, 3)]) parts.push([`k${o(a)}`, kind(2)], [`a${o(a)}`, '[500,500,0,1]'], [`s${o(a)}`, '{"hp":-5,"hits":99}'])
+    // And it names actors in the server's own range, and in another player's.
+    parts.push(['k77', kind(2)], ['a77', '[1,1,0,1]'], ['s77', '{}'], [`k${3e9 + 5}`, kind(3)], [`a${3e9 + 5}`, '[1,1,0,1]'], [`s${3e9 + 5}`, '{}'])
+    const count = server.m.world.worldActors().length
+    for (let i = 0; i < 30; i++) {
+      g.line.sendPlay(JSON.stringify({ t: 'in', n: 5000 + i, f: [[0]], ack: -1, o: { s: parts }, ob: -1 }))
+      sim.run(STEP)
+    }
+    sim.run(300)
+    expect([monster.x, monster.y, monster.hits]).toEqual([10, 20, 0])
+    expect(heroOf(server, 1).hp).toBe(3)
+    expect(heroOf(server, 3).hp).toBe(3)
+    expect(heroOf(server, 3).x).toBe(heroOf(other, 3).x)
+    expect(server.m.world.worldActors().filter((a) => !a.removed).length).toBe(count)
+  })
+
+  it('is taken without stopping, whatever it is', async () => {
+    await start()
+    const g = await friend({ latency: 10 })
+    sim.run(200)
+    const texts = [
+      '{"t":"in"}',
+      '{"t":"in","n":1e9,"f":[[4095,[[1,"x",2,1],[1e99,5,5,1]]]],"d":99,"k":7,"ack":"x"}',
+      '{"t":"in","n":-5,"f":"no","ack":1e9}',
+      '{"t":"in","n":3.5,"f":[null,[],{}],"ack":-1}',
+      '{"t":"snap"}',
+      '{"t":"in","n":9000,"f":[[0]],"o":{"s":[["k2000000001","nonsense"],["a2000000001","{"],["s2000000001","[]"],["kx","[]"],["k-1","[1]"]],"d":"no"},"ob":-1}',
+      '{"t":"in","n":9001,"f":[[0]],"o":{"s":[["k2000000002","[\\"nobody\\",null,0,0,0,2]"],["k2000000003","[\\"hero\\",null,\\"x\\",[1],9,2]"],["a2000000003","[null,\\"y\\"]"],["s2000000003","{\\"bag\\":{\\"$\\":\\"c\\",\\"c\\":\\"Nope\\",\\"v\\":7}}"]]},"ob":-1}',
+      '{"t":"in","n":9002,"f":[[0]],"o":"x","ob":"y","e":[[1,["a","x"]],[2,["a",1,"{","hurt","[]"]],[3,["a",2,"{\\"$\\":\\"a\\",\\"o\\":0}","constructor","[]"]],[4,["a",3,"{\\"$\\":\\"a\\",\\"o\\":0}","hurt","not json"]],[5,["r",99,"{"]],[6,["s","nope",[1,2],0]],[7,["s","beep","x",77]],[8,"x"],[9,["zz"]]],"ea":"q"}',
+    ]
+    for (const text of texts) {
+      g.line.sendPlay(text)
+      sim.run(STEP * 3)
+    }
+    sim.run(300)
+    expect(server.m.players.players.length).toBe(2)
+    expect(heroOf(server, 2)).toBeTruthy()
+    // What it asked of the server's hero by no method of the game's was not run.
+    expect(heroOf(server, 1).hp).toBe(3)
+    expect(server.ran.updates).toBeGreaterThan(20)
+  })
+
+  it('that is not a message at all, or a flood of them, is played through', async () => {
+    await start()
+    const g = await friend({ latency: 10 })
+    const other = await friend({ latency: 10 }, 9)
+    sim.run(200)
+    other.hold('right')
+    const updates = server.ran.updates
+    for (const text of ['', 'null', '[]', '7', '"in"', '{', '{"t":"hello"}', 'x'.repeat(100000), '{"t":"in","n":5,"f":[[1]],"ack":"__proto__"}']) {
+      g.line.sendPlay(text)
+      g.line.sendControl(text)
+    }
+    // Ten thousand messages in a second: each a press of every button, numbered far ahead.
+    for (let i = 0; i < 100; i++) {
+      for (let k = 0; k < 100; k++) g.line.sendPlay(JSON.stringify({ t: 'in', n: 1e6 + i * 100 + k, f: [[4095], [4095], [4095]], ack: -1 }))
+      sim.run(10)
+    }
+    sim.run(300)
+    // The server ran its updates on time, the flooder is one player like another, and the other plays on.
+    expect(server.ran.updates - updates).toBe(Math.round(1300 / STEP))
+    expect(server.m.players.players.length).toBe(3)
+    other.hold()
+    sim.run(500)
+    expect(heroOf(other, 3).x).toBe(heroOf(server, 3).x)
+    expect(heroOf(server, 3).x).toBeGreaterThan(40 * 3 + 100)
+  })
+
+  it('tells it no more of the others than it needs: their ids stay with the server', async () => {
+    await start()
+    const g = await friend({ latency: 10 })
+    const other = await friend({ latency: 10 }, 9)
+    sim.run(300)
+    const real = server.m.players.players.map((p: any) => p.id)
+    const shown = g.m.players.players.map((p: any) => p.id)
+    expect(shown.length).toBe(3)
+    for (const [i, id] of shown.entries()) if (i !== 1) expect(real).not.toContain(id)
+    // The same name on every machine, and the same from one moment to the next.
+    expect(other.m.players.players[0].id).toBe(shown[0])
+  })
+
+  it('cannot confirm a snapshot that was never sent', async () => {
+    await start()
+    const g = await friend({ latency: 10 })
+    sim.run(300)
+    let whole = 0
+    const control = g.serverLine.sendControl
+    g.serverLine.sendControl = (text) => {
+      whole++
+      control(text)
+    }
+    // "I have snapshot one billion": believed, every next snapshot would be a whole one.
+    for (let i = 0; i < 60; i++) {
+      g.line.sendPlay(JSON.stringify({ t: 'in', n: 1000 + i, f: [[0]], ack: 1e9 }))
+      sim.run(STEP)
+    }
+    expect(whole).toBe(0)
   })
 })
 
@@ -400,294 +773,49 @@ describe('a difference between two snapshots', () => {
   })
 })
 
-describe('a line that comes in bursts', () => {
-  it('is kept more of in hand: the others see that player move evenly again', async () => {
-    await start()
-    const g = await friend({ latency: 30, jitter: 45 })
-    sim.run(300)
-    g.hold('right')
-    const hero = heroOf(server, 2)
-    /** The updates in which the server's hero stood still, or ran more than once, out of `n`. */
-    const uneven = (n: number) => {
-      let bad = 0
-      for (let i = 0; i < n; i++) {
-        const ran = hero.ran
-        sim.run(STEP)
-        if (hero.ran - ran !== 1) bad++
-      }
-      return bad
-    }
-    // The server learns the line in its first seconds.
-    sim.run(3000)
-    // With one message in hand, a quarter of the updates would find none, or run two.
-    expect(uneven(600) / 600).toBeLessThan(0.04)
-    // And it costs the player nothing: their own hero is where their presses put it, at once.
-    expect(heroOf(g, 2).x).toBeGreaterThan(hero.x)
-  })
-
-  it('goes back to one in hand when the line is steady again', async () => {
-    await start()
-    const g = await friend({ latency: 30 })
-    sim.run(300)
-    g.hold('right')
-    sim.run(4000)
-    // Steady: the server's hero is one message behind the guest's last, and the way there.
-    expect(g.view.ahead).toBeLessThanOrEqual(6)
-  })
-})
-
-describe('a line that stops for a moment', () => {
-  it('is caught up when it moves again, and the guess was right all along', async () => {
-    await start()
-    const g = await friend({ latency: 40, stalls: [1000, 180] })
-    sim.run(500)
-    g.hold('right')
-    let jumps = 0
-    let last = heroOf(g, 2).x
-    for (let i = 0; i < 300; i++) {
-      sim.run(STEP)
-      const x = heroOf(g, 2).x
-      // The player's own hero walks on through every stop: two pixels an update, never back.
-      if (x - last < 0 || x - last > 4) jumps++
-      last = x
-    }
-    g.hold()
-    sim.run(1500)
-    expect(jumps).toBe(0)
-    expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
-  })
-
-  it('for longer than a player may be silent leaves nothing behind: their buttons are not late for seconds', async () => {
-    await start()
-    const steady = await friend({ latency: 30 })
-    const g = await friend({ latency: 30, stalls: [6000, 400] }, 9)
-    sim.run(300)
-    steady.hold('right')
-    g.hold('right')
-    const ahead: number[] = []
-    for (let i = 0; i < 360; i++) {
-      sim.run(STEP)
-      ahead.push(g.view.ahead)
-    }
-    // Most of the time (between two stalls) it shows its hero as far ahead as a steady line does.
-    const usual = [...ahead].sort((a, b) => a - b)[Math.floor(ahead.length / 2)]
-    expect(usual).toBeLessThanOrEqual(steady.view.ahead + 2)
-    steady.hold()
-    g.hold()
-    sim.run(1500)
-    expect(heroOf(g, 3).x).toBe(heroOf(server, 3).x)
-  })
-
-  it('takes every message twice as well as once', async () => {
-    await start()
-    const g = await friend({ latency: 30, jitter: 30, twice: 0.5 })
-    sim.run(300)
-    const from = heroOf(server, 2).ran
-    g.hold('right', 'south')
-    sim.run(100)
-    g.hold('right')
-    sim.run(900)
-    g.hold()
-    sim.run(800)
-    expect(heroOf(server, 2).shots).toBe(1)
-    expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
-    expect(heroOf(server, 2).ran - from).toBeLessThanOrEqual(Math.round(1800 / STEP) + 2)
-  })
-})
-
 describe('many players on bad connections', () => {
-  it('all end up with the server\'s world, whatever the line', async () => {
+  it('all end up with the same world, whatever the line', async () => {
     await start()
     const lines = [{ latency: 15 }, { latency: 80, jitter: 40, loss: 0.05 }, { latency: 200, jitter: 80, loss: 0.3 }, { latency: 40, jitter: 150, loss: 0.1 }]
-    const all: Guest[] = []
-    for (const [i, line] of lines.entries()) all.push(await friend(line, 3 + i * 3))
+    const guests: Guest[] = []
+    for (const [i, line] of lines.entries()) guests.push(await friend(line, 3 + i * 3))
     const Monster = server.mod.actors!.monster as any
-    server.m.lucarne.spawn(Monster, { x: 10, y: 20, pace: 1 } as any)
+    const monster = server.m.lucarne.spawn(Monster, { x: 10, y: 20, pace: 1 } as any) as any
     const moves: ('left' | 'right' | 'up' | 'down' | 'south')[][] = [['right'], ['down', 'south'], ['left'], ['up'], [], ['right', 'south']]
     for (let i = 0; i < 300; i++) {
-      for (const [n, g] of all.entries()) g.hold(...moves[(Math.floor(i / 12) + n) % moves.length])
+      for (const [n, g] of guests.entries()) g.hold(...moves[(Math.floor(i / 12) + n) % moves.length])
       server.hold(...moves[Math.floor(i / 20) % moves.length])
       sim.run(STEP)
     }
-    for (const g of all) g.hold()
+    for (const g of guests) g.hold()
     server.hold()
-    sim.run(2500)
-    const places = (m: Host | Guest) => {
-      const Hero = m.mod.actors!.hero as any
-      return (m.m.world.worldActors().filter((a) => a instanceof Hero && !a.removed) as any[]).map((h) => [h.player.number, h.x, h.y, h.shots]).sort((a, b) => a[0] - b[0])
-    }
+    sim.run(3000)
+    const places = (m: Host | Guest) => all(m, 'hero').map((h) => [h.player.number, h.x, h.y, h.shots, h.hp]).sort((a, b) => a[0] - b[0])
     const truth = places(server)
     expect(truth.length).toBe(5)
-    for (const g of all) expect(places(g)).toEqual(truth)
-    // Everyone shot, and every shot was the server's to count.
+    for (const g of guests) expect(places(g)).toEqual(truth)
     expect(truth.every((h) => h[3] > 0)).toBe(true)
-    // No bullet left behind on any machine (a guess the server never confirmed is taken away).
-    for (const g of all) expect(g.all(g.mod.actors!.bullet as any).length).toBe(0)
+    // No bullet left behind on any machine, and everyone agrees on the monster.
+    for (const m of [server, ...guests]) expect(all(m, 'bullet').length).toBe(0)
+    for (const g of guests) for (const m of all(g, 'monster')) expect([m.x, m.hits]).toEqual([monster.x, monster.hits])
   })
 
-  it('starts again with the server: a new world, the same players', async () => {
+  it('take every message twice as well as once', async () => {
     await start()
-    const g = await friend({ latency: 70, jitter: 20, loss: 0.1 })
-    sim.run(300)
-    g.hold('right')
-    sim.run(500)
-    expect(heroOf(g, 2).x).toBeGreaterThan(100)
-    const old = heroOf(g, 2)
-    ;(server.m.services.use(server.mod.services!.game as any) as any).again = true
-    sim.run(100)
-    await server.restarted()
-    sim.run(800)
-    g.hold()
-    sim.run(800)
-    expect(heroOf(server, 2)).toBeTruthy()
-    expect(heroOf(g, 2)).not.toBe(old)
-    expect([heroOf(g, 2).x, heroOf(g, 2).y]).toEqual([heroOf(server, 2).x, heroOf(server, 2).y])
-    expect(g.all(g.mod.actors!.hero as any).length).toBe(2)
-  })
-
-  it('lets go of the buttons of a player gone quiet, and takes them back', async () => {
-    await start()
-    const g = await friend({ latency: 30 })
-    sim.run(300)
-    g.hold('right')
-    sim.run(300)
-    // Their page is hidden: nothing comes any more.
-    const press = g.view.press
-    g.view.press = () => {}
+    const g = await friend({ latency: 60, jitter: 30, twice: 0.5, loss: 0.1 })
     sim.run(400)
-    const x = heroOf(server, 2).x
-    expect(server.m.players.playerNumbered(2)!.input.down('right')).toBe(false)
-    sim.run(400)
-    expect(heroOf(server, 2).x).toBe(x)
-    g.view.press = press
-    sim.run(500)
-    expect(heroOf(server, 2).x).toBeGreaterThan(x + 30)
-    g.hold()
-    sim.run(500)
-    expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
-  })
-
-  it('takes anything a guest sends without stopping', async () => {
-    await start()
-    const g = await friend({ latency: 10 })
-    sim.run(200)
-    for (const text of ['{"t":"in"}', '{"t":"in","n":1e9,"f":[[4095,[[1,"x",2,1],[1e99,5,5,1]]]],"d":99,"k":7,"ack":"x","sh":"y"}', '{"t":"in","n":-5,"f":"no","ack":1e9}', '{"t":"in","n":3.5,"f":[null,[],{}],"ack":-1}', '{"t":"snap"}']) g.line.sendPlay(text)
-    sim.run(300)
-    expect(server.m.players.players.length).toBe(2)
-    expect(heroOf(server, 2)).toBeTruthy()
-  })
-
-  it('takes what is not a message at all, and a flood of them, and plays on', async () => {
-    await start()
-    const g = await friend({ latency: 10 })
-    const other = await friend({ latency: 10 }, 9)
-    sim.run(200)
-    other.hold('right')
-    const updates = server.ran.updates
-    for (const text of ['', 'null', '[]', '7', '"in"', '{', '{"t":"hello"}', 'x'.repeat(100000), '{"t":"in","n":5,"f":[[1]],"ack":"__proto__"}']) {
-      g.line.sendPlay(text)
-      g.line.sendControl(text)
-    }
-    // Ten thousand messages in a second: each a press of every button, numbered far ahead.
-    for (let i = 0; i < 100; i++) {
-      for (let k = 0; k < 100; k++) g.line.sendPlay(JSON.stringify({ t: 'in', n: 1e6 + i * 100 + k, f: [[4095], [4095], [4095]], ack: -1 }))
-      sim.run(10)
-    }
-    sim.run(300)
-    // The server ran its updates on time, the flooder is one player like another, and the other plays on.
-    expect(server.ran.updates - updates).toBe(Math.round(1300 / STEP))
-    expect(server.m.players.players.length).toBe(3)
-    expect(heroOf(server, 2).ran - 0).toBeLessThanOrEqual(server.ran.updates + 35)
-    other.hold()
-    sim.run(500)
-    expect(heroOf(other, 3).x).toBe(heroOf(server, 3).x)
-    expect(heroOf(server, 3).x).toBeGreaterThan(40 * 3 + 100)
-  })
-
-  it('counts the buttons it runs itself: a guest that numbers them as it likes does not choose its luck', async () => {
-    // The same game twice: the guest numbers its messages one after the other, then with gaps.
-    const lucks: number[][] = []
-    for (const numbers of [[1e6, 1e6 + 1, 1e6 + 2, 1e6 + 3], [1e6, 1e6 + 7, 1e6 + 19, 1e6 + 50]]) {
-      await start()
-      const g = await friend({ latency: 10 })
-      sim.run(300)
-      g.view.press = () => {}
-      sim.run(400)
-      const seen: number[] = []
-      for (const n of numbers) {
-        g.line.sendPlay(JSON.stringify({ t: 'in', n, f: [[0]], ack: -1 }))
-        sim.run(STEP * 3)
-        seen.push(heroOf(server, 2).luck)
-      }
-      lucks.push(seen)
-      on.end()
-    }
-    expect(new Set(lucks[0]).size).toBe(4)
-    expect(lucks[1]).toEqual(lucks[0])
-  })
-
-  it('is not held up by a guest that says the same thing over and over: what is theirs plays on', async () => {
-    await start()
-    const g = await friend({ latency: 10 })
-    sim.run(300)
-    g.hold('south')
-    sim.run(STEP * 3)
-    g.hold()
-    // From now on, only an old message again and again: alive, and saying nothing.
-    g.view.press = () => {}
-    const Bullet = server.mod.actors!.bullet as any
-    for (let i = 0; i < 60; i++) {
-      g.line.sendPlay(JSON.stringify({ t: 'in', n: 1, f: [[0]], ack: -1 }))
-      sim.run(STEP)
-    }
-    // The bullet did not hang in the air.
-    expect(server.m.world.worldActors().filter((a: any) => a instanceof Bullet && !a.removed).length).toBe(0)
-    expect(server.m.players.players.length).toBe(2)
-  })
-
-  it('tells no guest who the others are to it: their ids stay with the server', async () => {
-    await start()
-    const g = await friend({ latency: 10 })
-    const other = await friend({ latency: 10 }, 9)
-    sim.run(300)
-    const real = server.m.players.players.map((p: any) => p.id)
-    const shown = g.m.players.players.map((p: any) => p.id)
-    expect(shown.length).toBe(3)
-    for (const [i, id] of shown.entries()) if (i !== 1) expect(real).not.toContain(id)
-    // The same name on every machine, and the same from one moment to the next.
-    expect(other.m.players.players[0].id).toBe(shown[0])
-  })
-
-  it('believes no guest about what it has: a snapshot never sent cannot be confirmed', async () => {
-    await start()
-    const g = await friend({ latency: 10 })
-    sim.run(300)
-    let whole = 0
-    const control = g.serverLine.sendControl
-    g.serverLine.sendControl = (text) => {
-      whole++
-      control(text)
-    }
-    // "I have snapshot one billion": believed, every next snapshot would be a whole one.
-    for (let i = 0; i < 60; i++) {
-      g.line.sendPlay(JSON.stringify({ t: 'in', n: 1000 + i, f: [[0]], ack: 1e9 }))
-      sim.run(STEP)
-    }
-    expect(whole).toBe(0)
-  })
-})
-
-describe('a guest', () => {
-  it('passes over what is not a snapshot', async () => {
-    await start()
-    const g = await friend({ latency: 10 })
-    sim.run(200)
+    g.hold('right', 'south')
+    sim.run(STEP + 1)
     g.hold('right')
-    for (const text of ['', 'null', '{', '7', '{"t":"snap"}', '{"t":"snap","u":"x","b":-1,"k":0,"e":0,"i":0,"d":{}}', '{"t":"snap","u":1e9,"b":123456,"k":0,"e":0,"i":0,"d":{"s":"no"}}']) g.serverLine.sendPlay(text)
     sim.run(500)
+    g.hold('north')
+    sim.run(STEP + 1)
     g.hold()
-    sim.run(500)
-    expect(g.ended).toBe(null)
+    sim.run(1500)
+    // One shot, one question, one answer: nothing ran twice.
+    expect(heroOf(server, 2).shots).toBe(1)
+    expect(gameOf(server).score).toBe(2)
+    expect(heroOf(g, 2).asked).toEqual([2])
     expect(heroOf(g, 2).x).toBe(heroOf(server, 2).x)
   })
 })

@@ -596,24 +596,6 @@ export declare class Actor {
   constructor();
   /** Called once, in the world, when its values are set. Scripts start here. */
   create?(): void;
-  /**
-   * What its player does with it, every update: called with their buttons while `player` is
-   * set (and the actor is not frozen), before the scripts wake.
-   *
-   *   control(input: Input) {
-   *     this.move(input.x * this.speed, input.y * this.speed)
-   *     if (input.pressed('south')) spawn(Bullet, { x: this.x, y: this.y })
-   *   }
-   *
-   * Online, the server runs it, and the player's own machine runs it too, at once, without
-   * waiting for the server: it guesses ahead, and is put right when the server answers by
-   * playing the buttons since again. So it must give the same result from the same start: it
-   * reads `input` (never `player.input` of another), the actor's fields and the world, and
-   * keeps what it needs in fields, never in a script's variables. `random()` picks the same
-   * numbers on both machines here. What it spawns belongs to the same player, and what it plays
-   * is heard at once.
-   */
-  control?(input: Input): void;
   /** Draws the actor, around (0, 0). Only draws: changes nothing in the game. */
   draw?(): void;
   /**
@@ -659,15 +641,13 @@ export declare class Actor {
   /** Its permanent id when placed on a map (the same after `game.restart()`), null when spawned. */
   get id(): string | null;
   /**
-   * The player who controls it, or null: its `control()` runs with their buttons every update,
-   * and online their machine guesses it ahead (see `control`). An actor spawned inside a
-   * `control()` gets the same player.
+   * The player it is, or null: given when it is spawned, for good. Online it lives on that
+   * player's machine: its `create()` and its scripts run there, at once, with their buttons
+   * (`this.player.input`), and every other machine shows a copy of it.
    *
-   *   const hero = spawn(Hero, { x: 40, y: 96 })
-   *   hero.player = player
+   *   const hero = spawn(Hero, { x: 40, y: 96, player })
    */
   get player(): Player | null;
-  set player(p: Player | null);
   /** The name of the map under its feet now, or null outside every map. */
   get map(): string | null;
   /** Was it removed from the world? */
@@ -735,10 +715,11 @@ export declare class Actor {
   touching<T extends Actor = Actor>(Type?: ActorClass<T>): T[];
   touching<T extends Actor>(Type: ActorClass<T>, mine: Tag, theirs: Tag): T[];
 }
-/** What `spawn` can set on an actor: its position, and what its header declares. */
+/** What `spawn` can set on an actor: its position, its player, and what its header declares. */
 type SpawnValues<T extends Actor> = Partial<NonNullable<T[typeof declared]>> & {
   x?: number;
   y?: number;
+  player?: Player | null;
 };
 /**
  * Creates an actor in the world: its declared defaults, then `values`, then its `create()`.
@@ -1060,6 +1041,20 @@ export declare abstract class Service {
  *   inventory = use(Inventory)
  */
 export declare function use<T extends Service>(Type: abstract new (...a: any) => T): T;
+/** What `ask(thing).method()` gives: `yield*` it to wait for what the method returned. */
+interface Answer<R> {
+  [Symbol.iterator](): Script<R>;
+}
+/** The methods of an actor or a service, as asked: each gives an `Answer` of what it returns (a script's, what the script returns). */
+type Asking<T> = { readonly [K in keyof T as T[K] extends ((...args: never[]) => unknown) ? K : never]: T[K] extends ((...args: infer A) => infer R) ? (...args: A) => Answer<R extends Generator<unknown, infer V, unknown> ? V : R> : never; };
+/**
+ * Asks an actor or a service to do something, by one of its own methods: it runs where the
+ * thing lives (see the top of this file). `yield*` what it gives to wait for the answer.
+ *
+ *   ask(enemy).hurt(2)
+ *   const opened = yield* ask(door).open(this.key)
+ */
+export declare function ask<T extends Actor | Service>(thing: T): Asking<T>;
 /** How what is drawn combines with what is there: over it, added to it, or multiplying it. */
 type Blend = 'normal' | 'add' | 'multiply';
 /** Which pixels drawing keeps: all, the opaque ones only, or the see-through ones only (an alpha test). */
@@ -1262,4 +1257,4 @@ interface Random {
   state: [number, number, number, number];
 }
 export declare const random: Random;
-export type { Animation, AnimationOptions, Area, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, Loop, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Server, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };
+export type { Animation, AnimationOptions, Answer, Area, Asking, Blend, Box, BoxInit, Button, Camera, Decl, Device, DrawOptions, Ended, Font, Frame, FrameLayer, Game, Input, Keep, Kind, Language, Layer, Loop, MapRect, Place, Player, Pointer, Random, Rect, RenderValues, ScreenArea, Script, ScriptHandle, Server, Shader, Shaders, Signal, Song, Sound, SpawnValues, Sprite, Tag, Target, TextName, TextOptions, Texts, Thing, Tile, Tileset, ValuesOf, Volume, Waitable };

@@ -4,8 +4,7 @@
 //   *welcome(): Script {                      // a script of the game service
 //     for (;;) {
 //       const player = yield* joined()        // the next player who joined
-//       const hero = spawn(Hero, { x: 40, y: 96 })
-//       hero.player = player                  // the hero reads player.input, follows with player.camera
+//       const hero = spawn(Hero, { x: 40, y: 96, player })   // theirs: it reads this.player.input
 //       player.camera.follow(hero)
 //     }
 //   }

@@ -32,7 +32,7 @@ export type Game = (lu: Lucarne) => GameModule
 /** A copy of the engine: its modules, imported anew. */
 export async function machine() {
   vi.resetModules()
-  const [lucarne, engine, input, net, players, world, time, scripts, maps, services, pictures, hearing, sounds, random] = await Promise.all([
+  const [lucarne, engine, input, net, players, world, time, scripts, maps, services, pictures, hearing, sounds, random, phase] = await Promise.all([
     import('../runtime/index'),
     import('../runtime/engine'),
     import('../runtime/input'),
@@ -47,8 +47,9 @@ export async function machine() {
     import('../runtime/sound/hearing'),
     import('../runtime/sound/sounds'),
     import('../runtime/random'),
+    import('../runtime/phase'),
   ])
-  return { lucarne, engine, input, net, players, world, time, scripts, maps, services, pictures, hearing, sounds, random }
+  return { lucarne, engine, input, net, players, world, time, scripts, maps, services, pictures, hearing, sounds, random, phase }
 }
 export type Machine = Awaited<ReturnType<typeof machine>>
 
@@ -269,6 +270,7 @@ export async function join(sim: Sim, server: Host, game: Game, data: GameData, l
     if (msg.t === 'welcome') {
       number = msg.number!
       made = new m.net.Guesting(guestEnd, number)
+      m.world.setMachine(number)
     } else refused = msg.why ?? msg.t
   }
   guestEnd.sendControl(JSON.stringify({ t: 'hello', id: `friend-${guests}`, languages: ['en'] }))

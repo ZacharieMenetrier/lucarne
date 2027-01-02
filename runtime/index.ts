@@ -21,6 +21,7 @@ export { Actor, actorsIn, byId, find, spawn, type Area, type SpawnValues, type V
 export { languages, type Language, type TextName, type Texts } from './texts'
 export { joined, left, players, type Player, type Volume } from './players'
 export { net, type Ended, type Server } from './net/net'
+export { ask, type Answer, type Asking } from './ask'
 export { Service, use } from './services'
 export { type Box, type Rect } from './collision'
 export { type Tag } from './tags'
